@@ -326,7 +326,8 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 			[goAny, 2, runId],
 		]);
 		expect((await pluginRow())?.lastSuccessAt).toBeInstanceOf(Date);
-		// The stored postings are classified (rules only: no Jev here).
+		// The postings a search matched (1 and 2) are classified, rules only
+		// (no Jev here); 3 matched no search, so it is not (D70).
 		const classified = await db
 			.select({
 				postingId: postingClassifications.postingId,
@@ -338,7 +339,6 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 		expect(classified.map((c) => [c.postingId, c.workplace])).toEqual([
 			[1, "remote"],
 			[2, "hybrid"],
-			[3, "remote"],
 		]);
 		expect(classified.every((c) => c.needsJev)).toBe(true);
 	});

@@ -157,87 +157,52 @@ The smallest system that gives the value: a submission with typed fields and a r
 
 ## Key Decisions & Staging for Next Steps
 
-### Already decided by Yuri
+All of these were decided by Yuri on 2026-11-22. They are S1 to S32 in `.agents/plans/SUBMISSION-MANAGER.md`; the ones that shape the design are below.
 
-S1 to S20 in `.agents/plans/SUBMISSION-MANAGER.md`, plus the changes to `AGENTS.md` of 2026-11-22 (submitting allowed inside the workflows built for it; one LinkedIn apply page per submission may be opened).
+### The entity
 
-### Decided by Yuri on 2026-11-22, after the review
+- A submission is one job application with a typed, editable form. It can exist with no stored job and keeps its own copy of title, company and form link.
+- Two state fields: the apply action and the pipeline stage. Stage history is kept as rows with dates.
+- Stages: saved, applied, screening, interviewing, offer, rejected, withdrawn. The AI may move a submission when asked.
+- A field's value is copied when filled, with a note of where it came from.
+- Every operation is available through the API, MCP and chat, except submit and send.
 
-Recorded as S21 to S25 in the plan. They close decisions 1, 2, 5 (the "no posting" part), 7, 11 and 16 below.
+### The first version (SM1)
 
-- First version: the smaller one (1b). No browser code inside the app (11).
-- Personal data: database only, with YAML import and export (2a).
-- A submission can exist with no stored job and keeps its own copy of title, company and form link (5a).
-- The AI's SQL tool cannot read the new tables (7a).
-- LinkedIn: an agent may read the apply page's fields only; Yuri applies himself (16).
+- Submissions with typed fields and stage history; companies and people; the CV as plain text on the submission; the copy-and-paste page; a "set many fields" operation.
+- Field types: text, long text, choice, multiple choice, yes/no, date, link, file, money (amount, currency, period).
+- Two packages, `submissions` and `companies`, linked by plain IDs.
+- No browser code inside the app. Claude Code uses its own browser tool and writes results through MCP.
+- The AI's free SQL tool cannot read the new tables.
+- No CV model, no rendering, no PDF.
 
-Read back to Yuri and waiting on his yes: decision 3 (a CV version is picked items plus overrides, with an update that pulls the pool's latest values and replays the overrides) and decision 12 (submit is a page-only operation; the AI gets a tool that returns the approval link).
+### Later versions
 
-### Decisions that block the first version
+- **SM2:** personal data store in the database only, with YAML import and export; the answer bank with review before reuse.
+- **SM3:** CV pool; named versions that store picked items plus overrides; Update pulls the pool's latest text, applies the overrides again and saves a new revision; a frozen snapshot of what each submission sent; YAML import and export; HTML render.
+- **SM4 (proposed):** reading a form's fields (Greenhouse by API, otherwise a browser) and submitting; evidence kept after a submit.
+- **SM5 (proposed):** email threads and drafts, pipeline views, calendar.
+- **SM6 (proposed):** agent jobs.
 
-Each is Yuri's to make. "Suggested" is the brief writer's view, not a decision.
+### Rules
 
-1. **Size of the first version.**
-   - a. As proposed: personal data store, submissions, companies and people, CV pool and versions, paste page.
-   - b. Submissions with typed fields and stage rows, companies and people, one CV document per submission, paste page. Personal data store second, CV pool third.
-   - Suggested: b. It is what S9 asks for, and it reverses nothing in S16 or S19; it only orders them.
-2. **Shape of the personal data store.**
-   - a. Database only, with YAML import and export, the same rule as the CV. Drops D9 and D10.
-   - b. YAML defaults plus database overrides (D8, D9).
-   - c. Flat typed key-values first; structure when it is needed.
-   - Suggested: a, starting as small as c. One rule for both stores.
-3. **CV model.**
-   - a. Pool plus versions holding copies (S19 as agreed).
-   - b. Pool items are unchangeable revisions; a version holds revision IDs. Same "editing the original does not change the copy" result, no duplicated text, and it can show "a newer revision of this bullet exists".
-   - c. One YAML document per version first; the pool later.
-   - Suggested: b, built after the first version if decision 1 is b.
-4. **A typed value in the API.**
-   - a. One schema per field type, chosen by a `type` key.
-   - b. One free-form value column, checked per type in code.
-   - c. A small fixed set first (text, long text, choice, yes/no, date, file, link); money, levels and the rest later.
-   - Suggested: a with the set from c.
-5. **How a submission points at a posting.**
-   - a. A posting ID without a database constraint, plus a copy of title, company and form URL.
-   - b. A constrained link to the job, with merging changed to repoint submissions.
-   - c. A copy only.
-   - Also: may a submission exist with no posting? Suggested: a, and yes.
-6. **Package layout** (must be marked proposed in the plan first, per `AGENTS.md`).
-   - a. One `submissions` package holding fields, stages, companies and people.
-   - b. Separate packages for personal data, submissions and CV, linked by plain IDs.
-   - Suggested: a for the first version, splitting when the personal data store and CV pool arrive.
-7. **What the AI's SQL tool may read.**
-   - a. None of the new tables; the AI reads through named operations.
-   - b. Only columns with no personal data.
-   - Suggested: a.
-8. **A field's value: copied or linked.** Copied when filled, with a record of its origin; or linked to the personal data and frozen at submit. Suggested: copied.
-9. **The resume file.** Attach by hand at first; or render a PDF (a headless browser in its own app, or a TypeScript PDF library). Also where file bytes live. Suggested: attach by hand in the first version.
-10. **Stage values, and who may set a stage.** Suggested values: saved, applied, screening, interviewing, offer, rejected, withdrawn. Open: may the AI set a stage through MCP?
-11. **Does the first version include a browser at all?** S12 says yes; S9's flow needs none inside the app, because Claude Code can use its own browser tool and write what it finds through MCP. Suggested: no browser code in the app in the first version.
+- **Approving a submit:** the submit operation exists for the web page only and is hidden from MCP and chat. The AI calls "request approval" and hands Yuri the link. The approval is tied to the values he saw and is void if any field changes. Accepted risk: a local program could call the API directly.
+- **LinkedIn:** an agent may open a submission's apply page to read its fields only, one page at a time. Yuri applies himself.
 
-### Decisions for the versions that read forms and submit
+### Still open for the first version (design-level, for the design document)
 
-12. **What proves the click.** A one-time approval bound to a hash of the values and URL, confirmed by something an AI session cannot produce (a passkey or Touch ID); or the same approval with no second factor; or declare the click a guard against injected tool calls only and rely on Claude Code's own permission prompts. The last one requires rewording `AGENTS.md`.
-13. **Who drives the browser.** Claude Code's own browser tool with the app storing results; or one browser function inside the app; or a full contract per application system once a second submit path exists.
-14. **Where browser, mail and substrate code lives**, given the access rule: a new app outside the checked folders with its own guard; or a second audited outbound module with the test extended.
-15. **How the agent is split** between reading the page and holding personal data (section 3).
-16. **LinkedIn mode.** Link only, or read and fill after the click. Both were said on 2026-11-22.
-17. **A new operation label for outward actions** (submit, send), or a separate flag.
-18. **Form of a feature switch.** Environment variables with "not configured" answers, as today; or a config file that changes which operations exist.
-19. **A ceiling on model spend per browser run.**
-20. **CV template.** Hand port, or run the site's Liquid template with a JavaScript Liquid engine.
+- The table shapes and keys, and how a typed value looks in the API schema.
+- The list of MCP operations per entity, including the bulk ones.
+- Where file bytes live for the `file` field type.
+- What "done" means for SM1 and how the copy-and-paste page is tested.
+- How a company record relates to the company text on a posting.
 
-### Decisions for agent jobs
+### Still open for later versions
 
-21. Keep the substrate and a one-file agent format; keep the format but run in-process only; or drop the layer and use Claude Code skills and subagents with Temporal.
-22. Whether docs and a one-command local start are a version of their own or part of each version.
+Each is Yuri's to make before its version starts.
 
-### Proposed staging (not agreed)
-
-| Version | Content |
-| --- | --- |
-| SM1 | Submissions with typed fields, origin of each value and stage rows; companies and people; one CV document per submission; paste page; "set many fields" operation. |
-| SM2 | Personal data store and answer bank. |
-| SM3 | CV pool, versions, YAML import and export, HTML render. |
-| SM4 | Reading a form's fields and submitting after the click; evidence. Needs decisions 12 to 19. |
-| SM5 | Email threads and drafts, pipeline views, calendar. |
-| SM6 | Agent jobs, if decision 21 keeps them. |
+- **SM2:** how a form field is matched to a stored answer (by hand, by rules, by a model); which answers are never reused without review (pay, diversity, legal attestations).
+- **SM3:** hand-port the site's CV template, or run the same Liquid template with a JavaScript Liquid engine.
+- **SM4:** who drives the browser (Claude Code's own tool, one browser function in the app, or a contract per application system); where browser code lives given the access rule; how the agent is split between reading a page and holding personal data; a new operation label for outward actions; a ceiling on model spend per browser run.
+- **SM5:** where mail code lives given the ban on child processes; which Gmail permissions.
+- **SM6:** keep the substrate and a one-file agent format, run in-process only, or use Claude Code skills and subagents with Temporal; the form of a feature switch; whether docs and a one-command local start are their own version.

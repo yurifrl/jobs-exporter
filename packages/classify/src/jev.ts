@@ -76,8 +76,47 @@ export function createJev(options: {
 		timeout: 20_000,
 		// OpenRouter documents plain JSON bodies; the SDK would send zstd.
 		compression: false,
-		...(options.fetch && { fetch: options.fetch }),
+		// A few retries with the SDK's backoff (it honours `retry-after`).
+		retry: { maxRetries: 3 },
+		fetch: rereadable(options.fetch ?? fetch),
 	});
+}
+
+/**
+ * Works around the TypeSafe SDK (0.7.0) on Bun, where the worker runs (D58).
+ * For every response the SDK takes a reader on a clone's body and on the
+ * body itself, releases them, then reads the text; Bun counts a body as used
+ * once a reader was taken, so the SDK throws "Body already used" (found in
+ * the first real run, 2026-11-22: 8 of 10 requests failed so). This reads
+ * each response once and gives the SDK one it can read as often as it
+ * likes. Node does not need it; it does no harm there.
+ */
+export function rereadable(inner: Fetch): Fetch {
+	return async (input, init) => {
+		const response = await inner(input, init);
+		return bufferedResponse(await response.text(), response);
+	};
+}
+
+/**
+ * A response whose body is a string read already: no stream, readable as
+ * often as asked. The members are defined on the instance (not a subclass),
+ * because Bun's and the DOM's typings disagree on whether they are methods.
+ */
+function bufferedResponse(text: string, from: Response): Response {
+	const response = new Response(null, {
+		status: from.status,
+		statusText: from.statusText,
+		headers: from.headers,
+	});
+	Object.defineProperties(response, {
+		body: { get: () => null },
+		bodyUsed: { get: () => false },
+		text: { value: async () => text },
+		json: { value: async () => JSON.parse(text) },
+		clone: { value: () => response },
+	});
+	return response;
 }
 
 /** One question, and how a confident answer changes the classification. */

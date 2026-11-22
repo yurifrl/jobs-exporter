@@ -23,7 +23,7 @@ import {
 } from "../test-db.ts";
 import { testDeps } from "../test-deps.ts";
 import { createRouter } from "./index.ts";
-import { checkSelect } from "./sql.ts";
+import { checkSelect, fitRows } from "./sql.ts";
 import { normalizeTitle, quantile, withoutOutliers } from "./stats.ts";
 
 const pong = async () => ({ reply: "pong" as const, worker: "test" });
@@ -88,6 +88,36 @@ describe("checkSelect", () => {
 		]) {
 			expect(checkSelect(statement).ok).toBe(false);
 		}
+	});
+});
+
+describe("fitRows", () => {
+	const row = (n: number) => ({ n, pad: "x".repeat(996) });
+
+	test("keeps every row when they fit", () => {
+		const rows = [row(1), row(2)];
+		expect(fitRows(rows, 4000)).toEqual({ rows });
+	});
+
+	test("keeps whole rows under the budget and says what it cut", () => {
+		const rows = Array.from({ length: 10 }, (_, n) => row(n));
+		// A row is about 1,010 characters of JSON: 3 fit in 4,000, a 4th does not.
+		const fit = fitRows(rows, 4000);
+		expect(fit.rows).toEqual(rows.slice(0, 3));
+		expect(fit.note).toBe(
+			"Result cut to 3 of 10 rows to stay under 4k characters; select fewer columns or add LIMIT/OFFSET.",
+		);
+		expect(JSON.stringify(fit.rows).length).toBeLessThanOrEqual(4000);
+	});
+
+	test("words the note in thousands, and marks a row cap that already cut rows", () => {
+		const rows = Array.from({ length: 1000 }, (_, n) => row(n));
+		const fit = fitRows(rows, 40_000, true);
+		expect(fit.rows.length).toBeLessThan(1000);
+		expect(fit.note).toBe(
+			`Result cut to ${fit.rows.length} of 1000+ rows to stay under 40k characters; select fewer columns or add LIMIT/OFFSET.`,
+		);
+		expect(JSON.stringify(fit.rows).length).toBeLessThanOrEqual(40_000);
 	});
 });
 
@@ -524,6 +554,18 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 			cli,
 		);
 		expect(many).toMatchObject({ rowCount: 1000, truncated: true });
+
+		const wide = await call(
+			r.sql.query,
+			{
+				sql: "select g, repeat('x', 200) as pad from generate_series(1, 500) as g",
+			},
+			cli,
+		);
+		expect(wide.truncated).toBe(true);
+		expect(wide.rowCount).toBeLessThan(500);
+		expect(wide.note).toContain(`Result cut to ${wide.rowCount} of 500 rows`);
+		expect(JSON.stringify(wide.rows).length).toBeLessThanOrEqual(40_000);
 
 		for (const statement of [
 			"delete from postings",

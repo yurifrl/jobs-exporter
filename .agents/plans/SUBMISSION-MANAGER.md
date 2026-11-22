@@ -54,7 +54,30 @@ The rules in `PLAN.md` and `AGENTS.md` apply. Two matter most here:
 - **S24.** A submission can exist with no stored job (a referral, a job Yuri found himself). Every submission keeps its own copy of the title, company and form link, because merging jobs deletes rows.
 - **S25.** The AI's free SQL tool cannot read the new tables. The AI reads submissions and personal data only through named operations.
 
-Waiting on Yuri's yes (read back to him, not yet agreed): how a CV version relates to the pool (picked items plus overrides, with an update that pulls the pool's latest values and replays the overrides), and how the submit is approved (a page-only operation, with a tool that hands the AI the approval link to give him).
+- **S26.** A named CV version (amends S19; built in SM3).
+  - It stores which pool items were picked, Yuri's edits to them as overrides, and any items added only to this version.
+  - Editing the pool does not change it. **Update** pulls the pool's current text for the picked items and applies the overrides again, like a rebase, and the result is saved as a new revision of that named version; earlier revisions are kept. Where an item was edited and the pool's text also changed, the edit wins and the page shows that the original changed underneath.
+  - A version used in a submission is also kept as a frozen snapshot of exactly what was sent.
+- **S27.** Approving a submit (for the version that submits; nothing in SM1).
+  - The submit operation exists for the web page only. It is hidden from MCP and chat with the flag the app already has (`attendedOnly`).
+  - The AI gets a "request approval" tool. It marks the submission as waiting for Yuri and returns the link to its approval screen, which the AI hands to him. He reviews the values there and clicks.
+  - The approval is tied to the values he saw. If any field changes after he approves, it must be approved again.
+  - Accepted risk: a program on this machine could still call the API directly. Yuri accepts this; it is stated in `AGENTS.md`.
+- **S28.** Field types in SM1: text, long text, choice, multiple choice, yes/no, date, link, file, and money (amount, currency, period). The other types in D12 to D15 wait.
+- **S29.** A field's value is copied when it is filled, with a note of where it came from. Changing the stored personal data later does not change a submission.
+- **S30.** No CV model in SM1. The CV on a submission is plain text. No file rendering and no PDF in SM1.
+- **S31.** Pipeline stages: saved, applied, screening, interviewing, offer, rejected, withdrawn. The AI may move a submission between stages when Yuri asks it to.
+- **S32.** SM1 is two packages, `submissions` (submissions, fields, stage history) and `companies` (companies and people), linked by plain IDs. *This is a change to the workspace layout, agreed by Yuri for SM1.*
+
+## Agreed by Yuri on 2026-11-22, while the SM1 design was drafted
+
+- **S33.** One call prints a submission as plain text: every field with its value, ready for Yuri to fill a form himself or to hand to Claude. This is the end result SM1 exists for, alongside the copy-and-paste page.
+- **S34.** A `file` field in SM1 holds a reference only: the file's name and a note of where it is on Yuri's machine. The app stores no file bytes in SM1.
+- **S35.** A company record keeps a normalised name (lower case, without suffixes such as "Inc."), unique. A posting's page finds the company record by the posting's company text.
+- **S36.** The apply action column exists in SM1 with one value, "not started". Its other values come with the version that submits.
+
+- **S37.** Field values are not stored as JSON. A field row is one question on a form: its submission, label, named type, required flag and position. A value row belongs to a field and holds one plain value in a column that matches its kind (text, number, date, yes/no), with a name for the part. A simple field has one value row; money has three (amount, currency, period); multiple choice has one per chosen option. The options a choice field offers are rows in their own table.
+- **S38.** The web page gets no automated tests and no manual checklist in SM1, like the rest of the page today. The operations behind it are tested through the API.
 
 ## Review of 2026-11-22
 
@@ -66,9 +89,9 @@ SM1 to SM3 follow S21 (agreed). SM4 onward is proposed.
 
 | Version | Usable result |
 | --- | --- |
-| SM1 | Submissions with typed fields, the origin of each value and stage history. Companies and people. One CV document per submission. The copy-and-paste page. A "set many fields" operation. All through API, MCP and chat. |
-| SM2 | Personal data store (S22) and the answer bank (S18). |
-| SM3 | CV pool, named versions, YAML import and export, HTML render (S19). |
+| SM1 | Submissions with typed fields, the origin of each value and stage history. Companies and people. The CV as plain text on the submission (S30). The copy-and-paste page. A "set many fields" operation. All through API, MCP and chat. |
+| SM2 | Personal data store (S22) and the answer bank (S18). Values are copied into submissions (S29). |
+| SM3 | CV pool, named versions with overrides and Update, YAML import and export, HTML render (S19, S26). |
 | SM4 | *Proposed.* Reading a form's fields (Greenhouse by API, otherwise a browser) and submitting after Yuri's approval; evidence (S20). Found on 2026-11-22: only Greenhouse gives a form's questions without the employer's key; Ashby and Lever do not, and none of the three accepts a submission without that key, so every submit is a browser action. |
 | SM5 | *Proposed.* Email threads and drafts, pipeline views, calendar. |
 | SM6 | *Proposed.* Agent jobs: one file per agent, chained, on the ax substrate, behind a switch. |

@@ -9,9 +9,9 @@ import type { FetchLike } from "./http.ts";
 
 /** What a saved search asks for. */
 export type SearchInput = {
+	identifier: string;
 	title: string;
-	/** Where to look, for a provider that takes a location. Empty: anywhere. */
-	locations: readonly string[];
+	location?: string;
 	/** `only`: remote postings only. `any`: no remote filter. */
 	remote: "only" | "any";
 	maxAgeDays: number;

@@ -25,7 +25,7 @@ export type LinkSearch = {
 	remote: Remote;
 	maxAgeDays: number;
 	/** Never read: location never drops a posting (rule 3). */
-	locations?: readonly string[];
+	location?: string | null;
 };
 
 /**

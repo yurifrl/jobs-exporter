@@ -11,7 +11,8 @@ import {
 	postingClassifications,
 } from "@exporter/classify";
 import { postings } from "@exporter/postings";
-import { and, asc, eq, gt, inArray, type SQL } from "drizzle-orm";
+import { searches, searchPostings } from "@exporter/searches";
+import { and, asc, eq, gt, inArray, type SQL, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 
 export type ClassifyDeps = {
@@ -20,6 +21,13 @@ export type ClassifyDeps = {
 	jev: Jev | null;
 	now?: () => Date;
 };
+
+/**
+ * Only postings linked to an enabled saved search are classified (Yuri,
+ * 2026-11-22): feeds store whole job boards, mostly unrelated roles, and Jev
+ * costs per request. A posting is classified once a search links it.
+ */
+export const MATCHED_BY_A_SEARCH = sql`exists (select 1 from ${searchPostings} join ${searches} on ${searches.id} = ${searchPostings.searchId} where ${searchPostings.postingId} = ${postings.id} and ${searches.enabled})`;
 
 /** Postings per batch: one database read, one upsert. */
 export const CLASSIFY_BATCH = 200;
@@ -89,8 +97,9 @@ export function createClassifyActivities(deps: ClassifyDeps) {
 
 	return {
 		/**
-		 * Classifies the given postings, whatever their state: the step after
-		 * a search run or feed sync stores them. Safe to repeat.
+		 * Classifies those of the given postings that a saved search matched,
+		 * whatever their state: the step after a search run or feed sync stores
+		 * and links them. Safe to repeat.
 		 */
 		async classifyPostings(args: {
 			postingIds: number[];
@@ -102,7 +111,9 @@ export function createClassifyActivities(deps: ClassifyDeps) {
 				const rows = (await db
 					.select(inputColumns)
 					.from(postings)
-					.where(inArray(postings.id, chunk))) as InputRow[];
+					.where(
+						and(inArray(postings.id, chunk), MATCHED_BY_A_SEARCH),
+					)) as InputRow[];
 				total = add(
 					total,
 					await classifyAndSave(db, rows.map(toItem), options),
@@ -112,15 +123,19 @@ export function createClassifyActivities(deps: ClassifyDeps) {
 		},
 
 		/**
-		 * One batch of the sweep: postings after `afterId` that need
-		 * classifying (never classified, an old classifier version, or left
-		 * for Jev when Jev is available), or every posting when `all`.
+		 * One batch of the sweep: postings after `afterId` that a saved search
+		 * matched and that need classifying (never classified, an old
+		 * classifier version, or left for Jev when Jev is available), or all
+		 * of the matched ones when `all`.
 		 */
 		async classifyPendingBatch(args: {
 			afterId: number;
 			all: boolean;
 		}): Promise<ClassifyBatch> {
-			const conditions: SQL[] = [gt(postings.id, args.afterId)];
+			const conditions: SQL[] = [
+				gt(postings.id, args.afterId),
+				MATCHED_BY_A_SEARCH,
+			];
 			if (!args.all) conditions.push(needsClassifying(deps.jev !== null));
 			const rows = (await db
 				.select(inputColumns)

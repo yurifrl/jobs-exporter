@@ -15,6 +15,7 @@ import {
 	WORKFLOWS,
 } from "@exporter/contract/workflows";
 import { jobs, postings } from "@exporter/postings";
+import { searches, searchPostings } from "@exporter/searches";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { bundleWorkflowCode, Worker } from "@temporalio/worker";
 import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
@@ -74,7 +75,13 @@ describe.skipIf(!DB_URL)("classifyWorkflow (Postgres)", () => {
 		db = drizzle(client);
 		const statements = await generateMigration(
 			generateDrizzleJson({}),
-			generateDrizzleJson({ jobs, postings, postingClassifications }),
+			generateDrizzleJson({
+				jobs,
+				postings,
+				postingClassifications,
+				searches,
+				searchPostings,
+			}),
 		);
 		for (const statement of statements) await db.execute(sql.raw(statement));
 		const quiet = () => {};
@@ -102,11 +109,37 @@ describe.skipIf(!DB_URL)("classifyWorkflow (Postgres)", () => {
 
 	beforeEach(async () => {
 		await db.execute(
-			sql`truncate jobs, postings, posting_classifications restart identity cascade`,
+			sql`truncate jobs, postings, posting_classifications, searches, search_postings restart identity cascade`,
 		);
 	});
 
-	async function addPostings(count: number) {
+	/** A saved search; only postings it is linked to are classified (D70). */
+	async function addSearch(enabled = true): Promise<number> {
+		const [row] = await db
+			.insert(searches)
+			.values({
+				identifier: `s-${Math.random()}`,
+				title: "engineer",
+				remote: "any",
+				enabled,
+				maxAgeDays: 30,
+				recordCap: 10,
+			})
+			.returning({ id: searches.id });
+		return row?.id as number;
+	}
+
+	/** Links postings to a search; `firstRunId` has no foreign key in this schema. */
+	async function link(searchId: number, postingIds: number[]) {
+		await db
+			.insert(searchPostings)
+			.values(
+				postingIds.map((postingId) => ({ searchId, postingId, firstRunId: 1 })),
+			);
+	}
+
+	/** Postings 1..count, all linked to one enabled search unless `linked` is false. */
+	async function addPostings(count: number, linked = true) {
 		const [job] = await db.insert(jobs).values({}).returning({ id: jobs.id });
 		const now = new Date("2026-11-22T00:00:00Z");
 		await db.insert(postings).values(
@@ -123,6 +156,12 @@ describe.skipIf(!DB_URL)("classifyWorkflow (Postgres)", () => {
 				lastSeenAt: now,
 			})),
 		);
+		if (linked) {
+			await link(
+				await addSearch(),
+				Array.from({ length: count }, (_, i) => i + 1),
+			);
+		}
 	}
 
 	async function sweep(
@@ -176,6 +215,15 @@ describe.skipIf(!DB_URL)("classifyWorkflow (Postgres)", () => {
 
 		const again = await sweep({ all: false }, null);
 		expect(again.classified).toBe(0);
+	});
+
+	it("classifies only postings an enabled saved search matched (D70)", async () => {
+		await addPostings(4, false);
+		await link(await addSearch(), [1]);
+		await link(await addSearch(false), [2]);
+		const result = await sweep({ all: true }, null);
+		expect(result.classified).toBe(1);
+		expect((await saved()).map((r) => r.postingId)).toEqual([1]);
 	});
 
 	it("asks Jev about the postings left for it once a key is set, and `all` redoes everything", async () => {

@@ -1159,12 +1159,22 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 		});
 
 		test("classifier.status counts coverage, values and fit, and classifierState drills in (D70, proposed)", async () => {
-			const [sre, platform, onsite] = await addPostings([
+			const [sre, platform, onsite, designer, unmatched] = await addPostings([
 				{ title: "Staff Site Reliability Engineer" },
 				{ title: "Platform Engineer" },
 				{ title: "Senior Data Engineer", workplace: "onsite" },
 				{ title: "Designer" },
+				{ title: "Accountant" },
 			]);
+			// Only postings a saved search matched count (D70): four of five.
+			const search = await addSearch();
+			await db.insert(searchPostings).values(
+				[sre, platform, onsite, designer].map((postingId) => ({
+					searchId: search.id,
+					postingId: postingId as number,
+					firstRunId: 1,
+				})),
+			);
 			const input = (
 				title: string,
 				description: string,
@@ -1223,9 +1233,18 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				},
 			);
 
+			// Classified, but matched by no search: left out of the status.
+			await classifyAndSave(db, [
+				{
+					postingId: unmatched as number,
+					input: input("Accountant", "Excel."),
+				},
+			]);
+
 			const status = await call(router().classifier.status, {}, cli);
 			expect(status.coverage).toMatchObject({
 				postings: 4,
+				stored: 5,
 				classified: 3,
 				unclassified: 1,
 				stale: 0,
@@ -1271,9 +1290,7 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 					| "jev"
 					| "rules-only",
 			) =>
-				(
-					await call(r().postings.list, { scope: "all", classifierState }, cli)
-				).postings
+				(await call(r().postings.list, { classifierState }, cli)).postings
 					.map((p) => p.id)
 					.sort((x, y) => x - y);
 			const r = () => router();

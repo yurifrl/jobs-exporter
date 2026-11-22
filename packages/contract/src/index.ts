@@ -180,7 +180,7 @@ export const contract = {
 				method: "GET",
 				path: "/postings",
 				summary:
-					"List stored job postings without descriptions, one page at a time, each with the classifier's attributes. By default only postings matched by an enabled saved search (scope=searches); scope=all includes every stored posting (whole job boards). Filter by search, source, text, skill (a name stats.topSkills returns: the classifier's skills), workplace, posting date, openToBrazil (yes/no), remoteScope, hasPay, minPayUsd, and the classifier's brazil (yes/no/unverified/open), degree (strict/soft/none/unknown, or not-strict for no degree required), hiringModel, seniority, roleFamily, skills (comma-separated, all required), maxYears, nearBrazilTime, classifierState; sort by posted date or pay",
+					"List stored job postings without descriptions (postings.get returns one posting's description), one page at a time, each with the classifier's attributes. By default only postings matched by an enabled saved search (scope=searches); scope=all includes every stored posting (whole job boards). Filter by search, source, text, skill (a name stats.topSkills returns: the classifier's skills), workplace, posting date, openToBrazil (yes/no), remoteScope, hasPay, minPayUsd, and the classifier's brazil (yes/no/unverified/open), degree (strict/soft/none/unknown, or not-strict for no degree required), hiringModel, seniority, roleFamily, skills (comma-separated, all required), maxYears, nearBrazilTime, classifierState; sort by posted date or pay",
 			})
 			.input(PostingsListInput)
 			.output(PostingsListOutput),
@@ -198,7 +198,7 @@ export const contract = {
 				method: "POST",
 				path: "/postings/classify",
 				summary:
-					"Start the classifier sweep: classify stored postings not classified yet (or all, with all=true) by rules, and by Jev for what the rules leave unknown when the worker has OPENROUTER_API_KEY; returns at once",
+					"Start the classifier sweep: classify postings an enabled saved search matched that are not classified yet (or all of them, with all=true) by rules, and by Jev for what the rules leave unknown when the worker has OPENROUTER_API_KEY; returns at once",
 			})
 			.input(PostingsClassifyInput)
 			.output(PostingsClassifyOutput),
@@ -210,7 +210,7 @@ export const contract = {
 				method: "GET",
 				path: "/classifier",
 				summary:
-					"The classifier's state: coverage (classified, unclassified, stale, waiting for Jev), the sweep's progress from Temporal, every attribute's values with counts (and how many from Jev), Jev's answers and confidence, and per role family how many postings fit (Brazil not ruled out, no strict degree) with their median pay",
+					"The classifier's state over postings an enabled saved search matched (the only ones it classifies): coverage (classified, unclassified, stale, waiting for Jev), the sweep's progress from Temporal, every attribute's values with counts (and how many from Jev), Jev's answers and confidence, and per role family how many postings fit (Brazil not ruled out, no strict degree) with their median pay",
 			})
 			.input(NoInput)
 			.output(ClassifierStatus),
@@ -252,7 +252,7 @@ export const contract = {
 				method: "POST",
 				path: "/sql",
 				summary:
-					"Run one read-only SELECT over the jobs database (tables postings, jobs, searches, search_postings, runs, plugins, posting_origins, posting_classifications; no descriptions or payloads); 5-second limit, at most 1,000 rows",
+					"Last resort, after postings.list and the stats tools: run one read-only SELECT over the jobs database (tables postings, jobs, searches, search_postings, runs, plugins, posting_origins, posting_classifications; no descriptions or payloads). Select only the columns you need (not *) and add a LIMIT; 5-second limit, at most 1,000 rows, result cut to about 40,000 characters",
 			})
 			.input(SqlQueryInput)
 			.output(SqlQueryOutput),

@@ -24,7 +24,7 @@ import {
 	MAX_CHAT_STEPS,
 	type ToolCallLog,
 } from "../chat.ts";
-import { handleMcp } from "../mcp.ts";
+import { handleMcp, withCauses } from "../mcp.ts";
 import { allowedHosts } from "../origin.ts";
 import { BadWorkerAnswer, type RunPing } from "../temporal.ts";
 import { testDeps } from "../test-deps.ts";
@@ -619,6 +619,98 @@ describe("effects", () => {
 });
 
 describe("the MCP endpoint", () => {
+	/** A read procedure that throws what its input asks, only in this test. */
+	const failing = {
+		fail: read
+			.route({ method: "POST", path: "/fail", summary: "Fail (test only)" })
+			.input(z.object({ kind: z.enum(["wrapped", "orpc", "plain", "secret"]) }))
+			.output(z.object({})),
+	};
+	async function failWith(kind: string) {
+		const t = implement(failing).$context<ApiContext>();
+		const router = t.router({
+			fail: t.fail.handler(({ input }) => {
+				const reason = new Error('column "x" does not exist');
+				if (input.kind === "wrapped") {
+					throw new Error("Failed query: select x from t", { cause: reason });
+				}
+				if (input.kind === "orpc") {
+					throw new ORPCError("BAD_REQUEST", {
+						message: "The query failed",
+						cause: reason,
+					});
+				}
+				if (input.kind === "secret") {
+					throw new Error("Failed query", {
+						cause: new Error(
+							"connect failed for postgres://user:pw@db.example:5432/jobs?x=1",
+						),
+					});
+				}
+				throw new Error("plain failure");
+			}),
+		});
+		const client = await mcpClient((request) =>
+			handleMcp(request, listImplemented(router, failing)),
+		);
+		const result = await client.callTool({
+			name: "fail",
+			arguments: { kind },
+		});
+		await client.close();
+		return JSON.stringify(result.content);
+	}
+
+	test("a tool error carries the cause chain, without connection strings", async () => {
+		expect(await failWith("wrapped")).toContain(
+			'Failed query: select x from t — cause: column \\"x\\" does not exist',
+		);
+		expect(await failWith("orpc")).toContain(
+			'The query failed — cause: column \\"x\\" does not exist',
+		);
+		expect(await failWith("plain")).toContain("plain failure");
+		expect(await failWith("plain")).not.toContain("cause");
+		const secret = await failWith("secret");
+		expect(secret).toContain("Failed query — cause: connect failed for");
+		expect(secret).not.toContain("user:pw");
+	});
+
+	test("withCauses keeps an ORPCError's code, adds each cause once, and stops after 3 levels", () => {
+		const error = withCauses(
+			new ORPCError("BAD_REQUEST", {
+				message: "top",
+				cause: new Error("top: more", {
+					cause: new Error("two", {
+						cause: new Error("three", { cause: new Error("four") }),
+					}),
+				}),
+			}),
+		) as ORPCError<string, unknown>;
+		expect(error).toBeInstanceOf(ORPCError);
+		expect(error.code).toBe("BAD_REQUEST");
+		expect(error.message).toBe(
+			"top — cause: top: more — cause: two — cause: three",
+		);
+		// A cause already in the message adds nothing.
+		const same = new Error("boom: why", { cause: new Error("why") });
+		expect(withCauses(same)).toBe(same);
+	});
+
+	test("the server tells clients how to use the tools", async () => {
+		const client = await mcpClient(appWith(pong));
+		const instructions = client.getInstructions() ?? "";
+		await client.close();
+		for (const word of [
+			"postings_list",
+			"postings_get",
+			"scope=all",
+			"LIMIT",
+			"runs_get",
+		]) {
+			expect(instructions).toContain(word);
+		}
+	});
+
 	test("closes each request's server when the response is done", async () => {
 		const connects = spyOn(McpServer.prototype, "connect");
 		const closes = spyOn(McpServer.prototype, "close");

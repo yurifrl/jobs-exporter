@@ -617,8 +617,12 @@ export const ClassifierStatus = z.object({
 	version: z.number().int(),
 	/** The Jev model the worker asks, on OpenRouter. */
 	jevModel: z.string(),
+	/** Over postings an enabled saved search matched: the only ones classified. */
 	coverage: z.object({
+		/** Postings an enabled saved search matched. */
 		postings: z.number().int().nonnegative(),
+		/** Every stored posting, matched or not (feeds store whole boards). */
+		stored: z.number().int().nonnegative(),
 		classified: z.number().int().nonnegative(),
 		/** Never classified. */
 		unclassified: z.number().int().nonnegative(),
@@ -864,6 +868,11 @@ export type StatsTopSkillsOutput = z.infer<typeof StatsTopSkillsOutput>;
 
 /** The most rows `sql.query` returns. */
 export const SQL_MAX_ROWS = 1000;
+/**
+ * The most characters of JSON `sql.query` returns in `rows`: whole rows are
+ * kept while they fit, so one query cannot fill a model's context.
+ */
+export const SQL_MAX_CHARS = 40_000;
 /** `sql.query`'s time limit, in milliseconds. */
 export const SQL_TIMEOUT_MS = 5000;
 
@@ -875,10 +884,12 @@ export type SqlQueryInput = z.input<typeof SqlQueryInput>;
 
 export const SqlQueryOutput = z.object({
 	columns: z.array(z.string()),
-	/** At most 1,000. Dates as ISO strings, big numbers as strings. */
+	/** At most 1,000 and about 40,000 characters of JSON. Dates as ISO strings, big numbers as strings. */
 	rows: z.array(z.record(z.string(), z.unknown())),
 	rowCount: z.number().int().nonnegative(),
 	/** More rows matched than were returned. */
 	truncated: z.boolean(),
+	/** Why rows were cut to stay under `SQL_MAX_CHARS`; left out when they were not. */
+	note: z.string().optional(),
 });
 export type SqlQueryOutput = z.infer<typeof SqlQueryOutput>;

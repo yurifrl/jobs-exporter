@@ -80,6 +80,7 @@ export function createRouter(deps: RouterDeps) {
 			startSearchRun: deps.startSearchRun,
 			now,
 			schedulesChanged: deps.schedules?.changed,
+			startClassify: deps.startClassify,
 		}),
 		runs: runsRouter(db),
 		budget: budgetRouter({ db, settings, now }),

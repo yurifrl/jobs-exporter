@@ -27,6 +27,12 @@ tasks:
       - docker compose up -d --wait postgres
       - bun run migrate
 
+  db:migrate:
+    desc: Apply pending migrations to the database in .env (Postgres must be running)
+    dotenv: [".env"]
+    cmds:
+      - bun run migrate
+
   db:down:
     desc: Stop Postgres
     cmds:

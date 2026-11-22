@@ -13,7 +13,11 @@ import { ORPCError } from "@orpc/server";
 import { asc, eq, isNull, like, or } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { RunSettings } from "../config.ts";
-import { StartFailed, type StartSearchRun } from "../temporal.ts";
+import {
+	type StartClassify,
+	StartFailed,
+	type StartSearchRun,
+} from "../temporal.ts";
 import { os } from "./base.ts";
 import { linkFeedPostings, pruneLocalLinks } from "./postings.ts";
 
@@ -24,6 +28,11 @@ export type SearchesDeps = {
 	now: () => Date;
 	/** Called after a search is created, changed or deleted (schedules.ts). */
 	schedulesChanged?: () => void;
+	/**
+	 * Starts the classifier sweep (D70, proposed) after stored postings were
+	 * linked to a search here, since only matched postings are classified.
+	 */
+	startClassify?: StartClassify;
 };
 
 type SearchRow = typeof searches.$inferSelect;
@@ -338,6 +347,22 @@ export function searchesRouter(deps: SearchesDeps) {
 		}
 	}
 
+	/**
+	 * Classifies what a local link just matched: starts the sweep, which
+	 * classifies matched postings that need it (one sweep at a time; a
+	 * running one picks these up too). Never throws: linking succeeded.
+	 */
+	function classifyLinked(): void {
+		deps.startClassify?.({ all: false }).catch((error: unknown) => {
+			console.warn(
+				JSON.stringify({
+					event: "searches.classify_start.failed",
+					message: error instanceof Error ? error.message : String(error),
+				}),
+			);
+		});
+	}
+
 	return {
 		list: os.searches.list.handler(async () => {
 			const rows = await db.select().from(searches).orderBy(asc(searches.id));
@@ -382,6 +407,7 @@ export function searchesRouter(deps: SearchesDeps) {
 				if (!row) throw new Error("inserting the search returned no row");
 				if (row.schedule !== null) deps.schedulesChanged?.();
 				await linkStored(row, context.startedBy);
+				classifyLinked();
 				return toSearch(row);
 			}
 		}),
@@ -408,6 +434,7 @@ export function searchesRouter(deps: SearchesDeps) {
 			deps.schedulesChanged?.();
 			if (LINK_FIELDS.some((field) => field in changes)) {
 				await linkStored(row, context.startedBy);
+				classifyLinked();
 			}
 			return toSearch(row);
 		}),
@@ -459,6 +486,8 @@ export function searchesRouter(deps: SearchesDeps) {
 			}
 
 			const runIds = attempts.flatMap((a) => (a.ok ? [a.runId] : []));
+			// Feed sources were linked here; provider runs classify in the worker.
+			if (chosen.some((p) => p.kind === "feed")) classifyLinked();
 			const failures = attempts.flatMap((a) => (a.ok ? [] : [a]));
 			for (const failure of failures) {
 				console.warn(

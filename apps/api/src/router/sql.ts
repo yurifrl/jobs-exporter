@@ -4,7 +4,11 @@
 // transactions are read-only. The checks here only give a clear refusal
 // before Postgres would, and bound the answer's size and time.
 
-import { SQL_MAX_ROWS, SQL_TIMEOUT_MS } from "@exporter/contract";
+import {
+	SQL_MAX_CHARS,
+	SQL_MAX_ROWS,
+	SQL_TIMEOUT_MS,
+} from "@exporter/contract";
 import { ORPCError } from "@orpc/server";
 import { sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -60,6 +64,32 @@ function plain(value: unknown): unknown {
 	return value;
 }
 
+/**
+ * The leading rows whose JSON fits in `maxChars` (whole rows only), and a
+ * note saying so when some were dropped. `more` says the caller had already
+ * left rows out, so the count of rows there were is a lower bound.
+ */
+export function fitRows(
+	rows: Record<string, unknown>[],
+	maxChars: number,
+	more = false,
+): { rows: Record<string, unknown>[]; note?: string } {
+	let size = 0;
+	let fit = 0;
+	for (const row of rows) {
+		// One comma between rows, as in a JSON array.
+		size += JSON.stringify(row).length + 1;
+		if (size > maxChars) break;
+		fit++;
+	}
+	if (fit === rows.length) return { rows };
+	const total = `${rows.length}${more ? "+" : ""}`;
+	return {
+		rows: rows.slice(0, fit),
+		note: `Result cut to ${fit} of ${total} rows to stay under ${maxChars / 1000}k characters; select fewer columns or add LIMIT/OFFSET.`,
+	};
+}
+
 export function sqlRouter(deps: {
 	/** The read-only connection; undefined when `DATABASE_READONLY_URL` is not set. */
 	readonlyDb: PostgresJsDatabase | undefined;
@@ -98,19 +128,24 @@ export function sqlRouter(deps: {
 					(result as { columns?: { name: string }[] }).columns?.map(
 						(c) => c.name,
 					) ?? Object.keys(rows[0] ?? {});
-				const truncated = rows.length > SQL_MAX_ROWS;
-				const kept = rows
-					.slice(0, SQL_MAX_ROWS)
-					.map((row) =>
-						Object.fromEntries(
-							Object.entries(row).map(([key, value]) => [key, plain(value)]),
+				const capped = rows.length > SQL_MAX_ROWS;
+				const { rows: kept, note } = fitRows(
+					rows
+						.slice(0, SQL_MAX_ROWS)
+						.map((row) =>
+							Object.fromEntries(
+								Object.entries(row).map(([key, value]) => [key, plain(value)]),
+							),
 						),
-					);
+					SQL_MAX_CHARS,
+					capped,
+				);
 				return {
 					columns,
 					rows: kept,
 					rowCount: kept.length,
-					truncated,
+					truncated: capped || note !== undefined,
+					...(note === undefined ? {} : { note }),
 				};
 			} catch (error) {
 				if (error instanceof ORPCError) throw error;

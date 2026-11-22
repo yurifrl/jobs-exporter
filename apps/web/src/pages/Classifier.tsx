@@ -86,7 +86,9 @@ export function Classifier() {
 						<Coverage data={data} />
 						<h3>What it produced</h3>
 						<p className="muted small">
-							Every value of every attribute, over{" "}
+							Only postings a saved search matched are classified; the rest of
+							the {formatNumber(data.coverage.stored)} stored postings are whole
+							job boards. Every value of every attribute, over{" "}
 							{formatNumber(data.coverage.classified)} classified postings. Grey
 							rows are where the classifier could not tell; the Jev column
 							counts values Jev gave. Click a value to see its postings.
@@ -127,7 +129,7 @@ function SweepPanel({
 		if (
 			all &&
 			!window.confirm(
-				`Classify all ${formatNumber(coverage.postings)} postings again? With Jev on, this asks Jev about every gap again.`,
+				`Classify all ${formatNumber(coverage.postings)} postings matched by a saved search again? With Jev on, this asks Jev about every gap again.`,
 			)
 		) {
 			return;
@@ -190,8 +192,9 @@ function SweepPanel({
 			{message && <p className="small">{message}</p>}
 			{sweep.state === "none" && (
 				<p className="muted small">
-					No sweep has run yet. New postings are classified when a feed sync or
-					search run stores them; a sweep classifies the rest.
+					No sweep has run yet. Postings are classified once a saved search
+					matches them: after a feed sync or search run, and when a search is
+					saved. A sweep classifies matched postings that were missed.
 				</p>
 			)}
 			{sweep.state === "unavailable" && (
@@ -259,7 +262,7 @@ function Coverage({ data }: { data: ClassifierStatus }) {
 		{
 			label: "Classified",
 			value: c.classified,
-			note: `${percent(c.classified, c.postings)} of ${formatNumber(c.postings)} postings`,
+			note: `${percent(c.classified, c.postings)} of ${formatNumber(c.postings)} matched by a search (${formatNumber(c.stored)} stored)`,
 		},
 		{
 			label: "Not classified",
