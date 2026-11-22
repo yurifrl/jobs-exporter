@@ -1,0 +1,87 @@
+# exporter
+
+One app for the job search: fetch fresh postings from many places into a local Postgres database, filter and analyse them (pay, open to Brazil, degree required or not, skills), and ask an AI about them. The same operations are offered over an HTTP API, a CLI (`jobs`), an MCP endpoint, an AI chat and a web page. The design is `docs/designs/exporter-v1.md`; the plan and decisions are `.agents/plans/PLAN.md`.
+
+Status: milestones M1 to M7 are built. Verified live on this machine: LinkedIn runs through Bright Data, every feed below synced, the page's tabs, schedules created in Temporal. Not yet done: the Apify plugins (no `APIFY_TOKEN` yet), the chat against a real model (no `ANTHROPIC_API_KEY` yet), and `docker compose up` end to end on this machine.
+
+## Run it locally
+
+Needs Bun 1.4.4, the Task runner, Docker (for Postgres and Temporal) and, for secrets, the 1Password CLI.
+
+```sh
+bun install
+task envs:op     # writes .env from 1Password (git-ignored)
+task db:up       # Postgres, and apply migrations
+task temporal    # Temporal dev server on 127.0.0.1:7233, UI on 8233
+bun run build    # build the web page (apps/web/dist), served by the API
+task dev         # API and worker, detached, reading .env
+```
+
+Then open http://127.0.0.1:4400/.
+
+`task dev` starts the API and the worker in their own sessions, so they keep running after the terminal closes. Logs and PIDs are in `.tmp/dev/`. Also: `task dev:restart` (the worker drains first; a feed sync in progress resumes on the new worker), `task dev:stop`, `task dev:status`.
+
+The whole stack in Compose instead: `task up` (and `task down`). It has not run end to end on this machine, where `docker` wraps Apple's container tool.
+
+## The page
+
+| Tab | What it does |
+| --- | --- |
+| Searches | Saved searches: title, location, remote, sources, max age, record cap, schedule. Run one now; see its postings. |
+| Runs | Run history with counts and cap hits; unfinished runs refresh. The plugins table shows each source, its last success or error, and "Sync now" for feeds. |
+| Postings | Stored postings with filters: text, source, search, workplace, posted since, open to Brazil, remote scope, degree, has pay, minimum yearly USD; sort by date or pay. A posting opens its detail: description, pay, apply link, and other postings of the same job. |
+| Insights | For the same filters: pay by normalised title (count, coverage, median and 75th percentile in yearly USD) and the most mentioned skills. |
+| Tools | Every operation as a form, and the AI chat (needs `ANTHROPIC_API_KEY`). |
+
+## Sources
+
+| Plugin | What | How |
+| --- | --- | --- |
+| `linkedin.brightdata` | LinkedIn, per saved search | Bright Data, capped per run (`BRIGHTDATA_API_TOKEN`). LinkedIn is never fetched from this machine. |
+| `linkedin.apify`, `wellfound.apify` | LinkedIn, Wellfound | Apify. Built, not loaded until `APIFY_TOKEN` is set. |
+| `himalayas.api`, `remotive.api`, `remoteok.api`, `weworkremotely.rss`, `jobicy.api` | Remote job boards | Public feeds, synced as a whole; searches link what matches. |
+| `greenhouse.api`, `lever.api`, `ashby.api` | Company career boards (211, 31 and 124 boards) | Public job-board APIs, one request per board. |
+
+Feeds sync every `FEED_SYNC_INTERVAL_HOURS` (24), spread over the interval. A sync cut short by a restart resumes from its last board or page.
+
+## CLI
+
+```sh
+bun apps/cli/src/main.ts --help
+bun apps/cli/src/main.ts postings list --open-to-brazil yes --degree not-strict --min-pay-usd 80000 --sort pay
+bun apps/cli/src/main.ts feeds sync --plugin remotive.api
+```
+
+Agents: see `.agents/skills/job-search/SKILL.md`.
+
+## Environment variables
+
+Secrets come from 1Password: `.env.op` holds `op://` references only, and `task envs:op` writes `.env`. Never put a secret in a tracked file, and never print `.env`.
+
+| Variable | Read by | Notes |
+| --- | --- | --- |
+| `DATABASE_URL`, `DATABASE_READONLY_URL` | api, worker, `migrate` | Host addresses (127.0.0.1:5432) in `.env`; Compose builds its own. |
+| `POSTGRES_PASSWORD`, `EXPORTER_READONLY_PASSWORD` | Compose, `migrate` | Letters, digits, `-` and `_` only. |
+| `TEMPORAL_ADDRESS` | api, worker | `task dev` defaults to `127.0.0.1:7233`. |
+| `API_PORT`, `API_HOST` | api | Default `4400`, `127.0.0.1`. |
+| `API_URL` | worker | Where scheduled runs call the API. Default `http://127.0.0.1:4400`; Compose sets `http://api:4400`. |
+| `BRIGHTDATA_API_TOKEN` | worker | LinkedIn through Bright Data. |
+| `APIFY_TOKEN` | worker | Loads `linkedin.apify` and `wellfound.apify`. Not set yet. |
+| `ANTHROPIC_API_KEY`, `CHAT_MODEL` | api | The chat. Not set yet; everything else works without them. |
+| `DEFAULT_RECORD_CAP`, `DEFAULT_MAX_AGE_DAYS` | api | Defaults of a new search (50, 5). |
+| `MONTHLY_RECORD_CEILING` | api | Optional. Unset means no monthly limit. |
+| `LINKEDIN_PRIMARY` | api | Which LinkedIn plugin a search uses. Default `linkedin.brightdata`. |
+| `APP_TIMEZONE` | api | Zone for schedules and the month. |
+| `FEED_SYNC_INTERVAL_HOURS` | api | Feed schedule interval, 1 to 720. Default 24. |
+| `FEED_MAX_AGE_DAYS`, `FEED_FIRST_SYNC_DAYS` | worker | How far back a feed sync asks (5), and a plugin's first sync (30). |
+| `EXPORTER_API_URL` | cli | Default `http://127.0.0.1:4400`. |
+
+## Checks
+
+```sh
+bun run typecheck
+bun run lint
+bun run test     # database tests need TEST_DATABASE_URL (a throwaway Postgres)
+```
+
+No test calls a provider, a job site or a model.
