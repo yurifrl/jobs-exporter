@@ -1,0 +1,599 @@
+import { afterAll, beforeEach, describe, expect, it } from "bun:test";
+import {
+	costly,
+	listProcedures,
+	read,
+	contract as realContract,
+} from "@exporter/contract";
+import type { AnyContractRouter } from "@orpc/contract";
+import * as z from "zod";
+import { type Flag, flagsOf, formatResult, run } from "./main.ts";
+
+/**
+ * A contract for these tests only, built with the same helpers as the real
+ * one. `run` makes its commands and flags from it exactly as it does from
+ * the real contract; only the `contract` option differs.
+ */
+const testContract = {
+	ping: realContract.ping,
+	searches: {
+		list: read
+			.route({ method: "GET", path: "/searches", summary: "List searches" })
+			.input(z.object({}))
+			.output(z.array(z.object({ id: z.number(), name: z.string() }))),
+		run: costly
+			.route({ method: "POST", path: "/searches/run", summary: "Run one" })
+			.input(
+				z.object({
+					searchId: z.number().int(),
+					budget: z.number().optional(),
+					sources: z.array(z.string()).optional(),
+					dryRun: z.boolean().default(false),
+					remote: z.enum(["only", "any"]).optional(),
+					title: z.string().optional(),
+				}),
+			)
+			.output(z.object({ runIds: z.array(z.number()) })),
+		// A field no flag can carry: this command fails, the others work.
+		odd: read
+			.route({ method: "POST", path: "/searches/odd", summary: "Odd one" })
+			.input(z.object({ filter: z.object({ text: z.string() }) }))
+			.output(z.object({})),
+	},
+};
+
+type Seen = {
+	method: string;
+	path: string;
+	/** The query string, `?` included, or "" when there is none. */
+	query: string;
+	startedBy: string | null;
+	body: unknown;
+};
+const seen: Seen[] = [];
+
+const server = Bun.serve({
+	port: 0,
+	hostname: "127.0.0.1",
+	async fetch(request) {
+		const { pathname, search } = new URL(request.url);
+		if (pathname.startsWith("/hang/")) {
+			// Accepts the connection and never answers.
+			return new Promise<Response>(() => {});
+		}
+		const text = await request.text();
+		seen.push({
+			method: request.method,
+			path: pathname,
+			query: search,
+			startedBy: request.headers.get("x-exporter-started-by"),
+			body: text ? JSON.parse(text) : undefined,
+		});
+		if (pathname === "/api/ping") {
+			return Response.json({ reply: "pong", via: "test server" });
+		}
+		if (pathname === "/api/searches") {
+			return Response.json([
+				{ id: 1, name: "Platform" },
+				{ id: 2, name: "Staff" },
+			]);
+		}
+		if (pathname === "/api/searches/run") {
+			return Response.json({ runIds: [11] });
+		}
+		// The real contract's commands; the CLI does not check the answer's shape.
+		if (/^\/api\/(searches|runs)\/\d+$/.test(pathname)) {
+			return Response.json({ id: Number(pathname.split("/").at(-1)) });
+		}
+		if (pathname === "/api/runs") {
+			return Response.json({ runs: [] });
+		}
+		// The API's own refusal, in the shape every API error has.
+		if (pathname.startsWith("/refuse/")) {
+			return Response.json(
+				{
+					code: "FORBIDDEN",
+					status: 403,
+					message: "Refused: Host evil.test is not this app",
+				},
+				{ status: 403 },
+			);
+		}
+		return Response.json(
+			{ code: "NOT_FOUND", status: 404, message: "No route" },
+			{ status: 404 },
+		);
+	},
+});
+const serverUrl = `http://127.0.0.1:${server.port}`;
+
+afterAll(() => server.stop(true));
+beforeEach(() => {
+	seen.length = 0;
+});
+
+/** Runs the CLI in this process and collects what it printed. */
+async function jobs(
+	argv: string[],
+	{
+		contract = testContract,
+		url = serverUrl,
+		timeoutMs,
+	}: { contract?: AnyContractRouter; url?: string; timeoutMs?: number } = {},
+) {
+	const out: string[] = [];
+	const err: string[] = [];
+	const code = await run(argv, {
+		contract,
+		timeoutMs,
+		env: { EXPORTER_API_URL: url },
+		out: (text) => out.push(text),
+		err: (text) => err.push(text),
+	});
+	return { code, out: out.join("\n"), err: err.join("\n") };
+}
+
+describe("flags", () => {
+	it("turns a numeric flag into a number", async () => {
+		const result = await jobs(["searches", "run", "--search-id", "7"]);
+		expect(result.code).toBe(0);
+		expect(seen).toHaveLength(1);
+		expect(seen[0]?.path).toBe("/api/searches/run");
+		expect(seen[0]?.body).toEqual({ searchId: 7 });
+	});
+
+	it("converts decimals, booleans, lists and choices", async () => {
+		const result = await jobs([
+			"searches",
+			"run",
+			"--search-id=7",
+			"--budget",
+			"2.5",
+			"--sources",
+			"linkedin,himalayas",
+			"--sources",
+			"remoteok",
+			"--dry-run",
+			"--remote",
+			"only",
+		]);
+		expect(result.err).toBe("");
+		expect(seen[0]?.body).toEqual({
+			searchId: 7,
+			budget: 2.5,
+			sources: ["linkedin", "himalayas", "remoteok"],
+			dryRun: true,
+			remote: "only",
+		});
+	});
+
+	it("rejects text where a number belongs, naming the flag", async () => {
+		const result = await jobs(["searches", "run", "--search-id", "seven"]);
+		expect(result.code).toBe(2);
+		expect(result.err).toContain("--search-id");
+		expect(result.err).toContain("seven");
+		expect(seen).toHaveLength(0);
+	});
+
+	it("rejects a decimal where a whole number belongs", async () => {
+		const result = await jobs(["searches", "run", "--search-id", "7.5"]);
+		expect(result.code).toBe(2);
+		expect(result.err).toContain("whole number");
+	});
+
+	it("rejects a value outside the listed choices", async () => {
+		const result = await jobs([
+			"searches",
+			"run",
+			"--search-id",
+			"7",
+			"--remote",
+			"sometimes",
+		]);
+		expect(result.code).toBe(2);
+		expect(result.err).toContain("only, any");
+	});
+
+	it("reports a missing required flag by name", async () => {
+		const result = await jobs(["searches", "run", "--dry-run"]);
+		expect(result.code).toBe(2);
+		expect(result.err).toContain("Missing required flag: --search-id");
+		expect(seen).toHaveLength(0);
+	});
+
+	it("rejects an unknown flag", async () => {
+		const result = await jobs([
+			"searches",
+			"run",
+			"--search-id",
+			"7",
+			"--nope",
+		]);
+		expect(result.code).toBe(2);
+		expect(result.err).toContain("Unknown flag --nope");
+		expect(seen).toHaveLength(0);
+	});
+
+	it("rejects an unknown flag on a command without flags", async () => {
+		const result = await jobs(["ping", "--nope"], { contract: realContract });
+		expect(result.code).toBe(2);
+		expect(result.err).toContain("Unknown flag --nope");
+	});
+
+	it("makes one flag per input field, with its kind", () => {
+		const input = testContract.searches.run["~orpc"].inputSchema;
+		const flags: Partial<Flag>[] = [
+			{ key: "searchId", flag: "search-id", kind: "integer", many: false },
+			{ key: "budget", flag: "budget", kind: "number", many: false },
+			{ key: "sources", flag: "sources", kind: "string", many: true },
+			{ key: "dryRun", flag: "dry-run", kind: "boolean", default: false },
+			{
+				key: "remote",
+				flag: "remote",
+				kind: "string",
+				choices: ["only", "any"],
+			},
+			{ key: "title", flag: "title", kind: "string", required: false },
+		];
+		const made = flagsOf(input);
+		expect(made).toHaveLength(flags.length);
+		flags.forEach((flag, i) => {
+			expect(made[i]).toMatchObject(flag);
+		});
+		expect(made[0]?.required).toBe(true);
+		expect(made.slice(1).every((f) => !f.required)).toBe(true);
+	});
+
+	it("makes a flag for every input field of every procedure in the real contract", () => {
+		for (const { name, procedure } of listProcedures(realContract)) {
+			const schema = procedure["~orpc"].inputSchema;
+			expect(schema, name).toBeInstanceOf(z.ZodObject);
+			const fields = Object.keys((schema as z.ZodObject).shape);
+			expect(flagsOf(schema).map((f) => f.key)).toEqual(fields);
+		}
+	});
+
+	it("does not accept the field's own name as a flag", async () => {
+		const result = await jobs(["searches", "run", "--searchId", "7"]);
+		expect(result.code).toBe(2);
+		expect(result.err).toContain("Unknown flag --searchId");
+	});
+
+	it("takes --help and --json as a value when a flag expects one", async () => {
+		const result = await jobs([
+			"searches",
+			"run",
+			"--search-id",
+			"7",
+			"--title",
+			"--help",
+		]);
+		expect(result.code).toBe(0);
+		expect(seen[0]?.body).toEqual({ searchId: 7, title: "--help" });
+		expect(result.out).toBe("runIds  [11]");
+
+		const json = await jobs([
+			"searches",
+			"run",
+			"--search-id=7",
+			"--title",
+			"--json",
+		]);
+		expect(json.code).toBe(0);
+		expect(seen[1]?.body).toEqual({ searchId: 7, title: "--json" });
+		expect(json.out).toBe("runIds  [11]");
+	});
+
+	it("takes --help and --json as global flags where a flag name stands", async () => {
+		const help = await jobs(["searches", "run", "--dry-run", "--help"]);
+		expect(help.code).toBe(0);
+		expect(help.out).toContain("Usage: jobs searches run");
+
+		const leadingHelp = await jobs(["--help", "searches", "run"]);
+		expect(leadingHelp.code).toBe(0);
+		expect(leadingHelp.out).toContain("Usage: jobs searches run");
+
+		const json = await jobs(["searches", "run", "--search-id", "7", "--json"]);
+		expect(JSON.parse(json.out)).toEqual({ runIds: [11] });
+		const leading = await jobs(["--json", "searches", "list"]);
+		expect(JSON.parse(leading.out)).toHaveLength(2);
+		expect(seen).toHaveLength(2);
+	});
+
+	it("fails only the command whose input a flag cannot carry", async () => {
+		const odd = await jobs(["searches", "odd"]);
+		expect(odd.code).toBe(1);
+		expect(odd.err).toContain("jobs searches odd cannot be run");
+		expect(odd.err).toContain('"filter"');
+		expect(seen).toHaveLength(0);
+
+		expect((await jobs(["searches", "list"])).code).toBe(0);
+		const help = await jobs(["--help"]);
+		expect(help.code).toBe(0);
+		expect(help.out).toMatch(/searches odd\s+read\s+Odd one/);
+	});
+});
+
+describe("fields that may be null", () => {
+	const real = { contract: realContract };
+
+	it("makes a flag that also clears the field", () => {
+		const input = realContract.searches.update["~orpc"].inputSchema;
+		const location = flagsOf(input).find((f) => f.key === "location");
+		expect(location).toMatchObject({
+			flag: "location",
+			kind: "string",
+			many: false,
+			nullable: true,
+			required: false,
+		});
+	});
+
+	it("sends null for --no-location", async () => {
+		const result = await jobs(
+			["searches", "update", "--id", "3", "--no-location"],
+			real,
+		);
+		expect(result.err).toBe("");
+		expect(result.code).toBe(0);
+		expect(seen).toHaveLength(1);
+		expect(seen[0]).toMatchObject({
+			method: "PATCH",
+			path: "/api/searches/3",
+			query: "",
+			body: { location: null },
+		});
+	});
+
+	it("sends the text for --location x", async () => {
+		const result = await jobs(
+			["searches", "update", "--id", "3", "--location", "x"],
+			real,
+		);
+		expect(result.code).toBe(0);
+		expect(seen[0]?.body).toEqual({ location: "x" });
+	});
+
+	it('sends the text "null" as text, not as null', async () => {
+		const result = await jobs(
+			["searches", "update", "--id", "3", "--location=null"],
+			real,
+		);
+		expect(result.code).toBe(0);
+		expect(seen[0]?.body).toEqual({ location: "null" });
+	});
+
+	it("rejects a value or a set value with --no-location", async () => {
+		const valued = await jobs(
+			["searches", "update", "--id", "3", "--no-location=x"],
+			real,
+		);
+		expect(valued.code).toBe(2);
+		expect(valued.err).toContain("--no-location takes no value");
+
+		const both = await jobs(
+			["searches", "update", "--id", "3", "--location", "x", "--no-location"],
+			real,
+		);
+		expect(both.code).toBe(2);
+		expect(both.err).toContain("given twice");
+		expect(seen).toHaveLength(0);
+	});
+
+	it("shows how to clear the field in the command's help", async () => {
+		const result = await jobs(["searches", "update", "--help"], real);
+		expect(result.code).toBe(0);
+		expect(result.out).toContain("Usage: jobs searches update --id <integer>");
+		expect(result.out).toMatch(
+			/--location <string>\s+or --no-location to clear/,
+		);
+		expect(result.out).toMatch(
+			/--schedule <string>\s+or --no-schedule to clear/,
+		);
+	});
+});
+
+describe("the real contract over HTTP", () => {
+	const real = { contract: realContract };
+
+	it("sends a GET command's flags as a query string", async () => {
+		const result = await jobs(
+			["runs", "list", "--search-id", "3", "--status", "ok", "--limit", "5"],
+			real,
+		);
+		expect(result.err).toBe("");
+		expect(result.code).toBe(0);
+		expect(seen).toHaveLength(1);
+		expect(seen[0]).toMatchObject({
+			method: "GET",
+			path: "/api/runs",
+			query: "?searchId=3&status=ok&limit=5",
+			body: undefined,
+		});
+	});
+
+	it("puts --id in the path of a GET command", async () => {
+		const result = await jobs(["searches", "get", "--id", "3"], real);
+		expect(result.code).toBe(0);
+		expect(seen[0]).toMatchObject({
+			method: "GET",
+			path: "/api/searches/3",
+			query: "",
+		});
+		expect(`${seen[0]?.path}${seen[0]?.query}`).toBe("/api/searches/3");
+	});
+
+	it("sends DELETE to the path with --id", async () => {
+		const result = await jobs(["searches", "delete", "--id", "4"], real);
+		expect(result.code).toBe(0);
+		expect(seen[0]).toMatchObject({
+			method: "DELETE",
+			path: "/api/searches/4",
+			query: "",
+		});
+	});
+
+	it("lists every command, grouped, with effect and summary", async () => {
+		const result = await jobs(["--help"], real);
+		expect(result.code).toBe(0);
+		for (const { path, procedure } of listProcedures(realContract)) {
+			const summary = procedure["~orpc"].route.summary ?? "";
+			const line = result.out
+				.split("\n")
+				.find((l) => l.trim().startsWith(`${path.join(" ")} `));
+			expect(line, path.join(" ")).toBeDefined();
+			expect(line).toContain(procedure["~orpc"].meta.effect);
+			expect(line).toContain(summary);
+		}
+		// A blank line between groups.
+		expect(result.out).toMatch(/searches run[^\n]*\n\n\s+runs list/);
+	});
+
+	it("lists a group's commands", async () => {
+		const result = await jobs(["searches", "--help"], real);
+		expect(result.code).toBe(0);
+		expect(result.out).toContain("Usage: jobs searches <command>");
+		expect(result.out).toMatch(/searches update\s+write\s+Change any fields/);
+		expect(result.out).not.toContain("runs list");
+
+		const bare = await jobs(["searches"], real);
+		expect(bare.code).toBe(2);
+		expect(bare.out).toContain("searches list");
+
+		const flagged = await jobs(["searches", "--id", "3"], real);
+		expect(flagged.code).toBe(2);
+		expect(flagged.err).toContain("needs a command");
+		expect(seen).toHaveLength(0);
+	});
+});
+
+describe("commands", () => {
+	it("rejects an unknown command", async () => {
+		const result = await jobs(["nope"]);
+		expect(result.code).toBe(2);
+		expect(result.err).toContain('Unknown command "nope"');
+		expect(seen).toHaveLength(0);
+	});
+
+	it("lists every command with its effect and summary", async () => {
+		const result = await jobs(["--help"]);
+		expect(result.code).toBe(0);
+		expect(result.out).toMatch(/ping\s+read\s+Check that the API can reach/);
+		expect(result.out).toMatch(/searches list\s+read\s+List searches/);
+		expect(result.out).toMatch(/searches run\s+costly\s+Run one/);
+	});
+
+	it("lists a command's flags", async () => {
+		const result = await jobs(["searches", "run", "--help"]);
+		expect(result.code).toBe(0);
+		expect(result.out).toContain("Usage: jobs searches run --search-id");
+		expect(result.out).toMatch(/--search-id <integer>\s+required/);
+		expect(result.out).toMatch(/--sources <string>\.\.\./);
+		expect(result.out).toMatch(/--dry-run\s+default false/);
+		expect(result.out).toContain("--remote <only|any>");
+		expect(seen).toHaveLength(0);
+	});
+});
+
+describe("ping", () => {
+	it("prints the reply and says the CLI started it", async () => {
+		const result = await jobs(["ping"], { contract: realContract });
+		expect(result.code).toBe(0);
+		expect(result.out).toBe("reply  pong\nvia    test server");
+		expect(seen).toEqual([
+			{
+				method: "GET",
+				path: "/api/ping",
+				query: "",
+				startedBy: "cli",
+				body: undefined,
+			},
+		]);
+	});
+
+	it("prints the raw result with --json", async () => {
+		const result = await jobs(["ping", "--json"], { contract: realContract });
+		expect(JSON.parse(result.out)).toEqual({
+			reply: "pong",
+			via: "test server",
+		});
+	});
+});
+
+describe("output", () => {
+	it("prints a list of records as a table", async () => {
+		const result = await jobs(["searches", "list"]);
+		expect(result.out).toBe("id  name\n1   Platform\n2   Staff");
+	});
+
+	it("prints an empty list as (none)", () => {
+		expect(formatResult([])).toBe("(none)");
+	});
+});
+
+describe("failures", () => {
+	it("prints an API error's message and fails", async () => {
+		const result = await jobs(["searches", "list"], {
+			url: `${serverUrl}/elsewhere`,
+		});
+		expect(result.code).toBe(1);
+		expect(result.err).toContain("API error: No route (NOT_FOUND, 404)");
+		expect(result.out).toBe("");
+	});
+
+	it("prints the API's refusal with its reason and code", async () => {
+		const result = await jobs(["searches", "list"], {
+			url: `${serverUrl}/refuse`,
+		});
+		expect(result.code).toBe(1);
+		expect(result.err).toContain(
+			"API error: Refused: Host evil.test is not this app (FORBIDDEN, 403)",
+		);
+		expect(result.out).toBe("");
+	});
+
+	it("gives up on an API that never answers", async () => {
+		const started = Date.now();
+		const result = await jobs(["ping"], {
+			contract: realContract,
+			url: `${serverUrl}/hang`,
+			timeoutMs: 200,
+		});
+		expect(result.code).toBe(1);
+		expect(result.err).toBe(
+			`The exporter API at ${serverUrl}/hang did not answer within 0.2 s.`,
+		);
+		expect(Date.now() - started).toBeLessThan(5_000);
+	});
+
+	it("prints the address of a stopped API and exits with an error code", async () => {
+		// Take a free port, then stop listening on it.
+		const stopped = Bun.serve({
+			port: 0,
+			hostname: "127.0.0.1",
+			fetch: () => new Response(),
+		});
+		const url = `http://127.0.0.1:${stopped.port}`;
+		await stopped.stop(true);
+
+		// The real program, as the `jobs` command starts it.
+		const child = Bun.spawn(
+			[process.execPath, `${import.meta.dir}/main.ts`, "ping"],
+			{
+				env: { ...process.env, EXPORTER_API_URL: url },
+				stdout: "pipe",
+				stderr: "pipe",
+			},
+		);
+		const [code, out, err] = await Promise.all([
+			child.exited,
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+		]);
+		expect(code).toBe(1);
+		expect(out).toBe("");
+		expect(err).toContain(`Could not reach the exporter API at ${url}`);
+		// One line, no stack trace.
+		expect(err.trim().split("\n")).toHaveLength(1);
+	});
+});
