@@ -1,4 +1,4 @@
-import { postingClassifications } from "@exporter/classify";
+import { CLASSIFIER_VERSION, postingClassifications } from "@exporter/classify";
 import type {
 	Plugin,
 	PostingClassification,
@@ -30,6 +30,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type * as z from "zod";
 import { type StartClassify, StartFailed } from "../temporal.ts";
 import { os } from "./base.ts";
+import { BY_JEV } from "./classifier.ts";
 
 type PostingRow = typeof postings.$inferSelect;
 
@@ -199,6 +200,17 @@ function classificationFilter(input: PostingsFilterValues): SQL[] {
 				or(isNull(c.yearsMin), sql`${c.yearsMin} <= ${input.maxYears}`) as SQL,
 			),
 		);
+	}
+	if (input.classifierState === "unclassified") {
+		where.push(sql`not ${classified(sql`true`)}`);
+	} else if (input.classifierState === "stale") {
+		where.push(classified(sql`${c.version} < ${CLASSIFIER_VERSION}`));
+	} else if (input.classifierState === "waiting-jev") {
+		where.push(classified(sql`${c.needsJev}`));
+	} else if (input.classifierState === "jev") {
+		where.push(classified(BY_JEV));
+	} else if (input.classifierState === "rules-only") {
+		where.push(classified(sql`not ${BY_JEV}`));
 	}
 	if (input.nearBrazilTime === "yes") {
 		// GMT-3, give or take 3 hours: the range [-6, 0] meets the posting's.

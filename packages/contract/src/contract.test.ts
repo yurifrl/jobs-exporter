@@ -39,6 +39,7 @@ describe("the contract", () => {
 			"postings.list",
 			"postings.get",
 			"postings.classify",
+			"classifier.status",
 			"stats.bySearch",
 			"stats.payByTitle",
 			"stats.topSkills",

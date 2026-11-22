@@ -15,11 +15,11 @@ export type Config = {
 	 */
 	feedFirstSyncDays: number;
 	/**
-	 * `TYPESAFE_API_KEY`: turns on Jev, the classifier's second tier (D69,
-	 * proposed). Null when unset: the classifier uses its rules only. Never
-	 * print it.
+	 * `OPENROUTER_API_KEY`: turns on Jev (through OpenRouter), the
+	 * classifier's second tier (D69, proposed). Null when unset: the
+	 * classifier uses its rules only. Never print it.
 	 */
-	typesafeApiKey: string | null;
+	openrouterApiKey: string | null;
 };
 
 export const DEFAULT_API_URL = "http://127.0.0.1:4400";
@@ -51,7 +51,7 @@ export function loadConfig(
 			DEFAULT_FEED_FIRST_SYNC_DAYS,
 		),
 		apiUrl: url(env, "API_URL", DEFAULT_API_URL),
-		typesafeApiKey: env.TYPESAFE_API_KEY?.trim() || null,
+		openrouterApiKey: env.OPENROUTER_API_KEY?.trim() || null,
 	};
 }
 

@@ -39,6 +39,12 @@ export const WORKFLOWS = {
 /** The fixed workflow ID of the classifier sweep: one at a time. */
 export const CLASSIFY_WORKFLOW_ID = "exporter-classify";
 
+/**
+ * The classifier sweep's query: its totals so far (`ClassifyWorkflowResult`),
+ * read by the Classifier page while it runs.
+ */
+export const CLASSIFY_PROGRESS_QUERY = "progress";
+
 /** What the ping workflow returns. */
 export type PingWorkflowResult = { reply: "pong"; worker: string };
 
@@ -83,6 +89,12 @@ export type ClassifyWorkflowResult = {
 	jevFailed: number;
 	inputTokens: number;
 	jevError: string | null;
+	/** Whether the worker had `OPENROUTER_API_KEY`, so Jev could be asked. */
+	jevEnabled: boolean;
+	/** The highest posting ID done so far. */
+	lastId: number;
+	/** `all`: every posting; otherwise only those that need it. */
+	all: boolean;
 };
 
 /**

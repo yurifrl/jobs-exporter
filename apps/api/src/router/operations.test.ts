@@ -967,6 +967,133 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			expect(detail.posting.classification?.roleFamily).toBe("sre");
 		});
 
+		test("classifier.status counts coverage, values and fit, and classifierState drills in (D69, proposed)", async () => {
+			const [sre, platform, onsite] = await addPostings([
+				{ title: "Staff Site Reliability Engineer" },
+				{ title: "Platform Engineer" },
+				{ title: "Senior Data Engineer", workplace: "onsite" },
+				{ title: "Designer" },
+			]);
+			const input = (
+				title: string,
+				description: string,
+				workplace: "remote" | "onsite" = "remote",
+			) => ({
+				title,
+				company: "Acme",
+				locationText: null,
+				workplace,
+				remoteScope: "unknown" as const,
+				description,
+			});
+			await classifyAndSave(db, [
+				{
+					postingId: sre as number,
+					input: input(
+						"Staff Site Reliability Engineer",
+						"Kubernetes. Bachelor's degree or equivalent experience. Contractor role. UTC-3 hours.",
+					),
+				},
+				{
+					postingId: onsite as number,
+					input: input(
+						"Senior Data Engineer",
+						"Bachelor's degree required.",
+						"onsite",
+					),
+				},
+			]);
+			// One answer from Jev, as the worker would save it.
+			await classifyAndSave(
+				db,
+				[
+					{
+						postingId: platform as number,
+						input: input("Platform Engineer", "Go."),
+					},
+				],
+				{
+					jev: {
+						async systemOne(request) {
+							const answers: Record<string, unknown> = {};
+							for (const name of Object.keys(request.questions)) {
+								answers[name] =
+									name === "seniority"
+										? { choice: "senior", confidence: 0.9 }
+										: { choice: "not_stated", confidence: 0.9 };
+							}
+							return {
+								model: "typesafe/jev-test",
+								answers,
+								usage: { input_tokens: 3 },
+							};
+						},
+					},
+				},
+			);
+
+			const status = await call(router().classifier.status, {}, cli);
+			expect(status.coverage).toMatchObject({
+				postings: 4,
+				classified: 3,
+				unclassified: 1,
+				stale: 0,
+				withJev: 1,
+				lastDay: 3,
+			});
+			// The rules left gaps on the two without Jev.
+			expect(status.coverage.waitingJev).toBe(2);
+			expect(status.sweep.state).toBe("none");
+			const seniority = status.attributes.find(
+				(a) => a.attribute === "seniority",
+			);
+			expect(seniority?.values).toEqual(
+				expect.arrayContaining([
+					{ value: "senior", postings: 2, byJev: 1 },
+					{ value: "staff", postings: 1, byJev: 0 },
+				]),
+			);
+			expect(status.jev.find((j) => j.attribute === "seniority")).toEqual({
+				attribute: "seniority",
+				answers: 1,
+				meanConfidence: 0.9,
+			});
+			expect(status.jevModels).toEqual([
+				{ model: "typesafe/jev-test", postings: 1 },
+			]);
+			expect(status.stated).toMatchObject({ timezone: 1, skills: 3 });
+			const data = status.byRole.find((r) => r.roleFamily === "data");
+			expect(data).toMatchObject({
+				postings: 1,
+				brazilOpen: 0,
+				strictDegree: 1,
+				fit: 0,
+			});
+			const sreRole = status.byRole.find((r) => r.roleFamily === "sre");
+			expect(sreRole).toMatchObject({ postings: 1, brazilOpen: 1, fit: 1 });
+
+			const ids = async (
+				classifierState:
+					| "unclassified"
+					| "stale"
+					| "waiting-jev"
+					| "jev"
+					| "rules-only",
+			) =>
+				(await call(r().postings.list, { classifierState }, cli)).postings
+					.map((p) => p.id)
+					.sort((x, y) => x - y);
+			const r = () => router();
+			expect(await ids("jev")).toEqual([platform as number]);
+			expect(await ids("rules-only")).toEqual([
+				sre as number,
+				onsite as number,
+			]);
+			expect((await ids("unclassified")).length).toBe(1);
+			expect(await ids("stale")).toEqual([]);
+			expect((await ids("waiting-jev")).length).toBe(2);
+		});
+
 		test("classify starts the sweep, and says when Temporal is unreachable", async () => {
 			const started: { all: boolean }[] = [];
 			const r = router(

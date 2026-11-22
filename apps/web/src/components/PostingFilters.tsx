@@ -3,9 +3,13 @@
 // "Open to Brazil" is on unless the hash says `brazil=any` (D64, proposed).
 
 import {
+	BRAZIL_VERDICTS,
+	DEGREE_LEVELS,
 	HIRING_MODELS,
 	type HiringModel,
 	type PostingsFilter,
+	REMOTE_SCOPES,
+	type RemoteScope,
 	ROLE_FAMILIES,
 	type RoleFamily,
 	SENIORITIES,
@@ -19,6 +23,17 @@ import { intParam } from "../route.ts";
 function isWorkplace(value: string | null): value is Workplace {
 	return (WORKPLACES as readonly (string | null)[]).includes(value);
 }
+
+/** The classifier's filters that the Classifier page links to (D69, proposed). */
+const BRAZIL_FILTERS = [...BRAZIL_VERDICTS, "open"] as const;
+const DEGREE_FILTERS = [...DEGREE_LEVELS, "not-strict"] as const;
+export const CLASSIFIER_STATES = [
+	"unclassified",
+	"stale",
+	"waiting-jev",
+	"jev",
+	"rules-only",
+] as const;
 
 /** `value` when it is one of `list`, else undefined. */
 function oneOf<T extends string>(
@@ -54,6 +69,13 @@ export type Filters = {
 	maxYears?: number;
 	/** Time zones within 3 hours of Brazil, or not stated. */
 	nearTime?: boolean;
+	/** The classifier's Brazil verdict; set with `anyPlace` to see every scope. */
+	brazilVerdict?: (typeof BRAZIL_FILTERS)[number];
+	/** One degree level; wins over `noDegree`. */
+	degree?: (typeof DEGREE_FILTERS)[number];
+	scope?: RemoteScope;
+	/** Where postings are in the classifier, for troubleshooting. */
+	classifierState?: (typeof CLASSIFIER_STATES)[number];
 };
 
 /** Lower case, commas, no spaces: "Kubernetes, Terraform" is "kubernetes,terraform". */
@@ -86,6 +108,10 @@ export function filtersOf(params: URLSearchParams): Filters {
 		skills: cleanSkills(params.get("skills")),
 		maxYears: intParam(params, "maxyears"),
 		nearTime: params.get("neartime") === "1" || undefined,
+		brazilVerdict: oneOf(BRAZIL_FILTERS, params.get("bv")),
+		degree: oneOf(DEGREE_FILTERS, params.get("degree")),
+		scope: oneOf(REMOTE_SCOPES, params.get("scope")),
+		classifierState: oneOf(CLASSIFIER_STATES, params.get("cstate")),
 	};
 }
 
@@ -110,6 +136,10 @@ export function hashParams(
 		skills: filters.skills,
 		maxyears: filters.maxYears,
 		neartime: filters.nearTime ? "1" : undefined,
+		bv: filters.brazilVerdict,
+		degree: filters.degree,
+		scope: filters.scope,
+		cstate: filters.classifierState,
 	};
 }
 
@@ -122,7 +152,7 @@ export function apiFilters(filters: Filters): PostingsFilter {
 		workplace: filters.workplace,
 		postedSince: filters.since,
 		openToBrazil: filters.anyPlace ? undefined : "yes",
-		degree: filters.noDegree ? "not-strict" : undefined,
+		degree: filters.degree ?? (filters.noDegree ? "not-strict" : undefined),
 		hasPay: filters.hasPay ? "yes" : undefined,
 		minPayUsd: filters.minPay,
 		roleFamily: filters.role,
@@ -131,6 +161,9 @@ export function apiFilters(filters: Filters): PostingsFilter {
 		skills: filters.skills,
 		maxYears: filters.maxYears,
 		nearBrazilTime: filters.nearTime ? "yes" : undefined,
+		brazil: filters.brazilVerdict,
+		remoteScope: filters.scope,
+		classifierState: filters.classifierState,
 	};
 }
 
@@ -170,6 +203,10 @@ export function FilterForm({
 		skills: filters.skills?.replaceAll(",", ", ") ?? "",
 		maxYears: filters.maxYears === undefined ? "" : String(filters.maxYears),
 		nearTime: filters.nearTime ?? false,
+		brazilVerdict: filters.brazilVerdict ?? "",
+		degree: filters.degree ?? "",
+		scope: filters.scope ?? "",
+		classifierState: filters.classifierState ?? "",
 	});
 	const set = (change: Partial<typeof draft>) =>
 		setDraft((previous) => ({ ...previous, ...change }));
@@ -196,6 +233,10 @@ export function FilterForm({
 				? Number(draft.maxYears.trim())
 				: undefined,
 			nearTime: draft.nearTime || undefined,
+			brazilVerdict: oneOf(BRAZIL_FILTERS, draft.brazilVerdict),
+			degree: oneOf(DEGREE_FILTERS, draft.degree),
+			scope: oneOf(REMOTE_SCOPES, draft.scope),
+			classifierState: oneOf(CLASSIFIER_STATES, draft.classifierState),
 		});
 	}
 
@@ -327,6 +368,33 @@ export function FilterForm({
 				values={HIRING_MODELS}
 				onChange={(hiring) => set({ hiring })}
 				title="eor: through an employer of record such as Deel, which usually allows Brazil"
+			/>
+			<Choice
+				label="Brazil"
+				value={draft.brazilVerdict}
+				values={BRAZIL_FILTERS}
+				onChange={(brazilVerdict) => set({ brazilVerdict })}
+				title="The classifier's verdict: open is yes or unverified (keeps unclassified postings)"
+			/>
+			<Choice
+				label="Degree"
+				value={draft.degree}
+				values={DEGREE_FILTERS}
+				onChange={(degree) => set({ degree })}
+				title="The classifier's degree level; not-strict is the same as No degree required"
+			/>
+			<Choice
+				label="Hires from"
+				value={draft.scope}
+				values={REMOTE_SCOPES}
+				onChange={(scope) => set({ scope })}
+			/>
+			<Choice
+				label="Classifier"
+				value={draft.classifierState}
+				values={CLASSIFIER_STATES}
+				onChange={(classifierState) => set({ classifierState })}
+				title="Where postings are in the classifier: never classified, stale, waiting for Jev, with a value from Jev, or rules only"
 			/>
 			<label>
 				Skills

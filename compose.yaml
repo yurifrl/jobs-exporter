@@ -125,8 +125,8 @@ services:
       API_URL: http://api:4400
       BRIGHTDATA_API_TOKEN:
       APIFY_TOKEN:
-      # Jev for the classifier (D69, proposed); rules only when unset.
-      TYPESAFE_API_KEY:
+      # Jev, through OpenRouter, for the classifier (D69, proposed); rules only when unset.
+      OPENROUTER_API_KEY:
     depends_on:
       migrate:
         condition: service_completed_successfully

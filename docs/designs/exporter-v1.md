@@ -413,9 +413,9 @@ How repeats are handled:
 
 ### Classifier (*proposed*, D69)
 
-`@exporter/classify` turns a stored posting into typed attributes the skill's report needs, so they can be filtered: degree (`strict`, `soft`, `none`), hiring model (`employee`, `contractor`, `eor`), seniority, role family, minimum years, time zones, skills, and a Brazil verdict (`yes`, `no`, `unverified`). Rules run first on every posting; Jev (TypeSafe AI's classification model) is asked only about what the rules left unknown, when `TYPESAFE_API_KEY` is set, and its answer counts only when confident (more so when it would drop a role). Every value keeps the sentence it came from and what produced it.
+`@exporter/classify` turns a stored posting into typed attributes the skill's report needs, so they can be filtered: degree (`strict`, `soft`, `none`), hiring model (`employee`, `contractor`, `eor`), seniority, role family, minimum years, time zones, skills, and a Brazil verdict (`yes`, `no`, `unverified`). Rules run first on every posting; Jev (TypeSafe AI's classification model, through OpenRouter) is asked only about what the rules left unknown, when the worker has `OPENROUTER_API_KEY`, and its answer counts only when confident (more so when it would drop a role). Every value keeps the sentence it came from and what produced it.
 
-The package takes postings in its own input format and never reads the postings table; the worker reads postings and saves the result in `posting_classifications`. A search run and a feed sync classify what they stored; the `classifyWorkflow` sweep, started by `postings.classify`, catches the rest (never classified, an older `CLASSIFIER_VERSION`, or left for Jev). The filters (`brazil`, `degree`, `hiringModel`, `seniority`, `roleFamily`, `skills`, `maxYears`, `nearBrazilTime`) are on `postings.list` and the stats. The classifier's degree replaced D64's `requires_degree`, and `stats.topSkills` counts the classifier's skills, so there is one degree reading and one skill list.
+The package takes postings in its own input format and never reads the postings table; the worker reads postings and saves the result in `posting_classifications`. A search run and a feed sync classify what they stored; the `classifyWorkflow` sweep, started by `postings.classify`, catches the rest (never classified, an older `CLASSIFIER_VERSION`, or left for Jev). The filters (`brazil`, `degree`, `hiringModel`, `seniority`, `roleFamily`, `skills`, `maxYears`, `nearBrazilTime`) are on `postings.list` and the stats. The classifier's degree replaced D64's `requires_degree`, and `stats.topSkills` counts the classifier's skills, so there is one degree reading and one skill list. The Classifier tab (`classifier.status`) shows the sweep's progress from Temporal, coverage, every attribute's values, Jev's answers and fit per role family, each count linking to its postings.
 
 ### The spending limit
 
@@ -651,7 +651,7 @@ Status per milestone (2026-11-22, live on this machine, outside Compose):
 | `FEED_MAX_AGE_DAYS`, `FEED_SYNC_INTERVAL_HOURS` | worker, api | M4 | 5; 24 |
 | `FEED_FIRST_SYNC_DAYS` | worker | M4 | 30 (a plugin's first sync; D67, proposed) |
 | `APIFY_TOKEN` | worker | M5 | none |
-| `TYPESAFE_API_KEY` | worker | D69 (proposed) | none; without it the classifier uses its rules only |
+| `OPENROUTER_API_KEY` | worker | D69 (proposed) | none; Jev through OpenRouter for the classifier; without it the classifier uses its rules only |
 | `EXPORTER_API_URL` | cli | M1 | `http://127.0.0.1:4400` |
 
 Each process validates only the variables it reads. A missing required variable stops that process with a message naming it. A malformed database address is reported by variable name only, without its value.

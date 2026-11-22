@@ -1,5 +1,5 @@
-// Jev through the real TypeSafe SDK, with a fake `fetch` in place of the
-// network: checks the request the classifier sends and how it reads answers.
+// Jev through the real TypeSafe SDK pointed at OpenRouter, with a fake
+// `fetch` in place of the network: checks the request the classifier sends and how it reads answers.
 
 import { describe, expect, it } from "vitest";
 import type { ClassifyInput } from "./attributes.ts";
@@ -53,7 +53,7 @@ function fakeJev(answers: Record<string, [string, number]>): {
 		);
 	};
 	return {
-		jev: createJev({ apiKey: "test-key", fetch, compression: false }),
+		jev: createJev({ apiKey: "test-key", fetch }),
 		sent,
 	};
 }
@@ -97,7 +97,7 @@ describe("refineWithJev", () => {
 
 		expect(sent).toHaveLength(1);
 		const request = sent[0];
-		expect(request?.url).toBe("https://api.typesafe.ai/v1/systemone");
+		expect(request?.url).toBe("https://openrouter.ai/api/v1/systemone");
 		expect(request?.headers.get("authorization")).toBe("Bearer test-key");
 		expect(request?.body.model).toBe(JEV_MODEL);
 		expect(request?.body.state.title).toBe("Site Reliability Engineer");
@@ -185,7 +185,6 @@ describe("refineWithJev", () => {
 	it("throws when Jev refuses the key", async () => {
 		const jev = createJev({
 			apiKey: "bad",
-			compression: false,
 			fetch: async () =>
 				new Response(JSON.stringify({ error: { message: "bad key" } }), {
 					status: 401,

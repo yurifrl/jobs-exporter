@@ -4,6 +4,7 @@ import type { OperationMeta } from "./effect.ts";
 import {
 	Budget,
 	ById,
+	ClassifierStatus,
 	FeedSyncInput,
 	FeedSyncOutput,
 	NoOutput,
@@ -197,10 +198,22 @@ export const contract = {
 				method: "POST",
 				path: "/postings/classify",
 				summary:
-					"Start the classifier sweep: classify stored postings not classified yet (or all, with all=true) by rules, and by Jev for what the rules leave unknown when TYPESAFE_API_KEY is set; returns at once",
+					"Start the classifier sweep: classify stored postings not classified yet (or all, with all=true) by rules, and by Jev for what the rules leave unknown when the worker has OPENROUTER_API_KEY; returns at once",
 			})
 			.input(PostingsClassifyInput)
 			.output(PostingsClassifyOutput),
+	},
+
+	classifier: {
+		status: read
+			.route({
+				method: "GET",
+				path: "/classifier",
+				summary:
+					"The classifier's state: coverage (classified, unclassified, stale, waiting for Jev), the sweep's progress from Temporal, every attribute's values with counts (and how many from Jev), Jev's answers and confidence, and per role family how many postings fit (Brazil not ruled out, no strict degree) with their median pay",
+			})
+			.input(NoInput)
+			.output(ClassifierStatus),
 	},
 
 	stats: {

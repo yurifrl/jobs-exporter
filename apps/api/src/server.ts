@@ -84,6 +84,7 @@ const app = createApp({
 	startSearchRun: temporal.startSearchRun,
 	startFeedSync: temporal.startFeedSync,
 	startClassify: temporal.startClassify,
+	describeClassify: temporal.describeClassify,
 	schedules,
 	db: database.db,
 	readonlyDb: readonly?.db,

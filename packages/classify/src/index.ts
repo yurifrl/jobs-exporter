@@ -9,6 +9,7 @@ export {
 	type Jev,
 	MIN_CONFIDENCE,
 	MIN_CONFIDENCE_TO_DROP,
+	OPENROUTER_BASE_URL,
 	type Refined,
 	refineWithJev,
 	unknownAttributes,

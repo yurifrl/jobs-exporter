@@ -9,6 +9,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { RunSettings } from "../config.ts";
 import type { Schedules } from "../schedules.ts";
 import type {
+	DescribeClassify,
 	RunPing,
 	StartClassify,
 	StartFeedSync,
@@ -16,6 +17,7 @@ import type {
 } from "../temporal.ts";
 import { type Admit, effectGate, os } from "./base.ts";
 import { budgetGate } from "./budget.ts";
+import { classifierRouter } from "./classifier.ts";
 import { feedsRouter } from "./feeds.ts";
 import { ping } from "./ping.ts";
 import { pluginsRouter, postingsRouter } from "./postings.ts";
@@ -45,6 +47,8 @@ export type RouterDeps = {
 	startFeedSync: StartFeedSync;
 	/** Starts the classifier sweep (D69, proposed). */
 	startClassify: StartClassify;
+	/** Reads the classifier sweep's state from Temporal. */
+	describeClassify: DescribeClassify;
 	/**
 	 * Admits `costly` calls. Default: the budget check (`budgetGate`), which
 	 * refuses when no ceiling is set or the month has reached it.
@@ -83,6 +87,10 @@ export function createRouter(deps: RouterDeps) {
 			db,
 			timeZone: settings.timeZone,
 			startClassify: deps.startClassify,
+		}),
+		classifier: classifierRouter({
+			db,
+			describeClassify: deps.describeClassify,
 		}),
 		stats: statsRouter({ db, timeZone: settings.timeZone }),
 		sql: sqlRouter({ readonlyDb: deps.readonlyDb }),

@@ -16,7 +16,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 
 export type ClassifyDeps = {
 	db: PostgresJsDatabase;
-	/** Null when `TYPESAFE_API_KEY` is unset: rules only. */
+	/** Null when `OPENROUTER_API_KEY` is unset: rules only. */
 	jev: Jev | null;
 	now?: () => Date;
 };
@@ -29,6 +29,8 @@ export type ClassifyBatch = ClassifyCounts & {
 	lastId: number;
 	/** True when there was nothing left to read. */
 	done: boolean;
+	/** Whether Jev could be asked (the worker has `OPENROUTER_API_KEY`). */
+	jevEnabled: boolean;
 };
 
 const inputColumns = {
@@ -131,13 +133,19 @@ export function createClassifyActivities(deps: ClassifyDeps) {
 				.orderBy(asc(postings.id))
 				.limit(CLASSIFY_BATCH)) as InputRow[];
 			if (rows.length === 0) {
-				return { ...empty(), lastId: args.afterId, done: true };
+				return {
+					...empty(),
+					lastId: args.afterId,
+					done: true,
+					jevEnabled: deps.jev !== null,
+				};
 			}
 			const counts = await classifyAndSave(db, rows.map(toItem), options);
 			return {
 				...counts,
 				lastId: rows[rows.length - 1]?.id ?? args.afterId,
 				done: rows.length < CLASSIFY_BATCH,
+				jevEnabled: deps.jev !== null,
 			};
 		},
 	};

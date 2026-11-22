@@ -469,6 +469,15 @@ const postingFilters = {
 		.optional(),
 	/** Only postings that ask for at most this many years, or do not say. */
 	maxYears: z.coerce.number().int().min(0).max(30).optional(),
+	/**
+	 * Where a posting is in the classifier, for troubleshooting:
+	 * `unclassified` (never), `stale` (by an older classifier version),
+	 * `waiting-jev` (rules left gaps and Jev was not asked), `jev` (Jev gave
+	 * at least one value), `rules-only` (classified, no value from Jev).
+	 */
+	classifierState: z
+		.enum(["unclassified", "stale", "waiting-jev", "jev", "rules-only"])
+		.optional(),
 	/** `yes`: only postings whose time zones reach within 3 hours of Brazil (GMT-3), or that do not say. */
 	nearBrazilTime: z.enum(["yes"]).optional(),
 };
@@ -517,6 +526,121 @@ export const PostingsClassifyOutput = z.object({
 	alreadyRunning: z.boolean(),
 });
 export type PostingsClassifyOutput = z.infer<typeof PostingsClassifyOutput>;
+
+// Classifier ------------------------------------------------------------
+
+/** One value of an attribute, and how many postings have it. */
+const ValueCount = z.object({
+	value: z.string(),
+	postings: z.number().int().nonnegative(),
+	/** Of those, how many got the value from Jev. */
+	byJev: z.number().int().nonnegative(),
+});
+
+/** The classifier sweep, as Temporal reports it. */
+export const ClassifierSweep = z.object({
+	/**
+	 * `none`: never started. `unavailable`: Temporal did not answer. The rest
+	 * are Temporal's workflow states, lower case.
+	 */
+	state: z.enum([
+		"none",
+		"unavailable",
+		"running",
+		"completed",
+		"failed",
+		"canceled",
+		"terminated",
+		"timed_out",
+		"continued_as_new",
+		"unknown",
+	]),
+	startedAt: Timestamp.nullable(),
+	closedAt: Timestamp.nullable(),
+	/** The totals so far (running) or at the end (completed); null otherwise. */
+	totals: z
+		.object({
+			all: z.boolean(),
+			classified: z.number().int().nonnegative(),
+			jevEnabled: z.boolean(),
+			jevAsked: z.number().int().nonnegative(),
+			jevAnswered: z.number().int().nonnegative(),
+			jevFailed: z.number().int().nonnegative(),
+			inputTokens: z.number().int().nonnegative(),
+			jevError: z.string().nullable(),
+			lastId: z.number().int().nonnegative(),
+		})
+		.nullable(),
+	/** Why it failed, or why Temporal could not be read. */
+	error: z.string().nullable(),
+});
+export type ClassifierSweep = z.infer<typeof ClassifierSweep>;
+
+export const ClassifierStatus = z.object({
+	/** The classifier version the worker runs; older rows are stale. */
+	version: z.number().int(),
+	/** The Jev model the worker asks, on OpenRouter. */
+	jevModel: z.string(),
+	coverage: z.object({
+		postings: z.number().int().nonnegative(),
+		classified: z.number().int().nonnegative(),
+		/** Never classified. */
+		unclassified: z.number().int().nonnegative(),
+		/** Classified by an older version. */
+		stale: z.number().int().nonnegative(),
+		/** Rules left gaps and Jev was not asked (no key, or it failed). */
+		waitingJev: z.number().int().nonnegative(),
+		/** With at least one value from Jev. */
+		withJev: z.number().int().nonnegative(),
+		/** Classified in the last 24 hours. */
+		lastDay: z.number().int().nonnegative(),
+		lastClassifiedAt: Timestamp.nullable(),
+	}),
+	sweep: ClassifierSweep,
+	/** Per attribute, every value with its count, most common first. */
+	attributes: z.array(
+		z.object({
+			/** `brazil`, `degree`, `hiringModel`, `seniority`, `roleFamily`, `workplace`, `remoteScope`. */
+			attribute: z.string(),
+			values: z.array(ValueCount),
+		}),
+	),
+	/** Postings that state these, of the classified ones. */
+	stated: z.object({
+		yearsMin: z.number().int().nonnegative(),
+		timezone: z.number().int().nonnegative(),
+		skills: z.number().int().nonnegative(),
+	}),
+	/** Jev's accepted answers per attribute, with their mean confidence. */
+	jev: z.array(
+		z.object({
+			attribute: z.string(),
+			answers: z.number().int().nonnegative(),
+			meanConfidence: z.number().min(0).max(1).nullable(),
+		}),
+	),
+	/** The Jev models that answered, with how many postings each. */
+	jevModels: z.array(
+		z.object({ model: z.string(), postings: z.number().int().nonnegative() }),
+	),
+	/** Per role family: how many fit Yuri (Brazil not ruled out, no strict degree) and their pay. */
+	byRole: z.array(
+		z.object({
+			roleFamily: z.string(),
+			postings: z.number().int().nonnegative(),
+			/** Brazil yes or unverified. */
+			brazilOpen: z.number().int().nonnegative(),
+			/** Degree strict. */
+			strictDegree: z.number().int().nonnegative(),
+			/** Brazil open and no strict degree. */
+			fit: z.number().int().nonnegative(),
+			withPay: z.number().int().nonnegative(),
+			/** Median yearly USD of the fitting postings with pay. */
+			fitMedianUsd: z.number().int().nullable(),
+		}),
+	),
+});
+export type ClassifierStatus = z.infer<typeof ClassifierStatus>;
 
 // Plugins ----------------------------------------------------------------
 

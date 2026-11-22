@@ -6,11 +6,17 @@
 //
 // Sandbox: imports only `@temporalio/workflow`, plain values and types.
 
-import type {
-	ClassifyWorkflowArgs,
-	ClassifyWorkflowResult,
+import {
+	CLASSIFY_PROGRESS_QUERY,
+	type ClassifyWorkflowArgs,
+	type ClassifyWorkflowResult,
 } from "@exporter/contract/workflows";
-import { continueAsNew, proxyActivities } from "@temporalio/workflow";
+import {
+	continueAsNew,
+	defineQuery,
+	proxyActivities,
+	setHandler,
+} from "@temporalio/workflow";
 import type { ClassifyActivities } from "../activities/classify.ts";
 
 const activities = proxyActivities<ClassifyActivities>({
@@ -18,6 +24,11 @@ const activities = proxyActivities<ClassifyActivities>({
 	startToCloseTimeout: "10 minutes",
 	retry: { initialInterval: "5 seconds", maximumAttempts: 5 },
 });
+
+/** The totals so far, for the Classifier page. */
+export const progressQuery = defineQuery<ClassifyWorkflowResult>(
+	CLASSIFY_PROGRESS_QUERY,
+);
 
 /** Batches per workflow run before it continues as new, to keep history short. */
 const BATCHES_PER_RUN = 100;
@@ -36,7 +47,11 @@ export async function classifyWorkflow(
 		jevFailed: 0,
 		inputTokens: 0,
 		jevError: null,
+		jevEnabled: false,
+		lastId: args.afterId ?? 0,
+		all: args.all,
 	};
+	setHandler(progressQuery, () => total);
 	let afterId = args.afterId ?? 0;
 	for (let batch = 0; batch < BATCHES_PER_RUN; batch += 1) {
 		const result = await activities.classifyPendingBatch({
@@ -49,6 +64,8 @@ export async function classifyWorkflow(
 		total.jevFailed += result.jevFailed;
 		total.inputTokens += result.inputTokens;
 		total.jevError ??= result.jevError;
+		total.jevEnabled = result.jevEnabled;
+		total.lastId = result.lastId;
 		if (result.done) return total;
 		afterId = result.lastId;
 	}

@@ -79,15 +79,15 @@ async function run(config: Config): Promise<void> {
 					...createScheduledRunActivities({ apiUrl: config.apiUrl }),
 					...createClassifyActivities({
 						db: database.db,
-						jev: config.typesafeApiKey
-							? createJev({ apiKey: config.typesafeApiKey })
+						jev: config.openrouterApiKey
+							? createJev({ apiKey: config.openrouterApiKey })
 							: null,
 					}),
 				},
 			});
 
 			console.log(
-				`Worker started: task queue "${TASK_QUEUE}", Temporal at ${config.temporalAddress}, ${await describeWorker()}, classifier: ${config.typesafeApiKey ? "rules and Jev" : "rules only (TYPESAFE_API_KEY unset)"}, plugins: ${
+				`Worker started: task queue "${TASK_QUEUE}", Temporal at ${config.temporalAddress}, ${await describeWorker()}, classifier: ${config.openrouterApiKey ? "rules and Jev (OpenRouter)" : "rules only (OPENROUTER_API_KEY unset)"}, plugins: ${
 					loaded.plugins.map((p) => p.name).join(", ") || "none"
 				}`,
 			);

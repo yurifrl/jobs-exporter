@@ -1,5 +1,7 @@
 // The second tier of the classifier (D69, proposed): Jev, TypeSafe AI's
-// classification model, answers typed choice questions about a posting with
+// classification model, reached through OpenRouter (`OPENROUTER_API_KEY`;
+// OpenRouter serves TypeSafe's System One API, so the TypeSafe SDK is used
+// with OpenRouter's base URL). Jev answers typed choice questions about a posting with
 // a probability for each choice. It is asked only about the attributes the
 // rules left unknown, in one request per posting, and its answer is taken
 // only when it is confident. An answer that would drop a role (a region that
@@ -30,8 +32,11 @@ import type {
 } from "./attributes.ts";
 import { withBrazilVerdict } from "./rules.ts";
 
-/** Pinned, so a model change is a code change that bumps `CLASSIFIER_VERSION`. */
-export const JEV_MODEL = "jev-1.13.0";
+/** OpenRouter's model ID, pinned, so a model change is a code change that bumps `CLASSIFIER_VERSION`. */
+export const JEV_MODEL = "typesafe/jev-1.14";
+
+/** OpenRouter's root for the TypeSafe SDK, which adds `/v1/systemone`. */
+export const OPENROUTER_BASE_URL = "https://openrouter.ai/api";
 
 /** Below this, an answer is ignored and the attribute stays unknown. */
 export const MIN_CONFIDENCE = 0.6;
@@ -54,19 +59,24 @@ export type Jev = {
 	}>;
 };
 
-/** A TypeSafe client for `apiKey` (`TYPESAFE_API_KEY`). */
+/**
+ * A TypeSafe SDK client pointed at OpenRouter, with an OpenRouter key
+ * (`OPENROUTER_API_KEY`). Everything is passed explicitly, so the SDK's own
+ * `TYPESAFE_*` variables are never read.
+ */
 export function createJev(options: {
 	apiKey: string;
+	/** Replaces the network in tests. */
 	fetch?: Fetch;
-	/** Off in tests, so a fake `fetch` can read the body. */
-	compression?: false;
 }): Jev {
 	return new TypeSafeClient({
 		apiKey: options.apiKey,
+		baseURL: OPENROUTER_BASE_URL,
 		defaultModel: JEV_MODEL,
 		timeout: 20_000,
+		// OpenRouter documents plain JSON bodies; the SDK would send zstd.
+		compression: false,
 		...(options.fetch && { fetch: options.fetch }),
-		...(options.compression === false && { compression: false }),
 	});
 }
 
