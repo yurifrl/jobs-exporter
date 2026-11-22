@@ -7,7 +7,7 @@
  *   `DATABASE_URL` is read at start too, by `openReadWrite` in
  *   `@exporter/store`.
  * - the runs' (`readRunSettings`): the spending limit and the defaults of a
- *   new search, also checked once at start. All are optional; a missing
+ *   new filter, also checked once at start. All are optional; a missing
  *   `MONTHLY_RECORD_CEILING` means no monthly limit.
  * - the mail and calendar switches (`readMailSettings`), off unless set.
  * - the chat's (`readChatConfig`), checked only when the chat route is
@@ -83,10 +83,10 @@ export type RunSettings = {
 	ceiling: number | undefined;
 	/** `APP_TIMEZONE`, the zone the month is counted in. */
 	timeZone: string;
-	/** `DEFAULT_MAX_AGE_DAYS`, for a search created without one. */
+	/** `DEFAULT_MAX_AGE_DAYS`, for a filter created without one. */
 	defaultMaxAgeDays: number;
-	/** `DEFAULT_RECORD_CAP`, for a search created without one. */
-	defaultRecordCap: number;
+	/** `DEFAULT_CAP`, for a filter created without one. */
+	defaultCap: number;
 	/**
 	 * The plugin a run of a source uses when none is named, by source.
 	 * `linkedin` comes from `LINKEDIN_PRIMARY`.
@@ -100,8 +100,8 @@ export type RunSettings = {
 };
 
 export const DEFAULT_TIMEZONE = "America/Sao_Paulo";
-export const DEFAULT_MAX_AGE_DAYS = 5;
-export const DEFAULT_RECORD_CAP = 50;
+export const DEFAULT_MAX_AGE_DAYS = 1;
+export const DEFAULT_CAP = 250;
 export const DEFAULT_LINKEDIN_PRIMARY = "linkedin.brightdata";
 
 function wholeNumber(
@@ -164,8 +164,7 @@ export function readRunSettings(env: Env = process.env): RunSettings {
 		timeZone,
 		defaultMaxAgeDays:
 			wholeNumber(env, "DEFAULT_MAX_AGE_DAYS", 1, 365) ?? DEFAULT_MAX_AGE_DAYS,
-		defaultRecordCap:
-			wholeNumber(env, "DEFAULT_RECORD_CAP", 1) ?? DEFAULT_RECORD_CAP,
+		defaultCap: wholeNumber(env, "DEFAULT_CAP", 1, 500) ?? DEFAULT_CAP,
 		primaryPlugins: { linkedin: linkedinPrimary },
 		blockedPlugins:
 			value(env, "EXPORTER_FAKE_PLUGIN") === "1" ? [] : ["fake.local"],

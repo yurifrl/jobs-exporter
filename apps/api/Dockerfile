@@ -16,11 +16,11 @@ COPY packages/classify/package.json packages/classify/
 COPY packages/companies/package.json packages/companies/
 COPY packages/contract/package.json packages/contract/
 COPY packages/cv/package.json packages/cv/
+COPY packages/filters/package.json packages/filters/
 COPY packages/mail/package.json packages/mail/
 COPY packages/postings/package.json packages/postings/
 COPY packages/profile/package.json packages/profile/
 COPY packages/runs/package.json packages/runs/
-COPY packages/searches/package.json packages/searches/
 COPY packages/sources/package.json packages/sources/
 COPY packages/store/package.json packages/store/
 COPY packages/submissions/package.json packages/submissions/
@@ -45,11 +45,11 @@ COPY packages/classify/package.json packages/classify/
 COPY packages/companies/package.json packages/companies/
 COPY packages/contract/package.json packages/contract/
 COPY packages/cv/package.json packages/cv/
+COPY packages/filters/package.json packages/filters/
 COPY packages/mail/package.json packages/mail/
 COPY packages/postings/package.json packages/postings/
 COPY packages/profile/package.json packages/profile/
 COPY packages/runs/package.json packages/runs/
-COPY packages/searches/package.json packages/searches/
 COPY packages/sources/package.json packages/sources/
 COPY packages/store/package.json packages/store/
 COPY packages/submissions/package.json packages/submissions/

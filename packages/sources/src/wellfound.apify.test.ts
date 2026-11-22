@@ -12,11 +12,10 @@ const NOW = new Date("2026-11-21T12:00:00Z");
 const ctx: PluginContext = { env: {}, now: () => NOW };
 
 const search: SearchInput = {
-	identifier: "staff",
 	title: "staff engineer",
-	location: "Brazil",
 	remote: "only",
 	maxAgeDays: 5,
+	custom: {},
 };
 
 describe("wellfound.apify", () => {

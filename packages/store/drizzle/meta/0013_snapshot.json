@@ -1,217 +1,9 @@
 {
-  "id": "125825e3-1e97-4052-91ed-9b83e7846e9c",
-  "prevId": "76113208-5079-4c60-bc41-b6cb03f33785",
+  "id": "e2210e21-5306-4c80-9074-63d2a536f819",
+  "prevId": "514c6f4f-d12f-4b50-a9ea-32467f9c5504",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.posting_classifications": {
-      "name": "posting_classifications",
-      "schema": "",
-      "columns": {
-        "posting_id": {
-          "name": "posting_id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workplace": {
-          "name": "workplace",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "remote_scope": {
-          "name": "remote_scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "brazil": {
-          "name": "brazil",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "brazil_reason": {
-          "name": "brazil_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "degree": {
-          "name": "degree",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hiring_model": {
-          "name": "hiring_model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seniority": {
-          "name": "seniority",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "role_family": {
-          "name": "role_family",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "years_min": {
-          "name": "years_min",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tz_min": {
-          "name": "tz_min",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tz_max": {
-          "name": "tz_max",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "skills": {
-          "name": "skills",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "evidence": {
-          "name": "evidence",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "classified_by": {
-          "name": "classified_by",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "confidence": {
-          "name": "confidence",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "needs_jev": {
-          "name": "needs_jev",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "jev_model": {
-          "name": "jev_model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "classified_at": {
-          "name": "classified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "posting_classifications_brazil_idx": {
-          "name": "posting_classifications_brazil_idx",
-          "columns": [
-            {
-              "expression": "brazil",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "posting_classifications_role_family_idx": {
-          "name": "posting_classifications_role_family_idx",
-          "columns": [
-            {
-              "expression": "role_family",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "posting_classifications_skills_idx": {
-          "name": "posting_classifications_skills_idx",
-          "columns": [
-            {
-              "expression": "skills",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "gin",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "posting_classifications_workplace_check": {
-          "name": "posting_classifications_workplace_check",
-          "value": "\"posting_classifications\".\"workplace\" in ('remote', 'hybrid', 'onsite', 'unknown')"
-        },
-        "posting_classifications_remote_scope_check": {
-          "name": "posting_classifications_remote_scope_check",
-          "value": "\"posting_classifications\".\"remote_scope\" in ('worldwide', 'americas', 'latam', 'brazil-ok', 'us-only', 'eu-only', 'other', 'unknown')"
-        },
-        "posting_classifications_brazil_check": {
-          "name": "posting_classifications_brazil_check",
-          "value": "\"posting_classifications\".\"brazil\" in ('yes', 'no', 'unverified')"
-        },
-        "posting_classifications_degree_check": {
-          "name": "posting_classifications_degree_check",
-          "value": "\"posting_classifications\".\"degree\" in ('strict', 'soft', 'none', 'unknown')"
-        },
-        "posting_classifications_hiring_model_check": {
-          "name": "posting_classifications_hiring_model_check",
-          "value": "\"posting_classifications\".\"hiring_model\" in ('employee', 'contractor', 'eor', 'unknown')"
-        },
-        "posting_classifications_seniority_check": {
-          "name": "posting_classifications_seniority_check",
-          "value": "\"posting_classifications\".\"seniority\" in ('intern', 'junior', 'mid', 'senior', 'staff', 'principal', 'lead', 'manager', 'director', 'unknown')"
-        },
-        "posting_classifications_role_family_check": {
-          "name": "posting_classifications_role_family_check",
-          "value": "\"posting_classifications\".\"role_family\" in ('sre', 'platform', 'devops', 'infrastructure', 'ai-infra', 'security', 'data', 'ml', 'backend', 'fullstack', 'frontend', 'mobile', 'qa', 'other')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.companies": {
       "name": "companies",
       "schema": "",
@@ -432,432 +224,24 @@
       },
       "isRLSEnabled": false
     },
-    "public.cv_items": {
-      "name": "cv_items",
+    "public.filter_dismissals": {
+      "name": "filter_dismissals",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "name": "cv_items_id_seq",
-            "increment": "1",
-            "minValue": "1",
-            "maxValue": "2147483647",
-            "startWith": "1",
-            "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
-          }
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "parent_id": {
-          "name": "parent_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "link": {
-          "name": "link",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "period": {
-          "name": "period",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "weight": {
-          "name": "weight",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "position": {
-          "name": "position",
+        "filter_id": {
+          "name": "filter_id",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "archived": {
-          "name": "archived",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "cv_items_parent_id_idx": {
-          "name": "cv_items_parent_id_idx",
-          "columns": [
-            {
-              "expression": "parent_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "cv_items_parent_id_cv_items_id_fk": {
-          "name": "cv_items_parent_id_cv_items_id_fk",
-          "tableFrom": "cv_items",
-          "columnsFrom": [
-            "parent_id"
-          ],
-          "tableTo": "cv_items",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "cv_items_kind_check": {
-          "name": "cv_items_kind_check",
-          "value": "\"cv_items\".\"kind\" in ('header', 'summary', 'highlight', 'skill', 'experience', 'project', 'bullet')"
-        },
-        "cv_items_parent_check": {
-          "name": "cv_items_parent_check",
-          "value": "(\"cv_items\".\"kind\" = 'bullet') = (\"cv_items\".\"parent_id\" is not null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.cv_revision_items": {
-      "name": "cv_revision_items",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "name": "cv_revision_items_id_seq",
-            "increment": "1",
-            "minValue": "1",
-            "maxValue": "2147483647",
-            "startWith": "1",
-            "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
-          }
-        },
-        "revision_id": {
-          "name": "revision_id",
+        "posting_id": {
+          "name": "posting_id",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "item_id": {
-          "name": "item_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "parent_id": {
-          "name": "parent_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "base_title": {
-          "name": "base_title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "base_text": {
-          "name": "base_text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "base_link": {
-          "name": "base_link",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "base_period": {
-          "name": "base_period",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "base_weight": {
-          "name": "base_weight",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "override_title": {
-          "name": "override_title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "override_text": {
-          "name": "override_text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "override_link": {
-          "name": "override_link",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "override_period": {
-          "name": "override_period",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "override_weight": {
-          "name": "override_weight",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "base_changed": {
-          "name": "base_changed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        }
-      },
-      "indexes": {
-        "cv_revision_items_revision_id_idx": {
-          "name": "cv_revision_items_revision_id_idx",
-          "columns": [
-            {
-              "expression": "revision_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "cv_revision_items_item_id_idx": {
-          "name": "cv_revision_items_item_id_idx",
-          "columns": [
-            {
-              "expression": "item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "cv_revision_items_revision_id_cv_revisions_id_fk": {
-          "name": "cv_revision_items_revision_id_cv_revisions_id_fk",
-          "tableFrom": "cv_revision_items",
-          "columnsFrom": [
-            "revision_id"
-          ],
-          "tableTo": "cv_revisions",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "cv_revision_items_item_id_cv_items_id_fk": {
-          "name": "cv_revision_items_item_id_cv_items_id_fk",
-          "tableFrom": "cv_revision_items",
-          "columnsFrom": [
-            "item_id"
-          ],
-          "tableTo": "cv_items",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
-        },
-        "cv_revision_items_parent_id_cv_revision_items_id_fk": {
-          "name": "cv_revision_items_parent_id_cv_revision_items_id_fk",
-          "tableFrom": "cv_revision_items",
-          "columnsFrom": [
-            "parent_id"
-          ],
-          "tableTo": "cv_revision_items",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "cv_revision_items_kind_check": {
-          "name": "cv_revision_items_kind_check",
-          "value": "\"cv_revision_items\".\"kind\" in ('header', 'summary', 'highlight', 'skill', 'experience', 'project', 'bullet')"
-        },
-        "cv_revision_items_parent_check": {
-          "name": "cv_revision_items_parent_check",
-          "value": "(\"cv_revision_items\".\"kind\" = 'bullet') = (\"cv_revision_items\".\"parent_id\" is not null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.cv_revisions": {
-      "name": "cv_revisions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "name": "cv_revisions_id_seq",
-            "increment": "1",
-            "minValue": "1",
-            "maxValue": "2147483647",
-            "startWith": "1",
-            "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
-          }
-        },
-        "version_id": {
-          "name": "version_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "number": {
-          "name": "number",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "skills_title": {
-          "name": "skills_title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'Skills'"
-        },
-        "skills_min_weight": {
-          "name": "skills_min_weight",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "projects_title": {
-          "name": "projects_title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'Projects'"
-        },
-        "experience_title": {
-          "name": "experience_title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'Professional Experience'"
-        },
-        "frozen_at": {
-          "name": "frozen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
+        "dismissed_at": {
+          "name": "dismissed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
@@ -866,37 +250,96 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "cv_revisions_version_id_cv_versions_id_fk": {
-          "name": "cv_revisions_version_id_cv_versions_id_fk",
-          "tableFrom": "cv_revisions",
+        "filter_dismissals_filter_id_filters_id_fk": {
+          "name": "filter_dismissals_filter_id_filters_id_fk",
+          "tableFrom": "filter_dismissals",
+          "tableTo": "filters",
           "columnsFrom": [
-            "version_id"
+            "filter_id"
           ],
-          "tableTo": "cv_versions",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "cv_revisions_version_id_number_unique": {
-          "name": "cv_revisions_version_id_number_unique",
+      "compositePrimaryKeys": {
+        "filter_dismissals_filter_id_posting_id_pk": {
+          "name": "filter_dismissals_filter_id_posting_id_pk",
           "columns": [
-            "version_id",
-            "number"
-          ],
-          "nullsNotDistinct": false
+            "filter_id",
+            "posting_id"
+          ]
         }
       },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.cv_versions": {
-      "name": "cv_versions",
+    "public.filter_postings": {
+      "name": "filter_postings",
+      "schema": "",
+      "columns": {
+        "filter_id": {
+          "name": "filter_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "posting_id": {
+          "name": "posting_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_run_id": {
+          "name": "first_run_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "loose": {
+          "name": "loose",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "filter_postings_filter_id_filters_id_fk": {
+          "name": "filter_postings_filter_id_filters_id_fk",
+          "tableFrom": "filter_postings",
+          "tableTo": "filters",
+          "columnsFrom": [
+            "filter_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "filter_postings_filter_id_posting_id_pk": {
+          "name": "filter_postings_filter_id_posting_id_pk",
+          "columns": [
+            "filter_id",
+            "posting_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.filter_source_sets": {
+      "name": "filter_source_sets",
       "schema": "",
       "columns": {
         "id": {
@@ -905,38 +348,162 @@
           "primaryKey": true,
           "notNull": true,
           "identity": {
-            "name": "cv_versions_id_seq",
+            "type": "always",
+            "name": "filter_source_sets_id_seq",
+            "schema": "public",
             "increment": "1",
+            "startWith": "1",
             "minValue": "1",
             "maxValue": "2147483647",
-            "startWith": "1",
             "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
+            "cycle": false
           }
         },
-        "name": {
-          "name": "name",
+        "source": {
+          "name": "source",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "submission_id": {
-          "name": "submission_id",
+        "filter_id": {
+          "name": "filter_id",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
-        "created_at": {
-          "name": "created_at",
+        "custom": {
+          "name": "custom",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "cap": {
+          "name": "cap",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "filter_source_sets_source_wide_idx": {
+          "name": "filter_source_sets_source_wide_idx",
+          "columns": [
+            {
+              "expression": "source",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"filter_source_sets\".\"filter_id\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "filter_source_sets_filter_id_filters_id_fk": {
+          "name": "filter_source_sets_filter_id_filters_id_fk",
+          "tableFrom": "filter_source_sets",
+          "tableTo": "filters",
+          "columnsFrom": [
+            "filter_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.filters": {
+      "name": "filters",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "filters_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title_changed_at": {
+          "name": "title_changed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
         },
-        "updated_at": {
-          "name": "updated_at",
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workplace": {
+          "name": "workplace",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "schedule": {
+          "name": "schedule",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "max_age_days": {
+          "name": "max_age_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cap": {
+          "name": "cap",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
@@ -946,22 +513,9 @@
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "cv_versions_name_unique": {
-          "name": "cv_versions_name_unique",
-          "columns": [
-            "name"
-          ],
-          "nullsNotDistinct": false
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "cv_versions_name_check": {
-          "name": "cv_versions_name_check",
-          "value": "\"cv_versions\".\"name\" = btrim(\"cv_versions\".\"name\") and \"cv_versions\".\"name\" <> ''"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.jobs": {
@@ -974,15 +528,15 @@
           "primaryKey": true,
           "notNull": true,
           "identity": {
+            "type": "always",
             "name": "jobs_id_seq",
+            "schema": "public",
             "increment": "1",
+            "startWith": "1",
             "minValue": "1",
             "maxValue": "2147483647",
-            "startWith": "1",
             "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
+            "cycle": false
           }
         },
         "created_at": {
@@ -1001,6 +555,294 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.plugins": {
+      "name": "plugins",
+      "schema": "",
+      "columns": {
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "load_error": {
+          "name": "load_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_success_at": {
+          "name": "last_success_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_error": {
+          "name": "last_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "enforces_record_limit": {
+          "name": "enforces_record_limit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'unknown'"
+        },
+        "cap_exceeded_run_id": {
+          "name": "cap_exceeded_run_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "custom_fields_schema": {
+          "name": "custom_fields_schema",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "settings_fields_schema": {
+          "name": "settings_fields_schema",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.posting_classifications": {
+      "name": "posting_classifications",
+      "schema": "",
+      "columns": {
+        "posting_id": {
+          "name": "posting_id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workplace": {
+          "name": "workplace",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "remote_scope": {
+          "name": "remote_scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "brazil": {
+          "name": "brazil",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "brazil_reason": {
+          "name": "brazil_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "degree": {
+          "name": "degree",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hiring_model": {
+          "name": "hiring_model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seniority": {
+          "name": "seniority",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role_family": {
+          "name": "role_family",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "years_min": {
+          "name": "years_min",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tz_min": {
+          "name": "tz_min",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tz_max": {
+          "name": "tz_max",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "skills": {
+          "name": "skills",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence": {
+          "name": "evidence",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "classified_by": {
+          "name": "classified_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "confidence": {
+          "name": "confidence",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "needs_jev": {
+          "name": "needs_jev",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "jev_model": {
+          "name": "jev_model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "classified_at": {
+          "name": "classified_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "posting_classifications_brazil_idx": {
+          "name": "posting_classifications_brazil_idx",
+          "columns": [
+            {
+              "expression": "brazil",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "posting_classifications_role_family_idx": {
+          "name": "posting_classifications_role_family_idx",
+          "columns": [
+            {
+              "expression": "role_family",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "posting_classifications_skills_idx": {
+          "name": "posting_classifications_skills_idx",
+          "columns": [
+            {
+              "expression": "skills",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "posting_classifications_workplace_check": {
+          "name": "posting_classifications_workplace_check",
+          "value": "\"posting_classifications\".\"workplace\" in ('remote', 'hybrid', 'onsite', 'unknown')"
+        },
+        "posting_classifications_remote_scope_check": {
+          "name": "posting_classifications_remote_scope_check",
+          "value": "\"posting_classifications\".\"remote_scope\" in ('worldwide', 'americas', 'latam', 'brazil-ok', 'us-only', 'eu-only', 'other', 'unknown')"
+        },
+        "posting_classifications_brazil_check": {
+          "name": "posting_classifications_brazil_check",
+          "value": "\"posting_classifications\".\"brazil\" in ('yes', 'no', 'unverified')"
+        },
+        "posting_classifications_degree_check": {
+          "name": "posting_classifications_degree_check",
+          "value": "\"posting_classifications\".\"degree\" in ('strict', 'soft', 'none', 'unknown')"
+        },
+        "posting_classifications_hiring_model_check": {
+          "name": "posting_classifications_hiring_model_check",
+          "value": "\"posting_classifications\".\"hiring_model\" in ('employee', 'contractor', 'eor', 'unknown')"
+        },
+        "posting_classifications_seniority_check": {
+          "name": "posting_classifications_seniority_check",
+          "value": "\"posting_classifications\".\"seniority\" in ('intern', 'junior', 'mid', 'senior', 'staff', 'principal', 'lead', 'manager', 'director', 'unknown')"
+        },
+        "posting_classifications_role_family_check": {
+          "name": "posting_classifications_role_family_check",
+          "value": "\"posting_classifications\".\"role_family\" in ('sre', 'platform', 'devops', 'infrastructure', 'ai-infra', 'security', 'data', 'ml', 'backend', 'fullstack', 'frontend', 'mobile', 'qa', 'other')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.posting_origins": {
       "name": "posting_origins",
       "schema": "",
@@ -1011,15 +853,15 @@
           "primaryKey": true,
           "notNull": true,
           "identity": {
+            "type": "always",
             "name": "posting_origins_id_seq",
+            "schema": "public",
             "increment": "1",
+            "startWith": "1",
             "minValue": "1",
             "maxValue": "2147483647",
-            "startWith": "1",
             "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
+            "cycle": false
           }
         },
         "plugin": {
@@ -1067,38 +909,38 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "posting_origins_posting_id_postings_id_fk": {
-          "name": "posting_origins_posting_id_postings_id_fk",
+        "posting_origins_posting_id_raw_postings_id_fk": {
+          "name": "posting_origins_posting_id_raw_postings_id_fk",
           "tableFrom": "posting_origins",
+          "tableTo": "raw_postings",
           "columnsFrom": [
             "posting_id"
           ],
-          "tableTo": "postings",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "posting_origins_payload_unique": {
           "name": "posting_origins_payload_unique",
+          "nullsNotDistinct": true,
           "columns": [
             "plugin",
             "source_posting_id",
             "content_hash"
-          ],
-          "nullsNotDistinct": true
+          ]
         }
       },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.postings": {
-      "name": "postings",
+    "public.raw_postings": {
+      "name": "raw_postings",
       "schema": "",
       "columns": {
         "id": {
@@ -1107,15 +949,15 @@
           "primaryKey": true,
           "notNull": true,
           "identity": {
-            "name": "postings_id_seq",
+            "type": "always",
+            "name": "raw_postings_id_seq",
+            "schema": "public",
             "increment": "1",
+            "startWith": "1",
             "minValue": "1",
             "maxValue": "2147483647",
-            "startWith": "1",
             "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
+            "cycle": false
           }
         },
         "source": {
@@ -1238,54 +1080,67 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "keep": {
+          "name": "keep",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "expired_at": {
+          "name": "expired_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
       "foreignKeys": {
-        "postings_job_id_jobs_id_fk": {
-          "name": "postings_job_id_jobs_id_fk",
-          "tableFrom": "postings",
+        "raw_postings_job_id_jobs_id_fk": {
+          "name": "raw_postings_job_id_jobs_id_fk",
+          "tableFrom": "raw_postings",
+          "tableTo": "jobs",
           "columnsFrom": [
             "job_id"
           ],
-          "tableTo": "jobs",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "postings_source_posting_unique": {
-          "name": "postings_source_posting_unique",
+        "raw_postings_source_posting_unique": {
+          "name": "raw_postings_source_posting_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "source",
             "source_posting_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
       "checkConstraints": {
-        "postings_workplace_check": {
-          "name": "postings_workplace_check",
-          "value": "\"postings\".\"workplace\" in ('remote', 'hybrid', 'onsite', 'unknown')"
+        "raw_postings_workplace_check": {
+          "name": "raw_postings_workplace_check",
+          "value": "\"raw_postings\".\"workplace\" in ('remote', 'hybrid', 'onsite', 'unknown')"
         },
-        "postings_posted_precision_check": {
-          "name": "postings_posted_precision_check",
-          "value": "\"postings\".\"posted_precision\" in ('exact', 'day', 'relative')"
+        "raw_postings_posted_precision_check": {
+          "name": "raw_postings_posted_precision_check",
+          "value": "\"raw_postings\".\"posted_precision\" in ('exact', 'day', 'relative')"
         },
-        "postings_remote_scope_check": {
-          "name": "postings_remote_scope_check",
-          "value": "\"postings\".\"remote_scope\" in ('worldwide', 'americas', 'latam', 'brazil-ok', 'us-only', 'eu-only', 'other', 'unknown')"
+        "raw_postings_remote_scope_check": {
+          "name": "raw_postings_remote_scope_check",
+          "value": "\"raw_postings\".\"remote_scope\" in ('worldwide', 'americas', 'latam', 'brazil-ok', 'us-only', 'eu-only', 'other', 'unknown')"
         }
       },
       "isRLSEnabled": false
     },
-    "public.profile_entries": {
-      "name": "profile_entries",
+    "public.raw_retention": {
+      "name": "raw_retention",
       "schema": "",
       "columns": {
         "id": {
@@ -1293,274 +1148,14 @@
           "type": "integer",
           "primaryKey": true,
           "notNull": true,
-          "identity": {
-            "name": "profile_entries_id_seq",
-            "increment": "1",
-            "minValue": "1",
-            "maxValue": "2147483647",
-            "startWith": "1",
-            "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
-          }
+          "default": 1
         },
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "type": {
-          "name": "type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "origin": {
-          "name": "origin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "origin_note": {
-          "name": "origin_note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_submission_id": {
-          "name": "source_submission_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reviewed_at": {
-          "name": "reviewed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "profile_entries_key_unique": {
-          "name": "profile_entries_key_unique",
-          "columns": [
-            "key"
-          ],
-          "nullsNotDistinct": false
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "profile_entries_key_check": {
-          "name": "profile_entries_key_check",
-          "value": "\"profile_entries\".\"key\" ~ '^[a-z0-9_]+([.][a-z0-9_]+)+$'"
-        },
-        "profile_entries_type_check": {
-          "name": "profile_entries_type_check",
-          "value": "\"profile_entries\".\"type\" in ('text', 'long_text', 'choice', 'multi_choice', 'yes_no', 'date', 'link', 'file', 'money')"
-        },
-        "profile_entries_origin_check": {
-          "name": "profile_entries_origin_check",
-          "value": "\"profile_entries\".\"origin\" in ('yuri', 'ai')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.profile_entry_values": {
-      "name": "profile_entry_values",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "name": "profile_entry_values_id_seq",
-            "increment": "1",
-            "minValue": "1",
-            "maxValue": "2147483647",
-            "startWith": "1",
-            "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
-          }
-        },
-        "entry_id": {
-          "name": "entry_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "part": {
-          "name": "part",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
+        "ttl_days": {
+          "name": "ttl_days",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 0
-        },
-        "value_text": {
-          "name": "value_text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "value_number": {
-          "name": "value_number",
-          "type": "numeric(14, 2)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "value_date": {
-          "name": "value_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "value_boolean": {
-          "name": "value_boolean",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "profile_entry_values_entry_id_profile_entries_id_fk": {
-          "name": "profile_entry_values_entry_id_profile_entries_id_fk",
-          "tableFrom": "profile_entry_values",
-          "columnsFrom": [
-            "entry_id"
-          ],
-          "tableTo": "profile_entries",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "profile_entry_values_entry_id_part_position_unique": {
-          "name": "profile_entry_values_entry_id_part_position_unique",
-          "columns": [
-            "entry_id",
-            "part",
-            "position"
-          ],
-          "nullsNotDistinct": false
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "profile_entry_values_part_check": {
-          "name": "profile_entry_values_part_check",
-          "value": "\"profile_entry_values\".\"part\" in ('value', 'amount', 'currency', 'period', 'name', 'location')"
-        },
-        "profile_entry_values_one_value_check": {
-          "name": "profile_entry_values_one_value_check",
-          "value": "num_nonnulls(\"profile_entry_values\".\"value_text\", \"profile_entry_values\".\"value_number\", \"profile_entry_values\".\"value_date\", \"profile_entry_values\".\"value_boolean\") = 1"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.plugins": {
-      "name": "plugins",
-      "schema": "",
-      "columns": {
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "load_error": {
-          "name": "load_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_success_at": {
-          "name": "last_success_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "enforces_record_limit": {
-          "name": "enforces_record_limit",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'unknown'"
-        },
-        "cap_exceeded_run_id": {
-          "name": "cap_exceeded_run_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
+          "default": 7
         }
       },
       "indexes": {},
@@ -1568,7 +1163,16 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "raw_retention_single_row_check": {
+          "name": "raw_retention_single_row_check",
+          "value": "\"raw_retention\".\"id\" = 1"
+        },
+        "raw_retention_ttl_days_check": {
+          "name": "raw_retention_ttl_days_check",
+          "value": "\"raw_retention\".\"ttl_days\" between 1 and 365"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.runs": {
@@ -1581,19 +1185,25 @@
           "primaryKey": true,
           "notNull": true,
           "identity": {
+            "type": "always",
             "name": "runs_id_seq",
+            "schema": "public",
             "increment": "1",
+            "startWith": "1",
             "minValue": "1",
             "maxValue": "2147483647",
-            "startWith": "1",
             "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
+            "cycle": false
           }
         },
-        "search_id": {
-          "name": "search_id",
+        "filter_id": {
+          "name": "filter_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "set_id": {
+          "name": "set_id",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -1689,6 +1299,13 @@
           "notNull": true,
           "default": 0
         },
+        "loose": {
+          "name": "loose",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "error": {
           "name": "error",
           "type": "text",
@@ -1717,156 +1334,34 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.search_postings": {
-      "name": "search_postings",
+    "public.sources": {
+      "name": "sources",
       "schema": "",
       "columns": {
-        "search_id": {
-          "name": "search_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "posting_id": {
-          "name": "posting_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "first_run_id": {
-          "name": "first_run_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "search_postings_search_id_searches_id_fk": {
-          "name": "search_postings_search_id_searches_id_fk",
-          "tableFrom": "search_postings",
-          "columnsFrom": [
-            "search_id"
-          ],
-          "tableTo": "searches",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {
-        "search_postings_search_id_posting_id_pk": {
-          "name": "search_postings_search_id_posting_id_pk",
-          "columns": [
-            "search_id",
-            "posting_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.searches": {
-      "name": "searches",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
+        "name": {
+          "name": "name",
+          "type": "text",
           "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "name": "searches_id_seq",
-            "increment": "1",
-            "minValue": "1",
-            "maxValue": "2147483647",
-            "startWith": "1",
-            "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
-          }
-        },
-        "identifier": {
-          "name": "identifier",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "location": {
-          "name": "location",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "remote": {
-          "name": "remote",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sources": {
-          "name": "sources",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
-        },
-        "schedule": {
-          "name": "schedule",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "max_age_days": {
-          "name": "max_age_days",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "record_cap": {
-          "name": "record_cap",
-          "type": "integer",
-          "primaryKey": false,
           "notNull": true
         },
         "enabled": {
           "name": "enabled",
           "type": "boolean",
           "primaryKey": false,
-          "notNull": true,
-          "default": true
+          "notNull": true
         },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
+        "settings": {
+          "name": "settings",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
-          "default": "now()"
+          "default": "'{}'::jsonb"
         }
       },
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "searches_identifier_unique": {
-          "name": "searches_identifier_unique",
-          "columns": [
-            "identifier"
-          ],
-          "nullsNotDistinct": false
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -2140,12 +1635,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "profile_key": {
-          "name": "profile_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -2389,12 +1878,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "cv_revision_id": {
-          "name": "cv_revision_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "note": {
           "name": "note",
           "type": "text",
@@ -2467,10 +1950,176 @@
   },
   "enums": {},
   "schemas": {},
-  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
+  "views": {
+    "public.postings": {
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "postings_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_posting_id": {
+          "name": "source_posting_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "apply_url": {
+          "name": "apply_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "company": {
+          "name": "company",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "location_text": {
+          "name": "location_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workplace": {
+          "name": "workplace",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "posted_at": {
+          "name": "posted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "posted_precision": {
+          "name": "posted_precision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pay_min": {
+          "name": "pay_min",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pay_max": {
+          "name": "pay_max",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pay_currency": {
+          "name": "pay_currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pay_text": {
+          "name": "pay_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_seen_at": {
+          "name": "first_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_seen_at": {
+          "name": "last_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "remote_scope": {
+          "name": "remote_scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'unknown'"
+        },
+        "pay_yearly_usd": {
+          "name": "pay_yearly_usd",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "keep": {
+          "name": "keep",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "expired_at": {
+          "name": "expired_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "filter_ids": {
+          "name": "filter_ids",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "name": "postings",
+      "schema": "public",
+      "isExisting": true,
+      "materialized": false
+    }
+  },
   "_meta": {
     "columns": {},
     "schemas": {},

@@ -10,9 +10,9 @@
 // plugins give source `linkedin` and the LinkedIn job ID, so the upsert on
 // (source, source posting ID) keeps one posting with an origin row each.
 
-import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { jobs, postings } from "./tables.ts";
+import { jobs, rawPostings } from "./tables.ts";
 
 export const ATS_SYSTEMS = ["greenhouse", "lever", "ashby"] as const;
 export type AtsSystem = (typeof ATS_SYSTEMS)[number];
@@ -178,15 +178,22 @@ const ATS_LINK =
 	"(greenhouse\\.io|lever\\.co|ashbyhq\\.com|gh_jid=|ashby_jid=)";
 
 /** A SQL test for "this posting may be or point at an ATS job". Narrows a batch. */
-export const MAY_POINT_AT_ATS: SQL = sql`(${postings.source} in ('greenhouse', 'lever', 'ashby')
-	or ${postings.url} ~* ${ATS_LINK} or ${postings.applyUrl} ~* ${ATS_LINK})`;
+export const MAY_POINT_AT_ATS: SQL = sql`(${rawPostings.source} in ('greenhouse', 'lever', 'ashby')
+	or ${rawPostings.url} ~* ${ATS_LINK} or ${rawPostings.applyUrl} ~* ${ATS_LINK})`;
 
 /**
  * Postings from other sources whose links may point at an ATS job. Only they
  * can join two jobs: ATS postings never share a job ID among themselves.
  */
-const POINTS_AT_ATS: SQL = sql`(${postings.source} not in ('greenhouse', 'lever', 'ashby')
-	and (${postings.url} ~* ${ATS_LINK} or ${postings.applyUrl} ~* ${ATS_LINK}))`;
+const POINTS_AT_ATS: SQL = sql`(${rawPostings.source} not in ('greenhouse', 'lever', 'ashby')
+	and (${rawPostings.url} ~* ${ATS_LINK} or ${rawPostings.applyUrl} ~* ${ATS_LINK}))`;
+
+/**
+ * Expired rows (retention.ts) take no part in finding what to merge. They
+ * still move with their job when it is merged away (the update below does
+ * not use this), so no row is left pointing at a deleted job.
+ */
+const LIVE: SQL = isNull(rawPostings.expiredAt);
 
 type Db = Pick<
 	PostgresJsDatabase,
@@ -196,12 +203,12 @@ type Db = Pick<
 type LinkRow = PostingLinks & { id: number; jobId: number };
 
 const LINK_COLUMNS = {
-	id: postings.id,
-	jobId: postings.jobId,
-	source: postings.source,
-	sourcePostingId: postings.sourcePostingId,
-	url: postings.url,
-	applyUrl: postings.applyUrl,
+	id: rawPostings.id,
+	jobId: rawPostings.jobId,
+	source: rawPostings.source,
+	sourcePostingId: rawPostings.sourcePostingId,
+	url: rawPostings.url,
+	applyUrl: rawPostings.applyUrl,
 };
 
 const CHUNK = 5000;
@@ -242,8 +249,8 @@ export async function mergeJobsOf(
 		selected.push(
 			...(await db
 				.select(LINK_COLUMNS)
-				.from(postings)
-				.where(and(inArray(postings.id, chunk), MAY_POINT_AT_ATS))),
+				.from(rawPostings)
+				.where(and(inArray(rawPostings.id, chunk), MAY_POINT_AT_ATS, LIVE))),
 		);
 	}
 	if (selected.length === 0) return 0;
@@ -253,8 +260,8 @@ export async function mergeJobsOf(
 	// 2. Postings of other sources that point at one of those jobs.
 	const pointers = await db
 		.select(LINK_COLUMNS)
-		.from(postings)
-		.where(POINTS_AT_ATS);
+		.from(rawPostings)
+		.where(and(POINTS_AT_ATS, LIVE));
 	for (const row of pointers) {
 		if (atsJobsOf(row).some((job) => wanted.has(keyOf(job)))) add(row);
 	}
@@ -272,16 +279,20 @@ export async function mergeJobsOf(
 	for (const [system, ids] of named) {
 		const key =
 			system === "greenhouse"
-				? sql`split_part(${postings.sourcePostingId}, ':', 2)`
-				: sql`lower(${postings.sourcePostingId})`;
+				? sql`split_part(${rawPostings.sourcePostingId}, ':', 2)`
+				: sql`lower(${rawPostings.sourcePostingId})`;
 		for (const chunk of chunks([...ids])) {
 			const rows = await db
 				.select(LINK_COLUMNS)
-				.from(postings)
+				.from(rawPostings)
 				.where(
 					and(
-						eq(postings.source, system),
-						or(inArray(key, chunk), inArray(postings.sourcePostingId, chunk)),
+						LIVE,
+						eq(rawPostings.source, system),
+						or(
+							inArray(key, chunk),
+							inArray(rawPostings.sourcePostingId, chunk),
+						),
 					),
 				);
 			for (const row of rows) add(row);
@@ -317,9 +328,9 @@ export async function mergeJobsOf(
 		try {
 			await db.transaction(async (tx) => {
 				await tx
-					.update(postings)
+					.update(rawPostings)
 					.set({ jobId: keep })
-					.where(inArray(postings.jobId, away));
+					.where(inArray(rawPostings.jobId, away));
 				await tx.delete(jobs).where(inArray(jobs.id, away));
 			});
 			merged += away.length;
@@ -349,10 +360,10 @@ export async function mergeAllExactLinks(
 	db: Db,
 ): Promise<{ checked: number; merged: number }> {
 	const rows = await db
-		.select({ id: postings.id })
-		.from(postings)
-		.where(MAY_POINT_AT_ATS)
-		.orderBy(postings.id);
+		.select({ id: rawPostings.id })
+		.from(rawPostings)
+		.where(and(MAY_POINT_AT_ATS, LIVE))
+		.orderBy(rawPostings.id);
 	const merged = await mergeJobsOf(
 		db,
 		rows.map((r) => r.id),

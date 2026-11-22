@@ -11,18 +11,21 @@ import {
 	test,
 } from "bun:test";
 import { TASK_QUEUE, WORKFLOWS } from "@exporter/contract/workflows";
-import { plugins } from "@exporter/runs";
-import { searches } from "@exporter/searches";
+import { filters } from "@exporter/filters";
+import { plugins, sources } from "@exporter/runs";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { eq } from "drizzle-orm";
 import {
 	createSchedules,
 	type DesiredSchedule,
 	desiredSchedule,
+	desiredSchedules,
 	type ExistingSchedule,
 	readFeedSyncIntervalHours,
 	reconcile,
 	type ScheduleStore,
+	SWEEP_CRON,
+	SWEEP_SCHEDULE_ID,
 	staggered,
 	targetOf,
 } from "./schedules.ts";
@@ -63,7 +66,7 @@ function memoryStore(initial: ExistingSchedule[] = []) {
 
 describe("reconcile", () => {
 	const daily = desiredSchedule(
-		{ kind: "search", searchId: 1 },
+		{ kind: "filter", filterId: 1 },
 		{ cron: "0 8 * * *" },
 		TZ,
 	);
@@ -121,7 +124,7 @@ describe("reconcile", () => {
 
 	test("a changed cron or interval changes the fingerprint", () => {
 		const other = desiredSchedule(
-			{ kind: "search", searchId: 1 },
+			{ kind: "filter", filterId: 1 },
 			{ cron: "0 9 * * *" },
 			TZ,
 		);
@@ -150,15 +153,32 @@ describe("feed schedules", () => {
 
 describe("schedule IDs and settings", () => {
 	test("an ID names its target, and only ours do", () => {
-		expect(targetOf("exporter-search-12")).toEqual({
-			kind: "search",
-			searchId: 12,
+		expect(targetOf("exporter-filter-12")).toEqual({
+			kind: "filter",
+			filterId: 12,
 		});
 		expect(targetOf("exporter-feed-himalayas.api")).toEqual({
 			kind: "feed",
 			plugin: "himalayas.api",
 		});
+		expect(targetOf("exporter-sweep")).toEqual({ kind: "sweep" });
 		expect(targetOf("someone-else")).toBeUndefined();
+	});
+
+	test("the retention sweep fires once a day through the scheduled-run workflow", () => {
+		const sweep = desiredSchedule({ kind: "sweep" }, { cron: SWEEP_CRON }, TZ);
+		expect(sweep.id).toBe("exporter-sweep");
+		expect(sweep.id).toBe(SWEEP_SCHEDULE_ID);
+		expect(sweep.spec).toBe("30 3 * * *");
+		expect(sweep.options.action).toMatchObject({
+			type: "startWorkflow",
+			workflowType: WORKFLOWS.scheduledRun,
+			args: [{ kind: "sweep" }],
+		});
+		expect(sweep.options.spec).toEqual({
+			cronExpressions: ["30 3 * * *"],
+			timezone: TZ,
+		});
 	});
 
 	test("FEED_SYNC_INTERVAL_HOURS defaults to 24 and is checked", () => {
@@ -213,27 +233,35 @@ describe.skipIf(!TEST_DATABASE_URL)("schedules (Postgres and Temporal)", () => {
 		};
 	}
 
-	async function addSearch(schedule: string | null, enabled = true) {
+	async function addFilter(schedule: string | null, enabled = true) {
 		const [row] = await testDb.db
-			.insert(searches)
+			.insert(filters)
 			.values({
-				identifier: `s-${crypto.randomUUID()}`,
 				title: "SRE",
-				remote: "only",
-				sources: [],
+				workplace: "remote",
 				schedule,
 				maxAgeDays: 5,
-				recordCap: 10,
+				cap: 10,
 				enabled,
 			})
 			.returning();
-		return row as typeof searches.$inferSelect;
+		return row as typeof filters.$inferSelect;
 	}
 
-	test("writes one Schedule per scheduled search and per feed, and keeps them in step", async () => {
-		const scheduled = await addSearch("0 8 * * *");
-		await addSearch(null);
-		await addSearch("0 9 * * *", false);
+	test("wants the daily sweep even when there is nothing else", async () => {
+		const wanted = await desiredSchedules(testDb.db, {
+			timeZone: TZ,
+			feedSyncIntervalHours: 24,
+			blockedPlugins: [],
+		});
+		expect(wanted.map((s) => s.id)).toEqual(["exporter-sweep"]);
+		expect(wanted[0]?.target).toEqual({ kind: "sweep" });
+	});
+
+	test("writes one Schedule per scheduled filter and per feed, and keeps them in step", async () => {
+		const scheduled = await addFilter("0 8 * * *");
+		await addFilter(null);
+		await addFilter("0 9 * * *", false);
 		await testDb.db.insert(plugins).values([
 			{
 				name: "remotive.api",
@@ -248,6 +276,19 @@ describe.skipIf(!TEST_DATABASE_URL)("schedules (Postgres and Temporal)", () => {
 				provider: "brightdata",
 				kind: "search",
 			},
+			// A feed whose source is off gets no Schedule.
+			{
+				name: "remoteok.api",
+				source: "remoteok",
+				provider: "api",
+				kind: "feed",
+			},
+		]);
+		await testDb.db.insert(sources).values([
+			{ name: "remotive", enabled: true },
+			{ name: "fake", enabled: true },
+			{ name: "linkedin", enabled: true },
+			{ name: "remoteok", enabled: false },
 		]);
 		// Not ours: left alone.
 		await env.client.schedule.create({
@@ -265,17 +306,18 @@ describe.skipIf(!TEST_DATABASE_URL)("schedules (Postgres and Temporal)", () => {
 		const first = await s.reconcile();
 		expect(first.created.sort()).toEqual([
 			"exporter-feed-remotive.api",
-			`exporter-search-${scheduled.id}`,
+			`exporter-filter-${scheduled.id}`,
+			"exporter-sweep",
 		]);
 
 		const described = await env.client.schedule
-			.getHandle(`exporter-search-${scheduled.id}`)
+			.getHandle(`exporter-filter-${scheduled.id}`)
 			.describe();
 		expect(described.action).toMatchObject({
 			type: "startWorkflow",
 			workflowType: WORKFLOWS.scheduledRun,
 			taskQueue: TASK_QUEUE,
-			args: [{ kind: "search", searchId: scheduled.id }],
+			args: [{ kind: "filter", filterId: scheduled.id }],
 		});
 		expect(described.spec.timezone).toBe(TZ);
 		expect(described.policies.overlap).toBe("SKIP");
@@ -290,18 +332,19 @@ describe.skipIf(!TEST_DATABASE_URL)("schedules (Postgres and Temporal)", () => {
 
 		// A changed schedule is replaced; a removed one is deleted.
 		await testDb.db
-			.update(searches)
+			.update(filters)
 			.set({ schedule: "0 */12 * * *" })
-			.where(eq(searches.id, scheduled.id));
+			.where(eq(filters.id, scheduled.id));
 		expect((await s.reconcile()).replaced).toEqual([
-			`exporter-search-${scheduled.id}`,
+			`exporter-filter-${scheduled.id}`,
 		]);
 		await testDb.db
-			.update(searches)
+			.update(filters)
 			.set({ schedule: null })
-			.where(eq(searches.id, scheduled.id));
+			.where(eq(filters.id, scheduled.id));
+		// The sweep Schedule is always wanted: it is not deleted.
 		expect((await s.reconcile()).deleted).toEqual([
-			`exporter-search-${scheduled.id}`,
+			`exporter-filter-${scheduled.id}`,
 		]);
 		const other = await env.client.schedule
 			.getHandle("someone-else")
@@ -310,30 +353,38 @@ describe.skipIf(!TEST_DATABASE_URL)("schedules (Postgres and Temporal)", () => {
 	}, 60_000);
 
 	test("lists the app's Schedules with when each fires next", async () => {
-		const scheduled = await addSearch("@daily");
+		const scheduled = await addFilter("@daily");
 		const { schedules: s } = schedules();
 		await s.reconcile();
 		// The list is read from Temporal's visibility store, which may lag.
 		let listed = await s.list();
-		for (let i = 0; i < 50 && listed.schedules.length === 0; i++) {
+		for (let i = 0; i < 50 && listed.schedules.length < 2; i++) {
 			await Bun.sleep(100);
 			listed = await s.list();
 		}
 		expect(listed.error).toBeNull();
 		expect(listed.schedules).toEqual([
 			{
-				id: `exporter-search-${scheduled.id}`,
-				kind: "search",
-				searchId: scheduled.id,
+				id: `exporter-filter-${scheduled.id}`,
+				kind: "filter",
+				filterId: scheduled.id,
 				plugin: null,
 				spec: "@daily",
+				nextRunAt: expect.any(String),
+			},
+			{
+				id: "exporter-sweep",
+				kind: "sweep",
+				filterId: null,
+				plugin: null,
+				spec: SWEEP_CRON,
 				nextRunAt: expect.any(String),
 			},
 		]);
 	}, 60_000);
 
 	test("a change made while Temporal was down is written once it is back", async () => {
-		const scheduled = await addSearch("0 8 * * *");
+		const scheduled = await addFilter("0 8 * * *");
 		let up = false;
 		const { schedules: s, logged } = schedules(async () => {
 			if (!up) throw new Error("Temporal is down");
@@ -350,8 +401,9 @@ describe.skipIf(!TEST_DATABASE_URL)("schedules (Postgres and Temporal)", () => {
 		expect((await s.list()).error).toBe("Temporal is down");
 
 		up = true;
-		expect((await s.reconcile()).created).toEqual([
-			`exporter-search-${scheduled.id}`,
+		expect((await s.reconcile()).created.sort()).toEqual([
+			`exporter-filter-${scheduled.id}`,
+			"exporter-sweep",
 		]);
 	}, 60_000);
 });

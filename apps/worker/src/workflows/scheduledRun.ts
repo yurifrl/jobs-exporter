@@ -1,5 +1,5 @@
 // What every Temporal Schedule the API keeps starts. See "Schedules" in
-// docs/designs/exporter-v1.md: one activity asks the API to run the search
+// docs/designs/exporter-v1.md: one activity asks the API to run the filter
 // or sync the feed as `schedule`; the API admits and records the run.
 //
 // Sandbox: imports only `@temporalio/workflow`, plain values and types.

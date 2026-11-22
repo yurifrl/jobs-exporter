@@ -15,10 +15,10 @@ function app(schedules?: Schedules) {
 	});
 }
 
-describe("a search's schedule over HTTP", () => {
+describe("a filter's schedule over HTTP", () => {
 	test("an invalid cron expression is refused with what is wrong", async () => {
 		const response = await app().fetch(
-			new Request(`${BASE}/api/searches`, {
+			new Request(`${BASE}/api/filters`, {
 				method: "POST",
 				headers: HEADERS,
 				body: JSON.stringify({ title: "SRE", schedule: "0 25 * * *" }),
@@ -48,7 +48,7 @@ describe("schedules.list", () => {
 				{
 					id: "exporter-feed-remotive.api",
 					kind: "feed" as const,
-					searchId: null,
+					filterId: null,
 					plugin: "remotive.api",
 					spec: "every 24h",
 					nextRunAt: "2026-11-22T00:00:00.000Z",

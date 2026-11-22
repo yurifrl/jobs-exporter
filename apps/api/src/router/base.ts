@@ -38,18 +38,22 @@ export const admitNothing: Admit = () => ({
 /**
  * The effect label, enforced: a `costly` procedure runs only when `admit`
  * says so, unless it is marked `billsRecords: false` (a free feed sync) or
- * `admits: "self"` (it runs the budget check per run, `searches.run`). An
- * `attendedOnly` procedure is refused unless the page or the CLI called it.
+ * `admits: "self"` (it runs the budget check per run, `filters.run`). An
+ * `attendedOnly` procedure is refused unless the page or the CLI called it (or,
+ * with `alsoSchedule`, its own Temporal Schedule).
  * Anything not labelled `read` or `write` counts as costly. Applied to the
  * whole router, so HTTP, MCP and chat all pass through it.
  */
 export function effectGate(admit: Admit) {
 	return os.middleware(async ({ path, context, procedure, next }) => {
-		const { effect, billsRecords, admits, attendedOnly } =
+		const { effect, billsRecords, admits, attendedOnly, alsoSchedule } =
 			procedure["~orpc"].meta;
-		if (attendedOnly === true && !ATTENDED.includes(context.startedBy)) {
+		const allowed =
+			ATTENDED.includes(context.startedBy) ||
+			(alsoSchedule === true && context.startedBy === "schedule");
+		if (attendedOnly === true && !allowed) {
 			throw new ORPCError("FORBIDDEN", {
-				message: `Refused "${path.join(".")}": only the page or the CLI may call it, not ${context.startedBy}`,
+				message: `Refused "${path.join(".")}": only the page or the CLI${alsoSchedule === true ? " (or the daily schedule)" : ""} may call it, not ${context.startedBy}`,
 				data: { reason: "attended_only" },
 			});
 		}

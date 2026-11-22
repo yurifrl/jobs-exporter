@@ -44,11 +44,10 @@ test("parses a full command line", () => {
 		plugin: "linkedin.brightdata",
 		cap: 5,
 		search: {
-			identifier: "record-fixture",
 			title: "staff engineer",
-			location: "Brazil",
 			remote: "only",
 			maxAgeDays: 7,
+			custom: { locations: ["Brazil"] },
 		},
 	});
 });
@@ -58,7 +57,7 @@ test("location is optional", () => {
 	if (options === "help" || options.mode !== "record") {
 		throw new Error("expected a record command");
 	}
-	expect("location" in options.search).toBe(false);
+	expect(options.search.custom).toEqual({});
 });
 
 test("the cap is required and has no default", () => {
@@ -95,10 +94,10 @@ for (const bad of ["0", "31", "100000"]) {
 
 test("checks the cap and age again where the request is built", () => {
 	const search = {
-		identifier: "n",
 		title: "t",
 		remote: "any" as const,
 		maxAgeDays: 7,
+		custom: {},
 	};
 	expect(checkLimits(search, 50)).toBe(50);
 	expect(() => checkLimits(search, 51)).toThrow(/from 1 to 50/);

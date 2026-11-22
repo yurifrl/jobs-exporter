@@ -14,8 +14,10 @@
 //     summaryComponents hold { compensationType: "Salary", interval:
 //     "1 YEAR" | "1 MONTH" | "1 HOUR", currencyCode, minValue, maxValue }.
 //   * The answer has no company name; the list gives it.
-//   * A board holds every open job. A job is kept when it was published
-//     since `since`; an unlisted job is left out.
+//   * A board holds every open job. Every listed job is yielded on each
+//     sync, whatever its age (D72): reading the whole list is what tells the
+//     store a job is still open (`last_seen_at`). `since` is not used. An
+//     unlisted job is left out.
 //
 // One request per board, a short pause between boards. A board that fails is
 // skipped; the sync fails only when more than half the boards fail.
@@ -26,6 +28,7 @@ import {
 	readDate,
 	readWorkplace,
 } from "@exporter/postings";
+import * as z from "zod";
 import { ASHBY_BOARDS } from "./ashby.api.boards.ts";
 import type { FeedPlugin, PluginContext, RawRecord } from "./contract.ts";
 import {
@@ -34,7 +37,6 @@ import {
 	checkMaxRequests,
 	feedJson,
 	httpUrl,
-	olderThan,
 	pause,
 	record,
 	resumeBoards,
@@ -42,6 +44,23 @@ import {
 	text,
 	withPayInText,
 } from "./feeds.ts";
+
+/**
+ * The source's own setting: which companies' boards to read, by board token.
+ * Empty or left out means every board in `ASHBY_BOARDS`; a token not in it is
+ * refused.
+ */
+export const settingsFields = z.strictObject({
+	companies: z
+		.array(
+			z.enum(ASHBY_BOARDS.map((board) => board.token) as [string, ...string[]]),
+		)
+		.default([])
+		.meta({
+			title: "Companies",
+			description: "Board tokens to read; empty means every board",
+		}),
+});
 
 const NAME = "ashby.api";
 const BOARD_PAUSE_MS = 500;
@@ -142,15 +161,21 @@ export function normalize(raw: RawRecord): Posting {
 
 /**
  * Reads the boards in order, one request each, until `maxRequests`. Yields
- * each listed job published since `since`, with its board and company added.
+ * each listed job, with its board and company added; `since` is not used
+ * (the whole board is read every time).
  */
 async function* sync(
-	since: Date,
+	_since: Date,
 	maxRequests: number,
 	ctx: PluginContext,
 ): AsyncIterable<RawRecord> {
 	checkMaxRequests(NAME, maxRequests);
-	const boards = ASHBY_BOARDS.slice(0, maxRequests);
+	const { companies } = settingsFields.parse(ctx.settings ?? {});
+	const boards = (
+		companies.length === 0
+			? ASHBY_BOARDS
+			: ASHBY_BOARDS.filter((board) => companies.includes(board.token))
+	).slice(0, maxRequests);
 	const resumed = resumeBoards(ctx);
 	const failed = resumed.failed;
 	for (let index = resumed.next; index < boards.length; index += 1) {
@@ -170,7 +195,6 @@ async function* sync(
 		for (const raw of Array.isArray(body?.jobs) ? body.jobs : []) {
 			const job = record(raw);
 			if (job === null || job.isListed === false) continue;
-			if (olderThan(published(job)?.at ?? null, since)) continue;
 			yield { ...job, [BOARD_FIELD]: board.token, [COMPANY_FIELD]: board.name };
 		}
 	}
@@ -189,6 +213,7 @@ export const plugin: FeedPlugin = {
 	appliesInputs: { title: false, location: false, remote: false, age: false },
 	// A free public API: nothing is billed. `maxRequests` bounds the requests.
 	enforcesRecordLimit: "free",
+	settingsFields,
 	requiredEnv: [],
 	volatileFields: [],
 	maxRequests: ASHBY_BOARDS.length,

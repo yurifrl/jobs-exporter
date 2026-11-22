@@ -11,7 +11,7 @@ import { PostingDetail } from "./pages/PostingDetail.tsx";
 import { Postings } from "./pages/Postings.tsx";
 import { Profile } from "./pages/Profile.tsx";
 import { Runs } from "./pages/Runs.tsx";
-import { Searches } from "./pages/Searches.tsx";
+import { Sources } from "./pages/Sources.tsx";
 import { SubmissionDetail } from "./pages/SubmissionDetail.tsx";
 import { Submissions } from "./pages/Submissions.tsx";
 import { parseHash, useHash, type View } from "./route.ts";
@@ -20,7 +20,7 @@ import { Status } from "./Status.tsx";
 const TEMPORAL_UI = "http://localhost:8233";
 
 const TABS: { view: View; label: string }[] = [
-	{ view: "searches", label: "Searches" },
+	{ view: "sources", label: "Sources" },
 	{ view: "runs", label: "Runs" },
 	{ view: "postings", label: "Postings" },
 	{ view: "submissions", label: "Submissions" },
@@ -75,7 +75,7 @@ export function App() {
 				</nav>
 			</header>
 			<main>
-				{route.view === "searches" && <Searches />}
+				{route.view === "sources" && <Sources />}
 				{route.view === "runs" && <Runs params={route.params} />}
 				{route.view === "postings" && <Postings params={route.params} />}
 				{route.view === "insights" && <Insights params={route.params} />}

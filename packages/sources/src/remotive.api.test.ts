@@ -97,11 +97,11 @@ describe("remotive.api", () => {
 		expect(() => normalize({ title: "x" })).toThrow(/no id/);
 	});
 
-	it("makes one request and keeps the jobs since `since`, reading past an old one", async () => {
+	it("makes one request and yields every job, the old one too", async () => {
 		const { calls, network } = fakeNetwork({ [FEED_URL]: () => json(body) });
 		const out = await collect(plugin.sync(SINCE, 1, feedContext(network)));
 		expect(out.map((r) => (r as { id: number }).id)).toEqual([
-			2001, 2002, 2003, 2005, 2006,
+			2001, 2002, 2003, 2004, 2005, 2006,
 		]);
 		expect(calls).toEqual([FEED_URL]);
 	});
@@ -141,13 +141,13 @@ describe("remotive.api on a trimmed REAL answer (2026-11-22)", () => {
 		});
 	});
 
-	it("keeps every job of the answer since `since` (it holds only the 16 newest)", async () => {
+	it("yields every job of the answer (it holds only the 16 newest)", async () => {
 		const { network: fake } = fakeNetwork({
 			[FEED_URL]: () => json({ jobs: real }),
 		});
 		const out = await collect(
 			plugin.sync(new Date("2026-10-23T00:00:00Z"), 1, feedContext(fake)),
 		);
-		expect(out).toHaveLength(2);
+		expect(out).toHaveLength(real.length);
 	});
 });

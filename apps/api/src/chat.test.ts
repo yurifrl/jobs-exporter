@@ -68,7 +68,7 @@ describe("the chat's system prompt", () => {
 		const tools = (model.doStreamCalls[0]?.tools ?? []).map((t) => t.name);
 		expect(tools).toEqual(
 			expect.arrayContaining([
-				"stats_bySearch",
+				"stats_byFilter",
 				"stats_payByTitle",
 				"stats_topSkills",
 				"sql_query",

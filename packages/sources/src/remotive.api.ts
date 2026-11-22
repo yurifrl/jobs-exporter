@@ -7,7 +7,8 @@
 //     one answer: { "0-legal-notice", "job-count", jobs: [...] }. There is no
 //     paging; `limit` only caps the count. "Sorted by publication date", but
 //     the docs do not say in which direction, so the sync reads the one answer
-//     and keeps the jobs posted since `since`, without stopping early.
+//     and yields every job in it (D72: the answer is the whole list, and
+//     seeing a job again is what keeps its `last_seen_at` current).
 //   * Job fields: id, url, title, company_name, company_logo, category,
 //     job_type, publication_date ("2020-02-15T10:23:26", no offset),
 //     candidate_required_location, salary (optional text, "usually a yearly
@@ -30,7 +31,6 @@ import {
 	checkMaxRequests,
 	feedJson,
 	httpUrl,
-	olderThan,
 	record,
 	remoteUnlessSaid,
 	structuredPay,
@@ -99,9 +99,12 @@ export function normalize(raw: RawRecord): Posting {
 	});
 }
 
-/** One request; yields the jobs not older than `since`, in the feed's order. */
+/**
+ * One request; yields every job the answer lists, in the feed's order. The
+ * answer is the whole list (D72), so `since` is not used.
+ */
 async function* sync(
-	since: Date,
+	_since: Date,
 	maxRequests: number,
 	ctx: PluginContext,
 ): AsyncIterable<RawRecord> {
@@ -112,7 +115,6 @@ async function* sync(
 	for (const raw of jobs) {
 		const job = record(raw);
 		if (job === null) continue;
-		if (olderThan(posted(job)?.at ?? null, since)) continue;
 		yield raw;
 	}
 }

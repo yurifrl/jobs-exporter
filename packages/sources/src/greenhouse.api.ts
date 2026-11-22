@@ -16,8 +16,10 @@
 //     content (the description as ESCAPED HTML), departments, offices.
 //   * Pay is not a field of the list; many US jobs state a range in the
 //     description, which is read when it does (`payInText`).
-//   * A board holds every open job, old or new. A job is kept when it was
-//     published or updated since `since`; `postedAt` is `first_published`.
+//   * A board holds every open job, old or new. Every job is yielded on each
+//     sync, whatever its age (D72): a sync that reads the whole list is what
+//     tells the store a job is still open (`last_seen_at`). `since` is not
+//     used. `postedAt` is `first_published`.
 //
 // One request per board, a short pause between boards, one board at a time.
 // A board that fails (gone, renamed, a 5xx) is skipped; the sync fails only
@@ -29,13 +31,13 @@ import {
 	readDate,
 	readWorkplace,
 } from "@exporter/postings";
+import * as z from "zod";
 import type { FeedPlugin, PluginContext, RawRecord } from "./contract.ts";
 import {
 	type BoardCursor,
 	checkMaxRequests,
 	feedJson,
 	httpUrl,
-	olderThan,
 	pause,
 	payInText,
 	record,
@@ -46,6 +48,20 @@ import { GREENHOUSE_BOARDS } from "./greenhouse.api.boards.ts";
 
 const NAME = "greenhouse.api";
 const BOARD_PAUSE_MS = 500;
+/**
+ * The source's own setting: which companies' boards to read. Empty or left
+ * out means every board in `GREENHOUSE_BOARDS`; a token not in it is refused.
+ */
+export const settingsFields = z.strictObject({
+	companies: z
+		.array(z.enum(GREENHOUSE_BOARDS as [string, ...string[]]))
+		.default([])
+		.meta({
+			title: "Companies",
+			description: "Board tokens to read; empty means every board",
+		}),
+});
+
 /** Added to each job: the board it came from, which its ID needs. */
 export const BOARD_FIELD = "board_token";
 
@@ -56,14 +72,6 @@ export function boardUrl(token: string): string {
 function date(value: unknown) {
 	const read = readDate(value, new Date(0));
 	return read !== null && read.precision !== "relative" ? read : null;
-}
-
-/** The later of `first_published` and `updated_at`. */
-function lastChange(job: Record<string, unknown>): Date | null {
-	const times = [date(job.first_published), date(job.updated_at)]
-		.filter((d) => d !== null)
-		.map((d) => d.at.getTime());
-	return times.length > 0 ? new Date(Math.max(...times)) : null;
 }
 
 function jobId(job: Record<string, unknown>): string | null {
@@ -116,15 +124,21 @@ export function normalize(raw: RawRecord): Posting {
 
 /**
  * Reads the boards in order, one request each, until `maxRequests`. Yields
- * each job published or updated since `since`, with its board token added.
+ * each job listed, with its board token added; `since` is not used (the
+ * whole board is read every time).
  */
 async function* sync(
-	since: Date,
+	_since: Date,
 	maxRequests: number,
 	ctx: PluginContext,
 ): AsyncIterable<RawRecord> {
 	checkMaxRequests(NAME, maxRequests);
-	const boards = GREENHOUSE_BOARDS.slice(0, maxRequests);
+	const { companies } = settingsFields.parse(ctx.settings ?? {});
+	const boards = (
+		companies.length === 0
+			? GREENHOUSE_BOARDS
+			: GREENHOUSE_BOARDS.filter((token) => companies.includes(token))
+	).slice(0, maxRequests);
 	const resumed = resumeBoards(ctx);
 	const failed = resumed.failed;
 	for (let index = resumed.next; index < boards.length; index += 1) {
@@ -145,7 +159,6 @@ async function* sync(
 		for (const raw of jobs) {
 			const job = record(raw);
 			if (job === null) continue;
-			if (olderThan(lastChange(job), since)) continue;
 			yield { ...job, [BOARD_FIELD]: token };
 		}
 	}
@@ -165,6 +178,7 @@ export const plugin: FeedPlugin = {
 	appliesInputs: { title: false, location: false, remote: false, age: false },
 	// A free public API: nothing is billed. `maxRequests` bounds the requests.
 	enforcesRecordLimit: "free",
+	settingsFields,
 	requiredEnv: [],
 	volatileFields: [],
 	maxRequests: GREENHOUSE_BOARDS.length,

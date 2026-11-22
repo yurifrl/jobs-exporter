@@ -1,5 +1,5 @@
 {
-	"name": "@exporter/searches",
+	"name": "@exporter/filters",
 	"version": "0.0.0",
 	"private": true,
 	"type": "module",

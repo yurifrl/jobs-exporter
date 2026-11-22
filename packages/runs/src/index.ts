@@ -9,11 +9,18 @@ export type {
 } from "./admit.ts";
 export {
 	admit,
+	billsPerRecord,
 	finishRun,
 	monthUsage,
 	refuseRun,
 	setProviderRunId,
 } from "./admit.ts";
 export { ATTENDED, isAttended, unattendedRefusal } from "./attended.ts";
-export type { RecordLimit, RunKind, RunStatus, StartedBy } from "./tables.ts";
-export { plugins, runs } from "./tables.ts";
+export type {
+	JsonSchema,
+	RecordLimit,
+	RunKind,
+	RunStatus,
+	StartedBy,
+} from "./tables.ts";
+export { plugins, runs, sources } from "./tables.ts";

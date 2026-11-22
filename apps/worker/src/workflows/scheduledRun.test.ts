@@ -82,11 +82,11 @@ function execute(target: ScheduledRunWorkflowArgs) {
 }
 
 describe("scheduledRunWorkflow", () => {
-	it("asks the API to run the search as schedule", async () => {
-		const result = await execute({ kind: "search", searchId: 3 });
+	it("asks the API to run the filter as schedule", async () => {
+		const result = await execute({ kind: "filter", filterId: 3 });
 		expect(result).toEqual({ status: 200, runIds: [7] });
 		expect(api.seen).toEqual([
-			{ method: "POST", path: "/api/searches/3/run", startedBy: "schedule" },
+			{ method: "POST", path: "/api/filters/3/run", startedBy: "schedule" },
 		]);
 	});
 
@@ -97,10 +97,23 @@ describe("scheduledRunWorkflow", () => {
 		expect(api.seen[0]?.path).toBe("/api/feeds/himalayas.api/sync");
 	});
 
+	it("asks the API to sweep expired postings as schedule, and reports how many expired", async () => {
+		api.body = {
+			ttlDays: 7,
+			total: 12,
+			bySource: [{ source: "greenhouse", expired: 12 }],
+		};
+		const result = await execute({ kind: "sweep" });
+		expect(result).toEqual({ status: 200, runIds: [], expired: 12 });
+		expect(api.seen).toEqual([
+			{ method: "POST", path: "/api/retention/sweep", startedBy: "schedule" },
+		]);
+	});
+
 	it("returns a refusal as an answer, asked once", async () => {
 		api.status = 403;
 		api.body = { message: "Refused: unattended_unenforced" };
-		const result = await execute({ kind: "search", searchId: 3 });
+		const result = await execute({ kind: "filter", filterId: 3 });
 		expect(result).toEqual({
 			status: 403,
 			runIds: [],
@@ -112,7 +125,7 @@ describe("scheduledRunWorkflow", () => {
 	it("fails without asking again when the API breaks after admission", async () => {
 		api.status = 503;
 		api.body = { message: "workflow_not_started" };
-		await expect(execute({ kind: "search", searchId: 3 })).rejects.toThrow(
+		await expect(execute({ kind: "filter", filterId: 3 })).rejects.toThrow(
 			"Workflow execution failed",
 		);
 		expect(api.seen).toHaveLength(1);

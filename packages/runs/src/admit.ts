@@ -10,7 +10,13 @@
 
 import { and, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { plugins, type RunKind, runs, type StartedBy } from "./tables.ts";
+import {
+	plugins,
+	type RecordLimit,
+	type RunKind,
+	runs,
+	type StartedBy,
+} from "./tables.ts";
 
 type Db = PostgresJsDatabase;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -26,7 +32,12 @@ export type BudgetOptions = {
 
 export type RunRequest = {
 	/** Null for a feed sync. */
-	searchId: number | null;
+	filterId: number | null;
+	/**
+	 * The custom set a search run is for (`filter_source_sets.id`); null when
+	 * the filter has none on the source, and for everything but a search run.
+	 */
+	setId?: number | null;
 	plugin: string;
 	kind: RunKind;
 	startedBy: StartedBy;
@@ -52,6 +63,18 @@ export type AdmitResult =
 			refusedRunId?: number;
 	  };
 
+/**
+ * Whether a run of `plugin` bills provider records: a search plugin whose
+ * provider is not free. Such a run holds its cap against the monthly
+ * ceiling, and its source cannot be switched on without one.
+ */
+export function billsPerRecord(plugin: {
+	kind: "search" | "feed";
+	enforcesRecordLimit: RecordLimit;
+}): boolean {
+	return plugin.kind === "search" && plugin.enforcesRecordLimit !== "free";
+}
+
 export type MonthUsage = {
 	/** Records used and held in the month. */
 	used: number;
@@ -63,7 +86,8 @@ export type MonthUsage = {
  * Admits a run or refuses it. In one transaction, serialised against every
  * other admission by a transaction-level advisory lock:
  *
- * 1. refuses when the same search and plugin already have a `running` run;
+ * 1. refuses when the same filter, plugin and set already have a `running`
+ *    run (two sets of one filter on one source may run together);
  * 2. for a plugin that bills per record, refuses when no ceiling is set or
  *    when usage + this cap would exceed it, and records the run as `refused`;
  * 3. otherwise inserts the run as `running`, holding its cap.
@@ -96,7 +120,8 @@ export async function admit(
 				and(
 					eq(runs.status, "running"),
 					eq(runs.plugin, run.plugin),
-					sql`${runs.searchId} is not distinct from ${run.searchId}`,
+					sql`${runs.filterId} is not distinct from ${run.filterId}`,
+					sql`${runs.setId} is not distinct from ${run.setId ?? null}`,
 				),
 			)
 			.limit(1);
@@ -104,7 +129,7 @@ export async function admit(
 			return {
 				ok: false,
 				reason: "already_running",
-				message: `run ${running.id} of ${run.plugin} for this search is unfinished`,
+				message: `run ${running.id} of ${run.plugin} for this filter${run.setId == null ? "" : " and set"} is unfinished`,
 			} as const;
 		}
 
@@ -186,7 +211,8 @@ async function budgetRefusal(
 
 function runColumns(run: RunRequest, now: Date) {
 	return {
-		searchId: run.searchId,
+		filterId: run.filterId,
+		setId: run.setId ?? null,
 		plugin: run.plugin,
 		kind: run.kind,
 		startedBy: run.startedBy,
@@ -254,6 +280,7 @@ export type RunCounts = {
 	stored?: number;
 	linked?: number;
 	newPostings?: number;
+	loose?: number;
 };
 
 /**

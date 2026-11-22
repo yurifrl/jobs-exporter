@@ -1,8 +1,7 @@
 // The posting filters the Postings and Insights tabs share: read from and
 // written to the URL hash, turned into the API's filter input, and the form.
 // "Open to Brazil" is on unless the hash says `brazil=any` (D64, proposed).
-// The scope is "My searches" (postings an enabled search matched) unless the
-// hash says `scope=all` ("Everything": whole job boards included).
+// The list is always the postings an enabled filter matched (D72).
 
 import {
 	BRAZIL_VERDICTS,
@@ -21,6 +20,7 @@ import {
 } from "@exporter/contract";
 import { type FormEvent, useState } from "react";
 import { intParam } from "../route.ts";
+import { filterName } from "./ui.tsx";
 
 function isWorkplace(value: string | null): value is Workplace {
 	return (WORKPLACES as readonly (string | null)[]).includes(value);
@@ -48,9 +48,7 @@ function oneOf<T extends string>(
 }
 
 export type Filters = {
-	/** Every stored posting, not only those an enabled search matched. */
-	everything?: boolean;
-	search?: number;
+	filterId?: number;
 	source?: string;
 	text?: string;
 	/** A skill's name, as Insights lists them: the title or description mentions it. */
@@ -63,6 +61,8 @@ export type Filters = {
 	noDegree?: boolean;
 	/** Only postings that state pay. */
 	hasPay?: boolean;
+	/** Only postings kept by hand (`postings.keep`); they never expire. */
+	keep?: boolean;
 	/** Yearly USD. */
 	minPay?: number;
 	sort?: "pay";
@@ -97,8 +97,7 @@ export function filtersOf(params: URLSearchParams): Filters {
 	const workplace = params.get("workplace");
 	const since = params.get("since");
 	return {
-		everything: params.get("scope") === "all" || undefined,
-		search: intParam(params, "search"),
+		filterId: intParam(params, "filter"),
 		source: params.get("source")?.trim() || undefined,
 		text: params.get("text")?.trim() || undefined,
 		skill: params.get("skill")?.trim() || undefined,
@@ -108,6 +107,7 @@ export function filtersOf(params: URLSearchParams): Filters {
 		anyPlace: params.get("brazil") === "any" || undefined,
 		noDegree: params.get("nodegree") === "1" || undefined,
 		hasPay: params.get("haspay") === "1" || undefined,
+		keep: params.get("keep") === "1" || undefined,
 		minPay: intParam(params, "minpay"),
 		sort: params.get("sort") === "pay" ? "pay" : undefined,
 		role: oneOf(ROLE_FAMILIES, params.get("role")),
@@ -128,8 +128,7 @@ export function hashParams(
 	filters: Filters,
 ): Record<string, string | number | undefined> {
 	return {
-		scope: filters.everything ? "all" : undefined,
-		search: filters.search,
+		filter: filters.filterId,
 		source: filters.source,
 		text: filters.text,
 		skill: filters.skill,
@@ -138,6 +137,7 @@ export function hashParams(
 		brazil: filters.anyPlace ? "any" : undefined,
 		nodegree: filters.noDegree ? "1" : undefined,
 		haspay: filters.hasPay ? "1" : undefined,
+		keep: filters.keep ? "1" : undefined,
 		minpay: filters.minPay,
 		sort: filters.sort,
 		role: filters.role,
@@ -156,8 +156,7 @@ export function hashParams(
 /** The filters as the API's input (postings.list, stats.payByTitle, stats.topSkills). */
 export function apiFilters(filters: Filters): PostingsFilter {
 	return {
-		scope: filters.everything ? "all" : "searches",
-		searchId: filters.search,
+		filterId: filters.filterId,
 		source: filters.source,
 		text: filters.text,
 		skill: filters.skill,
@@ -166,6 +165,7 @@ export function apiFilters(filters: Filters): PostingsFilter {
 		openToBrazil: filters.anyPlace ? undefined : "yes",
 		degree: filters.degree ?? (filters.noDegree ? "not-strict" : undefined),
 		hasPay: filters.hasPay ? "yes" : undefined,
+		keep: filters.keep ? "yes" : undefined,
 		minPayUsd: filters.minPay,
 		roleFamily: filters.role,
 		seniority: filters.seniority,
@@ -181,30 +181,25 @@ export function apiFilters(filters: Filters): PostingsFilter {
 
 /** Whether anything beyond the defaults narrows the list. */
 export function isFiltered(filters: Filters): boolean {
-	const {
-		anyPlace: _anyPlace,
-		sort: _sort,
-		everything: _everything,
-		...rest
-	} = filters;
+	const { anyPlace: _anyPlace, sort: _sort, ...rest } = filters;
 	return Object.values(rest).some((value) => value !== undefined);
 }
 
 export function FilterForm({
 	filters,
-	searches,
+	savedFilters,
 	sources,
 	onApply,
 	showSort = true,
 }: {
 	filters: Filters;
-	searches: { id: number; identifier: string }[];
+	savedFilters: { id: number; title: string; source: string | null }[];
 	sources: string[];
 	onApply: (filters: Filters) => void;
 	showSort?: boolean;
 }) {
 	const [draft, setDraft] = useState({
-		search: filters.search === undefined ? "" : String(filters.search),
+		filterId: filters.filterId === undefined ? "" : String(filters.filterId),
 		source: filters.source ?? "",
 		text: filters.text ?? "",
 		workplace: filters.workplace ?? "",
@@ -212,6 +207,7 @@ export function FilterForm({
 		openToBrazil: !filters.anyPlace,
 		noDegree: filters.noDegree ?? false,
 		hasPay: filters.hasPay ?? false,
+		keep: filters.keep ?? false,
 		minPay: filters.minPay === undefined ? "" : String(filters.minPay),
 		sort: filters.sort ?? "posted",
 		role: filters.role ?? "",
@@ -232,8 +228,7 @@ export function FilterForm({
 		event.preventDefault();
 		const minPay = Number(draft.minPay.replaceAll(/[,_\s]/g, ""));
 		onApply({
-			everything: filters.everything,
-			search: draft.search === "" ? undefined : Number(draft.search),
+			filterId: draft.filterId === "" ? undefined : Number(draft.filterId),
 			source: draft.source.trim() || undefined,
 			text: draft.text.trim() || undefined,
 			skill: filters.skill,
@@ -242,6 +237,7 @@ export function FilterForm({
 			anyPlace: draft.openToBrazil ? undefined : true,
 			noDegree: draft.noDegree || undefined,
 			hasPay: draft.hasPay || undefined,
+			keep: draft.keep || undefined,
 			minPay: Number.isInteger(minPay) && minPay > 0 ? minPay : undefined,
 			sort: draft.sort === "pay" ? "pay" : undefined,
 			role: oneOf(ROLE_FAMILIES, draft.role),
@@ -261,32 +257,6 @@ export function FilterForm({
 
 	return (
 		<form className="inline-form filters-form" onSubmit={submit}>
-			<fieldset
-				className="scope-toggle"
-				aria-label="Show"
-				title="My searches: postings your enabled saved searches matched. Everything: every stored posting, whole job boards included."
-			>
-				<span>Show</span>
-				<div>
-					{(
-						[
-							[false, "My searches"],
-							[true, "Everything"],
-						] as const
-					).map(([everything, label]) => (
-						<button
-							key={label}
-							type="button"
-							aria-pressed={(filters.everything ?? false) === everything}
-							onClick={() =>
-								onApply({ ...filters, everything: everything || undefined })
-							}
-						>
-							{label}
-						</button>
-					))}
-				</div>
-			</fieldset>
 			<label>
 				Text
 				<input
@@ -307,21 +277,21 @@ export function FilterForm({
 				</button>
 			)}
 			<label>
-				Search
+				Filter
 				<select
-					value={draft.search}
-					onChange={(e) => set({ search: e.target.value })}
+					value={draft.filterId}
+					onChange={(e) => set({ filterId: e.target.value })}
 				>
-					<option value="">
-						{filters.everything ? "any or none" : "any of mine"}
-					</option>
-					{filters.search !== undefined &&
-						!searches.some((s) => s.id === filters.search) && (
-							<option value={filters.search}>search {filters.search}</option>
+					<option value="">any</option>
+					{filters.filterId !== undefined &&
+						!savedFilters.some((f) => f.id === filters.filterId) && (
+							<option value={filters.filterId}>
+								filter {filters.filterId}
+							</option>
 						)}
-					{searches.map((search) => (
-						<option key={search.id} value={search.id}>
-							{search.identifier}
+					{savedFilters.map((saved) => (
+						<option key={saved.id} value={saved.id}>
+							{filterName(saved)}
 						</option>
 					))}
 				</select>
@@ -490,11 +460,19 @@ export function FilterForm({
 				/>
 				Has pay
 			</label>
-			<button type="submit">Filter</button>
-			<button
-				type="button"
-				onClick={() => onApply({ everything: filters.everything })}
+			<label
+				className="check"
+				title="Only postings you kept by hand; a kept posting never expires"
 			>
+				<input
+					type="checkbox"
+					checked={draft.keep}
+					onChange={(e) => set({ keep: e.target.checked })}
+				/>
+				Kept only
+			</label>
+			<button type="submit">Filter</button>
+			<button type="button" onClick={() => onApply({})}>
 				Clear
 			</button>
 		</form>

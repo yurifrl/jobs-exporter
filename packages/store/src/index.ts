@@ -3,6 +3,7 @@ import postgres from "postgres";
 import { type Env, parseDatabaseUrl, requiredVariable } from "./env.ts";
 
 export { ConfigError } from "./env.ts";
+export { POSTINGS_VIEWS_SQL } from "./views.ts";
 
 /**
  * The connection type feature packages take as an argument. They name it

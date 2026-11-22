@@ -29,6 +29,19 @@ export { htmlToText } from "./readers/text.ts";
 export { USD_PER_UNIT, yearlyUsd } from "./readers/usd.ts";
 export { readWorkplace, type WorkplaceHints } from "./readers/workplace.ts";
 export {
+	countPastTtl,
+	DEFAULT_TTL_DAYS,
+	expirable,
+	expirePostings,
+	MAX_TTL_DAYS,
+	MIN_TTL_DAYS,
+	readTtlDays,
+	type SweepInput,
+	setKeep,
+	setTtlDays,
+	sweepExpired,
+} from "./retention.ts";
+export {
 	DATE_PRECISIONS,
 	type DatePrecision,
 	Posting,
@@ -42,4 +55,10 @@ export {
 	type StoreResult,
 	storeRecords,
 } from "./store.ts";
-export { jobs, postingOrigins, postings } from "./tables.ts";
+export {
+	jobs,
+	postingOrigins,
+	postings,
+	rawPostings,
+	rawRetention,
+} from "./tables.ts";

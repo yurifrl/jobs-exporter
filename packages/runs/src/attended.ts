@@ -1,7 +1,7 @@
 // The unattended rule: a plugin whose provider is not known to bill no more
 // than the cap runs only when a person started it. See "Plugins" in
 // docs/designs/exporter-v1.md. The API applies it before admission
-// (`searches.run`) and the worker applies it again before the trigger.
+// (`filters.run`) and the worker applies it again before the trigger.
 
 import type { RecordLimit, StartedBy } from "./tables.ts";
 

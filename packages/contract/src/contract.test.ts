@@ -26,24 +26,32 @@ describe("the contract", () => {
 	it("lists every operation, groups joined with dots", () => {
 		expect(procedures.map((p) => p.name)).toEqual([
 			"ping",
-			"searches.list",
-			"searches.get",
-			"searches.create",
-			"searches.update",
-			"searches.delete",
-			"searches.run",
+			"filters.list",
+			"filters.get",
+			"filters.create",
+			"filters.update",
+			"filters.delete",
+			"filters.removePostings",
+			"filters.run",
 			"runs.list",
 			"runs.get",
 			"runs.abandon",
 			"budget.get",
 			"postings.list",
 			"postings.get",
+			"postings.keep",
 			"postings.classify",
+			"retention.get",
+			"retention.update",
+			"retention.sweep",
 			"classifier.status",
-			"stats.bySearch",
+			"stats.byFilter",
 			"stats.payByTitle",
 			"stats.topSkills",
 			"sql.query",
+			"sources.list",
+			"sources.update",
+			"sources.putSets",
 			"plugins.list",
 			"feeds.sync",
 			"schedules.list",
@@ -101,8 +109,8 @@ describe("the contract", () => {
 			"mail.send",
 			"calendar.upcoming",
 		]);
-		expect(procedures.find((p) => p.name === "searches.run")?.path).toEqual([
-			"searches",
+		expect(procedures.find((p) => p.name === "filters.run")?.path).toEqual([
+			"filters",
 			"run",
 		]);
 	});
@@ -216,23 +224,21 @@ describe("GET inputs", () => {
 	});
 
 	it("coerce IDs, limits and pages from strings", () => {
-		const get = zodShape(contract.searches.get["~orpc"].inputSchema);
+		const get = zodShape(contract.filters.get["~orpc"].inputSchema);
 		expect(get.parse({ id: "7" })).toEqual({ id: 7 });
 		expect(get.safeParse({ id: "x" }).success).toBe(false);
 		expect(get.safeParse({ id: "0" }).success).toBe(false);
 
 		const list = zodShape(contract.postings.list["~orpc"].inputSchema);
 		expect(list.parse({})).toEqual({
-			scope: "searches",
 			sort: "posted",
 			page: 1,
 			limit: 100,
 		});
-		expect(list.parse({ scope: "all" })).toMatchObject({ scope: "all" });
-		expect(list.safeParse({ scope: "mine" }).success).toBe(false);
+		expect(list.parse({ scope: "all" })).not.toHaveProperty("scope");
 		expect(
 			list.parse({
-				searchId: "3",
+				filterId: "3",
 				page: "2",
 				limit: "500",
 				workplace: "remote",
@@ -242,8 +248,7 @@ describe("GET inputs", () => {
 				sort: "pay",
 			}),
 		).toEqual({
-			scope: "searches",
-			searchId: 3,
+			filterId: 3,
 			page: 2,
 			limit: 500,
 			workplace: "remote",
@@ -266,48 +271,127 @@ describe("GET inputs", () => {
 	});
 });
 
-describe("searches", () => {
-	it("create fills remote and sources and leaves the environment's defaults to the API", () => {
-		const create = zodShape(contract.searches.create["~orpc"].inputSchema);
-		expect(create.parse({ identifier: "go", title: "Go engineer" })).toEqual({
-			identifier: "go",
-			title: "Go engineer",
-			remote: "any",
-			sources: [],
-		});
+describe("filters", () => {
+	it("create fills workplace and leaves the environment's defaults to the API", () => {
+		const create = zodShape(contract.filters.create["~orpc"].inputSchema);
 		expect(create.parse({ title: "Go engineer" })).toEqual({
 			title: "Go engineer",
-			remote: "any",
-			sources: [],
+			workplace: "remote",
 		});
-		expect(create.safeParse({ identifier: "a", title: "" }).success).toBe(
+		expect(
+			create.parse({ title: "Go engineer", workplace: "any", cap: 500 }),
+		).toEqual({
+			title: "Go engineer",
+			workplace: "any",
+			cap: 500,
+		});
+		expect(create.safeParse({ title: "" }).success).toBe(false);
+		expect(create.safeParse({ title: "x", workplace: "hybrid" }).success).toBe(
 			false,
 		);
-		expect(
-			create.safeParse({ identifier: "a", title: "x", remote: "hybrid" })
-				.success,
-		).toBe(false);
+		expect(create.safeParse({ title: "x", workplace: "only" }).success).toBe(
+			false,
+		);
+	});
+
+	it("limits the cap to 500", () => {
+		const create = zodShape(contract.filters.create["~orpc"].inputSchema);
+		expect(create.safeParse({ title: "x", cap: 501 }).success).toBe(false);
+		expect(create.safeParse({ title: "x", cap: 0 }).success).toBe(false);
+		const update = zodShape(contract.filters.update["~orpc"].inputSchema);
+		expect(update.safeParse({ id: 1, cap: 501 }).success).toBe(false);
+	});
+
+	it("has no identifier", () => {
+		const create = zodShape(contract.filters.create["~orpc"].inputSchema);
+		expect(create.parse({ title: "x", identifier: "y" })).not.toHaveProperty(
+			"identifier",
+		);
+		const filter = z.toJSONSchema(
+			zodShape(contract.filters.get["~orpc"].outputSchema),
+		) as unknown as { properties: Record<string, unknown> };
+		expect(filter.properties).not.toHaveProperty("identifier");
+		expect(Object.keys(filter.properties).sort()).toEqual(
+			[
+				"id",
+				"title",
+				"source",
+				"workplace",
+				"schedule",
+				"maxAgeDays",
+				"cap",
+				"enabled",
+				"createdAt",
+			].sort(),
+		);
 	});
 
 	it("update needs only the ID", () => {
-		const update = zodShape(contract.searches.update["~orpc"].inputSchema);
+		const update = zodShape(contract.filters.update["~orpc"].inputSchema);
 		expect(update.parse({ id: 1 })).toEqual({ id: 1 });
 		expect(update.parse({ id: 1, schedule: null })).toEqual({
 			id: 1,
 			schedule: null,
 		});
-		expect(update.parse({ id: "1", recordCap: 20 })).toEqual({
+		expect(update.parse({ id: "1", cap: 20 })).toEqual({
 			id: 1,
-			recordCap: 20,
+			cap: 20,
 		});
 	});
 
 	it("run takes a plugin named source.provider", () => {
-		const run = zodShape(contract.searches.run["~orpc"].inputSchema);
+		const run = zodShape(contract.filters.run["~orpc"].inputSchema);
 		expect(run.safeParse({ id: 1, plugin: "linkedin.apify" }).success).toBe(
 			true,
 		);
 		expect(run.safeParse({ id: 1, plugin: "linkedin" }).success).toBe(false);
+	});
+
+	it("removePostings is a write only a person calls, by POST", () => {
+		const { removePostings } = contract.filters;
+		expect(effectOf(removePostings)).toBe("write");
+		expect(removePostings["~orpc"].meta.attendedOnly).toBe(true);
+		expect(removePostings["~orpc"].route.method).toBe("POST");
+		const input = zodShape(removePostings["~orpc"].inputSchema);
+		expect(input.parse({ id: "4" })).toEqual({ id: 4 });
+	});
+});
+
+describe("retention", () => {
+	it("get is a read; update and sweep are writes only a person calls, the sweep also by its schedule", () => {
+		const { get, update, sweep } = contract.retention;
+		expect(effectOf(get)).toBe("read");
+		expect(get["~orpc"].meta.attendedOnly).toBeUndefined();
+		for (const op of [update, sweep]) {
+			expect(effectOf(op)).toBe("write");
+			expect(op["~orpc"].meta.attendedOnly).toBe(true);
+			expect(op["~orpc"].route.method).not.toBe("GET");
+		}
+		expect(update["~orpc"].meta.alsoSchedule).toBeUndefined();
+		expect(sweep["~orpc"].meta.alsoSchedule).toBe(true);
+	});
+
+	it("takes a TTL of 1 to 365 whole days", () => {
+		const input = zodShape(contract.retention.update["~orpc"].inputSchema);
+		expect(input.parse({ ttlDays: 7 })).toEqual({ ttlDays: 7 });
+		for (const bad of [0, 366, 2.5, "7"]) {
+			expect(input.safeParse({ ttlDays: bad }).success).toBe(false);
+		}
+	});
+
+	it("keeps a posting by ID, over PUT, an agent may call it", () => {
+		const { keep } = contract.postings;
+		expect(effectOf(keep)).toBe("write");
+		expect(keep["~orpc"].meta.attendedOnly).toBeUndefined();
+		const input = zodShape(keep["~orpc"].inputSchema);
+		expect(input.parse({ id: "4", keep: true })).toEqual({ id: 4, keep: true });
+		expect(input.safeParse({ id: 4 }).success).toBe(false);
+	});
+
+	it("lists postings by keep yes or no", () => {
+		const input = zodShape(contract.postings.list["~orpc"].inputSchema);
+		expect(input.parse({ keep: "yes" })).toMatchObject({ keep: "yes" });
+		expect(input.safeParse({ keep: "maybe" }).success).toBe(false);
 	});
 });
 
@@ -758,19 +842,19 @@ describe("postings", () => {
 		);
 	});
 
-	it("get returns the description, the matched searches and the job's other postings", () => {
+	it("get returns the description, the matched filters and the job's other postings", () => {
 		expect(
 			z.toJSONSchema(zodShape(contract.postings.get["~orpc"].outputSchema)),
 		).toMatchObject({
 			properties: {
 				posting: { properties: { description: { type: "string" } } },
-				matchedSearches: {
+				matchedFilters: {
 					type: "array",
 					items: { properties: { how: { enum: ["provider", "local"] } } },
 				},
 				sameJob: { type: "array" },
 			},
-			required: ["posting", "matchedSearches", "sameJob"],
+			required: ["posting", "matchedFilters", "sameJob"],
 		});
 	});
 });
@@ -914,5 +998,53 @@ describe("effectOf", () => {
 	it("returns undefined for a procedure without a label", async () => {
 		const { oc } = await import("@orpc/contract");
 		expect(effectOf(oc.output(z.string()))).toBeUndefined();
+	});
+});
+
+describe("sources", () => {
+	it("putSets leaves the filter out for the source-wide set, and takes a cap without limit", () => {
+		const input = zodShape(contract.sources.putSets["~orpc"].inputSchema);
+		expect(
+			input.parse({ source: "linkedin", sets: [{ custom: {}, cap: 5000 }] }),
+		).toEqual({
+			source: "linkedin",
+			filterId: null,
+			sets: [{ custom: {}, cap: 5000 }],
+		});
+		expect(
+			input.parse({ source: "linkedin", filterId: "3", sets: [] }),
+		).toEqual({
+			source: "linkedin",
+			filterId: 3,
+			sets: [],
+		});
+		expect(
+			input.safeParse({ source: "linkedin", sets: [{ custom: {}, cap: 0 }] })
+				.success,
+		).toBe(false);
+	});
+
+	it("update takes any of enabled, settings and acceptAll", () => {
+		const input = zodShape(contract.sources.update["~orpc"].inputSchema);
+		expect(input.parse({ name: "greenhouse" })).toEqual({ name: "greenhouse" });
+		expect(
+			input.parse({
+				name: "greenhouse",
+				enabled: true,
+				settings: { companies: ["a"] },
+				acceptAll: false,
+			}),
+		).toEqual({
+			name: "greenhouse",
+			enabled: true,
+			settings: { companies: ["a"] },
+			acceptAll: false,
+		});
+	});
+
+	it("marks the reads and the writes", () => {
+		expect(effectOf(contract.sources.list)).toBe("read");
+		expect(effectOf(contract.sources.update)).toBe("write");
+		expect(effectOf(contract.sources.putSets)).toBe("write");
 	});
 });

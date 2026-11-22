@@ -99,7 +99,7 @@ describe("ashby.api", () => {
 		});
 	});
 
-	it("keeps listed jobs published since `since`", async () => {
+	it("yields every listed job whatever `since` is, and leaves out an unlisted one", async () => {
 		const [first] = ASHBY_BOARDS as [{ token: string; name: string }];
 		const unlisted = { ...board.jobs[1], id: "x", isListed: false };
 		const { network } = fakeNetwork({
@@ -109,8 +109,37 @@ describe("ashby.api", () => {
 		const out = await collect(
 			plugin.sync(new Date("2026-06-01T00:00:00Z"), 1, feedContext(network)),
 		);
-		expect(out).toEqual([
-			{ ...board.jobs[1], board_token: first.token, board_company: first.name },
-		]);
+		// `since` is later than every job: they are all still listed, so all come.
+		expect(out).toEqual(
+			board.jobs.map((job) => ({
+				...job,
+				board_token: first.token,
+				board_company: first.name,
+			})),
+		);
+	});
+
+	it("reads only the companies the source's settings name, and refuses an unknown token", async () => {
+		const [, second] = ASHBY_BOARDS as [
+			{ token: string; name: string },
+			{ token: string; name: string },
+		];
+		const { calls, network } = fakeNetwork({
+			[boardUrl(second.token)]: () => json(board),
+		});
+		const ctx = {
+			...feedContext(network),
+			settings: { companies: [second.token] },
+		};
+		await collect(plugin.sync(new Date(0), 99, ctx));
+		expect(calls).toEqual([boardUrl(second.token)]);
+
+		expect(plugin.settingsFields?.parse({})).toEqual({ companies: [] });
+		expect(
+			plugin.settingsFields?.safeParse({ companies: ["no-such-board"] })
+				.success,
+		).toBe(false);
+		const bad = { ...feedContext(network), settings: { companies: ["nope"] } };
+		await expect(collect(plugin.sync(new Date(0), 99, bad))).rejects.toThrow();
 	});
 });

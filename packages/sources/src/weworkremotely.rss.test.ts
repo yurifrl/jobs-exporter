@@ -162,13 +162,14 @@ describe("weworkremotely.rss", () => {
 		).toThrow();
 	});
 
-	it("reads the feeds in order, yields each guid once, and leaves out old items without stopping", async () => {
+	it("reads the feeds in order and yields each guid once, old items too", async () => {
 		const { calls, network: fake } = network();
 		const ctx = feedContext(fake);
 		const out = await collect(plugin.sync(SINCE, 2, ctx));
 		expect(out.map((item) => (item as { title: string }).title)).toEqual([
 			"Example Co: Senior Backend Engineer",
 			"Ops & Co: DevOps Engineer",
+			"Old Co: Old Role",
 			"Euro Devs: Full-Stack Developer: TypeScript",
 			"No Date Inc: Product Manager",
 			"Second Feed Co: SRE",
@@ -180,7 +181,7 @@ describe("weworkremotely.rss", () => {
 	it("stops after maxRequests", async () => {
 		const { calls, network: fake } = network();
 		const out = await collect(plugin.sync(SINCE, 1, feedContext(fake)));
-		expect(out).toHaveLength(4);
+		expect(out).toHaveLength(5);
 		expect(calls).toEqual(FEED_URLS.slice(0, 1));
 	});
 

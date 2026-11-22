@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cronProblem } from "./cron.ts";
-import { SearchCreateInput, SearchUpdateInput } from "./schemas.ts";
+import { FilterCreateInput, FilterUpdateInput } from "./schemas.ts";
 
 describe("cronProblem", () => {
 	it("accepts the presets the page offers and common expressions", () => {
@@ -46,9 +46,9 @@ describe("cronProblem", () => {
 	});
 });
 
-describe("a search's schedule", () => {
+describe("a filter's schedule", () => {
 	it("is checked on create and update, with the problem in the message", () => {
-		const bad = SearchCreateInput.safeParse({
+		const bad = FilterCreateInput.safeParse({
 			title: "SRE",
 			schedule: "0 8 *",
 		});
@@ -57,14 +57,14 @@ describe("a search's schedule", () => {
 			/^Invalid schedule: a cron expression has 5 fields/,
 		);
 		expect(
-			SearchUpdateInput.safeParse({ id: 1, schedule: "99 * * * *" }).success,
+			FilterUpdateInput.safeParse({ id: 1, schedule: "99 * * * *" }).success,
 		).toBe(false);
 		expect(
-			SearchCreateInput.parse({ title: "SRE", schedule: " 0 8 * * * " })
+			FilterCreateInput.parse({ title: "SRE", schedule: " 0 8 * * * " })
 				.schedule,
 		).toBe("0 8 * * *");
 		// Null still removes it.
-		expect(SearchUpdateInput.parse({ id: 1, schedule: null }).schedule).toBe(
+		expect(FilterUpdateInput.parse({ id: 1, schedule: null }).schedule).toBe(
 			null,
 		);
 	});

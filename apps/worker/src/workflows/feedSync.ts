@@ -145,7 +145,7 @@ export async function feedSyncWorkflow({
 	// 3. Classify the stored postings (D70, proposed). Not part of the run's
 	// outcome: on failure they wait for the next classifier sweep.
 	try {
-		await classify.classifyPostings({ postingIds });
+		await classify.classifyPostings({ postingIds, runId });
 	} catch {
 		// `postings.classify` picks them up.
 	}

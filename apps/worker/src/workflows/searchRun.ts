@@ -90,6 +90,8 @@ export type SearchRunResult = {
 	stored: number;
 	newPostings: number;
 	linked: number;
+	/** Of `linked`, those that fail the filter's title rule. */
+	loose: number;
 	capHit: boolean;
 	error: string | null;
 };
@@ -109,6 +111,7 @@ export async function searchRunWorkflow({
 		stored: 0,
 		newPostings: 0,
 		linked: 0,
+		loose: 0,
 		capHit: false,
 		error: null,
 	};
@@ -128,6 +131,7 @@ export async function searchRunWorkflow({
 		stored: result.stored,
 		newPostings: result.newPostings,
 		linked: result.linked,
+		loose: result.loose,
 	});
 
 	// 0. Load. Nothing has been sent yet, so a failure bills nothing.
@@ -245,14 +249,15 @@ export async function searchRunWorkflow({
 		return failed(`download: ${message(error)}`, run.recordCap);
 	}
 
-	// 4. Link the run's postings to the search.
+	// 4. Link the run's postings to the filter.
 	try {
 		const linked = await db.link({
 			runId,
-			searchId: run.searchId,
+			filterId: run.filterId,
 			postingIds,
 		});
 		result.linked = linked.linked;
+		result.loose = linked.loose;
 	} catch (error) {
 		return failed(`link: ${message(error)}`, result.fetched);
 	}
@@ -260,7 +265,7 @@ export async function searchRunWorkflow({
 	// 5. Classify the stored postings (D70, proposed). Not part of the run's
 	// outcome: on failure they wait for the next classifier sweep.
 	try {
-		await classify.classifyPostings({ postingIds });
+		await classify.classifyPostings({ postingIds, runId });
 	} catch {
 		// `postings.classify` picks them up.
 	}

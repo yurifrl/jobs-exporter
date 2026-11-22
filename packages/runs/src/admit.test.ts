@@ -10,6 +10,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
 	admit,
+	billsPerRecord,
 	finishRun,
 	monthUsage,
 	type RunRequest,
@@ -53,7 +54,7 @@ function open(max = 1): PostgresJsDatabase {
 
 function request(over: Partial<RunRequest> = {}): RunRequest {
 	return {
-		searchId: 1,
+		filterId: 1,
 		plugin: "linkedin.brightdata",
 		kind: "search",
 		startedBy: "cli",
@@ -89,8 +90,8 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 	});
 
 	/** A run admitted and finished with `billed` records, at `at`. */
-	async function finished(billed: number, at = NOW, searchId = 99) {
-		const result = await admit(db, request({ searchId, recordCap: billed }), {
+	async function finished(billed: number, at = NOW, filterId = 99) {
+		const result = await admit(db, request({ filterId, recordCap: billed }), {
 			ceiling: 1_000_000,
 			timeZone: ZONE,
 			now: at,
@@ -134,7 +135,7 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 	});
 
 	it("counts an unfinished run at its cap, then at the records billed", async () => {
-		const first = await admit(db, request({ searchId: 2, recordCap: 70 }), {
+		const first = await admit(db, request({ filterId: 2, recordCap: 70 }), {
 			ceiling: 100,
 			timeZone: ZONE,
 			now: NOW,
@@ -175,7 +176,7 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 	});
 
 	it("keeps counting an unknown run at its full cap", async () => {
-		const first = await admit(db, request({ searchId: 2, recordCap: 70 }), {
+		const first = await admit(db, request({ filterId: 2, recordCap: 70 }), {
 			ceiling: 100,
 			timeZone: ZONE,
 			now: NOW,
@@ -217,7 +218,7 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 
 		// In UTC the same run is in November and fills the month.
 		expect(
-			await admit(db, request({ searchId: 3 }), {
+			await admit(db, request({ filterId: 3 }), {
 				...options,
 				timeZone: "UTC",
 			}),
@@ -230,7 +231,7 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 		await Promise.all(connections.map((c) => c.execute(sql`select 1`)));
 		const results = await Promise.all(
 			connections.map((c, i) =>
-				admit(c, request({ searchId: 10 + i, recordCap: 60 }), {
+				admit(c, request({ filterId: 10 + i, recordCap: 60 }), {
 					ceiling: 100,
 					timeZone: ZONE,
 					now: NOW,
@@ -244,18 +245,54 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 		expect((await monthUsage(db, { timeZone: ZONE, now: NOW })).used).toBe(60);
 	});
 
-	it("refuses a second unfinished run of the same search and plugin", async () => {
+	it("keys the unfinished-run check by set: two sets of one filter run together, the same set twice does not", async () => {
+		const options = { ceiling: 1000, timeZone: ZONE, now: NOW };
+		expect((await admit(db, request({ setId: 7 }), options)).ok).toBe(true);
+		expect((await admit(db, request({ setId: 8 }), options)).ok).toBe(true);
+		expect(await admit(db, request({ setId: 7 }), options)).toMatchObject({
+			ok: false,
+			reason: "already_running",
+		});
+		// No set is its own key: it runs beside the sets.
+		expect((await admit(db, request(), options)).ok).toBe(true);
+		expect(await admit(db, request({ setId: null }), options)).toMatchObject({
+			ok: false,
+			reason: "already_running",
+		});
+		expect((await db.select().from(runs)).map((r) => r.setId)).toEqual([
+			7,
+			8,
+			null,
+		]);
+	});
+
+	it("says which plugins bill per record", () => {
+		expect(billsPerRecord({ kind: "search", enforcesRecordLimit: "yes" })).toBe(
+			true,
+		);
+		expect(
+			billsPerRecord({ kind: "search", enforcesRecordLimit: "unknown" }),
+		).toBe(true);
+		expect(
+			billsPerRecord({ kind: "search", enforcesRecordLimit: "free" }),
+		).toBe(false);
+		expect(billsPerRecord({ kind: "feed", enforcesRecordLimit: "free" })).toBe(
+			false,
+		);
+	});
+
+	it("refuses a second unfinished run of the same filter and plugin", async () => {
 		const options = { ceiling: 1000, timeZone: ZONE, now: NOW };
 		expect((await admit(db, request(), options)).ok).toBe(true);
 		expect(await admit(db, request(), options)).toMatchObject({
 			ok: false,
 			reason: "already_running",
 		});
-		// Another plugin, or another search, may run.
+		// Another plugin, or another filter, may run.
 		expect(
 			(await admit(db, request({ plugin: "linkedin.apify" }), options)).ok,
 		).toBe(true);
-		expect((await admit(db, request({ searchId: 2 }), options)).ok).toBe(true);
+		expect((await admit(db, request({ filterId: 2 }), options)).ok).toBe(true);
 		// No refused row is recorded for a duplicate.
 		const rows = await db.select().from(runs);
 		expect(rows.map((r) => r.status)).toEqual([
@@ -276,7 +313,7 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 		// A plugin that does not bill per record holds nothing.
 		const free = await admit(
 			db,
-			request({ kind: "feed_sync", searchId: null, billsPerRecord: false }),
+			request({ kind: "feed_sync", filterId: null, billsPerRecord: false }),
 			{ ceiling: undefined, timeZone: ZONE, now: NOW },
 		);
 		expect(free.ok).toBe(true);

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sources page mocks</title>
+<style>
+:root{--bg:#151517;--panel:#1e1e21;--text:#e8e8ea;--muted:#9a9aa2;--border:#333338;--accent:#7aa2ff;--good:#5cc77e;--bad:#ff7b6e;--warn:#e3b341;--code:#26262a;--hover:#25262c;--held:#3c5590;--vio:#c39bff;
+font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.45;color:var(--text);background:var(--bg)}
+*{box-sizing:border-box}body{margin:0;padding:18px 24px 60px}
+h1{font-size:17px;margin:0}h2{font-size:15px;margin:0}h3{font-size:12px;margin:0;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.muted{color:var(--muted)}.small{font-size:12px}.num{text-align:right;font-variant-numeric:tabular-nums}
+.good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.bar{display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+.pick button{background:none;border:1px solid var(--border);color:var(--text);padding:6px 14px;font:inherit;cursor:pointer}
+.pick button:first-child{border-radius:7px 0 0 7px}.pick button:last-child{border-radius:0 7px 7px 0}.pick button+button{border-left:0}
+.pick button.on{background:var(--accent);color:#10131c;border-color:var(--accent);font-weight:600}
+.note{background:var(--code);border:1px solid var(--border);border-radius:8px;padding:8px 12px;margin-bottom:14px;max-width:1180px}
+.page{max-width:1180px;border:1px solid var(--border);border-radius:10px;background:var(--panel);overflow:hidden}
+.head{display:flex;align-items:center;gap:18px;padding:12px 18px;border-bottom:1px solid var(--border)}
+.body{padding:16px 18px}
+table{border-collapse:collapse;width:100%}th{font-size:12px;color:var(--muted);font-weight:600;text-align:left;padding:6px 8px;border-bottom:1px solid var(--border)}
+td{padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:middle}tr:last-child td{border-bottom:0}th.num{text-align:right}
+button.b{background:var(--code);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:3px 9px;font:inherit;font-size:12.5px;cursor:pointer;white-space:nowrap}
+button.p{background:var(--accent);border-color:var(--accent);color:#10131c;font-weight:600}button.d{color:var(--bad)}
+input,select{background:var(--bg);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:5px 8px;font:inherit;font-size:13px}
+label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+label.in{flex-direction:row;align-items:center;gap:4px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.end{margin-left:auto}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:999px;padding:1px 9px;font-size:12px;background:var(--code);white-space:nowrap}
+.chip.g{border-color:var(--good);color:var(--good)}.chip.o{border-color:var(--vio);color:var(--vio)}.chip.live{border-color:var(--warn);color:var(--warn)}.chip.s{border-color:var(--held);color:var(--accent)}
+.tog{width:32px;height:18px;border-radius:9px;background:var(--border);position:relative;display:inline-block;vertical-align:middle;flex:none}
+.tog::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--muted)}
+.tog.on{background:var(--good)}.tog.on::after{left:16px;background:#fff}
+.box{border:1px solid var(--border);border-radius:8px;padding:12px 14px;background:var(--bg)}
+.box.new{border-color:var(--accent)}
+.grid{display:grid;gap:12px}
+.split{display:grid;grid-template-columns:270px 1fr;min-height:560px}.side{border-right:1px solid var(--border)}
+.side .it{padding:10px 14px;border-bottom:1px solid var(--border)}.side .it.on{background:var(--hover);box-shadow:inset 3px 0 var(--accent)}.side .it b{display:block}
+.side .grp{padding:8px 14px 4px;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.sec{margin-top:16px}.sec>h3{margin-bottom:8px}.hide{display:none!important}.dis{opacity:.45}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:12px}
+tr.src td{background:var(--hover);font-weight:600;border-top:1px solid var(--border)}
+tr.f td:first-child{padding-left:30px}tr.f td:first-child::before{content:"└";color:var(--muted);margin-right:8px}
+.fl{display:flex;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--panel);margin-top:6px;flex-wrap:wrap}
+.divider{margin:22px 0 10px;padding-top:14px;border-top:2px solid var(--border)}
+</style>
+</head>
+<body>
+<div class="bar"><h1>Sources page · layout B</h1>
+  <div class="pick" id="case"><button data-k="default" class="on">1 · Normal</button><button data-k="edit">2 · Customizing a global filter on linkedin</button><button data-k="none">3 · No global filter</button></div>
+  <span class="muted small">Static mock. The buttons switch the case shown.</span></div>
+<div class="note">One page. A <span class="chip g">global filter</span> holds the title, max age, cap, schedule and TTL, and applies to every source that is on. A source has no filters of its own: it only lists the global filters, and for each one you can set <b>that source's custom fields</b> (LinkedIn: locations, remote). Left alone, a global filter runs on the source with its defaults. An override can be switched to apply to <b>every</b> global filter on that source (see greenhouse: cap 300).</div>
+<div class="page">
+  <div class="head"><h1>Sources</h1><span class="muted small end">28,830 raw · <span data-c="default edit">412</span><span data-c="none">0</span> postings · 9 of 11 sources on</span></div>
+  <div class="body">
+    <div class="box new">
+      <div class="row" style="margin-bottom:10px"><h2>Global filters</h2><span class="small muted">Each one applies to every source that is on.</span></div>
+      <div data-c="default edit">
+      <div class="fl"><span class="chip g">Site Reliability Engineer</span><span class="small">1 d · cap 250 · <code>0 8 * * *</code> · TTL 7 d</span><span class="small muted end"><b style="color:var(--text)">212</b> postings</span><button class="b">Fetch now</button><button class="b">Edit</button><button class="b d">Delete</button></div>
+      <div class="fl"><span class="chip g">Platform Engineer</span><span class="small">1 d · cap 100 · no schedule · TTL 7 d</span><span class="small muted end"><b style="color:var(--text)">187</b> postings</span><button class="b">Fetch now</button><button class="b">Edit</button><button class="b d">Delete</button></div>
+      </div>
+      <div data-c="none" class="small muted" style="padding:6px 2px">No global filters yet. Nothing becomes a posting until you add one, or tick "accept everything" on a source.</div>
+      <div class="fl" style="border-style:dashed"><label class="in">Title <input data-c="default edit" value="Staff Engineer" style="width:200px"><input data-c="none" placeholder="e.g. Site Reliability Engineer" style="width:200px"></label><label class="in">Max age <input placeholder="1" style="width:50px"></label><label class="in">Cap <span class="tip" style="display:inline-block;width:15px;height:15px;border-radius:50%;border:1px solid var(--muted);font-size:10px;text-align:center;line-height:13px" title="The most results one fetch may bring from a source that bills per result, such as LinkedIn. Default 250, at most 500.">?</span> <input placeholder="250" style="width:56px"> <span class="muted">max 500</span></label><label class="in">Schedule <select><option>none</option></select></label><label class="in">TTL <input placeholder="7" style="width:50px"></label><span class="small muted" data-c="default edit">31 match now</span><button class="b p end">Add global filter</button></div>
+    </div>
+
+    <div class="row divider"><h2>Sources</h2><span class="small muted">Listed from the plugins in the code.</span></div>
+    <div class="grid">
+      <div class="box">
+        <div class="row"><span class="tog on"></span><h2>linkedin</h2><span class="chip live">custom fields: locations, remote</span><span class="small muted end"><span data-c="default edit">118 raw · 115 postings</span><span data-c="none">0 raw · 0 postings</span> · billed this month: 312</span></div>
+        <div class="fl" data-c="none" style="border-color:var(--bad)"><b class="small bad">LinkedIn will not run</b><span class="small">It searches by title, and there is no global filter to take one from. Add a global filter above.</span><button class="b end" disabled style="opacity:.5">Run</button></div>
+
+        <div class="row sec" data-c="default"><h3>▸ Global filters (2) · 1 customized here</h3><span class="small muted">115 postings · open to set linkedin's fields on one</span></div>
+        <div class="row sec" data-c="none"><h3>Global filters (0)</h3><span class="small muted">none to apply</span></div>
+        <div class="sec" data-c="edit"><h3>▾ Global filters (2) · 1 customized here</h3>
+          <div class="fl"><span class="chip g">Site Reliability Engineer</span><span class="chip" style="border-color:var(--warn);color:var(--warn)">customized here</span><span class="small">locations Brazil, Portugal · remote only</span><span class="small muted end">cap 250 · daily 08:00 · 2h ago <span class="good">ok</span> · 68 postings</span><button class="b">Run</button><button class="b">Edit</button><button class="b">Reset</button></div>
+          <div class="fl" style="border-color:var(--accent)"><span class="chip g">Platform Engineer</span><span class="small muted">was: anywhere · remote only</span><label class="in">locations <input value="Germany" style="width:110px;border-color:var(--accent)"></label><label class="in">remote <select><option>remote only</option><option>any</option></select></label><label class="in">cap <input placeholder="100" style="width:56px"></label><label class="in" style="color:var(--text)"><span class="tog"></span> apply to every global filter on linkedin</label><span class="small muted">(no title is passed; each filter keeps its own)</span><span class="end"></span><button class="b p">Override on linkedin</button><button class="b">Add as another linkedin search</button><button class="b">Cancel</button></div>
+          <div class="small muted" style="margin-top:4px">Here you set linkedin's own fields, and can override the cap (no 500 limit on an override). Title, max age, schedule and TTL come from the global filter. <b>Override</b>: Platform Engineer runs on linkedin with these values. <b>Add as another</b>: it runs twice on linkedin, once with the defaults and once with these.</div></div>
+      </div>
+
+      <div class="box">
+        <div class="row"><span class="tog on"></span><h2>greenhouse</h2><span class="chip s">custom fields: companies</span><span class="small muted end">8,069 raw · <span data-c="default edit">177</span><span data-c="none">0</span> postings</span></div>
+        <div class="row sec"><h3>Fetch</h3><span class="small">all 210 companies · every 24h · 5h ago <span class="good">ok</span></span><button class="b end">Fetch now</button><button class="b">Edit</button></div>
+        <div class="sec" data-c="default edit"><h3>▾ Global filters (2) · 1 override for all</h3>
+          <div class="fl" style="border-color:var(--accent)"><span class="chip" style="border-color:var(--accent);color:var(--accent)">all filters on this source</span><span class="small">cap 300</span><span class="small muted">overrides the cap of every global filter here · takes no title: each filter keeps its own</span><span class="end"></span><label class="in" style="color:var(--text)"><span class="tog on"></span> apply to every global filter</label><button class="b">Edit</button><button class="b">Reset</button></div>
+          <div class="fl"><span class="chip g">Site Reliability Engineer</span><span class="small muted">cap <s>250</s> 300 · all companies</span><span class="small muted end">81 postings</span><button class="b">Customize</button></div>
+          <div class="fl"><span class="chip g">Platform Engineer</span><span class="small muted">cap <s>100</s> 300 · all companies</span><span class="small muted end">96 postings</span><button class="b">Customize</button></div></div><div class="row sec" data-c="none"><h3>Global filters (0)</h3><span class="small muted">still fetching its full list into raw; nothing is let through</span></div>
+        </div>
+
+      <div class="box">
+        <div class="row"><span class="tog on"></span><h2>remoteok</h2><span class="chip">no custom fields</span><span class="small muted end">96 raw · <span data-c="default edit">1 posting</span><span data-c="none">0 postings</span></span></div>
+        <div class="row sec"><h3>Fetch</h3><span class="small">full list · every 12h · running, 61 read</span><button class="b end">Cancel</button></div>
+        <div class="row sec"><h3 data-c="default edit">▸ Global filters (2)</h3><h3 data-c="none">Global filters (0)</h3><span class="small muted" data-c="default edit">nothing to set on this source · 1 posting</span><span class="small muted" data-c="none">nothing is let through</span><label class="in end"><input type="checkbox"> accept everything from this source</label></div>
+      </div>
+
+      <div class="box dis"><div class="row"><span class="tog"></span><h2>foo</h2><span class="chip">no custom fields</span><span class="chip">new</span><span class="small muted end">Off. Turn it on to fetch.</span></div></div>
+    </div>
+  </div>
+</div>
+</section>
+
+<script>
+function setCase(k){document.querySelectorAll("#case button").forEach(b=>b.classList.toggle("on",b.dataset.k===k));
+document.querySelectorAll("[data-c]").forEach(e=>e.classList.toggle("hide",!e.dataset.c.split(" ").includes(k)));}
+document.querySelectorAll("#case button").forEach(b=>b.onclick=()=>setCase(b.dataset.k));
+setCase(new URLSearchParams(location.search).get("k")||"default");
+</script>
+</body>
+</html>

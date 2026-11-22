@@ -4,12 +4,12 @@
 // `storeRecords` writes them with the posting; `backfillDerived` recomputes
 // them for rows already stored, after a reader changes.
 
-import { asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { type RemoteScope, readRemoteScope } from "./readers/eligibility.ts";
 import { yearlyUsd } from "./readers/usd.ts";
 import type { Posting } from "./shape.ts";
-import { postings } from "./tables.ts";
+import { rawPostings } from "./tables.ts";
 
 export type Derived = {
 	remoteScope: RemoteScope;
@@ -48,20 +48,21 @@ export async function backfillDerived(
 	for (;;) {
 		const rows = await db
 			.select({
-				id: postings.id,
-				title: postings.title,
-				locationText: postings.locationText,
-				workplace: postings.workplace,
-				description: postings.description,
-				payMin: postings.payMin,
-				payMax: postings.payMax,
-				payCurrency: postings.payCurrency,
-				remoteScope: postings.remoteScope,
-				payYearlyUsd: postings.payYearlyUsd,
+				id: rawPostings.id,
+				title: rawPostings.title,
+				locationText: rawPostings.locationText,
+				workplace: rawPostings.workplace,
+				description: rawPostings.description,
+				payMin: rawPostings.payMin,
+				payMax: rawPostings.payMax,
+				payCurrency: rawPostings.payCurrency,
+				remoteScope: rawPostings.remoteScope,
+				payYearlyUsd: rawPostings.payYearlyUsd,
 			})
-			.from(postings)
-			.where(gt(postings.id, lastId))
-			.orderBy(asc(postings.id))
+			.from(rawPostings)
+			// An expired row has no description to derive from.
+			.where(and(gt(rawPostings.id, lastId), isNull(rawPostings.expiredAt)))
+			.orderBy(asc(rawPostings.id))
 			.limit(batchSize);
 		if (rows.length === 0) break;
 		for (const row of rows) {
@@ -71,7 +72,10 @@ export async function backfillDerived(
 				next.remoteScope !== row.remoteScope ||
 				next.payYearlyUsd !== row.payYearlyUsd
 			) {
-				await db.update(postings).set(next).where(eq(postings.id, row.id));
+				await db
+					.update(rawPostings)
+					.set(next)
+					.where(eq(rawPostings.id, row.id));
 				changed += 1;
 			}
 		}

@@ -1,7 +1,7 @@
 /**
- * The cron expressions a search's `schedule` accepts: what Temporal
+ * The cron expressions a filter's `schedule` accepts: what Temporal
  * Schedules run (`cronExpressions`), narrowed to the common form so a typo
- * is refused when the search is saved, not when the schedule is written.
+ * is refused when the filter is saved, not when the schedule is written.
  *
  * Accepted: five fields, `minute hour day-of-month month day-of-week`, each
  * `*`, a number, a range `a-b`, a step `* /n` or `a-b/n`, or a list of those

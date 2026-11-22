@@ -20,7 +20,8 @@ import type {
 	Skipped,
 	StartedBy,
 } from "@exporter/contract";
-import { jobs, postings } from "@exporter/postings";
+import { filterPostings, filters } from "@exporter/filters";
+import { jobs, rawPostings } from "@exporter/postings";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { call, ORPCError } from "@orpc/server";
@@ -167,12 +168,21 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 		return createRouter(deps(over));
 	}
 
+	/**
+	 * A raw row, linked to an enabled filter unless `visible` is false, so the
+	 * `postings` view shows it (a submission starts only from a posting).
+	 */
 	async function addPosting(
-		seed: { title?: string; company?: string; applyUrl?: string | null } = {},
+		seed: {
+			title?: string;
+			company?: string;
+			applyUrl?: string | null;
+			visible?: boolean;
+		} = {},
 	): Promise<number> {
 		const [job] = await db.insert(jobs).values({}).returning();
 		const [row] = await db
-			.insert(postings)
+			.insert(rawPostings)
 			.values({
 				source: "greenhouse",
 				sourcePostingId: `p-${Math.random()}`,
@@ -186,8 +196,20 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 				firstSeenAt: new Date(),
 				lastSeenAt: new Date(),
 			})
-			.returning({ id: postings.id });
-		return row?.id as number;
+			.returning({ id: rawPostings.id });
+		const id = row?.id as number;
+		if (seed.visible !== false) {
+			const [filter] = await db
+				.insert(filters)
+				.values({ title: "sre", workplace: "any", maxAgeDays: 5, cap: 10 })
+				.returning({ id: filters.id });
+			await db.insert(filterPostings).values({
+				filterId: filter?.id as number,
+				postingId: id,
+				firstRunId: 1,
+			});
+		}
+		return id;
 	}
 
 	async function addSubmission(
@@ -248,6 +270,37 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 				formUrl: "https://x.test/f",
 				companyName: "Acme, Inc.",
 			});
+		});
+
+		test("starts only from a posting an enabled filter lets through", async () => {
+			const hidden = await addPosting({ visible: false });
+			const refused = await failure(
+				call(router().submissions.create, { postingId: hidden }, cli),
+			);
+			expect(refused.code).toBe("NOT_FOUND");
+		});
+
+		test("the posting stays readable by its ID after its filter is switched off, while a submission points at it", async () => {
+			const postingId = await addPosting();
+			const r = router();
+			expect(
+				(await call(r.postings.get, { id: postingId }, cli)).posting,
+			).toMatchObject({ id: postingId, description: "A job." });
+			await call(r.submissions.create, { postingId }, cli);
+			await db.update(filters).set({ enabled: false });
+			// Out of the view, so out of the list, but its submission still shows it.
+			expect(
+				(await call(r.postings.list, { page: 1, limit: 50 }, cli)).total,
+			).toBe(0);
+			expect(
+				(await call(r.postings.get, { id: postingId }, cli)).posting,
+			).toMatchObject({ id: postingId, title: "SRE", description: "A job." });
+			// A posting with no submission is gone with its filter.
+			const other = await addPosting();
+			await db.update(filters).set({ enabled: false });
+			expect(
+				(await failure(call(r.postings.get, { id: other }, cli))).code,
+			).toBe("NOT_FOUND");
 		});
 
 		test("without a posting needs a title and a company name", async () => {

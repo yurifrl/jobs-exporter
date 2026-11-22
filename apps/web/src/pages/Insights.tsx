@@ -66,8 +66,8 @@ export function Insights({ params }: { params: URLSearchParams }) {
 	);
 	const titles = useLoad(loadTitles);
 	const skills = useLoad(loadSkills);
-	const loadSearches = useCallback(() => client.searches.list({}), []);
-	const searches = useLoad(loadSearches);
+	const loadFilters = useCallback(() => client.filters.list({}), []);
+	const savedFilters = useLoad(loadFilters);
 	const loadPlugins = useCallback(() => client.plugins.list({}), []);
 	const plugins = useLoad(loadPlugins);
 	const sources = [
@@ -108,10 +108,7 @@ export function Insights({ params }: { params: URLSearchParams }) {
 			<div className="panel-head">
 				<h2>Insights</h2>
 				<span className="muted">
-					{filters.search === undefined &&
-						(filters.everything
-							? "Every stored posting. "
-							: "Postings my searches matched. ")}
+					{filters.filterId === undefined && "Postings my filters matched. "}
 					{!filters.anyPlace && "Roles open to Brazil. "}
 					<a href={postingsFor({})}>See these postings</a>
 				</span>
@@ -119,7 +116,7 @@ export function Insights({ params }: { params: URLSearchParams }) {
 			<FilterForm
 				key={params.toString()}
 				filters={filters}
-				searches={searches.data?.searches ?? []}
+				savedFilters={savedFilters.data?.filters ?? []}
 				sources={sources}
 				onApply={go}
 				showSort={false}

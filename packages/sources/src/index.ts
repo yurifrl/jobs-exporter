@@ -1,6 +1,7 @@
 // The plugin list. Each plugin is loaded on its own, so one that fails to load
 // is returned as a load error and the others still load.
 
+import * as z from "zod";
 import type { Plugin } from "./contract.ts";
 
 //
@@ -12,6 +13,23 @@ export type * from "./contract.ts";
 // The one exception: the worker's scheduled runs ask the app's own API to
 // start a run, through `appFetch`, which sends to nothing else.
 export { AccessRefusedError, appFetch, type FetchLike } from "./http.ts";
+
+/**
+ * What a plugin accepts, as JSON Schema (the input side, so a field with a
+ * default is not required): the page renders forms from it and the API checks
+ * values against it. Null for what the plugin does not declare.
+ */
+export function declaredSchemas(plugin: Plugin): {
+	customFieldsSchema: Record<string, unknown> | null;
+	settingsFieldsSchema: Record<string, unknown> | null;
+} {
+	const convert = (schema: z.ZodObject | undefined) =>
+		schema === undefined ? null : z.toJSONSchema(schema, { io: "input" });
+	return {
+		customFieldsSchema: convert(plugin.customFields),
+		settingsFieldsSchema: convert(plugin.settingsFields),
+	};
+}
 
 export type PluginLoader = {
 	/** `source.provider`; must equal the loaded plugin's own name. */
@@ -130,6 +148,12 @@ function check(name: string, candidate: unknown): Plugin {
 	for (const fn of functions) {
 		if (typeof (candidate as Record<string, unknown>)[fn] !== "function") {
 			throw new Error(`the plugin has no ${fn} function`);
+		}
+	}
+	for (const field of ["customFields", "settingsFields"] as const) {
+		const schema = (candidate as Record<string, unknown>)[field];
+		if (schema !== undefined && !(schema instanceof z.ZodObject)) {
+			throw new Error(`${field} is not a Zod object schema`);
 		}
 	}
 	return candidate as Plugin;

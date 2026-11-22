@@ -11,15 +11,23 @@ import { fileURLToPath } from "node:url";
 import { postingClassifications } from "@exporter/classify";
 import { TASK_QUEUE, WORKFLOWS } from "@exporter/contract/workflows";
 import {
+	filterDismissals,
+	filterPostings,
+	filterSourceSets,
+	filters,
+	removePostings,
+	titleMatches,
+} from "@exporter/filters";
+import {
 	jobs,
 	type Posting,
 	postingOrigins,
-	postings,
+	rawPostings,
 	type Workplace,
 } from "@exporter/postings";
-import { plugins, runs } from "@exporter/runs";
-import { searches, searchPostings } from "@exporter/searches";
-import type { PollResult, SearchPlugin } from "@exporter/sources";
+import { plugins, runs, sources } from "@exporter/runs";
+import type { PollResult, SearchInput, SearchPlugin } from "@exporter/sources";
+import { POSTINGS_VIEWS_SQL } from "@exporter/store";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { bundleWorkflowCode, Worker } from "@temporalio/worker";
 import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
@@ -27,6 +35,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import * as z from "zod";
 import { createClassifyActivities } from "../activities/classify.ts";
 import { describeWorker } from "../activities/index.ts";
 import { createSearchRunActivities } from "../activities/searchRun.ts";
@@ -42,6 +51,7 @@ if (!DB_URL) {
 
 const DATABASE = `worker_test_${process.pid}`;
 const PLUGIN = "linkedin.fake";
+const FILTER_TITLE = "Senior Engineer";
 
 /**
  * Records shaped like Bright Data's LinkedIn output: the synthetic fixture of
@@ -90,7 +100,10 @@ const fake = {
 	/** Thrown by `describeTrigger`: the inputs are invalid, nothing is sent. */
 	describeError: null as string | null,
 	pollResult: { status: "ready" } as PollResult,
+	/** What `trigger` was asked for, and since when. */
+	triggered: [] as { search: SearchInput; since: Date | null }[],
 	reset() {
+		this.triggered = [];
 		this.records = [];
 		this.triggerCalls = 0;
 		this.pollCalls = 0;
@@ -122,13 +135,15 @@ const fakePlugin: SearchPlugin = {
 	appliesInputs: { title: true, location: true, remote: true, age: false },
 	enforcesRecordLimit: "yes",
 	requiredEnv: [],
+	customFields: z.strictObject({ locations: z.array(z.string()).default([]) }),
 	volatileFields: ["timestamp", "job_num_applicants", "job_posted_time"],
 	describeTrigger: () => {
 		if (fake.describeError) throw new Error(fake.describeError);
 		return { method: "POST", url: "fake://trigger", body: {} };
 	},
-	async trigger() {
+	async trigger(search, _cap, since) {
 		fake.triggerCalls += 1;
+		fake.triggered.push({ search, since });
 		if (fake.triggerError) {
 			throw Object.assign(new Error(fake.triggerError), {
 				status: fake.triggerStatus,
@@ -172,7 +187,7 @@ const fakePlugin: SearchPlugin = {
 };
 
 /** What the fake plugin makes of `records`, to compute expected counts. */
-function expected(records: unknown[], remote: "only" | "any") {
+function expected(records: unknown[], workplace: "remote" | "any") {
 	const valid = records.flatMap((raw) => {
 		try {
 			return [fakePlugin.normalize(raw)];
@@ -182,7 +197,7 @@ function expected(records: unknown[], remote: "only" | "any") {
 	});
 	const linked = valid.filter(
 		(p) =>
-			remote === "any" ||
+			workplace === "any" ||
 			(p.workplace !== "onsite" && p.workplace !== "hybrid"),
 	);
 	return {
@@ -190,6 +205,8 @@ function expected(records: unknown[], remote: "only" | "any") {
 		valid: valid.length,
 		invalid: records.length - valid.length,
 		linked: linked.length,
+		// A search plugin's result that fails the title rule is linked as loose.
+		loose: linked.filter((p) => !titleMatches(FILTER_TITLE, p.title)).length,
 	};
 }
 
@@ -219,15 +236,21 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 			generateDrizzleJson({
 				runs,
 				plugins,
-				searches,
-				searchPostings,
+				sources,
+				filters,
+				filterPostings,
+				filterDismissals,
+				filterSourceSets,
 				jobs,
-				postings,
+				rawPostings,
 				postingOrigins,
 				postingClassifications,
 			}),
 		);
 		for (const statement of statements) await db.execute(sql.raw(statement));
+		for (const statement of POSTINGS_VIEWS_SQL) {
+			await db.execute(sql.raw(statement));
+		}
 
 		workflowBundle = await bundleWorkflowCode({
 			workflowsPath: fileURLToPath(new URL("./index.ts", import.meta.url)),
@@ -254,38 +277,43 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 	beforeEach(async () => {
 		fake.reset();
 		await db.execute(
-			sql`truncate runs, plugins, searches, search_postings, jobs, postings, posting_origins, posting_classifications restart identity cascade`,
+			sql`truncate runs, plugins, sources, filter_source_sets, filters, filter_postings, filter_dismissals, jobs, raw_postings, posting_origins, posting_classifications restart identity cascade`,
 		);
 		await recordPlugins(db, {
 			plugins: [fakePlugin],
 			loadErrors: [{ name: "linkedin.broken", error: "boom" }],
 		});
+		// A source starts off; these tests run it.
+		await db.update(sources).set({ enabled: true });
 	});
 
-	async function newSearch(remote: "only" | "any" = "only"): Promise<number> {
+	async function newFilter(
+		workplace: "remote" | "any" = "remote",
+	): Promise<number> {
 		const [row] = await db
-			.insert(searches)
+			.insert(filters)
 			.values({
-				identifier: `search-${Math.random()}`,
-				title: "Senior Engineer",
-				remote,
-				// The fixture's dates are fixed; keep them all inside the window.
-				maxAgeDays: 3650,
-				recordCap: 10,
+				title: FILTER_TITLE,
+				workplace,
+				// The fixture's dates are fixed and old: age is not a matching rule.
+				maxAgeDays: 1,
+				cap: 10,
 			})
-			.returning({ id: searches.id });
+			.returning({ id: filters.id });
 		return row?.id as number;
 	}
 
 	async function newRun(
-		searchId: number,
+		filterId: number,
 		recordCap = 10,
 		startedBy: "cli" | "chat" | "mcp" | "schedule" = "cli",
+		setId: number | null = null,
 	): Promise<number> {
 		const [row] = await db
 			.insert(runs)
 			.values({
-				searchId,
+				filterId,
+				setId,
 				plugin: PLUGIN,
 				kind: "search",
 				startedBy,
@@ -331,7 +359,7 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 		return row;
 	}
 
-	const count = async (table: typeof postings | typeof postingOrigins) =>
+	const count = async (table: typeof rawPostings | typeof postingOrigins) =>
 		(await db.select({ n: sql<number>`count(*)::int` }).from(table))[0]?.n;
 
 	it("writes the plugin list, with load errors", async () => {
@@ -351,6 +379,43 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 				enforcesRecordLimit: "yes",
 			},
 		]);
+	});
+
+	it("adds each loaded source off, keeps an existing row, and stores what the plugin accepts", async () => {
+		await db.delete(sources);
+		await recordPlugins(db, { plugins: [fakePlugin], loadErrors: [] });
+		expect(await db.select().from(sources)).toEqual([
+			{ name: "linkedin", enabled: false, settings: {} },
+		]);
+		// A row that is there stays as it is, whatever the worker loads again.
+		await db
+			.update(sources)
+			.set({ enabled: true, settings: { a: 1 } })
+			.where(eq(sources.name, "linkedin"));
+		await recordPlugins(db, { plugins: [fakePlugin], loadErrors: [] });
+		expect(await db.select().from(sources)).toEqual([
+			{ name: "linkedin", enabled: true, settings: { a: 1 } },
+		]);
+		// A plugin that failed to load adds no source.
+		await recordPlugins(db, {
+			plugins: [],
+			loadErrors: [{ name: "wellfound.apify", error: "no token" }],
+		});
+		expect((await db.select().from(sources)).map((r) => r.name)).toEqual([
+			"linkedin",
+		]);
+		const [row] = await db
+			.select({
+				custom: plugins.customFieldsSchema,
+				settings: plugins.settingsFieldsSchema,
+			})
+			.from(plugins)
+			.where(eq(plugins.name, PLUGIN));
+		expect(row?.settings).toBeNull();
+		expect(row?.custom).toMatchObject({
+			type: "object",
+			properties: { locations: { type: "array", items: { type: "string" } } },
+		});
 	});
 
 	it("deletes an unused switched-off plugin's row, marks a used one, adds none", async () => {
@@ -375,7 +440,7 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 			plugins: [fakePlugin],
 			loadErrors: [],
 		});
-		await newRun(await newSearch("only"), 10);
+		await newRun(await newFilter("remote"), 10);
 		await recordPlugins(db, {
 			plugins: [],
 			loadErrors: [],
@@ -392,15 +457,15 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 		]);
 	});
 
-	it("runs a search end to end: stores, links, finishes ok", async () => {
-		const searchId = await newSearch("only");
+	it("runs a filter end to end: stores, links, finishes ok", async () => {
+		const filterId = await newFilter("remote");
 		fake.records = SAMPLE;
-		const want = expected(SAMPLE, "only");
+		const want = expected(SAMPLE, "remote");
 		// The sample must exercise invalid records and the remote rule.
 		expect(want.invalid).toBeGreaterThan(0);
 		expect(want.linked).toBeGreaterThan(0);
 		expect(want.linked).toBeLessThan(want.valid);
-		const runId = await newRun(searchId, SAMPLE.length + 10);
+		const runId = await newRun(filterId, SAMPLE.length + 10);
 
 		const result = await execute(runId);
 		expect(result).toEqual({
@@ -411,6 +476,7 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 			stored: want.valid,
 			newPostings: want.valid,
 			linked: want.linked,
+			loose: want.loose,
 			capHit: false,
 			error: null,
 		});
@@ -426,16 +492,18 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 			stored: want.valid,
 			newPostings: want.valid,
 			linked: want.linked,
+			loose: want.loose,
 			error: null,
 		});
-		expect(await count(postings)).toBe(want.valid);
+		expect(await count(rawPostings)).toBe(want.valid);
 		// Every record is kept as an origin, invalid ones too.
 		expect(await count(postingOrigins)).toBe(want.fetched);
-		const links = await db.select().from(searchPostings);
+		const links = await db.select().from(filterPostings);
 		expect(links).toHaveLength(want.linked);
 		expect(
-			links.every((l) => l.searchId === searchId && l.firstRunId === runId),
+			links.every((l) => l.filterId === filterId && l.firstRunId === runId),
 		).toBe(true);
+		expect(links.filter((l) => l.loose)).toHaveLength(want.loose);
 		const [pluginRow] = await db
 			.select()
 			.from(plugins)
@@ -444,16 +512,16 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 	});
 
 	it("stores nothing new when a second run returns the same records", async () => {
-		const searchId = await newSearch("any");
+		const filterId = await newFilter("any");
 		const want = expected(SAMPLE, "any");
 		fake.records = SAMPLE;
-		const first = await newRun(searchId, 100);
+		const first = await newRun(filterId, 100);
 		expect((await execute(first)).status).toBe("ok");
 		const origins = await count(postingOrigins);
 
 		// The same payloads, with a new volatile timestamp.
 		fake.records = SAMPLE.map((r) => ({ ...r, timestamp: "later" }));
-		const second = await newRun(searchId, 100);
+		const second = await newRun(filterId, 100);
 		const result = await execute(second);
 		expect(result).toMatchObject({
 			status: "ok",
@@ -462,18 +530,93 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 			newPostings: 0,
 			linked: want.linked,
 		});
-		expect(await count(postings)).toBe(want.valid);
+		expect(await count(rawPostings)).toBe(want.valid);
 		expect(await count(postingOrigins)).toBe(origins);
-		const links = await db.select().from(searchPostings);
+		const links = await db.select().from(filterPostings);
 		expect(links).toHaveLength(want.linked);
 		// An existing link keeps the run that first made it.
 		expect(links.every((l) => l.firstRunId === first)).toBe(true);
 	});
 
+	it("links a result that fails the title rule as loose, and counts it", async () => {
+		const filterId = await newFilter("any");
+		fake.records = [
+			record("1"),
+			record("2", { job_title: "Designer" }),
+			// Posted two years ago, with the filter's maximum age at one day:
+			// age is not a matching rule.
+			record("3", {
+				job_posted_date: new Date(Date.now() - 730 * 86_400_000).toISOString(),
+			}),
+		];
+		const runId = await newRun(filterId, 10);
+
+		const result = await execute(runId);
+		expect(result).toMatchObject({
+			status: "ok",
+			fetched: 3,
+			linked: 3,
+			loose: 1,
+		});
+		expect(await runRow(runId)).toMatchObject({ linked: 3, loose: 1 });
+		const links = await db
+			.select({
+				sourcePostingId: rawPostings.sourcePostingId,
+				loose: filterPostings.loose,
+			})
+			.from(filterPostings)
+			.innerJoin(rawPostings, eq(rawPostings.id, filterPostings.postingId))
+			.orderBy(rawPostings.sourcePostingId);
+		expect(links).toEqual([
+			{ sourcePostingId: "1", loose: false },
+			{ sourcePostingId: "2", loose: true },
+			{ sourcePostingId: "3", loose: false },
+		]);
+	});
+
+	it("still drops what the workplace rule drops, loose or not", async () => {
+		const filterId = await newFilter("remote");
+		fake.records = [
+			record("1", { job_title: "Designer", job_location: "Berlin (Hybrid)" }),
+			record("2", { job_title: "Designer" }),
+		];
+		const result = await execute(await newRun(filterId, 10));
+		expect(result).toMatchObject({ stored: 2, linked: 1, loose: 1 });
+	});
+
+	it("does not link a posting the filter has dismissed, on a later run", async () => {
+		const filterId = await newFilter("any");
+		const other = await newFilter("any");
+		fake.records = [record("1"), record("2")];
+		await execute(await newRun(filterId, 10));
+		await execute(await newRun(other, 10));
+
+		// "Remove postings": the filter's links go and its pairs are dismissed.
+		expect(await removePostings(db, filterId)).toBe(2);
+		expect(await db.select().from(filterDismissals)).toHaveLength(2);
+
+		fake.records = [record("1"), record("2"), record("3")];
+		const later = await newRun(filterId, 10);
+		expect((await execute(later)).status).toBe("ok");
+		await execute(await newRun(other, 10));
+
+		const ids = async (id: number) =>
+			(
+				await db
+					.select({ sourcePostingId: rawPostings.sourcePostingId })
+					.from(filterPostings)
+					.innerJoin(rawPostings, eq(rawPostings.id, filterPostings.postingId))
+					.where(eq(filterPostings.filterId, id))
+					.orderBy(rawPostings.sourcePostingId)
+			).map((row) => row.sourcePostingId);
+		expect(await ids(filterId)).toEqual(["3"]);
+		expect(await ids(other)).toEqual(["1", "2", "3"]);
+	});
+
 	it("ends unknown when trigger throws, and never retries it", async () => {
-		const searchId = await newSearch();
+		const filterId = await newFilter();
 		fake.triggerError = "provider said 500";
-		const runId = await newRun(searchId, 25);
+		const runId = await newRun(filterId, 25);
 
 		const result = await execute(runId);
 		expect(result.status).toBe("unknown");
@@ -490,9 +633,9 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 	});
 
 	it("sets cap hit when the records returned equal the cap", async () => {
-		const searchId = await newSearch("any");
+		const filterId = await newFilter("any");
 		fake.records = [record("1"), record("2")];
-		const runId = await newRun(searchId, 2);
+		const runId = await newRun(filterId, 2);
 
 		const result = await execute(runId);
 		expect(result).toMatchObject({ status: "ok", capHit: true, fetched: 2 });
@@ -503,8 +646,8 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 	});
 
 	it("does nothing for a run that is not running", async () => {
-		const searchId = await newSearch();
-		const runId = await newRun(searchId);
+		const filterId = await newFilter();
+		const runId = await newRun(filterId);
 		await db.update(runs).set({ status: "refused" }).where(eq(runs.id, runId));
 		expect((await execute(runId)).status).toBe("skipped");
 		expect(fake.triggerCalls).toBe(0);
@@ -513,9 +656,9 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 	it("ends failed when the provider is not ready by the deadline", async () => {
 		const skipping = await TestWorkflowEnvironment.createTimeSkipping();
 		try {
-			const searchId = await newSearch();
+			const filterId = await newFilter();
 			fake.pollResult = { status: "running" };
-			const runId = await newRun(searchId, 30);
+			const runId = await newRun(filterId, 30);
 
 			const result = await execute(runId, skipping);
 			expect(result.status).toBe("failed");
@@ -537,8 +680,8 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 
 	it("refuses an unattended run of a plugin that does not enforce the limit", async () => {
 		fakePlugin.enforcesRecordLimit = "unknown";
-		const searchId = await newSearch();
-		const runId = await newRun(searchId, 10, "chat");
+		const filterId = await newFilter();
+		const runId = await newRun(filterId, 10, "chat");
 		const result = await execute(runId);
 		expect(result.status).toBe("failed");
 		expect(result.error).toContain('enforcesRecordLimit "unknown"');
@@ -554,19 +697,19 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 			.update(plugins)
 			.set({ capExceededRunId: 99 })
 			.where(eq(plugins.name, PLUGIN));
-		const searchId = await newSearch();
-		const unattended = await newRun(searchId, 10, "schedule");
+		const filterId = await newFilter();
+		const unattended = await newRun(filterId, 10, "schedule");
 		expect((await execute(unattended)).error).toContain("run 99");
 		expect(fake.triggerCalls).toBe(0);
 		// The CLI may still run it.
-		const attended = await newRun(searchId, 10, "cli");
+		const attended = await newRun(filterId, 10, "cli");
 		expect((await execute(attended)).status).toBe("ok");
 	});
 
 	it("bills what came back past the cap, and flags the plugin", async () => {
-		const searchId = await newSearch("any");
+		const filterId = await newFilter("any");
 		fake.records = [record("1"), record("2"), record("3")];
-		const runId = await newRun(searchId, 2);
+		const runId = await newRun(filterId, 2);
 		expect((await execute(runId)).status).toBe("ok");
 		expect(await runRow(runId)).toMatchObject({
 			recordsBilled: 3,
@@ -580,9 +723,9 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 	});
 
 	it("ends failed with nothing billed when the trigger was not sent", async () => {
-		const searchId = await newSearch();
+		const filterId = await newFilter();
 		fake.describeError = "the title is empty";
-		const runId = await newRun(searchId, 25);
+		const runId = await newRun(filterId, 25);
 		const result = await execute(runId);
 		expect(result.status).toBe("failed");
 		expect(result.error).toContain("not sent: the title is empty");
@@ -594,10 +737,10 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 	});
 
 	it("ends failed with nothing billed when the provider refuses with a 4xx", async () => {
-		const searchId = await newSearch();
+		const filterId = await newFilter();
 		fake.triggerError = "Bright Data trigger failed with HTTP 401";
 		fake.triggerStatus = 401;
-		const runId = await newRun(searchId, 25);
+		const runId = await newRun(filterId, 25);
 		const result = await execute(runId);
 		expect(result.status).toBe("failed");
 		expect(fake.triggerCalls).toBe(1);
@@ -609,15 +752,218 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 
 	it("counts the cap when the provider fails a run of a plugin without an enforced limit", async () => {
 		fakePlugin.enforcesRecordLimit = "unknown";
-		const searchId = await newSearch();
+		const filterId = await newFilter();
 		fake.pollResult = { status: "failed", reason: "bad input" };
-		const counted = await newRun(searchId, 20);
+		const counted = await newRun(filterId, 20);
 		expect((await execute(counted)).status).toBe("failed");
 		expect((await runRow(counted))?.recordsBilled).toBe(20);
 
 		fakePlugin.enforcesRecordLimit = "yes";
-		const free = await newRun(searchId, 20);
+		const free = await newRun(filterId, 20);
 		expect((await execute(free)).status).toBe("failed");
 		expect((await runRow(free))?.recordsBilled).toBe(0);
+	});
+
+	describe("custom sets and since", () => {
+		const activities = () =>
+			createSearchRunActivities({ db, plugins: [fakePlugin], env: {} });
+		const HOUR = 3_600_000;
+		const DAY = 24 * HOUR;
+
+		async function okRun(filterId: number, startedAt: Date, setId?: number) {
+			await db.insert(runs).values({
+				filterId,
+				setId: setId ?? null,
+				plugin: PLUGIN,
+				kind: "search",
+				startedBy: "cli",
+				status: "ok",
+				recordCap: 10,
+				startedAt,
+			});
+		}
+
+		it("builds the search from the source-wide values and the run's own set", async () => {
+			const filterId = await newFilter();
+			const loadCustom = async (setId: number | null) =>
+				(await activities().loadRun(await newRun(filterId, 10, "cli", setId)))
+					.search;
+			// Nothing set: the plugin's defaults.
+			expect(await loadCustom(null)).toMatchObject({
+				title: FILTER_TITLE,
+				remote: "only",
+				custom: { locations: [] },
+			});
+			// A source-wide row is the default of every filter.
+			await db.insert(filterSourceSets).values({
+				source: "linkedin",
+				filterId: null,
+				custom: { locations: ["Brazil"] },
+			});
+			expect((await loadCustom(null)).custom).toEqual({
+				locations: ["Brazil"],
+			});
+			// A row of the filter overrides it; two rows are two fetches.
+			const [one, two] = await db
+				.insert(filterSourceSets)
+				.values([
+					{ source: "linkedin", filterId, custom: { locations: ["Portugal"] } },
+					{ source: "linkedin", filterId, custom: {} },
+				])
+				.returning({ id: filterSourceSets.id });
+			expect((await loadCustom(one?.id as number)).custom).toEqual({
+				locations: ["Portugal"],
+			});
+			expect((await loadCustom(two?.id as number)).custom).toEqual({
+				locations: ["Brazil"],
+			});
+			// The run for "no set" no longer matches a fetch once sets exist.
+			await expect(loadCustom(null)).rejects.toThrow(/changed since the run/);
+		});
+
+		it("reads the last ok run of the same filter, plugin and set, minus a day", async () => {
+			const filterId = await newFilter();
+			const [other] = await db
+				.insert(filterSourceSets)
+				.values({ source: "linkedin", filterId, custom: { locations: ["X"] } })
+				.returning({ id: filterSourceSets.id });
+			await db
+				.update(filters)
+				.set({ titleChangedAt: new Date(Date.now() - 30 * DAY) });
+			await db
+				.update(filterSourceSets)
+				.set({ changedAt: new Date(Date.now() - 30 * DAY) });
+			const at = new Date(Date.now() - 3 * HOUR);
+			await okRun(filterId, at, other?.id);
+			// A run of no set does not count for a run of a set, and the other way.
+			const forSet = await activities().loadRun(
+				await newRun(filterId, 10, "cli", other?.id),
+			);
+			expect(forSet.since).toBe(new Date(at.getTime() - DAY).toISOString());
+			await db.delete(filterSourceSets);
+			await db.delete(runs);
+			await okRun(filterId, at, 999);
+			const none = await activities().loadRun(await newRun(filterId));
+			expect(none.since).toBeNull();
+		});
+
+		it("forgets earlier runs when the title changes", async () => {
+			const filterId = await newFilter();
+			await db
+				.update(filters)
+				.set({ titleChangedAt: new Date(Date.now() - 10 * DAY) });
+			const at = new Date(Date.now() - 5 * HOUR);
+			await okRun(filterId, at);
+			const before = await activities().loadRun(await newRun(filterId));
+			expect(before.since).toBe(new Date(at.getTime() - DAY).toISOString());
+			// The title changed after that run: it asked for something else.
+			await db
+				.update(filters)
+				.set({ titleChangedAt: new Date(Date.now() - 2 * HOUR) });
+			const after = await activities().loadRun(await newRun(filterId));
+			expect(after.since).toBeNull();
+		});
+
+		it("forgets earlier runs when the set's values change, or the source-wide ones", async () => {
+			const filterId = await newFilter();
+			await db
+				.update(filters)
+				.set({ titleChangedAt: new Date(Date.now() - 10 * DAY) });
+			const [row] = await db
+				.insert(filterSourceSets)
+				.values({
+					source: "linkedin",
+					filterId,
+					custom: { locations: ["Brazil"] },
+					changedAt: new Date(Date.now() - 9 * DAY),
+				})
+				.returning({ id: filterSourceSets.id });
+			const setId = row?.id as number;
+			const at = new Date(Date.now() - 5 * HOUR);
+			await okRun(filterId, at, setId);
+			const run = () =>
+				newRun(filterId, 10, "cli", setId).then((id) =>
+					activities().loadRun(id),
+				);
+			expect((await run()).since).toBe(
+				new Date(at.getTime() - DAY).toISOString(),
+			);
+			await db
+				.update(filterSourceSets)
+				.set({ changedAt: new Date(Date.now() - HOUR) })
+				.where(eq(filterSourceSets.id, setId));
+			expect((await run()).since).toBeNull();
+			// Source-wide values are under every row, so they reset it too.
+			await db
+				.update(filterSourceSets)
+				.set({ changedAt: new Date(Date.now() - 9 * DAY) })
+				.where(eq(filterSourceSets.id, setId));
+			expect((await run()).since).not.toBeNull();
+			await db.insert(filterSourceSets).values({
+				source: "linkedin",
+				filterId: null,
+				custom: {},
+				changedAt: new Date(Date.now() - HOUR),
+			});
+			expect((await run()).since).toBeNull();
+		});
+
+		it("passes the parsed custom values to the plugin", async () => {
+			const filterId = await newFilter();
+			await db.insert(filterSourceSets).values({
+				source: "linkedin",
+				filterId,
+				custom: { locations: ["Brazil", "Spain"] },
+			});
+			const [row] = await db.select().from(filterSourceSets);
+			fake.records = [];
+			const result = await execute(
+				await newRun(filterId, 10, "cli", row?.id as number),
+			);
+			expect(result.status).toBe("ok");
+			expect(fake.triggered[0]?.search).toEqual({
+				title: FILTER_TITLE,
+				remote: "only",
+				maxAgeDays: 1,
+				custom: { locations: ["Brazil", "Spain"] },
+			});
+		});
+
+		it("fails before anything is sent when the custom values are invalid", async () => {
+			const filterId = await newFilter();
+			const [row] = await db
+				.insert(filterSourceSets)
+				.values({
+					source: "linkedin",
+					filterId,
+					custom: { locations: "Brazil" },
+				})
+				.returning({ id: filterSourceSets.id });
+			const runId = await newRun(filterId, 10, "cli", row?.id as number);
+			const result = await execute(runId);
+			expect(result.status).toBe("failed");
+			expect(result.error).toContain("invalid custom values for linkedin.fake");
+			expect(result.error).toContain("locations");
+			expect(fake.triggerCalls).toBe(0);
+			expect(await runRow(runId)).toMatchObject({
+				status: "failed",
+				recordsBilled: 0,
+			});
+		});
+
+		it("sends nothing for a source that is off, or a filter with no title", async () => {
+			const filterId = await newFilter();
+			await db.update(sources).set({ enabled: false });
+			const off = await execute(await newRun(filterId));
+			expect(off.status).toBe("failed");
+			expect(off.error).toContain("the source linkedin is off");
+
+			await db.update(sources).set({ enabled: true });
+			await db.update(filters).set({ title: "" });
+			const empty = await execute(await newRun(filterId));
+			expect(empty.status).toBe("failed");
+			expect(empty.error).toContain("has no title");
+			expect(fake.triggerCalls).toBe(0);
+		});
 	});
 });

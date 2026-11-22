@@ -12,22 +12,26 @@ import {
 const MIGRATIONS_FOLDER = fileURLToPath(new URL("../drizzle", import.meta.url));
 
 /**
- * What the read-only role may SELECT: table name to column names. A table or
- * column that is not listed cannot be read through `DATABASE_READONLY_URL`.
- * Add each table here in the change that adds its migration.
+ * What the read-only role may SELECT: table or view name to column names. A
+ * table, view or column that is not listed cannot be read through
+ * `DATABASE_READONLY_URL`. Add each table or view here in the change that adds
+ * its migration.
  *
- * Every column of every table, except `postings.description` and
- * `posting_origins.payload` (see `sql.query` in docs/designs/exporter-v1.md),
- * and the seven submission and company tables, the two profile tables, the
- * four CV tables and the two mail tables, which hold Yuri's answers on
- * employers' forms, his contacts, his personal data, his CV and his mail
- * threads and drafts and are listed in `READONLY_EXCLUDED` with every column
+ * The AI reads postings through views (D72): `postings` (the raw rows an
+ * enabled filter links to) and the views of classifications and jobs that
+ * hold rows of those postings only (`views.ts`). Every column of every
+ * granted table or view, except `postings.description` and
+ * `postings.expired_at` (see `sql.query` in docs/designs/exporter-v1.md), and
+ * the seven submission and company tables, the two profile tables, the four
+ * CV tables and the two mail tables, which hold Yuri's answers on employers'
+ * forms, his contacts, his personal data, his CV and his mail threads and
+ * drafts and are listed in `READONLY_EXCLUDED` with every column
  * (docs/designs/submission-manager-sm1.md, -sm2.md, -sm3.md and -sm5.md, S25).
- * `migrate.test.ts` fails when a column in the database is neither listed
- * here nor in `READONLY_EXCLUDED`.
+ * `migrate.test.ts` fails when a column in the database is in none of
+ * `READONLY_GRANTS`, `READONLY_EXCLUDED` and `READONLY_HIDDEN`.
  */
 export const READONLY_GRANTS: Record<string, readonly string[]> = {
-	jobs: ["id", "created_at"],
+	visible_jobs: ["id", "created_at"],
 	postings: [
 		"id",
 		"source",
@@ -49,19 +53,13 @@ export const READONLY_GRANTS: Record<string, readonly string[]> = {
 		"last_seen_at",
 		"remote_scope",
 		"pay_yearly_usd",
-	],
-	posting_origins: [
-		"id",
-		"plugin",
-		"source_posting_id",
-		"content_hash",
-		"posting_id",
-		"run_id",
-		"fetched_at",
+		"keep",
+		"filter_ids",
 	],
 	runs: [
 		"id",
-		"search_id",
+		"filter_id",
+		"set_id",
 		"plugin",
 		"kind",
 		"started_by",
@@ -76,6 +74,7 @@ export const READONLY_GRANTS: Record<string, readonly string[]> = {
 		"stored",
 		"linked",
 		"new_postings",
+		"loose",
 		"error",
 		"started_at",
 		"finished_at",
@@ -90,24 +89,38 @@ export const READONLY_GRANTS: Record<string, readonly string[]> = {
 		"last_error",
 		"enforces_record_limit",
 		"cap_exceeded_run_id",
+		"custom_fields_schema",
+		"settings_fields_schema",
 	],
-	searches: [
+	filters: [
 		"id",
-		"identifier",
 		"title",
-		"location",
-		"remote",
-		"sources",
+		"title_changed_at",
+		"source",
+		"workplace",
 		"schedule",
 		"max_age_days",
-		"record_cap",
+		"cap",
 		"enabled",
 		"created_at",
 	],
-	search_postings: ["search_id", "posting_id", "first_run_id"],
-	// The classifier's answers (D70, proposed). `evidence` holds short
-	// quotes from descriptions, cut to 240 characters each.
-	posting_classifications: [
+	// The retention setting: days a raw row may go unseen before it expires (D72).
+	raw_retention: ["id", "ttl_days"],
+	// Which sources are on, and their settings (D72).
+	sources: ["name", "enabled", "settings"],
+	// What differs per filter on a source (D72).
+	filter_source_sets: [
+		"id",
+		"source",
+		"filter_id",
+		"custom",
+		"cap",
+		"changed_at",
+	],
+	// The classifier's answers (D70, proposed) for the postings in the view.
+	// `evidence` holds short quotes from descriptions, cut to 240 characters
+	// each.
+	visible_classifications: [
 		"posting_id",
 		"version",
 		"workplace",
@@ -131,10 +144,10 @@ export const READONLY_GRANTS: Record<string, readonly string[]> = {
 	],
 };
 
-/** Columns the read-only role must never read: table name to column names. */
+/** Columns the read-only role must never read: table or view name to column names. */
 export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
-	postings: ["description"],
-	posting_origins: ["payload"],
+	// `expired_at` is always null in the view (expired rows are left out).
+	postings: ["description", "expired_at"],
 	// Submission manager (SM1, S25): whole tables, no column readable.
 	companies: [
 		"id",
@@ -309,6 +322,21 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 };
 
 /**
+ * Tables the read-only role must not read at all (D72): the raw layer, the
+ * origins of its rows, the links and dismissals between filters and postings, and the
+ * tables the `postings`, `visible_classifications` and `visible_jobs` views
+ * stand in for.
+ */
+export const READONLY_HIDDEN: readonly string[] = [
+	"raw_postings",
+	"posting_origins",
+	"filter_postings",
+	"filter_dismissals",
+	"posting_classifications",
+	"jobs",
+];
+
+/**
  * Applies pending migrations, creates or updates the read-only role (from
  * `DATABASE_READONLY_URL`), then sets its rights to exactly `READONLY_GRANTS`.
  * Safe to run again.
@@ -390,7 +418,7 @@ async function ensureReadOnlyRole(
 	});
 }
 
-/** Revokes everything the role has on the public schema's tables, then grants the list. */
+/** Revokes everything the role has on the public schema's tables and views, then grants the list. */
 async function grantReadOnly(
 	client: postgres.Sql,
 	role: string,
@@ -403,6 +431,10 @@ async function grantReadOnly(
 				`READONLY_GRANTS must not include ${leaked.map((c) => `${table}.${c}`).join(", ")}`,
 			);
 		}
+	}
+	const hidden = READONLY_HIDDEN.filter((table) => table in grants);
+	if (hidden.length > 0) {
+		throw new Error(`READONLY_GRANTS must not include ${hidden.join(", ")}`);
 	}
 	await client.begin(async (tx) => {
 		// Revoking on a table also revokes its column grants, so a column

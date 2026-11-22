@@ -26,11 +26,11 @@
         "@exporter/companies": "workspace:*",
         "@exporter/contract": "workspace:*",
         "@exporter/cv": "workspace:*",
+        "@exporter/filters": "workspace:*",
         "@exporter/mail": "workspace:*",
         "@exporter/postings": "workspace:*",
         "@exporter/profile": "workspace:*",
         "@exporter/runs": "workspace:*",
-        "@exporter/searches": "workspace:*",
         "@exporter/store": "workspace:*",
         "@exporter/submissions": "workspace:*",
         "@modelcontextprotocol/sdk": "1.32.2",
@@ -101,9 +101,9 @@
       "dependencies": {
         "@exporter/classify": "workspace:*",
         "@exporter/contract": "workspace:*",
+        "@exporter/filters": "workspace:*",
         "@exporter/postings": "workspace:*",
         "@exporter/runs": "workspace:*",
-        "@exporter/searches": "workspace:*",
         "@exporter/sources": "workspace:*",
         "@exporter/store": "workspace:*",
         "@temporalio/activity": "1.25.0",
@@ -111,6 +111,7 @@
         "@temporalio/worker": "1.25.0",
         "@temporalio/workflow": "1.25.0",
         "drizzle-orm": "catalog:",
+        "zod": "catalog:",
       },
       "devDependencies": {
         "@temporalio/testing": "1.25.0",
@@ -178,6 +179,20 @@
         "vitest": "catalog:",
       },
     },
+    "packages/filters": {
+      "name": "@exporter/filters",
+      "version": "0.0.0",
+      "dependencies": {
+        "drizzle-orm": "catalog:",
+      },
+      "devDependencies": {
+        "@types/node": "catalog:",
+        "drizzle-kit": "0.31.11",
+        "postgres": "4.1.1",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/mail": {
       "name": "@exporter/mail",
       "version": "0.0.0",
@@ -236,25 +251,12 @@
         "vitest": "catalog:",
       },
     },
-    "packages/searches": {
-      "name": "@exporter/searches",
-      "version": "0.0.0",
-      "dependencies": {
-        "drizzle-orm": "catalog:",
-      },
-      "devDependencies": {
-        "@types/node": "catalog:",
-        "drizzle-kit": "0.31.11",
-        "postgres": "4.1.1",
-        "typescript": "catalog:",
-        "vitest": "catalog:",
-      },
-    },
     "packages/sources": {
       "name": "@exporter/sources",
       "version": "0.0.0",
       "dependencies": {
         "@exporter/postings": "workspace:*",
+        "zod": "catalog:",
       },
       "devDependencies": {
         "@types/node": "catalog:",
@@ -425,6 +427,8 @@
 
     "@exporter/cv": ["@exporter/cv@workspace:packages/cv"],
 
+    "@exporter/filters": ["@exporter/filters@workspace:packages/filters"],
+
     "@exporter/mail": ["@exporter/mail@workspace:packages/mail"],
 
     "@exporter/postings": ["@exporter/postings@workspace:packages/postings"],
@@ -432,8 +436,6 @@
     "@exporter/profile": ["@exporter/profile@workspace:packages/profile"],
 
     "@exporter/runs": ["@exporter/runs@workspace:packages/runs"],
-
-    "@exporter/searches": ["@exporter/searches@workspace:packages/searches"],
 
     "@exporter/sources": ["@exporter/sources@workspace:packages/sources"],
 

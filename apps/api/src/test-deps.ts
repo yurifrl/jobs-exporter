@@ -7,9 +7,9 @@ import type { SearchRunWorkflowArgs } from "@exporter/contract/workflows";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import {
+	DEFAULT_CAP,
 	DEFAULT_LINKEDIN_PRIMARY,
 	DEFAULT_MAX_AGE_DAYS,
-	DEFAULT_RECORD_CAP,
 	DEFAULT_TIMEZONE,
 	type RunSettings,
 } from "./config.ts";
@@ -20,7 +20,7 @@ export const testSettings: RunSettings = {
 	ceiling: undefined,
 	timeZone: DEFAULT_TIMEZONE,
 	defaultMaxAgeDays: DEFAULT_MAX_AGE_DAYS,
-	defaultRecordCap: DEFAULT_RECORD_CAP,
+	defaultCap: DEFAULT_CAP,
 	primaryPlugins: { linkedin: DEFAULT_LINKEDIN_PRIMARY },
 	blockedPlugins: ["fake.local"],
 };

@@ -125,7 +125,9 @@ export function normalize(raw: RawRecord): Posting {
 
 /**
  * Pages newest first with the cursor. Stops at the first job older than
- * `since`, at the last page, or after `maxRequests` pages.
+ * `since`, at the last page, or after `maxRequests` pages. D72: the worker
+ * passes `since` as `now - TTL days`, so every job younger than the TTL is
+ * yielded again on every sync.
  */
 async function* sync(
 	since: Date,

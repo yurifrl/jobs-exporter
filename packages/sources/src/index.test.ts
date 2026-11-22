@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { loadPlugins, pluginLoaders } from "./index.ts";
+import * as z from "zod";
+import { declaredSchemas, loadPlugins, pluginLoaders } from "./index.ts";
 
 const RENAMED_OFF = [
 	["himalayas.proxy", "himalayas.api"],
@@ -125,5 +126,49 @@ describe("loadPlugins", () => {
 			{ name: "broken.shape", error: expect.stringMatching(/plugin kind/) },
 			{ name: "wrong.name", error: expect.stringMatching(/calls itself/) },
 		]);
+	});
+});
+
+describe("declaredSchemas", () => {
+	it("writes what a plugin accepts as JSON Schema that Zod reads back, and null for the rest", async () => {
+		const { plugins } = await loadPlugins(pluginLoaders({}), {
+			APIFY_TOKEN: "x",
+		});
+		const named = (name: string) => {
+			const plugin = plugins.find((p) => p.name === name);
+			if (!plugin) throw new Error(`no plugin ${name}`);
+			return declaredSchemas(plugin);
+		};
+
+		const linkedin = named("linkedin.brightdata");
+		expect(linkedin.settingsFieldsSchema).toBeNull();
+		const custom = z.fromJSONSchema(
+			linkedin.customFieldsSchema as Parameters<typeof z.fromJSONSchema>[0],
+		);
+		expect(custom.safeParse({}).success).toBe(true);
+		expect(custom.safeParse({ locations: ["Brazil"] }).success).toBe(true);
+		expect(custom.safeParse({ locations: "Brazil" }).success).toBe(false);
+		expect(custom.safeParse({ place: "Brazil" }).success).toBe(false);
+
+		const greenhouse = named("greenhouse.api");
+		expect(greenhouse.customFieldsSchema).toBeNull();
+		const settings = z.fromJSONSchema(
+			greenhouse.settingsFieldsSchema as Parameters<typeof z.fromJSONSchema>[0],
+		);
+		expect(settings.safeParse({}).success).toBe(true);
+		expect(settings.safeParse({ companies: ["gitlab"] }).success).toBe(true);
+		expect(settings.safeParse({ companies: ["no-such-board"] }).success).toBe(
+			false,
+		);
+
+		// Plugins with nothing to declare.
+		expect(named("himalayas.api")).toEqual({
+			customFieldsSchema: null,
+			settingsFieldsSchema: null,
+		});
+		expect(named("wellfound.apify")).toEqual({
+			customFieldsSchema: null,
+			settingsFieldsSchema: null,
+		});
 	});
 });

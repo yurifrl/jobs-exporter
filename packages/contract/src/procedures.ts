@@ -6,9 +6,9 @@ import {
 import { type Effect, isEffect } from "./effect.ts";
 
 export type ListedProcedure = {
-	/** Position in the contract, e.g. `["searches", "list"]`. */
+	/** Position in the contract, e.g. `["filters", "list"]`. */
 	path: string[];
-	/** The path joined with dots, e.g. `searches.list`. */
+	/** The path joined with dots, e.g. `filters.list`. */
 	name: string;
 	procedure: AnyContractProcedure;
 };

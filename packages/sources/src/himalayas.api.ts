@@ -180,7 +180,10 @@ export function normalize(raw: RawRecord): Posting {
  * Pages search newest first. Skips a job older than `since` (featured jobs
  * of any age open page 1) and stops at the first page with no job since
  * then, at an empty page, or after `maxRequests` pages. A job seen on an
- * earlier page is not yielded again.
+ * earlier page is not yielded again. D72: the worker passes `since` as
+ * `now - TTL days`, so every job younger than the TTL is yielded again on
+ * every sync (and its `last_seen_at` moves); reading all 320 pages every
+ * time is what this window avoids.
  */
 async function* sync(
 	since: Date,

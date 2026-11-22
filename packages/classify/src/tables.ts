@@ -1,6 +1,6 @@
 // The `posting_classifications` table (D70, proposed). One row per posting,
 // replaced each time it is classified. `posting_id` points at
-// `postings.id`; the key is in a hand-written migration, because the
+// `raw_postings.id`; the key is in a hand-written migration, because the
 // packages never import each other.
 
 import { sql } from "drizzle-orm";

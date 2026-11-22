@@ -15,7 +15,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Posting } from "./shape.ts";
 import { contentHash, type StorePlugin, storeRecords } from "./store.ts";
-import { jobs, postingOrigins, postings } from "./tables.ts";
+import { jobs, postingOrigins, rawPostings } from "./tables.ts";
 
 const URL_VARIABLE = "TEST_DATABASE_URL";
 const databaseUrl = process.env[URL_VARIABLE] ?? "";
@@ -93,7 +93,7 @@ describe.skipIf(!databaseUrl)(
 			db = drizzle(client);
 			const statements = await generateMigration(
 				generateDrizzleJson({}),
-				generateDrizzleJson({ jobs, postings, postingOrigins }),
+				generateDrizzleJson({ jobs, rawPostings, postingOrigins }),
 			);
 			for (const statement of statements) {
 				// drizzle-kit names the public schema; build in ours instead.
@@ -109,13 +109,13 @@ describe.skipIf(!databaseUrl)(
 
 		beforeEach(async () => {
 			await client.unsafe(
-				"truncate posting_origins, postings, jobs restart identity",
+				"truncate posting_origins, raw_postings, jobs restart identity",
 			);
 		});
 
 		async function rows() {
 			const [o] = await db.select({ n: count() }).from(postingOrigins);
-			const [p] = await db.select({ n: count() }).from(postings);
+			const [p] = await db.select({ n: count() }).from(rawPostings);
 			const [j] = await db.select({ n: count() }).from(jobs);
 			return { origins: o?.n, postings: p?.n, jobs: j?.n };
 		}
@@ -154,7 +154,7 @@ describe.skipIf(!databaseUrl)(
 			});
 			expect(await rows()).toEqual({ origins: 1, postings: 1, jobs: 1 });
 
-			const [posting] = await db.select().from(postings);
+			const [posting] = await db.select().from(rawPostings);
 			expect(posting?.firstSeenAt).toEqual(new Date("2026-11-20T00:00:00Z"));
 			expect(posting?.lastSeenAt).toEqual(new Date("2026-11-21T00:00:00Z"));
 			const [origin] = await db.select().from(postingOrigins);
@@ -174,7 +174,7 @@ describe.skipIf(!databaseUrl)(
 			});
 			expect(result).toMatchObject({ newPostings: 0, newOrigins: 1 });
 			expect(await rows()).toEqual({ origins: 2, postings: 1, jobs: 1 });
-			const [posting] = await db.select().from(postings);
+			const [posting] = await db.select().from(rawPostings);
 			expect(posting?.title).toBe("Senior Engineer");
 			const origins = await db
 				.select()
@@ -246,7 +246,7 @@ describe.skipIf(!databaseUrl)(
 				records: [nasty],
 			});
 			expect(result).toMatchObject({ fetched: 1, invalid: 0, stored: 1 });
-			const [posting] = await db.select().from(postings);
+			const [posting] = await db.select().from(rawPostings);
 			expect(posting?.sourcePostingId).toBe("n1");
 			expect(posting?.title).toBe("Engineer \ufffd");
 			const [origin] = await db.select().from(postingOrigins);
@@ -273,7 +273,7 @@ describe.skipIf(!databaseUrl)(
 				records: [{ id: "p", title: "Overpaid" }],
 			});
 			expect(result).toMatchObject({ invalid: 0, stored: 1 });
-			const [posting] = await db.select().from(postings);
+			const [posting] = await db.select().from(rawPostings);
 			expect(posting).toMatchObject({
 				payMin: null,
 				payMax: null,
@@ -332,7 +332,7 @@ describe.skipIf(!databaseUrl)(
 				})(),
 			});
 			expect(result).toMatchObject({ newPostings: 2, postingIds: [1, 2] });
-			const stored = await db.select().from(postings);
+			const stored = await db.select().from(rawPostings);
 			const jobIds = new Set(stored.map((p) => p.jobId));
 			expect(jobIds.size).toBe(2);
 			expect(await rows()).toEqual({ origins: 2, postings: 2, jobs: 2 });

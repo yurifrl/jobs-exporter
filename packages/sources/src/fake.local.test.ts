@@ -8,10 +8,10 @@ import { plugin } from "./fake.local.ts";
 
 const NOW = new Date("2026-11-21T12:00:00Z");
 const search: SearchInput = {
-	identifier: "fake",
 	title: "engineer",
 	remote: "any",
 	maxAgeDays: 5,
+	custom: {},
 };
 
 function context(now = NOW): PluginContext {

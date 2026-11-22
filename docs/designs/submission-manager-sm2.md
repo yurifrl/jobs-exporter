@@ -139,8 +139,8 @@ Add to both prompts: read `profile_list` before filling a form; fill with `fromP
 
 ## Migrations
 
-- `0010_profile.sql`: generated; the two tables and `submission_fields.profile_key`.
-- `0011_profile_keys.sql`: hand-written; `profile_entries.source_submission_id` references `submissions(id) ON DELETE SET NULL`.
+- Renumbered after the merge with main's Sources work (migrations 0010 to 0013 are main's): SM2's part is in `0014_profile_cv_mail.sql` (generated, together with SM3 and SM5): the two profile tables and `submission_fields.profile_key`.
+- `0015_profile_cv_mail_keys.sql` (hand-written, together with SM3 and SM5): `profile_entries.source_submission_id` references `submissions(id) ON DELETE SET NULL`.
 
 ## Files
 

@@ -16,16 +16,16 @@ import { type Flag, flagsOf, formatResult, run } from "./main.ts";
  */
 const testContract = {
 	ping: realContract.ping,
-	searches: {
+	filters: {
 		list: read
-			.route({ method: "GET", path: "/searches", summary: "List searches" })
+			.route({ method: "GET", path: "/filters", summary: "List filters" })
 			.input(z.object({}))
 			.output(z.array(z.object({ id: z.number(), name: z.string() }))),
 		run: costly
-			.route({ method: "POST", path: "/searches/run", summary: "Run one" })
+			.route({ method: "POST", path: "/filters/run", summary: "Run one" })
 			.input(
 				z.object({
-					searchId: z.number().int(),
+					filterId: z.number().int(),
 					budget: z.number().optional(),
 					sources: z.array(z.string()).optional(),
 					dryRun: z.boolean().default(false),
@@ -36,7 +36,7 @@ const testContract = {
 			.output(z.object({ runIds: z.array(z.number()) })),
 		// A field no flag can carry: this command fails, the others work.
 		odd: read
-			.route({ method: "POST", path: "/searches/odd", summary: "Odd one" })
+			.route({ method: "POST", path: "/filters/odd", summary: "Odd one" })
 			.input(z.object({ filter: z.object({ text: z.string() }) }))
 			.output(z.object({})),
 	},
@@ -72,24 +72,27 @@ const server = Bun.serve({
 		if (pathname === "/api/ping") {
 			return Response.json({ reply: "pong", via: "test server" });
 		}
-		if (pathname === "/api/searches") {
+		if (pathname === "/api/filters") {
 			return Response.json([
 				{ id: 1, name: "Platform" },
 				{ id: 2, name: "Staff" },
 			]);
 		}
-		if (pathname === "/api/searches/run") {
+		if (pathname === "/api/filters/run") {
 			return Response.json({ runIds: [11] });
 		}
 		// The real contract's commands; the CLI does not check the answer's shape.
 		if (pathname === "/api/submissions/12/text") {
 			return Response.json({ text: "T" });
 		}
-		if (/^\/api\/(searches|runs|submissions)\/\d+$/.test(pathname)) {
+		if (/^\/api\/(filters|runs|submissions)\/\d+$/.test(pathname)) {
 			return Response.json({ id: Number(pathname.split("/").at(-1)) });
 		}
 		if (pathname === "/api/runs") {
 			return Response.json({ runs: [] });
+		}
+		if (pathname.startsWith("/api/sources/")) {
+			return Response.json({ name: pathname.split("/")[3] });
 		}
 		// The API's own refusal, in the shape every API error has.
 		if (pathname.startsWith("/refuse/")) {
@@ -138,18 +141,18 @@ async function jobs(
 
 describe("flags", () => {
 	it("turns a numeric flag into a number", async () => {
-		const result = await jobs(["searches", "run", "--search-id", "7"]);
+		const result = await jobs(["filters", "run", "--filter-id", "7"]);
 		expect(result.code).toBe(0);
 		expect(seen).toHaveLength(1);
-		expect(seen[0]?.path).toBe("/api/searches/run");
-		expect(seen[0]?.body).toEqual({ searchId: 7 });
+		expect(seen[0]?.path).toBe("/api/filters/run");
+		expect(seen[0]?.body).toEqual({ filterId: 7 });
 	});
 
 	it("converts decimals, booleans, lists and choices", async () => {
 		const result = await jobs([
-			"searches",
+			"filters",
 			"run",
-			"--search-id=7",
+			"--filter-id=7",
 			"--budget",
 			"2.5",
 			"--sources",
@@ -162,7 +165,7 @@ describe("flags", () => {
 		]);
 		expect(result.err).toBe("");
 		expect(seen[0]?.body).toEqual({
-			searchId: 7,
+			filterId: 7,
 			budget: 2.5,
 			sources: ["linkedin", "himalayas", "remoteok"],
 			dryRun: true,
@@ -171,24 +174,24 @@ describe("flags", () => {
 	});
 
 	it("rejects text where a number belongs, naming the flag", async () => {
-		const result = await jobs(["searches", "run", "--search-id", "seven"]);
+		const result = await jobs(["filters", "run", "--filter-id", "seven"]);
 		expect(result.code).toBe(2);
-		expect(result.err).toContain("--search-id");
+		expect(result.err).toContain("--filter-id");
 		expect(result.err).toContain("seven");
 		expect(seen).toHaveLength(0);
 	});
 
 	it("rejects a decimal where a whole number belongs", async () => {
-		const result = await jobs(["searches", "run", "--search-id", "7.5"]);
+		const result = await jobs(["filters", "run", "--filter-id", "7.5"]);
 		expect(result.code).toBe(2);
 		expect(result.err).toContain("whole number");
 	});
 
 	it("rejects a value outside the listed choices", async () => {
 		const result = await jobs([
-			"searches",
+			"filters",
 			"run",
-			"--search-id",
+			"--filter-id",
 			"7",
 			"--remote",
 			"sometimes",
@@ -198,20 +201,14 @@ describe("flags", () => {
 	});
 
 	it("reports a missing required flag by name", async () => {
-		const result = await jobs(["searches", "run", "--dry-run"]);
+		const result = await jobs(["filters", "run", "--dry-run"]);
 		expect(result.code).toBe(2);
-		expect(result.err).toContain("Missing required flag: --search-id");
+		expect(result.err).toContain("Missing required flag: --filter-id");
 		expect(seen).toHaveLength(0);
 	});
 
 	it("rejects an unknown flag", async () => {
-		const result = await jobs([
-			"searches",
-			"run",
-			"--search-id",
-			"7",
-			"--nope",
-		]);
+		const result = await jobs(["filters", "run", "--filter-id", "7", "--nope"]);
 		expect(result.code).toBe(2);
 		expect(result.err).toContain("Unknown flag --nope");
 		expect(seen).toHaveLength(0);
@@ -224,9 +221,9 @@ describe("flags", () => {
 	});
 
 	it("makes one flag per input field, with its kind", () => {
-		const input = testContract.searches.run["~orpc"].inputSchema;
+		const input = testContract.filters.run["~orpc"].inputSchema;
 		const flags: Partial<Flag>[] = [
-			{ key: "searchId", flag: "search-id", kind: "integer", many: false },
+			{ key: "filterId", flag: "filter-id", kind: "integer", many: false },
 			{ key: "budget", flag: "budget", kind: "number", many: false },
 			{ key: "sources", flag: "sources", kind: "string", many: true },
 			{ key: "dryRun", flag: "dry-run", kind: "boolean", default: false },
@@ -269,63 +266,63 @@ describe("flags", () => {
 	});
 
 	it("does not accept the field's own name as a flag", async () => {
-		const result = await jobs(["searches", "run", "--searchId", "7"]);
+		const result = await jobs(["filters", "run", "--filterId", "7"]);
 		expect(result.code).toBe(2);
-		expect(result.err).toContain("Unknown flag --searchId");
+		expect(result.err).toContain("Unknown flag --filterId");
 	});
 
 	it("takes --help and --json as a value when a flag expects one", async () => {
 		const result = await jobs([
-			"searches",
+			"filters",
 			"run",
-			"--search-id",
+			"--filter-id",
 			"7",
 			"--title",
 			"--help",
 		]);
 		expect(result.code).toBe(0);
-		expect(seen[0]?.body).toEqual({ searchId: 7, title: "--help" });
+		expect(seen[0]?.body).toEqual({ filterId: 7, title: "--help" });
 		expect(result.out).toBe("runIds  [11]");
 
 		const json = await jobs([
-			"searches",
+			"filters",
 			"run",
-			"--search-id=7",
+			"--filter-id=7",
 			"--title",
 			"--json",
 		]);
 		expect(json.code).toBe(0);
-		expect(seen[1]?.body).toEqual({ searchId: 7, title: "--json" });
+		expect(seen[1]?.body).toEqual({ filterId: 7, title: "--json" });
 		expect(json.out).toBe("runIds  [11]");
 	});
 
 	it("takes --help and --json as global flags where a flag name stands", async () => {
-		const help = await jobs(["searches", "run", "--dry-run", "--help"]);
+		const help = await jobs(["filters", "run", "--dry-run", "--help"]);
 		expect(help.code).toBe(0);
-		expect(help.out).toContain("Usage: jobs searches run");
+		expect(help.out).toContain("Usage: jobs filters run");
 
-		const leadingHelp = await jobs(["--help", "searches", "run"]);
+		const leadingHelp = await jobs(["--help", "filters", "run"]);
 		expect(leadingHelp.code).toBe(0);
-		expect(leadingHelp.out).toContain("Usage: jobs searches run");
+		expect(leadingHelp.out).toContain("Usage: jobs filters run");
 
-		const json = await jobs(["searches", "run", "--search-id", "7", "--json"]);
+		const json = await jobs(["filters", "run", "--filter-id", "7", "--json"]);
 		expect(JSON.parse(json.out)).toEqual({ runIds: [11] });
-		const leading = await jobs(["--json", "searches", "list"]);
+		const leading = await jobs(["--json", "filters", "list"]);
 		expect(JSON.parse(leading.out)).toHaveLength(2);
 		expect(seen).toHaveLength(2);
 	});
 
 	it("fails only the command whose input a flag cannot carry", async () => {
-		const odd = await jobs(["searches", "odd"]);
+		const odd = await jobs(["filters", "odd"]);
 		expect(odd.code).toBe(1);
-		expect(odd.err).toContain("jobs searches odd cannot be run");
+		expect(odd.err).toContain("jobs filters odd cannot be run");
 		expect(odd.err).toContain('"filter"');
 		expect(seen).toHaveLength(0);
 
-		expect((await jobs(["searches", "list"])).code).toBe(0);
+		expect((await jobs(["filters", "list"])).code).toBe(0);
 		const help = await jobs(["--help"]);
 		expect(help.code).toBe(0);
-		expect(help.out).toMatch(/searches odd\s+read\s+Odd one/);
+		expect(help.out).toMatch(/filters odd\s+read\s+Odd one/);
 	});
 });
 
@@ -333,10 +330,10 @@ describe("fields that may be null", () => {
 	const real = { contract: realContract };
 
 	it("makes a flag that also clears the field", () => {
-		const input = realContract.searches.update["~orpc"].inputSchema;
-		const location = flagsOf(input).find((f) => f.key === "location");
-		expect(location).toMatchObject({
-			flag: "location",
+		const input = realContract.filters.update["~orpc"].inputSchema;
+		const schedule = flagsOf(input).find((f) => f.key === "schedule");
+		expect(schedule).toMatchObject({
+			flag: "schedule",
 			kind: "string",
 			many: false,
 			nullable: true,
@@ -344,9 +341,9 @@ describe("fields that may be null", () => {
 		});
 	});
 
-	it("sends null for --no-location", async () => {
+	it("sends null for --no-schedule", async () => {
 		const result = await jobs(
-			["searches", "update", "--id", "3", "--no-location"],
+			["filters", "update", "--id", "3", "--no-schedule"],
 			real,
 		);
 		expect(result.err).toBe("");
@@ -354,40 +351,40 @@ describe("fields that may be null", () => {
 		expect(seen).toHaveLength(1);
 		expect(seen[0]).toMatchObject({
 			method: "PATCH",
-			path: "/api/searches/3",
+			path: "/api/filters/3",
 			query: "",
-			body: { location: null },
+			body: { schedule: null },
 		});
 	});
 
-	it("sends the text for --location x", async () => {
+	it("sends the text for --schedule x", async () => {
 		const result = await jobs(
-			["searches", "update", "--id", "3", "--location", "x"],
+			["filters", "update", "--id", "3", "--schedule", "x"],
 			real,
 		);
 		expect(result.code).toBe(0);
-		expect(seen[0]?.body).toEqual({ location: "x" });
+		expect(seen[0]?.body).toEqual({ schedule: "x" });
 	});
 
 	it('sends the text "null" as text, not as null', async () => {
 		const result = await jobs(
-			["searches", "update", "--id", "3", "--location=null"],
+			["filters", "update", "--id", "3", "--schedule=null"],
 			real,
 		);
 		expect(result.code).toBe(0);
-		expect(seen[0]?.body).toEqual({ location: "null" });
+		expect(seen[0]?.body).toEqual({ schedule: "null" });
 	});
 
-	it("rejects a value or a set value with --no-location", async () => {
+	it("rejects a value or a set value with --no-schedule", async () => {
 		const valued = await jobs(
-			["searches", "update", "--id", "3", "--no-location=x"],
+			["filters", "update", "--id", "3", "--no-schedule=x"],
 			real,
 		);
 		expect(valued.code).toBe(2);
-		expect(valued.err).toContain("--no-location takes no value");
+		expect(valued.err).toContain("--no-schedule takes no value");
 
 		const both = await jobs(
-			["searches", "update", "--id", "3", "--location", "x", "--no-location"],
+			["filters", "update", "--id", "3", "--schedule", "x", "--no-schedule"],
 			real,
 		);
 		expect(both.code).toBe(2);
@@ -396,12 +393,9 @@ describe("fields that may be null", () => {
 	});
 
 	it("shows how to clear the field in the command's help", async () => {
-		const result = await jobs(["searches", "update", "--help"], real);
+		const result = await jobs(["filters", "update", "--help"], real);
 		expect(result.code).toBe(0);
-		expect(result.out).toContain("Usage: jobs searches update --id <integer>");
-		expect(result.out).toMatch(
-			/--location <string>\s+or --no-location to clear/,
-		);
+		expect(result.out).toContain("Usage: jobs filters update --id <integer>");
 		expect(result.out).toMatch(
 			/--schedule <string>\s+or --no-schedule to clear/,
 		);
@@ -413,7 +407,7 @@ describe("the real contract over HTTP", () => {
 
 	it("sends a GET command's flags as a query string", async () => {
 		const result = await jobs(
-			["runs", "list", "--search-id", "3", "--status", "ok", "--limit", "5"],
+			["runs", "list", "--filter-id", "3", "--status", "ok", "--limit", "5"],
 			real,
 		);
 		expect(result.err).toBe("");
@@ -422,28 +416,28 @@ describe("the real contract over HTTP", () => {
 		expect(seen[0]).toMatchObject({
 			method: "GET",
 			path: "/api/runs",
-			query: "?searchId=3&status=ok&limit=5",
+			query: "?filterId=3&status=ok&limit=5",
 			body: undefined,
 		});
 	});
 
 	it("puts --id in the path of a GET command", async () => {
-		const result = await jobs(["searches", "get", "--id", "3"], real);
+		const result = await jobs(["filters", "get", "--id", "3"], real);
 		expect(result.code).toBe(0);
 		expect(seen[0]).toMatchObject({
 			method: "GET",
-			path: "/api/searches/3",
+			path: "/api/filters/3",
 			query: "",
 		});
-		expect(`${seen[0]?.path}${seen[0]?.query}`).toBe("/api/searches/3");
+		expect(`${seen[0]?.path}${seen[0]?.query}`).toBe("/api/filters/3");
 	});
 
 	it("sends DELETE to the path with --id", async () => {
-		const result = await jobs(["searches", "delete", "--id", "4"], real);
+		const result = await jobs(["filters", "delete", "--id", "4"], real);
 		expect(result.code).toBe(0);
 		expect(seen[0]).toMatchObject({
 			method: "DELETE",
-			path: "/api/searches/4",
+			path: "/api/filters/4",
 			query: "",
 		});
 	});
@@ -461,21 +455,21 @@ describe("the real contract over HTTP", () => {
 			expect(line).toContain(summary);
 		}
 		// A blank line between groups.
-		expect(result.out).toMatch(/searches run[^\n]*\n\n\s+runs list/);
+		expect(result.out).toMatch(/filters run[^\n]*\n\n\s+runs list/);
 	});
 
 	it("lists a group's commands", async () => {
-		const result = await jobs(["searches", "--help"], real);
+		const result = await jobs(["filters", "--help"], real);
 		expect(result.code).toBe(0);
-		expect(result.out).toContain("Usage: jobs searches <command>");
-		expect(result.out).toMatch(/searches update\s+write\s+Change any fields/);
+		expect(result.out).toContain("Usage: jobs filters <command>");
+		expect(result.out).toMatch(/filters update\s+write\s+Change any fields/);
 		expect(result.out).not.toContain("runs list");
 
-		const bare = await jobs(["searches"], real);
+		const bare = await jobs(["filters"], real);
 		expect(bare.code).toBe(2);
-		expect(bare.out).toContain("searches list");
+		expect(bare.out).toContain("filters list");
 
-		const flagged = await jobs(["searches", "--id", "3"], real);
+		const flagged = await jobs(["filters", "--id", "3"], real);
 		expect(flagged.code).toBe(2);
 		expect(flagged.err).toContain("needs a command");
 		expect(seen).toHaveLength(0);
@@ -494,15 +488,15 @@ describe("commands", () => {
 		const result = await jobs(["--help"]);
 		expect(result.code).toBe(0);
 		expect(result.out).toMatch(/ping\s+read\s+Check that the API can reach/);
-		expect(result.out).toMatch(/searches list\s+read\s+List searches/);
-		expect(result.out).toMatch(/searches run\s+costly\s+Run one/);
+		expect(result.out).toMatch(/filters list\s+read\s+List filters/);
+		expect(result.out).toMatch(/filters run\s+costly\s+Run one/);
 	});
 
 	it("lists a command's flags", async () => {
-		const result = await jobs(["searches", "run", "--help"]);
+		const result = await jobs(["filters", "run", "--help"]);
 		expect(result.code).toBe(0);
-		expect(result.out).toContain("Usage: jobs searches run --search-id");
-		expect(result.out).toMatch(/--search-id <integer>\s+required/);
+		expect(result.out).toContain("Usage: jobs filters run --filter-id");
+		expect(result.out).toMatch(/--filter-id <integer>\s+required/);
 		expect(result.out).toMatch(/--sources <string>\.\.\./);
 		expect(result.out).toMatch(/--dry-run\s+default false/);
 		expect(result.out).toContain("--remote <only|any>");
@@ -537,7 +531,7 @@ describe("ping", () => {
 
 describe("output", () => {
 	it("prints a list of records as a table", async () => {
-		const result = await jobs(["searches", "list"]);
+		const result = await jobs(["filters", "list"]);
 		expect(result.out).toBe("id  name\n1   Platform\n2   Staff");
 	});
 
@@ -548,7 +542,7 @@ describe("output", () => {
 
 describe("failures", () => {
 	it("prints an API error's message and fails", async () => {
-		const result = await jobs(["searches", "list"], {
+		const result = await jobs(["filters", "list"], {
 			url: `${serverUrl}/elsewhere`,
 		});
 		expect(result.code).toBe(1);
@@ -557,7 +551,7 @@ describe("failures", () => {
 	});
 
 	it("prints the API's refusal with its reason and code", async () => {
-		const result = await jobs(["searches", "list"], {
+		const result = await jobs(["filters", "list"], {
 			url: `${serverUrl}/refuse`,
 		});
 		expect(result.code).toBe(1);
@@ -610,6 +604,56 @@ describe("failures", () => {
 		expect(err).toContain(`Could not reach the exporter API at ${url}`);
 		// One line, no stack trace.
 		expect(err.trim().split("\n")).toHaveLength(1);
+	});
+});
+
+describe("fields given as JSON", () => {
+	const real = { contract: realContract };
+
+	it("makes a json flag for a field marked for it", () => {
+		const flags = flagsOf(realContract.sources.putSets["~orpc"].inputSchema);
+		expect(flags.find((f) => f.key === "sets")).toMatchObject({
+			flag: "sets",
+			kind: "json",
+			many: false,
+			required: true,
+		});
+		const update = flagsOf(realContract.sources.update["~orpc"].inputSchema);
+		expect(update.find((f) => f.key === "settings")).toMatchObject({
+			flag: "settings",
+			kind: "json",
+			required: false,
+		});
+		// Still no flag for an object nobody marked.
+		expect(update.find((f) => f.key === "acceptAll")).toMatchObject({
+			kind: "boolean",
+		});
+	});
+
+	it("sends the parsed JSON, and refuses text that is not JSON", async () => {
+		const ok = await jobs(
+			[
+				"sources",
+				"putSets",
+				"--source",
+				"linkedin",
+				"--sets",
+				'[{"custom":{"locations":["Brazil"]}}]',
+			],
+			real,
+		);
+		expect(ok.err).toBe("");
+		expect(seen[0]).toMatchObject({
+			method: "PUT",
+			path: "/api/sources/linkedin/sets",
+			body: { sets: [{ custom: { locations: ["Brazil"] } }] },
+		});
+		const bad = await jobs(
+			["sources", "update", "--name", "linkedin", "--settings", "{nope"],
+			real,
+		);
+		expect(bad.code).toBe(2);
+		expect(bad.err).toContain("--settings needs JSON");
 	});
 });
 

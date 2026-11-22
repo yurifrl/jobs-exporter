@@ -22,13 +22,15 @@ import { classifierRouter } from "./classifier.ts";
 import { companiesRouter } from "./companies.ts";
 import { cvRouter } from "./cv.ts";
 import { feedsRouter } from "./feeds.ts";
+import { filtersRouter } from "./filters.ts";
 import { calendarRouter, mailRouter } from "./mail.ts";
 import { ping } from "./ping.ts";
 import { pluginsRouter, postingsRouter } from "./postings.ts";
 import { profileRouter } from "./profile.ts";
+import { retentionRouter } from "./retention.ts";
 import { budgetRouter, runsRouter } from "./runs.ts";
 import { schedulesRouter } from "./schedules.ts";
-import { searchesRouter } from "./searches.ts";
+import { sourcesRouter } from "./sources.ts";
 import { sqlRouter } from "./sql.ts";
 import { statsRouter } from "./stats.ts";
 import { submissionsRouter } from "./submissions.ts";
@@ -45,7 +47,7 @@ export type RouterDeps = {
 	 * Without it `sql.query` answers 503.
 	 */
 	readonlyDb?: PostgresJsDatabase;
-	/** The spending limit and a new search's defaults (`readRunSettings`). */
+	/** The spending limit and a new filter's defaults (`readRunSettings`). */
 	settings: RunSettings;
 	/** Starts the search-run workflow of an admitted run. */
 	startSearchRun: StartSearchRun;
@@ -63,8 +65,8 @@ export type RouterDeps = {
 	/** The clock. Default: the real one. */
 	now?: () => Date;
 	/**
-	 * Keeps Temporal Schedules in step with the searches (schedules.ts).
-	 * Without it, `schedules.list` reports that and search changes touch no
+	 * Keeps Temporal Schedules in step with the filters (schedules.ts).
+	 * Without it, `schedules.list` reports that and filter changes touch no
 	 * Schedule.
 	 */
 	schedules?: Schedules;
@@ -91,10 +93,17 @@ export function createRouter(deps: RouterDeps) {
 	};
 	return os.use(effectGate(admit)).router({
 		ping: ping(deps.runPing),
-		searches: searchesRouter({
+		filters: filtersRouter({
 			db,
 			settings,
 			startSearchRun: deps.startSearchRun,
+			now,
+			schedulesChanged: deps.schedules?.changed,
+			startClassify: deps.startClassify,
+		}),
+		sources: sourcesRouter({
+			db,
+			settings,
 			now,
 			schedulesChanged: deps.schedules?.changed,
 			startClassify: deps.startClassify,
@@ -106,6 +115,7 @@ export function createRouter(deps: RouterDeps) {
 			timeZone: settings.timeZone,
 			startClassify: deps.startClassify,
 		}),
+		retention: retentionRouter({ db, now }),
 		classifier: classifierRouter({
 			db,
 			describeClassify: deps.describeClassify,

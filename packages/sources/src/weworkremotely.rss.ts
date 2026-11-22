@@ -17,8 +17,8 @@
 //     ("Full-Time"), description (escaped HTML), pubDate (RFC 822),
 //     expires_at, guid and link (the posting's page), media:content@url (the
 //     logo).
-//   * The order of items is not documented, so a sync keeps the items posted
-//     since `since` without stopping early.
+//   * Each feed is the whole list (no paging), so a sync yields every item
+//     (D72: seeing a job again is what keeps its `last_seen_at` current).
 //
 // Settled by real answers (2026-11-22):
 //   * The all-jobs feed holds only 100 items, the 10 newest of each of the
@@ -34,7 +34,6 @@ import {
 	checkMaxRequests,
 	feedGet,
 	httpUrl,
-	olderThan,
 	pause,
 	record,
 	remoteUnlessSaid,
@@ -144,10 +143,11 @@ export function normalize(raw: RawRecord): Posting {
 
 /**
  * Reads the feeds in order, one request each, until `maxRequests`. Yields the
- * items not older than `since`, each guid once.
+ * items, each guid once. The feeds are the whole list (D72), so `since` is
+ * not used.
  */
 async function* sync(
-	since: Date,
+	_since: Date,
 	maxRequests: number,
 	ctx: PluginContext,
 ): AsyncIterable<RawRecord> {
@@ -172,7 +172,6 @@ async function* sync(
 				if (seen.has(id)) continue;
 				seen.add(id);
 			}
-			if (olderThan(posted(item)?.at ?? null, since)) continue;
 			yield item;
 		}
 	}

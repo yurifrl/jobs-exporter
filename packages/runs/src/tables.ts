@@ -1,6 +1,7 @@
 import {
 	boolean,
 	integer,
+	jsonb,
 	pgTable,
 	text,
 	timestamp,
@@ -27,11 +28,19 @@ export const runs = pgTable("runs", {
 	/** Also the workflow ID for on-demand runs. */
 	id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 	/**
-	 * Null for a feed sync. Refers to `searches.id` in `@exporter/searches`;
+	 * Null for a feed sync. Refers to `filters.id` in `@exporter/filters`;
 	 * a plain integer here, because packages never import each other. The
 	 * foreign key can be added in the store's migrations.
 	 */
-	searchId: integer("search_id"),
+	filterId: integer("filter_id"),
+	/**
+	 * The custom set a search run was made for (`filter_source_sets.id` in
+	 * `@exporter/filters`); null when the filter had no set on the source.
+	 * A plain integer with no foreign key, so deleting a set never deletes or
+	 * breaks run history: the run keeps the number it was made for, and the
+	 * `since` of one set never reads the runs of another.
+	 */
+	setId: integer("set_id"),
 	/** For example `linkedin.brightdata`. */
 	plugin: text("plugin").notNull(),
 	kind: text("kind").$type<RunKind>().notNull(),
@@ -53,6 +62,8 @@ export const runs = pgTable("runs", {
 	stored: integer("stored").notNull().default(0),
 	linked: integer("linked").notNull().default(0),
 	newPostings: integer("new_postings").notNull().default(0),
+	/** Linked to the filter though the title rule failed (search runs only). */
+	loose: integer("loose").notNull().default(0),
 	error: text("error"),
 	startedAt: timestamp("started_at", { withTimezone: true })
 		.notNull()
@@ -85,4 +96,35 @@ export const plugins = pgTable("plugins", {
 	 * never clears it; clearing it is a manual decision.
 	 */
 	capExceededRunId: integer("cap_exceeded_run_id"),
+	/**
+	 * What the plugin declares it accepts, as JSON Schema (`customFields`,
+	 * `settingsFields` in `@exporter/sources`), written by the worker at
+	 * start so the API, which does not load plugins, can serve and check
+	 * them. Null: the plugin declares none.
+	 */
+	customFieldsSchema: jsonb("custom_fields_schema").$type<JsonSchema>(),
+	settingsFieldsSchema: jsonb("settings_fields_schema").$type<JsonSchema>(),
+});
+
+/** A JSON Schema document, as `z.toJSONSchema` writes it. */
+export type JsonSchema = Record<string, unknown>;
+
+/**
+ * One row per source of a loaded plugin (`linkedin`, `greenhouse`). A source
+ * is off until Yuri turns it on: a disabled source is never fetched, never
+ * scheduled and not linked to filters. The worker adds a row, off, for each
+ * source it loads (`recordPlugins`).
+ */
+export const sources = pgTable("sources", {
+	/** The plugins' `source`, for example `linkedin`. */
+	name: text("name").primaryKey(),
+	enabled: boolean("enabled").notNull(),
+	/**
+	 * The values of the plugin's `settingsFields` (Greenhouse: which
+	 * companies' boards to read); `{}` for a source with none.
+	 */
+	settings: jsonb("settings")
+		.$type<Record<string, unknown>>()
+		.notNull()
+		.default({}),
 });

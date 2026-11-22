@@ -14,11 +14,10 @@ const NOW = new Date("2026-11-21T12:00:00Z");
 const ctx: PluginContext = { env: {}, now: () => NOW };
 
 const search: SearchInput = {
-	identifier: "staff",
 	title: "staff engineer",
-	location: "Brazil",
 	remote: "only",
 	maxAgeDays: 5,
+	custom: { locations: ["Brazil"] },
 };
 
 type Body = { urls: string[]; limitPerSource: number; scrapeCompany: boolean };
@@ -63,7 +62,7 @@ describe("linkedin.apify", () => {
 	it("sends no remote filter for `any`, Worldwide for no location, and asks back to `since`", () => {
 		const url = new URL(
 			body(
-				{ identifier: "n", title: "t", remote: "any", maxAgeDays: 30 },
+				{ title: "t", remote: "any", maxAgeDays: 30, custom: {} },
 				5,
 				new Date(NOW.getTime() - 20 * 3_600_000),
 			).urls[0] as string,
@@ -71,6 +70,22 @@ describe("linkedin.apify", () => {
 		expect(url.searchParams.get("location")).toBe("Worldwide");
 		expect(url.searchParams.has("f_WT")).toBe(false);
 		expect(url.searchParams.get("f_TPR")).toBe("r86400");
+	});
+
+	it("asks for every location in one run, one URL each, with the cap as the total", () => {
+		const described = plugin.describeTrigger(
+			{ ...search, custom: { locations: ["Brazil", "Portugal"] } },
+			9,
+			null,
+			ctx,
+		);
+		const input = described.body as Body;
+		expect(
+			input.urls.map((url) => new URL(url).searchParams.get("location")),
+		).toEqual(["Brazil", "Portugal"]);
+		expect(described.url).toContain("maxItems=9");
+		expect(plugin.customFields?.parse({})).toEqual({ locations: [] });
+		expect(() => body({ ...search, custom: { locations: [3] } })).toThrow();
 	});
 
 	it("refuses an empty title and a bad cap without a request", () => {

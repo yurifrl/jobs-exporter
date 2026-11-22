@@ -11,11 +11,16 @@ import {
 } from "bun:test";
 import { classifyAndSave } from "@exporter/classify";
 import type { StartedBy } from "@exporter/contract";
-import { jobs, postings } from "@exporter/postings";
-import { plugins, runs } from "@exporter/runs";
-import { searches, searchPostings } from "@exporter/searches";
+import {
+	filterDismissals,
+	filterPostings,
+	filters,
+	writeLinks,
+} from "@exporter/filters";
+import { jobs, rawPostings } from "@exporter/postings";
+import { plugins, runs, sources } from "@exporter/runs";
 import { call, ORPCError } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { createApp } from "../app.ts";
 import type { RunSettings } from "../config.ts";
@@ -81,16 +86,10 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 		);
 	}
 
-	async function addSearch(
-		fields: { identifier?: string; recordCap?: number } = {},
-	) {
+	async function addFilter(fields: { title?: string; cap?: number } = {}) {
 		return call(
-			router().searches.create,
-			{
-				identifier: fields.identifier ?? "backend",
-				title: "backend engineer",
-				...fields,
-			},
+			router().filters.create,
+			{ title: "backend engineer", ...fields },
 			cli,
 		);
 	}
@@ -101,123 +100,159 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 	) {
 		const [source, provider] = name.split(".") as [string, string];
 		await db.insert(plugins).values({ name, source, provider, kind });
+		// A source runs only when it is on; most tests want it on.
+		await db
+			.insert(sources)
+			.values({ name: source, enabled: true })
+			.onConflictDoNothing();
 	}
 
-	describe("searches", () => {
+	describe("filters", () => {
 		test("create fills the defaults from the settings; get, update, delete", async () => {
 			const created = await call(
-				router({ defaultMaxAgeDays: 7, defaultRecordCap: 20 }).searches.create,
-				{ identifier: "backend", title: "backend engineer" },
+				router({ defaultMaxAgeDays: 7, defaultCap: 20 }).filters.create,
+				{ title: "backend engineer" },
 				cli,
 			);
 			expect(created).toMatchObject({
-				identifier: "backend",
 				title: "backend engineer",
-				location: null,
-				remote: "any",
-				sources: [],
+				source: null,
+				workplace: "remote",
 				schedule: null,
 				maxAgeDays: 7,
-				recordCap: 20,
+				cap: 20,
 				enabled: true,
 			});
+			expect(created).not.toHaveProperty("identifier");
 			expect(Number.isNaN(Date.parse(created.createdAt))).toBe(false);
 
 			const r = router();
-			expect(await call(r.searches.get, { id: created.id }, cli)).toEqual(
+			expect(await call(r.filters.get, { id: created.id }, cli)).toEqual(
 				created,
 			);
 
 			const updated = await call(
-				r.searches.update,
-				{ id: created.id, recordCap: 10, location: "Brazil", enabled: false },
+				r.filters.update,
+				{
+					id: created.id,
+					cap: 10,
+					workplace: "any",
+					enabled: false,
+				},
 				cli,
 			);
 			expect(updated).toMatchObject({
-				recordCap: 10,
-				location: "Brazil",
+				cap: 10,
+				workplace: "any",
 				enabled: false,
 				maxAgeDays: 7,
 			});
 			const cleared = await call(
-				r.searches.update,
-				{ id: created.id, location: null },
+				r.filters.update,
+				{ id: created.id, schedule: null },
 				cli,
 			);
-			expect(cleared.location).toBeNull();
+			expect(cleared.schedule).toBeNull();
 
 			expect(
-				(await call(r.searches.list, {}, cli)).searches.map((s) => s.id),
+				(await call(r.filters.list, {}, cli)).filters.map((s) => s.id),
 			).toEqual([created.id]);
 
 			expect(
 				(
 					await failure(
 						call(
-							r.searches.delete,
+							r.filters.delete,
 							{ id: created.id },
 							{ context: { startedBy: "chat" } },
 						),
 					)
 				).code,
 			).toBe("FORBIDDEN");
-			expect(await call(r.searches.delete, { id: created.id }, cli)).toEqual(
-				{},
-			);
+			expect(await call(r.filters.delete, { id: created.id }, cli)).toEqual({});
 			expect(
-				(await failure(call(r.searches.get, { id: created.id }, cli))).code,
+				(await failure(call(r.filters.get, { id: created.id }, cli))).code,
 			).toBe("NOT_FOUND");
 			expect(
-				(await failure(call(r.searches.delete, { id: created.id }, cli))).code,
+				(await failure(call(r.filters.delete, { id: created.id }, cli))).code,
 			).toBe("NOT_FOUND");
 		});
 
-		test("the default defaults are 5 days and 50 records", async () => {
-			expect(await addSearch()).toMatchObject({ maxAgeDays: 5, recordCap: 50 });
+		test("the default defaults are 1 day and 250 records, workplace remote", async () => {
+			expect(await addFilter()).toMatchObject({
+				workplace: "remote",
+				maxAgeDays: 1,
+				cap: 250,
+			});
 		});
 
-		test("an identifier already taken is a conflict", async () => {
-			await addSearch();
-			expect((await failure(addSearch())).code).toBe("CONFLICT");
+		test("two filters may be identical", async () => {
+			const first = await addFilter();
+			const second = await addFilter();
+			expect(second.id).not.toBe(first.id);
+			expect(second.title).toBe(first.title);
 		});
 
-		test("an identifier left out or empty is filled from title and location, unique", async () => {
+		test("removePostings dismisses what the filter links, and only the person may call it", async () => {
+			const filter = await addFilter();
+			const other = await addFilter();
+			const ids = await addPostings([{}, {}, {}]);
+			await link(filter.id, ids);
+			await link(other.id, ids.slice(0, 1));
 			const r = router();
-			const create = (input: {
-				title: string;
-				location?: string;
-				identifier?: string;
-			}) => call(r.searches.create, input, cli);
-			const sre = { title: "Site Reliability Engineer", location: "Brazil" };
-			expect((await create(sre)).identifier).toBe(
-				"Site Reliability Engineer · Brazil",
-			);
-			expect((await create({ ...sre, identifier: "" })).identifier).toBe(
-				"Site Reliability Engineer · Brazil (2)",
-			);
-			expect((await create({ ...sre, identifier: "  " })).identifier).toBe(
-				"Site Reliability Engineer · Brazil (3)",
-			);
+
 			expect(
-				(await create({ title: "Site Reliability Engineer" })).identifier,
-			).toBe("Site Reliability Engineer");
-			expect((await create({ title: "100% remote" })).identifier).toBe(
-				"100% remote",
+				(
+					await failure(
+						call(
+							r.filters.removePostings,
+							{ id: filter.id },
+							{ context: { startedBy: "mcp" } },
+						),
+					)
+				).code,
+			).toBe("FORBIDDEN");
+			expect(
+				(await failure(call(r.filters.removePostings, { id: 999 }, cli))).code,
+			).toBe("NOT_FOUND");
+
+			expect(
+				await call(r.filters.removePostings, { id: filter.id }, cli),
+			).toEqual({ removed: 3 });
+			expect(
+				await call(r.filters.removePostings, { id: filter.id }, cli),
+			).toEqual({ removed: 0 });
+			// The other filter keeps its link; the dismissals are the first one's.
+			const links = await db.select().from(filterPostings);
+			expect(links.map((l) => l.filterId)).toEqual([other.id]);
+			const dismissals = await db.select().from(filterDismissals);
+			expect(dismissals.map((d) => [d.filterId, d.postingId]).sort()).toEqual(
+				ids.map((id) => [filter.id, id]).sort(),
 			);
-			expect((await create({ title: "100% remote" })).identifier).toBe(
-				"100% remote (2)",
-			);
+			// Linking skips them, from here, whoever asks.
+			await writeLinks(db, {
+				filterId: filter.id,
+				postings: ids.map((id) => ({ id })),
+				runId: 1,
+			});
+			expect(
+				(await db.select().from(filterPostings)).map((l) => l.filterId),
+			).toEqual([other.id]);
+
+			// Deleting the filter takes its dismissals with it.
+			await call(r.filters.delete, { id: filter.id }, cli);
+			expect(await db.select().from(filterDismissals)).toEqual([]);
 		});
 	});
 
-	describe("searches.run", () => {
+	describe("filters.run", () => {
 		test("admits a run per plugin and starts its workflow with the run ID", async () => {
 			await addPlugin();
-			const search = await addSearch();
+			const filter = await addFilter();
 			const starter = recordingStarter();
 			const output = await call(
-				router({ ceiling: 1000 }, { startSearchRun: starter }).searches.run,
-				{ id: search.id },
+				router({ ceiling: 1000 }, { startSearchRun: starter }).filters.run,
+				{ id: filter.id },
 				{ context: { startedBy: "page" } },
 			);
 			expect(output.runIds).toHaveLength(1);
@@ -225,22 +260,22 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			const [run] = await db.select().from(runs);
 			expect(run).toMatchObject({
 				id: output.runIds[0],
-				searchId: search.id,
+				filterId: filter.id,
 				plugin: "linkedin.brightdata",
 				kind: "search",
 				startedBy: "page",
 				status: "running",
-				recordCap: 50,
+				recordCap: 250,
 			});
 		});
 
 		test("with no ceiling set, a billed run is admitted (no monthly limit)", async () => {
 			await addPlugin();
-			const search = await addSearch();
+			const filter = await addFilter();
 			const starter = recordingStarter();
 			const output = await call(
-				router({}, { startSearchRun: starter }).searches.run,
-				{ id: search.id },
+				router({}, { startSearchRun: starter }).filters.run,
+				{ id: filter.id },
 				cli,
 			);
 			expect(output.runIds).toHaveLength(1);
@@ -249,12 +284,12 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 
 		test("refuses an unattended run of a plugin without an enforced limit, and records it", async () => {
 			await addPlugin();
-			const search = await addSearch();
+			const filter = await addFilter();
 			const starter = recordingStarter();
 			const error = await failure(
 				call(
-					router({}, { startSearchRun: starter }).searches.run,
-					{ id: search.id },
+					router({}, { startSearchRun: starter }).filters.run,
+					{ id: filter.id },
 					{ context: { startedBy: "chat" } },
 				),
 			);
@@ -272,10 +307,10 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 		test("runs an unattended plugin that declares an enforced limit", async () => {
 			await addPlugin();
 			await db.update(plugins).set({ enforcesRecordLimit: "yes" });
-			const search = await addSearch();
+			const filter = await addFilter();
 			const output = await call(
-				router({}).searches.run,
-				{ id: search.id },
+				router({}).filters.run,
+				{ id: filter.id },
 				{ context: { startedBy: "mcp" } },
 			);
 			expect(output.runIds).toHaveLength(1);
@@ -283,11 +318,11 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 
 		test("refused when this run's cap would go over the ceiling", async () => {
 			await addPlugin();
-			const search = await addSearch();
-			// 20 held by another search's run: under the ceiling of 60, so the
+			const filter = await addFilter();
+			// 20 held by another filter's run: under the ceiling of 60, so the
 			// gate admits; 20 + 50 is over it, so the admit step refuses.
 			await db.insert(runs).values({
-				searchId: search.id + 100,
+				filterId: filter.id + 100,
 				plugin: "linkedin.brightdata",
 				kind: "search",
 				startedBy: "cli",
@@ -297,8 +332,8 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			const starter = recordingStarter();
 			const error = await failure(
 				call(
-					router({ ceiling: 60 }, { startSearchRun: starter }).searches.run,
-					{ id: search.id },
+					router({ ceiling: 60 }, { startSearchRun: starter }).filters.run,
+					{ id: filter.id },
 					cli,
 				),
 			);
@@ -315,9 +350,9 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 
 		test("once the month has reached the ceiling, the refusal is recorded as a run", async () => {
 			await addPlugin();
-			const search = await addSearch({ recordCap: 1 });
+			const filter = await addFilter({ cap: 1 });
 			await db.insert(runs).values({
-				searchId: null,
+				filterId: null,
 				plugin: "linkedin.brightdata",
 				kind: "search",
 				startedBy: "cli",
@@ -326,10 +361,10 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				recordsBilled: 60,
 			});
 			const error = await failure(
-				call(router({ ceiling: 60 }).searches.run, { id: search.id }, cli),
+				call(router({ ceiling: 60 }).filters.run, { id: filter.id }, cli),
 			);
 			expect(error.data?.reason).toBe("over_ceiling");
-			// searches.run admits itself: the refusal leaves a refused run.
+			// filters.run admits itself: the refusal leaves a refused run.
 			const refused = await db
 				.select()
 				.from(runs)
@@ -337,13 +372,13 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			expect(refused).toHaveLength(1);
 		});
 
-		test("refused as a duplicate while the same search and plugin run", async () => {
+		test("refused as a duplicate while the same filter and plugin run", async () => {
 			await addPlugin();
-			const search = await addSearch();
+			const filter = await addFilter();
 			const starter = recordingStarter();
 			const r = router({ ceiling: 1000 }, { startSearchRun: starter });
-			await call(r.searches.run, { id: search.id }, cli);
-			const error = await failure(call(r.searches.run, { id: search.id }, cli));
+			await call(r.filters.run, { id: filter.id }, cli);
+			const error = await failure(call(r.filters.run, { id: filter.id }, cli));
 			expect(error.code).toBe("CONFLICT");
 			expect(error.data?.reason).toBe("already_running");
 			expect(starter.started).toHaveLength(1);
@@ -352,15 +387,15 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 
 		test("a workflow that did not start fails its run, which frees the plugin", async () => {
 			await addPlugin();
-			const search = await addSearch();
+			const filter = await addFilter();
 			const unreachable: StartSearchRun = async ({ runId }) => {
 				throw new StartFailed(`run ${runId}: no Temporal`, false, undefined);
 			};
 			const error = await failure(
 				call(
-					router({ ceiling: 1000 }, { startSearchRun: unreachable }).searches
+					router({ ceiling: 1000 }, { startSearchRun: unreachable }).filters
 						.run,
-					{ id: search.id },
+					{ id: filter.id },
 					cli,
 				),
 			);
@@ -371,14 +406,14 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 
 		test("a named plugin that is not loaded, or a source with no plugin, is a bad request", async () => {
 			await addPlugin();
-			const search = await addSearch();
+			const filter = await addFilter();
 			const r = router({ ceiling: 1000 });
 			expect(
 				(
 					await failure(
 						call(
-							r.searches.run,
-							{ id: search.id, plugin: "linkedin.apify" },
+							r.filters.run,
+							{ id: filter.id, plugin: "linkedin.apify" },
 							cli,
 						),
 					)
@@ -387,22 +422,22 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			expect(
 				(
 					await failure(
-						call(r.searches.run, { id: search.id, source: "wellfound" }, cli),
+						call(r.filters.run, { id: filter.id, source: "wellfound" }, cli),
 					)
 				).code,
 			).toBe("BAD_REQUEST");
-			expect((await failure(call(r.searches.run, { id: 999 }, cli))).code).toBe(
+			expect((await failure(call(r.filters.run, { id: 999 }, cli))).code).toBe(
 				"NOT_FOUND",
 			);
 		});
 
 		test("runs fake.local only when the API has it switched on", async () => {
 			await addPlugin("fake.local");
-			const search = await addSearch();
+			const filter = await addFilter();
 			const off = await failure(
 				call(
-					router({ ceiling: 1000 }).searches.run,
-					{ id: search.id, plugin: "fake.local" },
+					router({ ceiling: 1000 }).filters.run,
+					{ id: filter.id, plugin: "fake.local" },
 					cli,
 				),
 			);
@@ -414,8 +449,8 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				router(
 					{ ceiling: 1000, blockedPlugins: [] },
 					{ startSearchRun: starter },
-				).searches.run,
-				{ id: search.id, source: "fake" },
+				).filters.run,
+				{ id: filter.id, source: "fake" },
 				cli,
 			);
 			expect(on.runIds).toHaveLength(1);
@@ -424,18 +459,24 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 		});
 
 		test("a feed source links stored postings and records a run with nothing billed", async () => {
-			// The search first: creating it would already link (see below).
-			const search = await addSearch();
+			// The filter first: creating it would already link (see below).
+			const filter = await addFilter();
 			await addPlugin("greenhouse.test", "feed");
 			const ids = await addPostings([
 				{ source: "greenhouse", title: "Senior Backend Engineer" },
 				{ source: "greenhouse", title: "Frontend Engineer" },
 				{ source: "linkedin", title: "Backend Engineer" },
+				// Age is not a matching rule: an old posting links on its title.
+				{
+					source: "greenhouse",
+					title: "Backend Engineer",
+					postedAt: new Date("2020-01-01T00:00:00Z"),
+				},
 			]);
 			const starter = recordingStarter();
 			const output = await call(
-				router({ ceiling: 1000 }, { startSearchRun: starter }).searches.run,
-				{ id: search.id, source: "greenhouse" },
+				router({ ceiling: 1000 }, { startSearchRun: starter }).filters.run,
+				{ id: filter.id, source: "greenhouse" },
 				cli,
 			);
 			expect(starter.started).toEqual([]);
@@ -446,10 +487,13 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				status: "ok",
 				recordCap: 0,
 				recordsBilled: 0,
-				linked: 1,
+				linked: 2,
 			});
-			const links = await db.select().from(searchPostings);
-			expect(links.map((l) => l.postingId)).toEqual([ids[0] as number]);
+			const links = await db.select().from(filterPostings);
+			expect(links.map((l) => l.postingId).sort((x, y) => x - y)).toEqual([
+				ids[0] as number,
+				ids[3] as number,
+			]);
 		});
 
 		test("create links stored feed postings at once; update links again and drops stale local links, never provider links", async () => {
@@ -464,37 +508,37 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			]);
 			const starter = recordingStarter();
 			const r = router({ ceiling: 1000 }, { startSearchRun: starter });
-			const search = await call(
-				r.searches.create,
-				{
-					identifier: "be",
-					title: "backend engineer",
-					sources: ["greenhouse"],
-				},
+			const filter = await call(
+				r.filters.create,
+				{ title: "backend engineer" },
 				cli,
 			);
-			// Nothing is fetched: one local_link run, for the covered feed source.
+			// Nothing is fetched: one local_link run per feed source that is on.
 			expect(starter.started).toEqual([]);
-			const linkRuns = await db.select().from(runs);
+			const linkRuns = await db.select().from(runs).orderBy(asc(runs.id));
 			expect(linkRuns).toMatchObject([
 				{ kind: "local_link", plugin: "greenhouse.test", status: "ok" },
+				{ kind: "local_link", plugin: "lever.test", status: "ok" },
 			]);
 			const linkedIds = async () =>
 				(
 					await db
-						.select({ id: searchPostings.postingId })
-						.from(searchPostings)
-						.where(eq(searchPostings.searchId, search.id))
+						.select({ id: filterPostings.postingId })
+						.from(filterPostings)
+						.where(eq(filterPostings.filterId, filter.id))
 				)
 					.map((l) => l.id)
 					.sort((x, y) => x - y);
-			expect(await linkedIds()).toEqual([backend as number]);
+			expect(await linkedIds()).toEqual([
+				backend as number,
+				leverBackend as number,
+			]);
 
 			// A provider run's link (LinkedIn) is the provider's own match.
 			const [providerRun] = await db
 				.insert(runs)
 				.values({
-					searchId: search.id,
+					filterId: filter.id,
 					plugin: "linkedin.brightdata",
 					kind: "search",
 					startedBy: "cli",
@@ -502,26 +546,26 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 					recordCap: 10,
 				})
 				.returning();
-			await db.insert(searchPostings).values({
-				searchId: search.id,
+			await db.insert(filterPostings).values({
+				filterId: filter.id,
 				postingId: linkedin as number,
 				firstRunId: providerRun?.id as number,
 			});
 
 			// A new title: the backend local link goes, the SRE one comes, the
 			// provider link stays. The abbreviation matches the full title.
-			await call(r.searches.update, { id: search.id, title: "SRE" }, cli);
+			await call(r.filters.update, { id: filter.id, title: "SRE" }, cli);
 			expect(await linkedIds()).toEqual([sre as number, linkedin as number]);
 
-			// Changing the identifier only does not link again.
+			// Changing a field the rules do not read does not link again.
 			const before = (await db.select().from(runs)).length;
-			await call(r.searches.update, { id: search.id, identifier: "x" }, cli);
+			await call(r.filters.update, { id: filter.id, cap: 40 }, cli);
 			expect((await db.select().from(runs)).length).toBe(before);
 
-			// Every source: the lever posting is covered now.
+			// The first title again: the backend local links come back.
 			await call(
-				r.searches.update,
-				{ id: search.id, title: "Backend Engineer", sources: [] },
+				r.filters.update,
+				{ id: filter.id, title: "Backend Engineer" },
 				cli,
 			);
 			expect(await linkedIds()).toEqual([
@@ -533,7 +577,7 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 
 		test("over HTTP, a refusal is a 403 naming the reason", async () => {
 			await addPlugin();
-			const search = await addSearch();
+			const filter = await addFilter();
 			const app = createApp({
 				...testDeps(pong, {
 					db,
@@ -542,7 +586,7 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				allowedHosts: allowedHosts(4400),
 			});
 			const response = await app.fetch(
-				new Request(`http://localhost:4400/api/searches/${search.id}/run`, {
+				new Request(`http://localhost:4400/api/filters/${filter.id}/run`, {
 					method: "POST",
 					headers: {
 						host: "localhost:4400",
@@ -575,7 +619,7 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			const [run] = await db.select().from(runs);
 			expect(run).toMatchObject({
 				id: output.runId,
-				searchId: null,
+				filterId: null,
 				plugin: "himalayas.api",
 				kind: "feed_sync",
 				startedBy: "page",
@@ -587,7 +631,7 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 		test("is not counted or refused by a reached ceiling", async () => {
 			await addPlugin("himalayas.api", "feed");
 			await db.insert(runs).values({
-				searchId: null,
+				filterId: null,
 				plugin: "linkedin.brightdata",
 				kind: "search",
 				startedBy: "cli",
@@ -674,16 +718,16 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			await db.insert(runs).values([
 				{
 					...base,
-					searchId: 1,
+					filterId: 1,
 					status: "ok",
 					recordCap: 50,
 					recordsBilled: 10,
 				},
-				{ ...base, searchId: 2, status: "running", recordCap: 50 },
-				{ ...base, searchId: 3, status: "unknown", recordCap: 5 },
+				{ ...base, filterId: 2, status: "running", recordCap: 50 },
+				{ ...base, filterId: 3, status: "unknown", recordCap: 5 },
 				{
 					...base,
-					searchId: 4,
+					filterId: 4,
 					status: "refused",
 					recordCap: 50,
 					recordsBilled: 0,
@@ -721,7 +765,7 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 	});
 
 	describe("runs", () => {
-		test("list: newest first, filtered by search and status, limited", async () => {
+		test("list: newest first, filtered by filter and status, limited", async () => {
 			const base = {
 				plugin: "linkedin.brightdata",
 				kind: "search" as const,
@@ -731,34 +775,34 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			await db.insert(runs).values([
 				{
 					...base,
-					searchId: 1,
+					filterId: 1,
 					status: "ok",
 					startedAt: new Date("2026-11-01T00:00:00Z"),
 				},
 				{
 					...base,
-					searchId: 1,
+					filterId: 1,
 					status: "failed",
 					startedAt: new Date("2026-11-02T00:00:00Z"),
 				},
 				{
 					...base,
-					searchId: 2,
+					filterId: 2,
 					status: "ok",
 					startedAt: new Date("2026-11-03T00:00:00Z"),
 				},
 			]);
 			const r = router();
 			const all = (await call(r.runs.list, {}, cli)).runs;
-			expect(all.map((run) => run.searchId)).toEqual([2, 1, 1]);
+			expect(all.map((run) => run.filterId)).toEqual([2, 1, 1]);
 			expect(all[0]?.startedAt).toBe("2026-11-03T00:00:00.000Z");
 			expect(all[0]?.finishedAt).toBeNull();
 
-			const ofOne = (await call(r.runs.list, { searchId: 1 }, cli)).runs;
+			const ofOne = (await call(r.runs.list, { filterId: 1 }, cli)).runs;
 			expect(ofOne.map((run) => run.status)).toEqual(["failed", "ok"]);
 			const ok = (await call(r.runs.list, { status: "ok" }, cli)).runs;
-			expect(ok.map((run) => run.searchId)).toEqual([2, 1]);
-			const both = (await call(r.runs.list, { searchId: 1, status: "ok" }, cli))
+			expect(ok.map((run) => run.filterId)).toEqual([2, 1]);
+			const both = (await call(r.runs.list, { filterId: 1, status: "ok" }, cli))
 				.runs;
 			expect(both).toHaveLength(1);
 			expect((await call(r.runs.list, { limit: 1 }, cli)).runs).toHaveLength(1);
@@ -778,7 +822,7 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 					kind: "search",
 					startedBy: "page",
 					recordCap: 5,
-					searchId: 1,
+					filterId: 1,
 					status: "running",
 				})
 				.returning({ id: runs.id });
@@ -831,7 +875,7 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				jobId = job?.id as number;
 			}
 			const [row] = await db
-				.insert(postings)
+				.insert(rawPostings)
 				.values({
 					source: seed.source ?? "linkedin",
 					sourcePostingId: `p${n}-${Math.random()}`,
@@ -846,55 +890,50 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 					firstSeenAt: new Date(),
 					lastSeenAt: new Date(),
 				})
-				.returning({ id: postings.id });
+				.returning({ id: rawPostings.id });
 			ids.push(row?.id as number);
 		}
 		return ids;
 	}
 
+	/** Links postings to an enabled filter, which makes them postings (D72). */
+	async function link(filterId: number, postingIds: number[]) {
+		await db
+			.insert(filterPostings)
+			.values(
+				postingIds.map((postingId) => ({ filterId, postingId, firstRunId: 1 })),
+			);
+	}
+
 	describe("postings", () => {
 		test("list pages through postings without descriptions", async () => {
-			await addPostings([{}, {}, {}, {}, {}]);
+			const filter = await addFilter();
+			const ids = await addPostings([{}, {}, {}, {}, {}, {}]);
+			await link(filter.id, ids.slice(0, 5));
 			const r = router();
-			// Not linked to any search: only `scope: "all"` lists them.
-			expect(
-				(await call(r.postings.list, { page: 1, limit: 2 }, cli)).total,
-			).toBe(0);
-			const first = await call(
-				r.postings.list,
-				{ scope: "all", page: 1, limit: 2 },
-				cli,
-			);
+			// The sixth is not linked to any filter: not a posting, so not listed.
+			const first = await call(r.postings.list, { page: 1, limit: 2 }, cli);
 			expect(first.postings).toHaveLength(2);
 			expect(first).toMatchObject({ page: 1, limit: 2, total: 5 });
 			for (const posting of first.postings) {
 				expect(posting).not.toHaveProperty("description");
 			}
-			const last = await call(
-				r.postings.list,
-				{ scope: "all", page: 3, limit: 2 },
-				cli,
-			);
+			const last = await call(r.postings.list, { page: 3, limit: 2 }, cli);
 			expect(last.postings).toHaveLength(1);
 			const seen = new Set(
 				[
 					...first.postings,
-					...(
-						await call(
-							r.postings.list,
-							{ scope: "all", page: 2, limit: 2 },
-							cli,
-						)
-					).postings,
+					...(await call(r.postings.list, { page: 2, limit: 2 }, cli)).postings,
 					...last.postings,
 				].map((p) => p.id),
 			);
 			expect(seen.size).toBe(5);
 		});
 
-		test("list filters by search, source, text, workplace and posting date", async () => {
-			const search = await addSearch();
-			const [a, b] = await addPostings([
+		test("list filters by filter, source, text, workplace and posting date", async () => {
+			const filter = await addFilter();
+			const other = await addFilter({ title: "other" });
+			const [a, b, c, hidden] = await addPostings([
 				{ source: "linkedin", title: "Backend Engineer", workplace: "remote" },
 				{ source: "greenhouse", title: "Data_Scientist", workplace: "onsite" },
 				{
@@ -902,23 +941,24 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 					title: "Old Backend Role",
 					postedAt: new Date("2026-01-01T00:00:00Z"),
 				},
+				{ source: "linkedin", title: "Backend Hidden" },
 			]);
-			await db
-				.insert(searchPostings)
-				.values({ searchId: search.id, postingId: a as number, firstRunId: 1 });
+			await link(filter.id, [a as number]);
+			await link(other.id, [b as number, c as number]);
 			const r = router();
 			const ids = async (input: Record<string, unknown>) =>
-				(
-					await call(r.postings.list, { scope: "all", ...input }, cli)
-				).postings.map((p) => p.id);
-			const byDefault = async () =>
-				(await call(r.postings.list, {}, cli)).postings.map((p) => p.id);
+				(await call(r.postings.list, input, cli)).postings
+					.map((p) => p.id)
+					.sort((x, y) => x - y);
+			const byDefault = async () => ids({});
 
-			// By default only postings an enabled search matched.
-			expect(await byDefault()).toEqual([a as number]);
-			expect(await ids({ searchId: search.id })).toEqual([a as number]);
+			// Only postings an enabled filter matched: `hidden` has no link.
+			expect(await byDefault()).toEqual([a, b, c] as number[]);
+			expect(await ids({ filterId: filter.id })).toEqual([a as number]);
+			expect(await ids({ filterId: other.id })).toEqual([b, c] as number[]);
 			expect(await ids({ source: "greenhouse" })).toEqual([b as number]);
 			expect((await ids({ text: "backend" })).length).toBe(2);
+			expect(await ids({ text: "hidden" })).toEqual([]);
 			expect(await ids({ text: "backend engineer" })).toEqual([a as number]);
 			// `_` is a letter here, not a LIKE wildcard.
 			expect(await ids({ text: "a_s" })).toEqual([b as number]);
@@ -928,25 +968,33 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			expect(
 				(await ids({ postedSince: "2025-12-31T00:00:00-03:00" })).length,
 			).toBe(3);
-			// A disabled search's postings leave the default scope.
+			// A disabled filter's postings are hidden, not unlinked.
 			await db
-				.update(searches)
+				.update(filters)
 				.set({ enabled: false })
-				.where(eq(searches.id, search.id));
-			expect(await byDefault()).toEqual([]);
-			expect(await ids({ searchId: search.id })).toEqual([a as number]);
+				.where(eq(filters.id, filter.id));
+			expect(await byDefault()).toEqual([b, c] as number[]);
+			expect(await ids({ filterId: filter.id })).toEqual([]);
+			await db
+				.update(filters)
+				.set({ enabled: true })
+				.where(eq(filters.id, filter.id));
+			expect(await ids({ filterId: filter.id })).toEqual([a as number]);
+			expect(hidden).toBeDefined();
 		});
 
 		test("get returns the description and the other postings of the same job", async () => {
+			const filter = await addFilter();
 			const [first] = await addPostings([{ source: "linkedin" }]);
 			const [job] = await db
-				.select({ jobId: postings.jobId })
-				.from(postings)
-				.where(eq(postings.id, first as number));
+				.select({ jobId: rawPostings.jobId })
+				.from(rawPostings)
+				.where(eq(rawPostings.id, first as number));
 			const [second] = await addPostings([
 				{ source: "greenhouse", jobId: job?.jobId },
 			]);
-			await addPostings([{}]);
+			const [raw] = await addPostings([{}]);
+			await link(filter.id, [first as number, second as number]);
 
 			const output = await call(
 				router().postings.get,
@@ -960,7 +1008,11 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			expect(output.sameJob.map((p) => p.id)).toEqual([second as number]);
 			expect(output.sameJob[0]).not.toHaveProperty("description");
 			// The list counts every posting of each job (D34, D51).
-			const listed = await call(router().postings.list, { scope: "all" }, cli);
+			const listed = await call(router().postings.list, {}, cli);
+			expect(listed.postings.map((p) => p.id).sort()).toEqual([
+				first as number,
+				second as number,
+			]);
 			expect(
 				Object.fromEntries(listed.postings.map((p) => [p.id, p.jobPostings])),
 			).toMatchObject({ [first as number]: 2, [second as number]: 2 });
@@ -970,17 +1022,22 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			expect(
 				(await failure(call(router().postings.get, { id: 999 }, cli))).code,
 			).toBe("NOT_FOUND");
+			// A raw row no enabled filter links is not a posting.
+			expect(
+				(await failure(call(router().postings.get, { id: raw as number }, cli)))
+					.code,
+			).toBe("NOT_FOUND");
 		});
 
-		test("get lists the searches a posting matched and how", async () => {
-			const one = await addSearch({ identifier: "one" });
-			const two = await addSearch({ identifier: "two" });
+		test("get lists the filters a posting matched and how", async () => {
+			const one = await addFilter({ title: "one" });
+			const two = await addFilter({ title: "two" });
 			const [posting, other] = await addPostings([{}, {}]);
 			const [provider, local] = await db
 				.insert(runs)
 				.values([
 					{
-						searchId: one.id,
+						filterId: one.id,
 						plugin: "linkedin.brightdata",
 						kind: "search" as const,
 						startedBy: "cli" as const,
@@ -989,7 +1046,7 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 						startedAt: new Date("2026-11-01T00:00:00Z"),
 					},
 					{
-						searchId: null,
+						filterId: null,
 						plugin: "greenhouse.api",
 						kind: "feed_sync" as const,
 						startedBy: "schedule" as const,
@@ -999,16 +1056,17 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 					},
 				])
 				.returning();
-			await db.insert(searchPostings).values([
+			await db.insert(filterPostings).values([
 				{
-					searchId: two.id,
+					filterId: two.id,
 					postingId: posting as number,
 					firstRunId: local?.id as number,
 				},
 				{
-					searchId: one.id,
+					filterId: one.id,
 					postingId: posting as number,
 					firstRunId: provider?.id as number,
+					loose: true,
 				},
 			]);
 			const output = await call(
@@ -1016,34 +1074,38 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				{ id: posting as number },
 				cli,
 			);
-			expect(output.matchedSearches).toEqual([
+			expect(output.matchedFilters).toEqual([
 				{
 					id: one.id,
-					identifier: "one",
-					title: "backend engineer",
+					title: "one",
+					source: null,
 					enabled: true,
 					how: "provider",
+					loose: true,
 					runId: provider?.id as number,
 					plugin: "linkedin.brightdata",
 					linkedAt: "2026-11-01T00:00:00.000Z",
 				},
 				{
 					id: two.id,
-					identifier: "two",
-					title: "backend engineer",
+					title: "two",
+					source: null,
 					enabled: true,
 					how: "local",
+					loose: false,
 					runId: local?.id as number,
 					plugin: "greenhouse.api",
 					linkedAt: "2026-11-02T00:00:00.000Z",
 				},
 			]);
-			const none = await call(
-				router().postings.get,
-				{ id: other as number },
-				cli,
-			);
-			expect(none.matchedSearches).toEqual([]);
+			// No filter links `other`: a raw row, not a posting.
+			expect(
+				(
+					await failure(
+						call(router().postings.get, { id: other as number }, cli),
+					)
+				).code,
+			).toBe("NOT_FOUND");
 		});
 
 		test("list shows and filters by the classifier's attributes (D70, proposed)", async () => {
@@ -1053,6 +1115,11 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				{ title: "Platform Engineer" },
 				{ title: "Designer" },
 			]);
+			const filter = await addFilter();
+			await link(
+				filter.id,
+				[sre, onsite, contractor, unclassified].map((id) => id as number),
+			);
 			const input = (
 				title: string,
 				description: string,
@@ -1091,17 +1158,11 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			]);
 			const r = router();
 			const ids = async (filters: Record<string, unknown>) =>
-				(
-					await call(r.postings.list, { scope: "all", ...filters }, cli)
-				).postings
+				(await call(r.postings.list, filters, cli)).postings
 					.map((p) => p.id)
 					.sort((x, y) => x - y);
 
-			const listed = await call(
-				r.postings.list,
-				{ scope: "all", limit: 10 },
-				cli,
-			);
+			const listed = await call(r.postings.list, { limit: 10 }, cli);
 			const first = listed.postings.find((p) => p.id === sre);
 			expect(first?.classification).toMatchObject({
 				seniority: "staff",
@@ -1166,11 +1227,11 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				{ title: "Designer" },
 				{ title: "Accountant" },
 			]);
-			// Only postings a saved search matched count (D70): four of five.
-			const search = await addSearch();
-			await db.insert(searchPostings).values(
+			// Only postings a filter matched count (D70): four of five.
+			const filter = await addFilter();
+			await db.insert(filterPostings).values(
 				[sre, platform, onsite, designer].map((postingId) => ({
-					searchId: search.id,
+					filterId: filter.id,
 					postingId: postingId as number,
 					firstRunId: 1,
 				})),
@@ -1233,7 +1294,7 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				},
 			);
 
-			// Classified, but matched by no search: left out of the status.
+			// Classified, but matched by no filter: left out of the status.
 			await classifyAndSave(db, [
 				{
 					postingId: unmatched as number,
@@ -1244,7 +1305,6 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			const status = await call(router().classifier.status, {}, cli);
 			expect(status.coverage).toMatchObject({
 				postings: 4,
-				stored: 5,
 				classified: 3,
 				unclassified: 1,
 				stale: 0,

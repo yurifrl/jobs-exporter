@@ -1,7 +1,7 @@
-// What a Temporal Schedule's workflow does: ask the API to run a search or
-// sync a feed, as `schedule`. See "Schedules" in docs/designs/exporter-v1.md.
+// What a Temporal Schedule's workflow does: ask the API to run a filter, sync
+// a feed or sweep expired postings, as `schedule`. See "Schedules" in docs/designs/exporter-v1.md.
 // The API owns the admit step (budget, unattended rule, one unfinished run
-// per search and plugin), so a scheduled run is admitted and recorded exactly
+// per filter and plugin), so a scheduled run is admitted and recorded exactly
 // like one started from the page; the worker only knocks on the door.
 
 import { STARTED_BY_HEADER } from "@exporter/contract";
@@ -21,8 +21,9 @@ export type ScheduledRunDeps = {
 
 /** The API route that starts `target`. */
 export function routeFor(target: ScheduledRunWorkflowArgs): string {
-	return target.kind === "search"
-		? `/api/searches/${target.searchId}/run`
+	if (target.kind === "sweep") return "/api/retention/sweep";
+	return target.kind === "filter"
+		? `/api/filters/${target.filterId}/run`
 		: `/api/feeds/${encodeURIComponent(target.plugin)}/sync`;
 }
 
@@ -54,6 +55,7 @@ export function createScheduledRunActivities(deps: ScheduledRunDeps) {
 			const body = (await response.json().catch(() => ({}))) as {
 				runIds?: number[];
 				runId?: number;
+				total?: number;
 				message?: string;
 			};
 			const runIds =
@@ -64,9 +66,12 @@ export function createScheduledRunActivities(deps: ScheduledRunDeps) {
 					"ScheduledRunError",
 				);
 			}
-			return response.ok
-				? { status: response.status, runIds }
-				: { status: response.status, runIds, message: body.message };
+			if (!response.ok) {
+				return { status: response.status, runIds, message: body.message };
+			}
+			return target.kind === "sweep"
+				? { status: response.status, runIds, expired: body.total ?? 0 }
+				: { status: response.status, runIds };
 		},
 	};
 }

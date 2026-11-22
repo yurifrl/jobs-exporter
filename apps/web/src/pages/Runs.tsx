@@ -1,10 +1,10 @@
 import {
 	type Budget,
+	type Filter,
 	type Plugin,
 	RUN_STATUSES,
 	type Run,
 	type RunStatus,
-	type Search,
 } from "@exporter/contract";
 import { useCallback, useState } from "react";
 import { client, type Failure, failureOf } from "../client.ts";
@@ -15,6 +15,7 @@ import {
 } from "../components/RunStatus.tsx";
 import {
 	ErrorNote,
+	filterName,
 	formatDateTime,
 	formatNumber,
 	LoadGate,
@@ -27,19 +28,19 @@ function isRunStatus(value: string | null): value is RunStatus {
 }
 
 export function Runs({ params }: { params: URLSearchParams }) {
-	const searchId = intParam(params, "search");
+	const filterId = intParam(params, "filter");
 	const statusParam = params.get("status");
 	const status = isRunStatus(statusParam) ? statusParam : undefined;
 
 	const loadRuns = useCallback(
-		() => client.runs.list({ searchId, status }),
-		[searchId, status],
+		() => client.runs.list({ filterId, status }),
+		[filterId, status],
 	);
 	const runs = useLoad(loadRuns);
 	const loadBudget = useCallback(() => client.budget.get({}), []);
 	const budget = useLoad(loadBudget);
-	const loadSearches = useCallback(() => client.searches.list({}), []);
-	const searches = useLoad(loadSearches);
+	const loadFilters = useCallback(() => client.filters.list({}), []);
+	const filters = useLoad(loadFilters);
 	const loadPlugins = useCallback(() => client.plugins.list({}), []);
 	const plugins = useLoad(loadPlugins);
 
@@ -79,7 +80,7 @@ export function Runs({ params }: { params: URLSearchParams }) {
 
 	function abandon(run: Run) {
 		const sure = window.confirm(
-			`Abandon run ${run.id}? It is marked unknown so its search can run again. If its workflow is still alive and finishes, its real outcome is still recorded.`,
+			`Abandon run ${run.id}? It is marked unknown so its filter can run again. If its workflow is still alive and finishes, its real outcome is still recorded.`,
 		);
 		if (!sure) return;
 		void act(`abandon-${run.id}`, [
@@ -104,15 +105,15 @@ export function Runs({ params }: { params: URLSearchParams }) {
 	}
 
 	const names = new Map<number, string>(
-		(searches.data?.searches ?? []).map((search: Search) => [
-			search.id,
-			search.identifier,
+		(filters.data?.filters ?? []).map((filter: Filter) => [
+			filter.id,
+			filterName(filter),
 		]),
 	);
-	const setFilter = (change: { search?: number; status?: string }) =>
+	const setFilter = (change: { filter?: number; status?: string }) =>
 		navigate(
 			hashOf("runs", {
-				search: "search" in change ? change.search : searchId,
+				filter: "filter" in change ? change.filter : filterId,
 				status: "status" in change ? change.status : status,
 			}),
 		);
@@ -146,12 +147,12 @@ export function Runs({ params }: { params: URLSearchParams }) {
 					<h2>Runs</h2>
 					<div className="filters">
 						<label>
-							Search
+							Filter
 							<select
-								value={searchId ?? ""}
+								value={filterId ?? ""}
 								onChange={(e) =>
 									setFilter({
-										search:
+										filter:
 											e.target.value === ""
 												? undefined
 												: Number(e.target.value),
@@ -159,8 +160,8 @@ export function Runs({ params }: { params: URLSearchParams }) {
 								}
 							>
 								<option value="">all</option>
-								{searchId !== undefined && !names.has(searchId) && (
-									<option value={searchId}>search {searchId}</option>
+								{filterId !== undefined && !names.has(filterId) && (
+									<option value={filterId}>filter {filterId}</option>
 								)}
 								{[...names].map(([id, name]) => (
 									<option key={id} value={id}>
@@ -203,9 +204,9 @@ export function Runs({ params }: { params: URLSearchParams }) {
 					{({ runs: rows }) =>
 						rows.length === 0 ? (
 							<p className="empty">
-								{searchId !== undefined || status !== undefined
+								{filterId !== undefined || status !== undefined
 									? "No runs match these filters. Clear them to see every run."
-									: "No runs yet. Run a saved search from the Searches tab."}
+									: "No runs yet. Fetch a filter from the Sources tab."}
 							</p>
 						) : (
 							<div className="table-wrap">
@@ -213,7 +214,7 @@ export function Runs({ params }: { params: URLSearchParams }) {
 									<thead>
 										<tr>
 											<th className="num">ID</th>
-											<th>Search</th>
+											<th>Filter</th>
 											<th>Plugin</th>
 											<th>Kind</th>
 											<th>By</th>
@@ -237,16 +238,16 @@ export function Runs({ params }: { params: URLSearchParams }) {
 											<tr key={run.id}>
 												<td className="num">{run.id}</td>
 												<td className="nowrap">
-													{run.searchId === null ? (
+													{run.filterId === null ? (
 														<span className="muted">none</span>
 													) : (
 														<a
 															href={hashOf("postings", {
-																search: run.searchId,
+																filter: run.filterId,
 															})}
 														>
-															{names.get(run.searchId) ??
-																`search ${run.searchId}`}
+															{names.get(run.filterId) ??
+																`filter ${run.filterId}`}
 														</a>
 													)}
 												</td>
@@ -274,6 +275,11 @@ export function Runs({ params }: { params: URLSearchParams }) {
 												<td className="num">
 													{run.fetched} / {run.stored} / {run.linked} /{" "}
 													{run.newPostings}
+													{run.loose > 0 && (
+														<small className="muted next-run">
+															{run.fetched} fetched, {run.loose} loose
+														</small>
+													)}
 												</td>
 												<td>{formatDateTime(run.startedAt)}</td>
 												<td>{formatDateTime(run.finishedAt)}</td>
@@ -284,7 +290,7 @@ export function Runs({ params }: { params: URLSearchParams }) {
 															type="button"
 															onClick={() => abandon(run)}
 															disabled={busy !== null}
-															title="Mark this stuck run unknown, so its search can run again"
+															title="Mark this stuck run unknown, so its filter can run again"
 														>
 															{busy === `abandon-${run.id}`
 																? "Abandoning…"

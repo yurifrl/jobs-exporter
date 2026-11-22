@@ -61,7 +61,7 @@ describe("lever.api", () => {
 		});
 	});
 
-	it("keeps postings created since `since`, with site and company added", async () => {
+	it("yields every posting whatever `since` is, with site and company added", async () => {
 		const [first] = LEVER_BOARDS as [{ token: string; name: string }];
 		const { network } = fakeNetwork({
 			[boardUrl(first.token)]: () => json(site),
@@ -69,8 +69,37 @@ describe("lever.api", () => {
 		const out = await collect(
 			plugin.sync(new Date("2026-11-01T00:00:00Z"), 1, feedContext(network)),
 		);
-		expect(out).toEqual([
-			{ ...site[0], board_token: first.token, board_company: first.name },
-		]);
+		// The second posting is older than `since` and still listed: it comes too.
+		expect(out).toEqual(
+			site.map((posting) => ({
+				...posting,
+				board_token: first.token,
+				board_company: first.name,
+			})),
+		);
+	});
+
+	it("reads only the companies the source's settings name, and refuses an unknown token", async () => {
+		const [, second] = LEVER_BOARDS as [
+			{ token: string; name: string },
+			{ token: string; name: string },
+		];
+		const { calls, network } = fakeNetwork({
+			[boardUrl(second.token)]: () => json(site),
+		});
+		const ctx = {
+			...feedContext(network),
+			settings: { companies: [second.token] },
+		};
+		await collect(plugin.sync(new Date(0), 99, ctx));
+		expect(calls).toEqual([boardUrl(second.token)]);
+
+		expect(plugin.settingsFields?.parse({})).toEqual({ companies: [] });
+		expect(
+			plugin.settingsFields?.safeParse({ companies: ["no-such-board"] })
+				.success,
+		).toBe(false);
+		const bad = { ...feedContext(network), settings: { companies: ["nope"] } };
+		await expect(collect(plugin.sync(new Date(0), 99, bad))).rejects.toThrow();
 	});
 });

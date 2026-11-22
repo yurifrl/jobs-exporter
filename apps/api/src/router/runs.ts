@@ -11,7 +11,8 @@ type RunRow = typeof runs.$inferSelect;
 export function toRun(row: RunRow): Run {
 	return {
 		id: row.id,
-		searchId: row.searchId,
+		filterId: row.filterId,
+		setId: row.setId,
 		plugin: row.plugin,
 		kind: row.kind,
 		startedBy: row.startedBy,
@@ -25,6 +26,7 @@ export function toRun(row: RunRow): Run {
 		stored: row.stored,
 		linked: row.linked,
 		newPostings: row.newPostings,
+		loose: row.loose,
 		error: row.error,
 		startedAt: row.startedAt.toISOString(),
 		finishedAt: row.finishedAt?.toISOString() ?? null,
@@ -35,8 +37,8 @@ export function runsRouter(db: PostgresJsDatabase) {
 	return {
 		list: os.runs.list.handler(async ({ input }) => {
 			const where: SQL[] = [];
-			if (input.searchId !== undefined) {
-				where.push(eq(runs.searchId, input.searchId));
+			if (input.filterId !== undefined) {
+				where.push(eq(runs.filterId, input.filterId));
 			}
 			if (input.status !== undefined) {
 				where.push(eq(runs.status, input.status));
@@ -62,7 +64,7 @@ export function runsRouter(db: PostgresJsDatabase) {
 
 		abandon: os.runs.abandon.handler(async ({ input, context }) => {
 			// `unknown` keeps the run counting at its cap, so abandoning a run
-			// frees its search but never frees budget.
+			// frees its filter but never frees budget.
 			const finished = await finishRun(db, input.id, {
 				status: "unknown",
 				error: `abandoned by ${context.startedBy}: the run was stuck in running`,

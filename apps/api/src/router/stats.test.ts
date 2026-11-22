@@ -11,9 +11,9 @@ import {
 } from "bun:test";
 import { classifyAndSave } from "@exporter/classify";
 import type { StartedBy } from "@exporter/contract";
-import { derive, jobs, postings } from "@exporter/postings";
+import { filterPostings, filters } from "@exporter/filters";
+import { derive, jobs, rawPostings } from "@exporter/postings";
 import { runs } from "@exporter/runs";
-import { searches, searchPostings } from "@exporter/searches";
 import { call, ORPCError } from "@orpc/server";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
@@ -164,10 +164,26 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 	/**
 	 * Inserts postings with their derived fields, as `storeRecords` would,
 	 * and classifies them by rules, as the worker would (unless `classify`
-	 * is false).
+	 * is false). They become postings (D72) by a link to a new enabled filter,
+	 * unless `visible` is false.
 	 */
-	async function add(seeds: Seed[], classify = true): Promise<number[]> {
+	async function add(
+		seeds: Seed[],
+		classify = true,
+		visible = true,
+	): Promise<number[]> {
 		const ids: number[] = [];
+		const [board] = visible
+			? await db
+					.insert(filters)
+					.values({
+						title: "board",
+						workplace: "any",
+						maxAgeDays: 5,
+						cap: 1,
+					})
+					.returning()
+			: [];
 		for (const [n, seed] of seeds.entries()) {
 			let jobId = seed.jobId;
 			if (jobId === undefined) {
@@ -184,7 +200,7 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 				payCurrency: seed.payCurrency ?? (seed.payMin ? "USD" : null),
 			};
 			const [row] = await db
-				.insert(postings)
+				.insert(rawPostings)
 				.values({
 					...fields,
 					...derive(fields),
@@ -198,8 +214,15 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 					firstSeenAt: new Date(),
 					lastSeenAt: new Date(),
 				})
-				.returning({ id: postings.id });
+				.returning({ id: rawPostings.id });
 			ids.push(row?.id as number);
+			if (board) {
+				await db.insert(filterPostings).values({
+					filterId: board.id,
+					postingId: row?.id as number,
+					firstRunId: 1,
+				});
+			}
 			if (classify) {
 				await classifyAndSave(db, [
 					{
@@ -257,11 +280,7 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 	test("postings.list filters by Brazil, degree and pay, and sorts by pay", async () => {
 		await add(SEEDS);
 		const r = router();
-		const open = await call(
-			r.postings.list,
-			{ scope: "all", openToBrazil: "yes" },
-			cli,
-		);
+		const open = await call(r.postings.list, { openToBrazil: "yes" }, cli);
 		expect(open.postings.map((p) => p.title).sort()).toEqual([
 			"Backend Engineer",
 			"Platform Engineer",
@@ -271,7 +290,6 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 		const noDegree = await call(
 			r.postings.list,
 			{
-				scope: "all",
 				openToBrazil: "yes",
 				degree: "not-strict",
 				hasPay: "yes",
@@ -282,11 +300,7 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 			"Platform Engineer",
 			"Senior SRE",
 		]);
-		const byPay = await call(
-			r.postings.list,
-			{ scope: "all", sort: "pay" },
-			cli,
-		);
+		const byPay = await call(r.postings.list, { sort: "pay" }, cli);
 		expect(byPay.postings.map((p) => p.payYearlyUsd)).toEqual([
 			210_000,
 			160_000,
@@ -294,20 +308,12 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 			54_000,
 			null,
 		]);
-		const rich = await call(
-			r.postings.list,
-			{ scope: "all", minPayUsd: 150_000 },
-			cli,
-		);
+		const rich = await call(r.postings.list, { minPayUsd: 150_000 }, cli);
 		expect(rich.total).toBe(2);
 		expect(byPay.postings[0]).toMatchObject({ remoteScope: "us-only" });
 		expect(byPay.postings[0]?.classification?.degree).toBe("unknown");
 		// The classifier's degree replaced D64's (D70): "or equivalent" is soft.
-		const strict = await call(
-			r.postings.list,
-			{ scope: "all", degree: "strict" },
-			cli,
-		);
+		const strict = await call(r.postings.list, { degree: "strict" }, cli);
 		expect(strict.postings.map((p) => p.title)).toEqual(["SRE"]);
 	});
 
@@ -320,20 +326,20 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 			{ title: "Engineer", description: "Python, Go, C++ or C#/.NET; CI/CD" },
 		]);
 		const r = router();
-		const top = await call(r.stats.topSkills, { scope: "all" }, cli);
+		const top = await call(r.stats.topSkills, {}, cli);
 		expect(top.skills.map((s) => s.skill)).toEqual(
 			expect.arrayContaining(["go", "c++", "csharp", "ci-cd"]),
 		);
 		for (const { skill, postings: counted } of top.skills) {
 			const listed = await call(
 				r.postings.list,
-				{ scope: "all", skill: skill.toLowerCase() },
+				{ skill: skill.toLowerCase() },
 				cli,
 			);
 			expect([skill, listed.total]).toEqual([skill, counted]);
 		}
 		await expect(
-			call(r.postings.list, { scope: "all", skill: "Juggling" }, cli),
+			call(r.postings.list, { skill: "Juggling" }, cli),
 		).rejects.toThrow(/Unknown skill/);
 	});
 
@@ -341,7 +347,7 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 		await add(SEEDS);
 		const result = await call(
 			router().stats.payByTitle,
-			{ scope: "all", minPostings: 1, minWithPay: 0 },
+			{ minPostings: 1, minWithPay: 0 },
 			cli,
 		);
 		expect(result).toMatchObject({ postings: 5, withPay: 4 });
@@ -356,16 +362,12 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 		});
 		const open = await call(
 			router().stats.payByTitle,
-			{ scope: "all", minPostings: 1, minWithPay: 0, openToBrazil: "yes" },
+			{ minPostings: 1, minWithPay: 0, openToBrazil: "yes" },
 			cli,
 		);
 		expect(open.titles[0]).toMatchObject({ postings: 2, medianUsd: 130_000 });
 		// By default a group needs five postings with pay.
-		const byDefault = await call(
-			router().stats.payByTitle,
-			{ scope: "all" },
-			cli,
-		);
+		const byDefault = await call(router().stats.payByTitle, {}, cli);
 		expect(byDefault.titles).toEqual([]);
 	});
 
@@ -379,7 +381,7 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 				payCurrency: "USD",
 			})),
 		);
-		const result = await call(router().stats.payByTitle, { scope: "all" }, cli);
+		const result = await call(router().stats.payByTitle, {}, cli);
 		expect(result.titles[0]).toMatchObject({
 			title: "platform engineer",
 			postings: 6,
@@ -396,7 +398,7 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 			[{ title: "Kubernetes Engineer", description: "Kubernetes." }],
 			false,
 		);
-		const result = await call(router().stats.topSkills, { scope: "all" }, cli);
+		const result = await call(router().stats.topSkills, {}, cli);
 		// The unclassified posting is counted apart, not in the skills.
 		expect(result).toMatchObject({ postings: 5, unclassified: 1 });
 		expect(result.skills[0]).toEqual({
@@ -410,24 +412,22 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 		);
 	});
 
-	test("stats.bySearch counts per search and source, with cap hits and pay", async () => {
-		const ids = await add(SEEDS);
-		const [search] = await db
-			.insert(searches)
+	test("stats.byFilter counts per filter and source, with cap hits and pay", async () => {
+		const ids = await add(SEEDS, true, false);
+		const [filter] = await db
+			.insert(filters)
 			.values({
-				identifier: "sre",
 				title: "sre",
-				remote: "any",
-				sources: [],
+				workplace: "any",
 				maxAgeDays: 5,
-				recordCap: 2,
+				cap: 2,
 			})
 			.returning();
-		const searchId = search?.id as number;
+		const filterId = filter?.id as number;
 		const [run] = await db
 			.insert(runs)
 			.values({
-				searchId,
+				filterId,
 				plugin: "jobicy.api",
 				kind: "search",
 				startedBy: "cli",
@@ -436,37 +436,30 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 				capHit: true,
 			})
 			.returning();
-		await db.insert(searchPostings).values(
+		await db.insert(filterPostings).values(
 			ids.slice(0, 2).map((postingId) => ({
-				searchId,
+				filterId,
 				postingId,
 				firstRunId: run?.id as number,
 			})),
 		);
-		const result = await call(router().stats.bySearch, {}, cli);
+		const result = await call(router().stats.byFilter, {}, cli);
 		expect(result.matched).toMatchObject({ jobs: 2, postings: 2 });
-		expect(result.all).toMatchObject({ jobs: 5, postings: 5, atLeast: false });
-		expect(result.all.pay).toMatchObject({ withPay: 4, coverage: 0.8 });
-		expect(result.all.pay.byCurrency).toEqual([
+		expect(result.matched.pay).toMatchObject({ withPay: 2, coverage: 1 });
+		expect(result.matched.pay.byCurrency).toEqual([
 			{
 				currency: "USD",
-				postings: 3,
-				median: 160_000,
+				postings: 2,
+				median: 130_000,
 				min: 100_000,
-				max: 210_000,
-			},
-			{
-				currency: "BRL",
-				postings: 1,
-				median: 300_000,
-				min: 300_000,
-				max: 300_000,
+				max: 160_000,
 			},
 		]);
-		expect(result.searches).toEqual([
+		expect(result.filters).toEqual([
 			expect.objectContaining({
-				id: searchId,
-				identifier: "sre",
+				id: filterId,
+				title: "sre",
+				source: null,
 				jobs: 2,
 				postings: 2,
 				atLeast: true,
@@ -481,17 +474,15 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 		]);
 	});
 
-	test("by default the stats and the list cover only postings an enabled search matched", async () => {
-		const ids = await add(SEEDS);
-		const [search] = await db
-			.insert(searches)
+	test("the stats and the list cover only postings an enabled filter matched", async () => {
+		const ids = await add(SEEDS, true, false);
+		const [filter] = await db
+			.insert(filters)
 			.values({
-				identifier: "sre",
 				title: "sre",
-				remote: "any",
-				sources: [],
+				workplace: "any",
 				maxAgeDays: 5,
-				recordCap: 2,
+				cap: 2,
 			})
 			.returning();
 		const [run] = await db
@@ -504,9 +495,9 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 				recordCap: 0,
 			})
 			.returning();
-		await db.insert(searchPostings).values(
+		await db.insert(filterPostings).values(
 			ids.slice(0, 3).map((postingId) => ({
-				searchId: search?.id as number,
+				filterId: filter?.id as number,
 				postingId,
 				firstRunId: run?.id as number,
 			})),
@@ -523,11 +514,10 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 		]);
 		expect((await call(r.stats.topSkills, {}, cli)).postings).toBe(3);
 		expect((await call(r.postings.list, {}, cli)).total).toBe(3);
-		expect((await call(r.postings.list, { scope: "all" }, cli)).total).toBe(5);
 
-		await db.update(searches).set({ enabled: false });
+		await db.update(filters).set({ enabled: false });
 		expect((await call(r.stats.topSkills, {}, cli)).postings).toBe(0);
-		expect((await call(r.stats.bySearch, {}, cli)).matched.postings).toBe(0);
+		expect((await call(r.stats.byFilter, {}, cli)).matched.postings).toBe(0);
 	});
 
 	test("sql.query returns rows, limits them, and refuses writes", async () => {
