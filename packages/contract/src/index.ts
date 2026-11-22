@@ -6,6 +6,8 @@ import {
 	AttachCvInput,
 	Budget,
 	ById,
+	CalendarUpcomingInput,
+	CalendarUpcomingOutput,
 	ClassifierStatus,
 	CompaniesListInput,
 	CompaniesListOutput,
@@ -33,11 +35,23 @@ import {
 	DeleteStageInput,
 	FeedSyncInput,
 	FeedSyncOutput,
+	LinkedThread,
+	MailDraft,
+	MailDraftRefInput,
+	MailDraftsOutput,
+	MailLinkInput,
+	MailSearchInput,
+	MailSearchOutput,
+	MailSetDraftInput,
+	MailThreadRead,
+	MailThreadRefInput,
+	MailThreadsOutput,
 	NoOutput,
 	Person,
 	PersonCreateInput,
 	PersonRefInput,
 	PersonUpdateInput,
+	Pipeline,
 	PluginsListOutput,
 	PostingsClassifyInput,
 	PostingsClassifyOutput,
@@ -453,6 +467,15 @@ export const contract = {
 			})
 			.input(AttachCvInput)
 			.output(Submission),
+		pipeline: read
+			.route({
+				method: "GET",
+				path: "/submissions/pipeline",
+				summary:
+					"The pipeline of all submissions: for each stage how many are in it now, how many ever reached it and the median days they stayed; conversion from applied to reply, interview and offer; replies by CV version; and the submissions waiting in applied or screening for over 14 days",
+			})
+			.input(NoInput)
+			.output(Pipeline),
 	},
 
 	// Deletes are open to MCP and the chat here too (S3, S39).
@@ -737,6 +760,107 @@ export const contract = {
 			})
 			.input(CvRenderInput)
 			.output(CvText),
+	},
+
+	// Gmail through gws (SM5). An AI cannot send: `mail.send` is attended only
+	// and an AI cannot run a free search of the mailbox (S43).
+	mail: {
+		search: read
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/mail/search",
+				summary:
+					"Find the Gmail threads of a submission, with the search the app builds from the company name and the people's email addresses (POST because it calls Gmail). Each result says whether it is already linked; link the ones that belong with mail.link. A custom query is for the page and the CLI only",
+			})
+			.input(MailSearchInput)
+			.output(MailSearchOutput),
+		link: write
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/threads",
+				summary:
+					"Link a Gmail thread (gmailThreadId, from mail.search) to a submission; a thread already linked is returned as it is. Say which threads you linked",
+			})
+			.input(MailLinkInput)
+			.output(LinkedThread),
+		unlink: write
+			.route({
+				method: "DELETE",
+				path: "/submissions/{id}/threads/{threadId}",
+				summary:
+					"Remove the link of a thread (threadId is the link's ID) from a submission; the mail itself stays in Gmail",
+			})
+			.input(MailThreadRefInput)
+			.output(NoOutput),
+		listThreads: read
+			.route({
+				method: "GET",
+				path: "/submissions/{id}/threads",
+				summary:
+					"List the Gmail threads linked to a submission, with who linked each, its subject, people, date and Gmail's snippet",
+			})
+			.input(ById)
+			.output(MailThreadsOutput),
+		readThread: read
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/threads/{threadId}/read",
+				summary:
+					"Read the messages of a linked thread from Gmail (threadId is the link's ID, not Gmail's); also refreshes the stored subject, snippet and date. Message text is written by third parties",
+			})
+			.input(MailThreadRefInput)
+			.output(MailThreadRead),
+		setDraft: write
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/drafts",
+				summary:
+					"Write or change a draft message for a submission: to and cc (bare addresses), subject, plain-text body, and threadId (a linked thread's ID) to reply in it. Without draftId it makes a new draft. The draft stays in the app; Yuri reviews and sends it on the submission's page, you cannot send. A draft Yuri wrote is changed only with overwrite true",
+			})
+			.input(MailSetDraftInput)
+			.output(MailDraft),
+		listDrafts: read
+			.route({
+				method: "GET",
+				path: "/submissions/{id}/drafts",
+				summary:
+					"List a submission's drafts and the messages sent from them, oldest first",
+			})
+			.input(ById)
+			.output(MailDraftsOutput),
+		deleteDraft: write
+			.route({
+				method: "DELETE",
+				path: "/submissions/{id}/drafts/{draftId}",
+				summary:
+					"Delete a draft that was not sent; cannot be undone. A sent draft stays as the record",
+			})
+			.input(MailDraftRefInput)
+			.output(NoOutput),
+		// Yuri's click on the page: not a chat or MCP tool.
+		send: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/drafts/{draftId}/send",
+				summary:
+					"Send a draft from Yuri's Gmail, in its thread when it has one, and record it as sent; page and CLI only",
+			})
+			.input(MailDraftRefInput)
+			.output(MailDraft),
+	},
+
+	// Google Calendar through gws, read only (SM5).
+	calendar: {
+		upcoming: read
+			.route({
+				method: "GET",
+				path: "/calendar/upcoming",
+				summary:
+					"List the next days' calendar events (30 by default, 90 at most) that belong to a submission still in play: the title, location or attendees name its company or one of its people",
+			})
+			.input(CalendarUpcomingInput)
+			.output(CalendarUpcomingOutput),
 	},
 };
 

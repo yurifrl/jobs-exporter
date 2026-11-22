@@ -38,6 +38,7 @@ import {
 	getSubmission,
 	listSubmissions,
 	type Origin,
+	readPipelineRows,
 	renderText,
 	StageDateError,
 	type StoredField,
@@ -45,6 +46,7 @@ import {
 	type StoredSubmission,
 	type SubmissionSummary as StoredSummary,
 	setFields,
+	summarise,
 	updateSubmission,
 } from "@exporter/submissions";
 import { ORPCError } from "@orpc/server";
@@ -428,6 +430,23 @@ export function submissionsRouter({ db, now, timeZone }: SubmissionsDeps) {
 				);
 			});
 			return present(input.id);
+		}),
+
+		pipeline: os.submissions.pipeline.handler(async () => {
+			const rows = await readPipelineRows(db);
+			// The CV version names come from `cv`, one lookup for each revision.
+			const versions = new Map<number, { id: number; name: string }>();
+			for (const revisionId of new Set(rows.map((row) => row.cvRevisionId))) {
+				if (revisionId === null) continue;
+				const version = await versionOfRevision(db, revisionId);
+				if (version) {
+					versions.set(revisionId, {
+						id: version.versionId,
+						name: version.name,
+					});
+				}
+			}
+			return summarise(rows, versions, now());
 		}),
 
 		suggestions: os.submissions.suggestions.handler(async ({ input }) => {

@@ -122,7 +122,17 @@ SM3 is built in the same worktree and branch, `.worktrees/submission-manager` (`
 - YAML in the shape of `_data/cv.yml` (a version) and `_data/cv_archive.yml` (the pool only), idempotent for the pool; the renders are one standalone HTML page (`packages/cv/src/templates/site.ts`, ported by hand from the site) and plain text.
 - The CV tab (Pool, Versions, a version's page with preview and downloads) and, in a submission's detail, "Attach a CV version".
 
-SM4 and later are not started.
+## SM5 built on 2026-11-22
+
+SM5 is built in the same worktree and branch, `.worktrees/submission-manager` (`submission-manager`), **before SM4**: nothing in it depends on SM4's submit part, which waits for a decision. It is not merged, it has not run against the real database, and it has never run against a real mailbox: the three real read-only `gws` calls made while building it (one Gmail thread list, two Calendar lists) all failed, and the one whose message was read answered 403 (the OAuth client's Google project refuses this caller), so the Gmail and Calendar JSON shapes are Google's documented ones and are unconfirmed on this machine. It follows `docs/designs/submission-manager-sm5.md` (S43).
+
+- One package: `packages/mail`. It imports no other package: Gmail and Calendar functions that take the `gws` runner as an argument (so tests pass a fake), and the tables for linked threads and drafts. The one function that starts `gws` (`runGws`) is in `apps/api/src/gws.ts`, because the access rule's test allows no child process in a package.
+- Migrations 0014 and 0015: `submission_threads`, `mail_drafts`, `company_people.email`, then the two keys to `submissions` (cascade). The tables and the column are left out of the read-only SQL role (S25).
+- 11 operations: `submissions.pipeline`, 9 `mail.*` and `calendar.upcoming`, through the API, chat and CLI; MCP gets all but `mail.send`, which is `attendedOnly` (S43). An AI cannot run a free search (`mail.search` takes a query only from the page and the CLI), reads only linked threads (`mail.readThread` takes a link's ID), and cannot change a draft Yuri wrote without `overwrite` (S40).
+- `MAIL_ENABLED`, `CALENDAR_ENABLED` and `GWS_PATH` (S14): both switches are off by default and off in Compose. With a switch off its operations answer `PRECONDITION_FAILED` and the page hides the panels.
+- The page: a Pipeline panel and an Upcoming panel on the Submissions view, a Mail panel on a submission, an email field on a person.
+
+SM4 and later are not started (SM5 above was built first).
 
 ## Review of 2026-11-22
 
@@ -130,7 +140,7 @@ Seven reviewers read this plan and the code. Their merged findings, the alternat
 
 ## Versions
 
-SM1 to SM3 follow S21 (agreed). SM4 onward is proposed.
+SM1 to SM3 follow S21 (agreed). SM5 was built before SM4 (S43). SM4 and SM6 are proposed.
 
 | Version | Usable result |
 | --- | --- |
@@ -138,7 +148,7 @@ SM1 to SM3 follow S21 (agreed). SM4 onward is proposed.
 | SM2 | Personal data store (S22) and the answer bank (S18). Values are copied into submissions (S29). |
 | SM3 | CV pool, named versions with overrides and Update, YAML import and export, HTML render (S19, S26). |
 | SM4 | *Proposed.* Reading a form's fields (Greenhouse by API, otherwise a browser) and submitting after Yuri's approval; evidence (S20). Found on 2026-11-22: only Greenhouse gives a form's questions without the employer's key; Ashby and Lever do not, and none of the three accepts a submission without that key, so every submit is a browser action. |
-| SM5 | *Proposed.* Email threads and drafts, pipeline views, calendar. |
+| SM5 | Email threads and drafts, pipeline view, calendar, through `gws` (S43). Built before SM4. |
 | SM6 | *Proposed.* Agent jobs: one file per agent, chained, on the ax substrate, behind a switch. |
 
 ## Moved from PLAN.md on 2026-11-22

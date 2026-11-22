@@ -14,6 +14,7 @@ export default defineConfig({
 		"../classify/src/tables.ts",
 		"../companies/src/tables.ts",
 		"../cv/src/tables.ts",
+		"../mail/src/tables.ts",
 		"../postings/src/tables.ts",
 		"../profile/src/tables.ts",
 		"../runs/src/tables.ts",

@@ -14,6 +14,7 @@ import {
 	cvRevisions,
 	cvVersions,
 } from "@exporter/cv";
+import { mailDrafts, submissionThreads } from "@exporter/mail";
 import { jobs, postingOrigins, postings } from "@exporter/postings";
 import { profileEntries, profileEntryValues } from "@exporter/profile";
 import { plugins, runs } from "@exporter/runs";
@@ -55,6 +56,8 @@ export const TABLES = {
 	cvVersions,
 	cvRevisions,
 	cvRevisionItems,
+	submissionThreads,
+	mailDrafts,
 };
 
 /** Creates the tables in an empty database. */
@@ -99,7 +102,7 @@ export async function createTestDatabase(
 		async reset() {
 			await db.execute(
 				sql.raw(
-					"truncate runs, plugins, searches, search_postings, jobs, postings, posting_origins, posting_classifications, companies, company_people, submissions, submission_stages, submission_fields, submission_field_options, submission_field_values, profile_entries, profile_entry_values, cv_items, cv_versions, cv_revisions, cv_revision_items restart identity cascade",
+					"truncate runs, plugins, searches, search_postings, jobs, postings, posting_origins, posting_classifications, companies, company_people, submissions, submission_stages, submission_fields, submission_field_options, submission_field_values, profile_entries, profile_entry_values, cv_items, cv_versions, cv_revisions, cv_revision_items, submission_threads, mail_drafts restart identity cascade",
 				),
 			);
 		},

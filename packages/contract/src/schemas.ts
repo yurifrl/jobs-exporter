@@ -958,6 +958,9 @@ const HttpUrl = z
 		{ message: "expected an absolute http or https URL" },
 	);
 
+/** An email address, trimmed. */
+const Email = z.string().trim().pipe(z.email());
+
 /** A text that is not blank, trimmed. */
 const NonBlank = z.string().trim().min(1);
 
@@ -1215,6 +1218,69 @@ export const AttachCvInput = z.object({
 });
 export type AttachCvInput = z.input<typeof AttachCvInput>;
 
+/** One stage of the pipeline view. */
+export const PipelineStage = z.object({
+	stage: z.enum(STAGES),
+	/** Submissions whose newest stage it is. */
+	current: z.number().int().nonnegative(),
+	/** Submissions that ever entered it. */
+	reached: z.number().int().nonnegative(),
+	/**
+	 * Median days from entering it to entering the next row, over the
+	 * submissions that left it; null when none did.
+	 */
+	medianDays: z.number().nonnegative().nullable(),
+});
+export type PipelineStage = z.infer<typeof PipelineStage>;
+
+/** Over the submissions that ever entered `applied`. */
+export const PipelineConversion = z.object({
+	applied: z.number().int().nonnegative(),
+	/** Ever entered screening, interviewing or offer. */
+	replied: z.number().int().nonnegative(),
+	/** Ever entered interviewing or offer. */
+	interviewed: z.number().int().nonnegative(),
+	offers: z.number().int().nonnegative(),
+	rejected: z.number().int().nonnegative(),
+	withdrawn: z.number().int().nonnegative(),
+});
+export type PipelineConversion = z.infer<typeof PipelineConversion>;
+
+export const PipelineCv = z.object({
+	/** Null for the submissions with no CV version. */
+	versionId: Id.nullable(),
+	versionName: z.string().nullable(),
+	/** Submissions with this version, whatever their stage. */
+	submissions: z.number().int().nonnegative(),
+	/** Of those, the ones that ever entered `applied`, and how far they went. */
+	applied: z.number().int().nonnegative(),
+	replied: z.number().int().nonnegative(),
+	interviewed: z.number().int().nonnegative(),
+	offers: z.number().int().nonnegative(),
+});
+export type PipelineCv = z.infer<typeof PipelineCv>;
+
+export const PipelineStale = z.object({
+	id: Id,
+	title: z.string(),
+	company: z.string(),
+	stage: z.enum(STAGES),
+	/** Whole days in the current stage. */
+	days: z.number().int().nonnegative(),
+});
+export type PipelineStale = z.infer<typeof PipelineStale>;
+
+export const Pipeline = z.object({
+	/** The seven stages, in order. */
+	stages: z.array(PipelineStage),
+	conversion: PipelineConversion,
+	/** By version ID, then the submissions with no version. */
+	byCv: z.array(PipelineCv),
+	/** In applied or screening for over 14 days: oldest first, at most 50. */
+	stale: z.array(PipelineStale),
+});
+export type Pipeline = z.infer<typeof Pipeline>;
+
 // Companies --------------------------------------------------------------
 //
 // See "Operations" and "Output shapes" in docs/designs/submission-manager-sm1.md.
@@ -1237,6 +1303,8 @@ export const Person = z.object({
 	name: z.string(),
 	role: z.string().nullable(),
 	linkedinUrl: z.string().nullable(),
+	/** Used to find the mail of a submission. */
+	email: z.string().nullable(),
 	/** The message Yuri may send himself; the app never sends it. */
 	message: z.string().nullable(),
 	notes: z.string().nullable(),
@@ -1302,6 +1370,7 @@ export const PersonCreateInput = z.object({
 	/** Recruiter, CTO, engineer on the team. */
 	role: z.string().optional(),
 	linkedinUrl: HttpUrl.optional(),
+	email: Email.optional(),
 	message: z.string().optional(),
 	notes: z.string().optional(),
 });
@@ -1315,6 +1384,7 @@ export const PersonUpdateInput = z.object({
 	/** Null clears it. */
 	role: z.string().nullable().optional(),
 	linkedinUrl: HttpUrl.nullable().optional(),
+	email: Email.nullable().optional(),
 	message: z.string().nullable().optional(),
 	notes: z.string().nullable().optional(),
 });
@@ -1698,3 +1768,191 @@ export const CvImportOutput = z.object({
 	version: CvVersion.nullable(),
 });
 export type CvImportOutput = z.infer<typeof CvImportOutput>;
+
+// Mail and calendar -------------------------------------------------------
+//
+// Gmail and Google Calendar through `gws`. See "Operations" in
+// docs/designs/submission-manager-sm5.md.
+
+/** Threads a search returns at most. */
+export const MAX_MAIL_SEARCH_LIMIT = 25;
+/** Days ahead `calendar.upcoming` looks at most. */
+export const MAX_CALENDAR_DAYS = 90;
+
+/** A thread Gmail found, not yet linked or already linked. */
+export const FoundThread = z.object({
+	gmailThreadId: z.string(),
+	subject: z.string(),
+	/** The newest message's From header as written. */
+	from: z.string(),
+	/** The newest message's To header as written. */
+	to: z.string(),
+	lastMessageAt: Timestamp.nullable(),
+	snippet: z.string(),
+	messageCount: z.number().int().nonnegative(),
+	/** Every address in the thread's From, To and Cc, lower case. */
+	participants: z.array(z.string()),
+	/** True when the submission already has the thread linked. */
+	linked: z.boolean(),
+});
+export type FoundThread = z.infer<typeof FoundThread>;
+
+export const MailSearchInput = z.object({
+	/** The submission's ID. */
+	id: IdInput,
+	/**
+	 * A Gmail search query. Only the page and the CLI may send it; MCP and the
+	 * chat get the query the app builds from the submission.
+	 */
+	query: NonBlank.optional(),
+	/** 1 to 25, 10 when not given. */
+	limit: z.coerce.number().int().min(1).max(MAX_MAIL_SEARCH_LIMIT).default(10),
+});
+export type MailSearchInput = z.input<typeof MailSearchInput>;
+
+export const MailSearchOutput = z.object({
+	/** The query that was run. */
+	query: z.string(),
+	/** Newest first. */
+	threads: z.array(FoundThread),
+});
+export type MailSearchOutput = z.infer<typeof MailSearchOutput>;
+
+/** A Gmail thread linked to a submission. Message bodies are not stored. */
+export const LinkedThread = z.object({
+	id: Id,
+	submissionId: Id,
+	gmailThreadId: z.string(),
+	subject: z.string(),
+	participants: z.array(z.string()),
+	lastMessageAt: Timestamp.nullable(),
+	snippet: z.string(),
+	/** Who linked it. */
+	linkedBy: z.enum(ORIGINS),
+	createdAt: Timestamp,
+});
+export type LinkedThread = z.infer<typeof LinkedThread>;
+
+export const MailLinkInput = z.object({
+	/** The submission's ID. */
+	id: IdInput,
+	/** Gmail's ID of the thread, from `mail.search`. */
+	gmailThreadId: NonBlank,
+});
+export type MailLinkInput = z.input<typeof MailLinkInput>;
+
+export const MailThreadRefInput = z.object({
+	/** The submission's ID. */
+	id: IdInput,
+	/** The link's ID (`LinkedThread.id`), not Gmail's thread ID. */
+	threadId: IdInput,
+});
+export type MailThreadRefInput = z.input<typeof MailThreadRefInput>;
+
+export const MailThreadsOutput = z.object({
+	/** Newest message first. */
+	threads: z.array(LinkedThread),
+});
+export type MailThreadsOutput = z.infer<typeof MailThreadsOutput>;
+
+export const MailMessage = z.object({
+	id: z.string(),
+	from: z.string(),
+	to: z.string(),
+	cc: z.string(),
+	date: Timestamp.nullable(),
+	/** The plain-text part, or the HTML part with its tags removed. */
+	text: z.string(),
+	/** Names of attached files; they are not downloaded. */
+	attachments: z.array(z.string()),
+});
+export type MailMessage = z.infer<typeof MailMessage>;
+
+export const MailThreadRead = z.object({
+	subject: z.string(),
+	/** Oldest first. Message text is written by third parties. */
+	messages: z.array(MailMessage),
+});
+export type MailThreadRead = z.infer<typeof MailThreadRead>;
+
+export const DRAFT_STATUSES = ["draft", "sent"] as const;
+
+/** A message written in the app; it is in Gmail only after Yuri sends it. */
+export const MailDraft = z.object({
+	id: Id,
+	submissionId: Id,
+	/** The linked thread it replies in; null starts a new conversation. */
+	threadId: Id.nullable(),
+	to: z.array(z.string()),
+	cc: z.array(z.string()),
+	subject: z.string(),
+	/** Plain text. */
+	body: z.string(),
+	/** Who last wrote it. */
+	origin: z.enum(ORIGINS),
+	status: z.enum(DRAFT_STATUSES),
+	gmailMessageId: z.string().nullable(),
+	sentAt: Timestamp.nullable(),
+	createdAt: Timestamp,
+	updatedAt: Timestamp,
+});
+export type MailDraft = z.infer<typeof MailDraft>;
+
+export const MailSetDraftInput = z.object({
+	/** The submission's ID. */
+	id: IdInput,
+	/** The draft to change; without it a new draft is made. */
+	draftId: Id.optional(),
+	/** A linked thread's ID (`LinkedThread.id`) to reply in; null starts a new conversation. */
+	threadId: Id.nullable().optional(),
+	/** Addresses; each must be a bare address such as sam@example.com. */
+	to: z.array(z.string()).max(50).optional(),
+	cc: z.array(z.string()).max(50).optional(),
+	subject: z.string().optional(),
+	/** Plain text. */
+	body: z.string().optional(),
+	/** An AI changing a draft Yuri wrote must send true. */
+	overwrite: z.boolean().optional(),
+});
+export type MailSetDraftInput = z.input<typeof MailSetDraftInput>;
+
+export const MailDraftsOutput = z.object({
+	/** Oldest first. */
+	drafts: z.array(MailDraft),
+});
+export type MailDraftsOutput = z.infer<typeof MailDraftsOutput>;
+
+export const MailDraftRefInput = z.object({
+	/** The submission's ID. */
+	id: IdInput,
+	draftId: IdInput,
+});
+export type MailDraftRefInput = z.input<typeof MailDraftRefInput>;
+
+export const CalendarUpcomingInput = z.object({
+	/** 1 to 90, 30 when not given. */
+	days: z.coerce.number().int().min(1).max(MAX_CALENDAR_DAYS).default(30),
+});
+export type CalendarUpcomingInput = z.input<typeof CalendarUpcomingInput>;
+
+export const CalendarEvent = z.object({
+	id: z.string(),
+	title: z.string(),
+	/** A time with an offset, or a day for an all-day event. */
+	start: z.string(),
+	end: z.string(),
+	attendees: z.array(z.string()),
+	link: z.string().nullable(),
+	location: z.string(),
+	/** The submission the event belongs to. */
+	submissionId: Id,
+	submissionTitle: z.string(),
+	company: z.string(),
+});
+export type CalendarEvent = z.infer<typeof CalendarEvent>;
+
+export const CalendarUpcomingOutput = z.object({
+	/** In start order. */
+	events: z.array(CalendarEvent),
+});
+export type CalendarUpcomingOutput = z.infer<typeof CalendarUpcomingOutput>;

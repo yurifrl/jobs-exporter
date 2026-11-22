@@ -17,6 +17,7 @@
 		"@exporter/companies": "workspace:*",
 		"@exporter/contract": "workspace:*",
 		"@exporter/cv": "workspace:*",
+		"@exporter/mail": "workspace:*",
 		"@exporter/postings": "workspace:*",
 		"@exporter/profile": "workspace:*",
 		"@exporter/runs": "workspace:*",

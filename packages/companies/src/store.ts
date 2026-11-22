@@ -31,6 +31,8 @@ export type PersonInput = {
 	name: string;
 	role?: string | null;
 	linkedinUrl?: string | null;
+	/** Where mail from this person comes from (SM5). */
+	email?: string | null;
 	message?: string | null;
 	notes?: string | null;
 };
@@ -198,6 +200,7 @@ export async function addPerson(
 			name: input.name.trim(),
 			role: input.role ?? null,
 			linkedinUrl: input.linkedinUrl ?? null,
+			email: input.email ?? null,
 			message: input.message ?? null,
 			notes: input.notes ?? null,
 			createdAt: now,
@@ -234,7 +237,13 @@ export async function updatePerson(
 	if (changes.name !== undefined && changes.name.trim() !== current.name) {
 		set.name = changes.name.trim();
 	}
-	for (const key of ["role", "linkedinUrl", "message", "notes"] as const) {
+	for (const key of [
+		"role",
+		"linkedinUrl",
+		"email",
+		"message",
+		"notes",
+	] as const) {
 		const value = changes[key];
 		if (value !== undefined && value !== current[key]) set[key] = value;
 	}

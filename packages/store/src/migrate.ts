@@ -18,11 +18,11 @@ const MIGRATIONS_FOLDER = fileURLToPath(new URL("../drizzle", import.meta.url));
  *
  * Every column of every table, except `postings.description` and
  * `posting_origins.payload` (see `sql.query` in docs/designs/exporter-v1.md),
- * and the seven submission and company tables, the two profile tables and the
- * four CV tables, which hold Yuri's answers on employers' forms, his contacts,
- * his personal data and his CV and are listed in `READONLY_EXCLUDED` with
- * every column (docs/designs/submission-manager-sm1.md, -sm2.md and -sm3.md,
- * S25).
+ * and the seven submission and company tables, the two profile tables, the
+ * four CV tables and the two mail tables, which hold Yuri's answers on
+ * employers' forms, his contacts, his personal data, his CV and his mail
+ * threads and drafts and are listed in `READONLY_EXCLUDED` with every column
+ * (docs/designs/submission-manager-sm1.md, -sm2.md, -sm3.md and -sm5.md, S25).
  * `migrate.test.ts` fails when a column in the database is neither listed
  * here nor in `READONLY_EXCLUDED`.
  */
@@ -153,6 +153,7 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"name",
 		"role",
 		"linkedin_url",
+		"email",
 		"message",
 		"notes",
 		"created_at",
@@ -229,6 +230,33 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"override_period",
 		"override_weight",
 		"base_changed",
+	],
+	// Linked Gmail threads and drafts (SM5, S25): whole tables.
+	submission_threads: [
+		"id",
+		"submission_id",
+		"gmail_thread_id",
+		"subject",
+		"participants",
+		"last_message_at",
+		"snippet",
+		"linked_by",
+		"created_at",
+	],
+	mail_drafts: [
+		"id",
+		"submission_id",
+		"thread_id",
+		"to_addresses",
+		"cc_addresses",
+		"subject",
+		"body",
+		"origin",
+		"status",
+		"gmail_message_id",
+		"sent_at",
+		"created_at",
+		"updated_at",
 	],
 	submission_field_options: ["id", "field_id", "label", "position"],
 	submission_field_values: [

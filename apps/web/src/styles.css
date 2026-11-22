@@ -1382,3 +1382,105 @@ fieldset.sm-field-parts {
 	background: #fff;
 	margin-top: 8px;
 }
+
+/* Pipeline panel on the Submissions view (SM5). */
+.pipeline-stages {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+	gap: 0.5rem;
+	margin-bottom: 0.75rem;
+}
+
+.pipeline-stage {
+	display: flex;
+	flex-direction: column;
+	gap: 0.2rem;
+	padding: 0.5rem 0.65rem;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	color: var(--text);
+	text-decoration: none;
+}
+
+.pipeline-stage:hover {
+	background: var(--row-hover);
+}
+
+.pipeline-count {
+	font-size: 1.5rem;
+	font-weight: 600;
+}
+
+.pipeline-line {
+	margin: 0.5rem 0;
+}
+
+.pipeline-stale-title {
+	margin: 1rem 0 0.35rem;
+	font-size: 0.95rem;
+}
+
+.pipeline-stale {
+	margin: 0;
+	padding-left: 1.2rem;
+}
+
+/* Mail panel on the submission page (SM5). */
+.mail-threads,
+.mail-drafts {
+	list-style: none;
+	margin: 0 0 0.75rem;
+	padding: 0;
+}
+
+.mail-threads > li,
+.mail-drafts > li {
+	padding: 0.6rem 0;
+	border-top: 1px solid var(--border);
+}
+
+.mail-threads > li:first-child,
+.mail-drafts > li:first-child {
+	border-top: 0;
+}
+
+.mail-thread-head {
+	display: flex;
+	justify-content: space-between;
+	gap: 1rem;
+}
+
+.mail-snippet {
+	color: var(--muted);
+	margin: 0.2rem 0;
+}
+
+.mail-messages {
+	margin-top: 0.5rem;
+	padding-left: 0.75rem;
+	border-left: 3px solid var(--border);
+}
+
+.mail-message {
+	margin-bottom: 0.75rem;
+}
+
+.mail-text {
+	margin: 0.25rem 0;
+	white-space: pre-wrap;
+	word-break: break-word;
+	font: inherit;
+	max-height: 24rem;
+	overflow-y: auto;
+}
+
+.mail-draft {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.mail-send {
+	border-color: var(--accent);
+	color: var(--accent);
+}

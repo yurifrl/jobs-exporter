@@ -84,6 +84,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"cv_revisions",
 				"cv_versions",
 				"jobs",
+				"mail_drafts",
 				"plugins",
 				"posting_classifications",
 				"posting_origins",
@@ -97,6 +98,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"submission_field_values",
 				"submission_fields",
 				"submission_stages",
+				"submission_threads",
 				"submissions",
 			].sort(),
 		);
@@ -295,6 +297,24 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 					name: "cv_revision_items_item_id_cv_items_id_fk",
 					from: "cv_revision_items",
 					to: "cv_items",
+					on_delete: "n",
+				},
+				{
+					name: "submission_threads_submission_id_submissions_id_fk",
+					from: "submission_threads",
+					to: "submissions",
+					on_delete: "c",
+				},
+				{
+					name: "mail_drafts_submission_id_submissions_id_fk",
+					from: "mail_drafts",
+					to: "submissions",
+					on_delete: "c",
+				},
+				{
+					name: "mail_drafts_thread_id_submission_threads_id_fk",
+					from: "mail_drafts",
+					to: "submission_threads",
 					on_delete: "n",
 				},
 			]),
@@ -509,6 +529,58 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				name,
 			).rejects.toMatchObject({ code: "23514" });
 		}
+	});
+
+	it("refuse the read-only role the mail tables and a person's email", async () => {
+		for (const [table, column] of [
+			["submission_threads", "subject"],
+			["mail_drafts", "body"],
+			["company_people", "email"],
+		] as const) {
+			await expect(
+				readonly.unsafe(`SELECT ${column} FROM ${table}`),
+				table,
+			).rejects.toMatchObject({ code: "42501" });
+		}
+	});
+
+	it("delete a submission's threads and drafts with it, and keep a draft whose thread is unlinked", async () => {
+		const submission = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submissions (title, company_name) VALUES ('Engineer', 'Acme')
+			RETURNING id`,
+		);
+		const thread = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submission_threads (submission_id, gmail_thread_id, linked_by)
+			VALUES (${submission.id}, 't1', 'ai') RETURNING id`,
+		);
+		await expect(
+			owner`INSERT INTO submission_threads (submission_id, gmail_thread_id, linked_by)
+				VALUES (${submission.id}, 't1', 'yuri')`,
+		).rejects.toMatchObject({ code: "23505" });
+		const draft = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO mail_drafts (submission_id, thread_id, origin)
+			VALUES (${submission.id}, ${thread.id}, 'ai') RETURNING id`,
+		);
+		await expect(
+			owner`UPDATE mail_drafts SET status = 'sent' WHERE id = ${draft.id}`,
+		).rejects.toMatchObject({ code: "23514" });
+		await owner`DELETE FROM submission_threads WHERE id = ${thread.id}`;
+		expect(
+			one(
+				await owner<{ thread_id: number | null }[]>`
+				SELECT thread_id FROM mail_drafts WHERE id = ${draft.id}`,
+			),
+		).toEqual({ thread_id: null });
+		await expect(
+			owner`INSERT INTO mail_drafts (submission_id, origin) VALUES (9999999, 'ai')`,
+		).rejects.toMatchObject({ code: "23503" });
+		await owner`DELETE FROM submissions WHERE id = ${submission.id}`;
+		expect(
+			await owner`SELECT id FROM mail_drafts WHERE id = ${draft.id}`,
+		).toHaveLength(0);
 	});
 
 	it("null the source submission of a profile entry when the submission is deleted", async () => {

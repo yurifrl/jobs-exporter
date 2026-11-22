@@ -20,6 +20,7 @@ import {
 	useLoad,
 } from "../components/ui.tsx";
 import { navigate } from "../route.ts";
+import { SubmissionMail } from "./SubmissionMail.tsx";
 import { lastSubmissionsHash } from "./Submissions.tsx";
 
 /**
@@ -149,6 +150,8 @@ function Body({
 					onSaved={onSaved}
 				/>
 			</div>
+
+			<SubmissionMail submissionId={submission.id} />
 
 			<Stages submission={submission} onSaved={onSaved} />
 		</article>

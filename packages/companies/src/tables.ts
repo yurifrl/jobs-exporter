@@ -59,6 +59,8 @@ export const companyPeople = pgTable(
 		role: text("role"),
 		/** The app never fetches it. */
 		linkedinUrl: text("linkedin_url"),
+		/** Used to find the mail of a submission (SM5). */
+		email: text("email"),
 		/** The custom message Yuri may send himself. The app never sends it. */
 		message: text("message"),
 		notes: text("notes"),

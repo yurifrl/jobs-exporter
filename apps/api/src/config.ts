@@ -1,7 +1,7 @@
 /**
  * The environment variables the API reads.
  *
- * Three groups, validated separately:
+ * Four groups, validated separately:
  * - the server's (`readServerConfig`), checked once at start. A missing
  *   required variable stops the process with a message naming it.
  *   `DATABASE_URL` is read at start too, by `openReadWrite` in
@@ -9,6 +9,7 @@
  * - the runs' (`readRunSettings`): the spending limit and the defaults of a
  *   new search, also checked once at start. All are optional; a missing
  *   `MONTHLY_RECORD_CEILING` means no monthly limit.
+ * - the mail and calendar switches (`readMailSettings`), off unless set.
  * - the chat's (`readChatConfig`), checked only when the chat route is
  *   called, so the server starts and serves `ping` without a model key.
  */
@@ -168,6 +169,38 @@ export function readRunSettings(env: Env = process.env): RunSettings {
 		primaryPlugins: { linkedin: linkedinPrimary },
 		blockedPlugins:
 			value(env, "EXPORTER_FAKE_PLUGIN") === "1" ? [] : ["fake.local"],
+	};
+}
+
+export type MailSettings = {
+	/** `MAIL_ENABLED`: the `mail.*` operations work; off they answer "mail is turned off". */
+	mailEnabled: boolean;
+	/** `CALENDAR_ENABLED`: `calendar.upcoming` works. */
+	calendarEnabled: boolean;
+	/** `GWS_PATH`: the Google Workspace CLI binary, default `gws`. */
+	gwsPath: string;
+};
+
+export const DEFAULT_GWS_PATH = "gws";
+
+function flag(env: Env, name: string): boolean {
+	const raw = value(env, name)?.toLowerCase();
+	if (raw === undefined || raw === "0" || raw === "false") return false;
+	if (raw === "1" || raw === "true") return true;
+	throw new ConfigError(
+		`Invalid environment variable ${name}: "${value(env, name)}" is not 1, 0, true or false`,
+	);
+}
+
+/**
+ * Mail and calendar (SM5, S14): both switches are off unless set, because the
+ * containers have no `gws`. Checked once at start.
+ */
+export function readMailSettings(env: Env = process.env): MailSettings {
+	return {
+		mailEnabled: flag(env, "MAIL_ENABLED"),
+		calendarEnabled: flag(env, "CALENDAR_ENABLED"),
+		gwsPath: value(env, "GWS_PATH") ?? DEFAULT_GWS_PATH,
 	};
 }
 

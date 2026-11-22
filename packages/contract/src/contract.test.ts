@@ -59,6 +59,7 @@ describe("the contract", () => {
 			"submissions.text",
 			"submissions.suggestions",
 			"submissions.attachCv",
+			"submissions.pipeline",
 			"companies.create",
 			"companies.get",
 			"companies.list",
@@ -89,6 +90,16 @@ describe("the contract", () => {
 			"cv.importYaml",
 			"cv.html",
 			"cv.text",
+			"mail.search",
+			"mail.link",
+			"mail.unlink",
+			"mail.listThreads",
+			"mail.readThread",
+			"mail.setDraft",
+			"mail.listDrafts",
+			"mail.deleteDraft",
+			"mail.send",
+			"calendar.upcoming",
 		]);
 		expect(procedures.find((p) => p.name === "searches.run")?.path).toEqual([
 			"searches",
@@ -788,6 +799,114 @@ describe("ping", () => {
 			required: ["reply", "via"],
 		});
 		expect(outputSchema.safeParse({ reply: "pong" }).success).toBe(false);
+	});
+});
+
+describe("mail and calendar", () => {
+	const input = (name: keyof typeof contract.mail) =>
+		zodShape(contract.mail[name]["~orpc"].inputSchema);
+	const route = (name: keyof typeof contract.mail) =>
+		`${contract.mail[name]["~orpc"].route.method} ${contract.mail[name]["~orpc"].route.path}`;
+
+	it("routes as the design lists them", () => {
+		expect(
+			Object.keys(contract.mail).map((name) => [
+				name,
+				route(name as keyof typeof contract.mail),
+			]),
+		).toEqual([
+			["search", "POST /submissions/{id}/mail/search"],
+			["link", "POST /submissions/{id}/threads"],
+			["unlink", "DELETE /submissions/{id}/threads/{threadId}"],
+			["listThreads", "GET /submissions/{id}/threads"],
+			["readThread", "POST /submissions/{id}/threads/{threadId}/read"],
+			["setDraft", "POST /submissions/{id}/drafts"],
+			["listDrafts", "GET /submissions/{id}/drafts"],
+			["deleteDraft", "DELETE /submissions/{id}/drafts/{draftId}"],
+			["send", "POST /submissions/{id}/drafts/{draftId}/send"],
+		]);
+		expect(contract.calendar.upcoming["~orpc"].route).toMatchObject({
+			method: "GET",
+			path: "/calendar/upcoming",
+		});
+		expect(contract.submissions.pipeline["~orpc"].route).toMatchObject({
+			method: "GET",
+			path: "/submissions/pipeline",
+		});
+	});
+
+	it("every operation is a read or a write; only send is attended only", () => {
+		const reads = ["search", "listThreads", "readThread", "listDrafts"];
+		for (const name of Object.keys(contract.mail)) {
+			const procedure = contract.mail[name as keyof typeof contract.mail];
+			expect(effectOf(procedure), name).toBe(
+				reads.includes(name) ? "read" : "write",
+			);
+		}
+		const attended = procedures
+			.filter((p) => p.procedure["~orpc"].meta.attendedOnly === true)
+			.map((p) => p.name);
+		expect(attended).toContain("mail.send");
+		expect(attended.filter((name) => name.startsWith("mail."))).toEqual([
+			"mail.send",
+		]);
+		expect(effectOf(contract.calendar.upcoming)).toBe("read");
+		expect(effectOf(contract.submissions.pipeline)).toBe("read");
+	});
+
+	it("search takes a limit of 1 to 25 (10 by default) and a query that is not blank", () => {
+		expect(input("search").parse({ id: "4" })).toEqual({ id: 4, limit: 10 });
+		expect(input("search").parse({ id: 4, limit: 25, query: "acme" })).toEqual({
+			id: 4,
+			limit: 25,
+			query: "acme",
+		});
+		expect(input("search").safeParse({ id: 4, limit: 26 }).success).toBe(false);
+		expect(input("search").safeParse({ id: 4, limit: 0 }).success).toBe(false);
+		expect(input("search").safeParse({ id: 4, query: "  " }).success).toBe(
+			false,
+		);
+	});
+
+	it("link needs a Gmail thread ID; the thread routes take the link's ID", () => {
+		expect(input("link").safeParse({ id: 1 }).success).toBe(false);
+		expect(input("link").parse({ id: 1, gmailThreadId: " abc " })).toEqual({
+			id: 1,
+			gmailThreadId: "abc",
+		});
+		expect(input("readThread").parse({ id: "1", threadId: "2" })).toEqual({
+			id: 1,
+			threadId: 2,
+		});
+	});
+
+	it("setDraft takes addresses as lists, a null thread for a new conversation, and refuses unknown shapes", () => {
+		expect(
+			input("setDraft").parse({
+				id: 1,
+				draftId: 3,
+				threadId: null,
+				to: ["sam@acme.test"],
+				cc: [],
+				subject: "Hi",
+				body: "Text",
+				overwrite: true,
+			}),
+		).toMatchObject({ draftId: 3, threadId: null, overwrite: true });
+		expect(
+			input("setDraft").safeParse({ id: 1, to: "sam@acme.test" }).success,
+		).toBe(false);
+		expect(input("setDraft").safeParse({ id: 1, threadId: 0 }).success).toBe(
+			false,
+		);
+	});
+
+	it("calendar.upcoming takes 1 to 90 days, 30 by default", () => {
+		const upcoming = zodShape(contract.calendar.upcoming["~orpc"].inputSchema);
+		expect(upcoming.parse({})).toEqual({ days: 30 });
+		expect(upcoming.parse({ days: "90" })).toEqual({ days: 90 });
+		expect(upcoming.safeParse({ days: 91 }).success).toBe(false);
+		expect(upcoming.safeParse({ days: 0 }).success).toBe(false);
 	});
 });
 

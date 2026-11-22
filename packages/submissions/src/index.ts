@@ -1,4 +1,15 @@
 export {
+	type Conversion,
+	type CvStats,
+	type Pipeline,
+	type PipelineRow,
+	readPipelineRows,
+	STALE_AFTER_DAYS,
+	type StageStats,
+	type StaleSubmission,
+	summarise,
+} from "./pipeline.ts";
+export {
 	type AddStageInput,
 	addStage,
 	type CreateSubmissionInput,

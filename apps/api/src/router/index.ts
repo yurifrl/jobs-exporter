@@ -3,10 +3,11 @@ import {
 	type ListedProcedure,
 	listProcedures,
 } from "@exporter/contract";
+import type { Run } from "@exporter/mail";
 import type { AnyContractRouter } from "@orpc/contract";
 import { type AnyProcedure, isProcedure } from "@orpc/server";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import type { RunSettings } from "../config.ts";
+import type { MailSettings, RunSettings } from "../config.ts";
 import type { Schedules } from "../schedules.ts";
 import type {
 	DescribeClassify,
@@ -21,6 +22,7 @@ import { classifierRouter } from "./classifier.ts";
 import { companiesRouter } from "./companies.ts";
 import { cvRouter } from "./cv.ts";
 import { feedsRouter } from "./feeds.ts";
+import { calendarRouter, mailRouter } from "./mail.ts";
 import { ping } from "./ping.ts";
 import { pluginsRouter, postingsRouter } from "./postings.ts";
 import { profileRouter } from "./profile.ts";
@@ -66,6 +68,11 @@ export type RouterDeps = {
 	 * Schedule.
 	 */
 	schedules?: Schedules;
+	/**
+	 * Gmail and Calendar through `gws` (SM5): the switches and the function that
+	 * runs one `gws` command. Without it both are off, whatever the settings say.
+	 */
+	mail?: { settings: MailSettings; run: Run };
 };
 
 /**
@@ -76,6 +83,12 @@ export function createRouter(deps: RouterDeps) {
 	const now = deps.now ?? (() => new Date());
 	const { db, settings } = deps;
 	const admit = deps.admit ?? budgetGate({ db, settings, now });
+	const mailDeps = deps.mail ?? {
+		settings: { mailEnabled: false, calendarEnabled: false, gwsPath: "gws" },
+		run: async () => {
+			throw new Error("gws is not configured");
+		},
+	};
 	return os.use(effectGate(admit)).router({
 		ping: ping(deps.runPing),
 		searches: searchesRouter({
@@ -115,6 +128,8 @@ export function createRouter(deps: RouterDeps) {
 		companies: companiesRouter({ db, now }),
 		profile: profileRouter({ db, now }),
 		cv: cvRouter({ db, now }),
+		mail: mailRouter({ db, now, ...mailDeps }),
+		calendar: calendarRouter({ db, now, ...mailDeps }),
 	});
 }
 

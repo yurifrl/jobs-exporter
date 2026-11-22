@@ -77,6 +77,7 @@ function toPerson(row: StoredPerson): Person {
 		name: row.name,
 		role: row.role,
 		linkedinUrl: row.linkedinUrl,
+		email: row.email,
 		message: row.message,
 		notes: row.notes,
 		createdAt: row.createdAt.toISOString(),

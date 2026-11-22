@@ -796,3 +796,87 @@ describe("cv", () => {
 		expect(seen[1]?.body).toEqual({ versionId: 3 });
 	});
 });
+
+describe("mail, calendar and the pipeline", () => {
+	const real = { contract: realContract };
+
+	it("maps each operation to its route, with lists and the draft to send", async () => {
+		for (const [args, method, path] of [
+			[["submissions", "pipeline"], "GET", "/api/submissions/pipeline"],
+			[
+				["mail", "search", "--id", "4", "--query", "from:sam", "--limit", "5"],
+				"POST",
+				"/api/submissions/4/mail/search",
+			],
+			[
+				["mail", "link", "--id", "4", "--gmail-thread-id", "t1"],
+				"POST",
+				"/api/submissions/4/threads",
+			],
+			[
+				["mail", "unlink", "--id", "4", "--thread-id", "2"],
+				"DELETE",
+				"/api/submissions/4/threads/2",
+			],
+			[
+				["mail", "listThreads", "--id", "4"],
+				"GET",
+				"/api/submissions/4/threads",
+			],
+			[
+				["mail", "readThread", "--id", "4", "--thread-id", "2"],
+				"POST",
+				"/api/submissions/4/threads/2/read",
+			],
+			[["mail", "listDrafts", "--id", "4"], "GET", "/api/submissions/4/drafts"],
+			[
+				["mail", "deleteDraft", "--id", "4", "--draft-id", "7"],
+				"DELETE",
+				"/api/submissions/4/drafts/7",
+			],
+			[
+				["mail", "send", "--id", "4", "--draft-id", "7"],
+				"POST",
+				"/api/submissions/4/drafts/7/send",
+			],
+			[
+				["calendar", "upcoming", "--days", "14"],
+				"GET",
+				"/api/calendar/upcoming",
+			],
+		] as const) {
+			seen.length = 0;
+			await jobs([...args], real);
+			expect(seen[0], args.join(" ")).toMatchObject({ method, path });
+		}
+	});
+
+	it("sends the addresses of a draft as lists", async () => {
+		await jobs(
+			[
+				"mail",
+				"setDraft",
+				"--id",
+				"4",
+				"--to",
+				"sam@acme.test",
+				"--to",
+				"kim@acme.test",
+				"--cc",
+				"lee@acme.test",
+				"--subject",
+				"Hi",
+				"--body",
+				"Text",
+			],
+			real,
+		);
+		expect(seen[0]?.body).toEqual({
+			to: ["sam@acme.test", "kim@acme.test"],
+			cc: ["lee@acme.test"],
+			subject: "Hi",
+			body: "Text",
+		});
+		expect(seen[0]?.path).toBe("/api/submissions/4/drafts");
+	});
+});

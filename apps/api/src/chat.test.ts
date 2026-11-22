@@ -134,6 +134,28 @@ describe("the prompts that describe the CV", () => {
 	});
 });
 
+describe("the prompts that describe mail", () => {
+	const shared = [
+		"mail_search",
+		"you cannot run a free search of the mailbox",
+		"mail_link",
+		"tell Yuri which ones you linked",
+		"mail_readThread",
+		"link's ID",
+		"mail_setDraft",
+		"you cannot send",
+		"calendar_upcoming",
+		"submissions_pipeline",
+	];
+
+	test("the chat's prompt and the MCP instructions say to search with the built query, link and say so, read by the link's ID, draft and never send", () => {
+		for (const text of shared) {
+			expect(INSTRUCTIONS).toContain(text);
+			expect(MCP_INSTRUCTIONS).toContain(text);
+		}
+	});
+});
+
 describe("GET /chat/status", () => {
 	test("names the variables to set when the chat is not configured", async () => {
 		const off = await chatStatus({}, {}).json();

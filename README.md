@@ -34,6 +34,7 @@ The whole stack in Compose instead: `task up` (and `task down`). It has not run 
 | Companies | Company records and the people at each: role, LinkedIn link and a draft message. A company's page lists its submissions. Nothing is sent from here. |
 | Profile | Your personal data and saved answers, one entry per fact or answer ("Full name", "Notice period", "Why do you want to work in SRE?"), grouped by section. Each shows its key, value, where it came from and a "not reviewed" mark; an entry an AI wrote stays unreviewed, and fills no field, until you review it ("Review", "Review all"). Add, edit and delete entries; "Export YAML" and "Import YAML". `docs/profile-starter.yaml` lists the usual fields with no values. |
 | CV | Two views. **Pool**: every line of every CV you wrote (header lines, summaries, skills with a weight, experiences and projects with their bullets, highlights); add, edit, archive, delete; "Show archived"; "Import YAML". **Versions**: named CVs made by picking pool items or by copying another version. A version's page lists its items in CV order with inline editing (an edit is kept in the version and marked, with "Reset to pool"; "The pool text changed since your edit" shows after an update), "Add from pool", "Add item only here", "Update from pool" (a new revision with the pool's current text under your edits), a revision picker (older revisions are read-only), "Preview", "Download HTML", "Copy text" and "Export YAML". A submission's page attaches a version: the newest revision is frozen and its text is written to the CV text. |
+| Mail and calendar (on a submission, and the Submissions list) | Off until `MAIL_ENABLED` and `CALENDAR_ENABLED` are set (they need `gws`, below). The Submissions list starts with a **Pipeline** panel (counts per stage, the median days in each, conversion from applied to reply, interview and offer, replies by CV version, and what has waited over 14 days) and, with the calendar on, **Upcoming** (calendar events that name a company or person of a submission in play). A submission's **Mail** panel: "Find mail" (the Gmail search, editable; the app builds one from the company name and the people's addresses), the found threads with "Link", the linked threads (AI-made links are marked; "Read", "Unlink") and drafts (to, cc, subject, text, "Save", "Delete", **Send**, which asks once). A draft an AI wrote is marked. Nothing is sent until you click Send. |
 | Insights | For the same filters: pay by normalised title (count, coverage, median and 75th percentile in yearly USD) and the most mentioned skills. |
 | Tools | Every operation as a form, and the AI chat (needs `ANTHROPIC_API_KEY`). |
 
@@ -53,6 +54,10 @@ jobs cv importYaml --text "$(cat _data/cv_archive.yml)"
 ```
 
 The first adds the CV's pieces to the pool and makes the version `General`; the second only adds to the pool (the archive's bullets go under the experience with the same title, and declined drafts become archived bullets under an archived experience "Declined drafts"). Importing the same file again adds nothing to the pool. `jobs cv exportYaml --id <version>` writes a version back in the same shape.
+
+### Mail, calendar and pipeline operations
+
+`submissions.pipeline`, `mail.search`, `mail.link`, `mail.unlink`, `mail.listThreads`, `mail.readThread`, `mail.setDraft`, `mail.listDrafts`, `mail.deleteDraft`, `mail.send` and `calendar.upcoming`. All are API routes, chat tools and CLI commands (`jobs mail search --id 4`); all but `mail.send` are MCP tools (`mail_search`, ...). Mail and calendar go through the Google Workspace CLI `gws` on this machine, which must be logged in (`gws auth login`); nothing watches the mailbox, a search runs when someone asks for one submission. Choices that keep an AI on a short lead: from MCP and the chat `mail.search` takes no query of its own (it uses the one the app builds), `mail.readThread` takes a link's ID and not a Gmail thread ID, so only linked threads can be read, and `mail.send` is page and CLI only, as `profile.review` is; an AI writes drafts and hands you the page. A draft you wrote is changed by an AI only with `overwrite`. Message bodies are not stored; a link keeps the subject, the people, the date and Gmail's snippet. The mail tables are not readable through `sql.query`. A person's email address (`companies.addPerson`, `updatePerson`) is what the default search uses.
 
 ## Sources
 
@@ -93,6 +98,8 @@ Secrets come from 1Password: `.env.op` holds `op://` references only, and `task 
 | `MONTHLY_RECORD_CEILING` | api | Optional. Unset means no monthly limit. |
 | `LINKEDIN_PRIMARY` | api | Which LinkedIn plugin a search uses. Default `linkedin.brightdata`. |
 | `APP_TIMEZONE` | api | Zone for schedules and the month. |
+| `MAIL_ENABLED`, `CALENDAR_ENABLED` | api | `1` or `true` turns on the `mail.*` operations and `calendar.upcoming`. Off by default and off in Compose (the containers have no `gws`). |
+| `GWS_PATH` | api | The Google Workspace CLI binary. Default `gws`. |
 | `FEED_SYNC_INTERVAL_HOURS` | api | Feed schedule interval, 1 to 720. Default 24. |
 | `FEED_MAX_AGE_DAYS`, `FEED_FIRST_SYNC_DAYS` | worker | How far back a feed sync asks (5), and a plugin's first sync (30). |
 | `EXPORTER_API_URL` | cli | Default `http://127.0.0.1:4400`. |
