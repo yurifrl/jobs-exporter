@@ -5,7 +5,17 @@
 // hash says `scope=all` ("Everything": whole job boards included).
 
 import {
+	BRAZIL_VERDICTS,
+	DEGREE_LEVELS,
+	HIRING_MODELS,
+	type HiringModel,
 	type PostingsFilter,
+	REMOTE_SCOPES,
+	type RemoteScope,
+	ROLE_FAMILIES,
+	type RoleFamily,
+	SENIORITIES,
+	type Seniority,
 	WORKPLACES,
 	type Workplace,
 } from "@exporter/contract";
@@ -14,6 +24,27 @@ import { intParam } from "../route.ts";
 
 function isWorkplace(value: string | null): value is Workplace {
 	return (WORKPLACES as readonly (string | null)[]).includes(value);
+}
+
+/** The classifier's filters that the Classifier page links to (D70, proposed). */
+const BRAZIL_FILTERS = [...BRAZIL_VERDICTS, "open"] as const;
+const DEGREE_FILTERS = [...DEGREE_LEVELS, "not-strict"] as const;
+export const CLASSIFIER_STATES = [
+	"unclassified",
+	"stale",
+	"waiting-jev",
+	"jev",
+	"rules-only",
+] as const;
+
+/** `value` when it is one of `list`, else undefined. */
+function oneOf<T extends string>(
+	list: readonly T[],
+	value: string | null,
+): T | undefined {
+	return (list as readonly (string | null)[]).includes(value)
+		? (value as T)
+		: undefined;
 }
 
 export type Filters = {
@@ -28,14 +59,39 @@ export type Filters = {
 	since?: string;
 	/** "Open to Brazil" is off: show every scope. */
 	anyPlace?: boolean;
-	/** Leave out postings that ask for a degree. */
+	/** Leave out postings that require a degree with no experience instead (the classifier's `not-strict`). */
 	noDegree?: boolean;
 	/** Only postings that state pay. */
 	hasPay?: boolean;
 	/** Yearly USD. */
 	minPay?: number;
 	sort?: "pay";
+	// The classifier's attributes (D70, proposed).
+	role?: RoleFamily;
+	seniority?: Seniority;
+	hiring?: HiringModel;
+	/** Comma-separated canonical names, all required. */
+	skills?: string;
+	maxYears?: number;
+	/** Time zones within 3 hours of Brazil, or not stated. */
+	nearTime?: boolean;
+	/** The classifier's Brazil verdict; set with `anyPlace` to see every scope. */
+	brazilVerdict?: (typeof BRAZIL_FILTERS)[number];
+	/** One degree level; wins over `noDegree`. */
+	degree?: (typeof DEGREE_FILTERS)[number];
+	scope?: RemoteScope;
+	/** Where postings are in the classifier, for troubleshooting. */
+	classifierState?: (typeof CLASSIFIER_STATES)[number];
 };
+
+/** Lower case, commas, no spaces: "Kubernetes, Terraform" is "kubernetes,terraform". */
+function cleanSkills(text: string | null | undefined): string | undefined {
+	const skills = (text ?? "")
+		.toLowerCase()
+		.split(/[,\s]+/)
+		.filter((s) => /^[a-z0-9+.-]+$/.test(s));
+	return skills.length > 0 ? skills.join(",") : undefined;
+}
 
 export function filtersOf(params: URLSearchParams): Filters {
 	const workplace = params.get("workplace");
@@ -54,6 +110,16 @@ export function filtersOf(params: URLSearchParams): Filters {
 		hasPay: params.get("haspay") === "1" || undefined,
 		minPay: intParam(params, "minpay"),
 		sort: params.get("sort") === "pay" ? "pay" : undefined,
+		role: oneOf(ROLE_FAMILIES, params.get("role")),
+		seniority: oneOf(SENIORITIES, params.get("seniority")),
+		hiring: oneOf(HIRING_MODELS, params.get("hiring")),
+		skills: cleanSkills(params.get("skills")),
+		maxYears: intParam(params, "maxyears"),
+		nearTime: params.get("neartime") === "1" || undefined,
+		brazilVerdict: oneOf(BRAZIL_FILTERS, params.get("bv")),
+		degree: oneOf(DEGREE_FILTERS, params.get("degree")),
+		scope: oneOf(REMOTE_SCOPES, params.get("hires")),
+		classifierState: oneOf(CLASSIFIER_STATES, params.get("cstate")),
 	};
 }
 
@@ -74,6 +140,16 @@ export function hashParams(
 		haspay: filters.hasPay ? "1" : undefined,
 		minpay: filters.minPay,
 		sort: filters.sort,
+		role: filters.role,
+		seniority: filters.seniority,
+		hiring: filters.hiring,
+		skills: filters.skills,
+		maxyears: filters.maxYears,
+		neartime: filters.nearTime ? "1" : undefined,
+		bv: filters.brazilVerdict,
+		degree: filters.degree,
+		hires: filters.scope,
+		cstate: filters.classifierState,
 	};
 }
 
@@ -88,9 +164,18 @@ export function apiFilters(filters: Filters): PostingsFilter {
 		workplace: filters.workplace,
 		postedSince: filters.since,
 		openToBrazil: filters.anyPlace ? undefined : "yes",
-		degree: filters.noDegree ? "not-required" : undefined,
+		degree: filters.degree ?? (filters.noDegree ? "not-strict" : undefined),
 		hasPay: filters.hasPay ? "yes" : undefined,
 		minPayUsd: filters.minPay,
+		roleFamily: filters.role,
+		seniority: filters.seniority,
+		hiringModel: filters.hiring,
+		skills: filters.skills,
+		maxYears: filters.maxYears,
+		nearBrazilTime: filters.nearTime ? "yes" : undefined,
+		brazil: filters.brazilVerdict,
+		remoteScope: filters.scope,
+		classifierState: filters.classifierState,
 	};
 }
 
@@ -129,6 +214,16 @@ export function FilterForm({
 		hasPay: filters.hasPay ?? false,
 		minPay: filters.minPay === undefined ? "" : String(filters.minPay),
 		sort: filters.sort ?? "posted",
+		role: filters.role ?? "",
+		seniority: filters.seniority ?? "",
+		hiring: filters.hiring ?? "",
+		skills: filters.skills?.replaceAll(",", ", ") ?? "",
+		maxYears: filters.maxYears === undefined ? "" : String(filters.maxYears),
+		nearTime: filters.nearTime ?? false,
+		brazilVerdict: filters.brazilVerdict ?? "",
+		degree: filters.degree ?? "",
+		scope: filters.scope ?? "",
+		classifierState: filters.classifierState ?? "",
 	});
 	const set = (change: Partial<typeof draft>) =>
 		setDraft((previous) => ({ ...previous, ...change }));
@@ -149,6 +244,18 @@ export function FilterForm({
 			hasPay: draft.hasPay || undefined,
 			minPay: Number.isInteger(minPay) && minPay > 0 ? minPay : undefined,
 			sort: draft.sort === "pay" ? "pay" : undefined,
+			role: oneOf(ROLE_FAMILIES, draft.role),
+			seniority: oneOf(SENIORITIES, draft.seniority),
+			hiring: oneOf(HIRING_MODELS, draft.hiring),
+			skills: cleanSkills(draft.skills),
+			maxYears: /^\d+$/.test(draft.maxYears.trim())
+				? Number(draft.maxYears.trim())
+				: undefined,
+			nearTime: draft.nearTime || undefined,
+			brazilVerdict: oneOf(BRAZIL_FILTERS, draft.brazilVerdict),
+			degree: oneOf(DEGREE_FILTERS, draft.degree),
+			scope: oneOf(REMOTE_SCOPES, draft.scope),
+			classifierState: oneOf(CLASSIFIER_STATES, draft.classifierState),
 		});
 	}
 
@@ -291,7 +398,7 @@ export function FilterForm({
 			</label>
 			<label
 				className="check"
-				title="Leaves out postings whose description asks for a degree"
+				title="From the classifier: leaves out postings that require a degree with no experience instead; postings not classified yet stay"
 			>
 				<input
 					type="checkbox"
@@ -299,6 +406,81 @@ export function FilterForm({
 					onChange={(e) => set({ noDegree: e.target.checked })}
 				/>
 				No degree required
+			</label>
+			<Choice
+				label="Role"
+				value={draft.role}
+				values={ROLE_FAMILIES}
+				onChange={(role) => set({ role })}
+			/>
+			<Choice
+				label="Seniority"
+				value={draft.seniority}
+				values={SENIORITIES}
+				onChange={(seniority) => set({ seniority })}
+			/>
+			<Choice
+				label="Hiring"
+				value={draft.hiring}
+				values={HIRING_MODELS}
+				onChange={(hiring) => set({ hiring })}
+				title="eor: through an employer of record such as Deel, which usually allows Brazil"
+			/>
+			<Choice
+				label="Brazil"
+				value={draft.brazilVerdict}
+				values={BRAZIL_FILTERS}
+				onChange={(brazilVerdict) => set({ brazilVerdict })}
+				title="The classifier's verdict: open is yes or unverified (keeps unclassified postings)"
+			/>
+			<Choice
+				label="Degree"
+				value={draft.degree}
+				values={DEGREE_FILTERS}
+				onChange={(degree) => set({ degree })}
+				title="The classifier's degree level; not-strict is the same as No degree required"
+			/>
+			<Choice
+				label="Hires from"
+				value={draft.scope}
+				values={REMOTE_SCOPES}
+				onChange={(scope) => set({ scope })}
+			/>
+			<Choice
+				label="Classifier"
+				value={draft.classifierState}
+				values={CLASSIFIER_STATES}
+				onChange={(classifierState) => set({ classifierState })}
+				title="Where postings are in the classifier: never classified, stale, waiting for Jev, with a value from Jev, or rules only"
+			/>
+			<label>
+				Skills
+				<input
+					className="medium"
+					value={draft.skills}
+					onChange={(e) => set({ skills: e.target.value })}
+					placeholder="kubernetes, terraform"
+				/>
+			</label>
+			<label>
+				Max years asked
+				<input
+					className="short"
+					inputMode="numeric"
+					value={draft.maxYears}
+					onChange={(e) => set({ maxYears: e.target.value })}
+				/>
+			</label>
+			<label
+				className="check"
+				title="Time zones within 3 hours of Brazil (GMT-3), or not stated"
+			>
+				<input
+					type="checkbox"
+					checked={draft.nearTime}
+					onChange={(e) => set({ nearTime: e.target.checked })}
+				/>
+				Near Brazil time
 			</label>
 			<label className="check">
 				<input
@@ -316,5 +498,34 @@ export function FilterForm({
 				Clear
 			</button>
 		</form>
+	);
+}
+
+/** A select over a list of values, with "any" first. */
+function Choice({
+	label,
+	value,
+	values,
+	onChange,
+	title,
+}: {
+	label: string;
+	value: string;
+	values: readonly string[];
+	onChange: (value: string) => void;
+	title?: string;
+}) {
+	return (
+		<label title={title}>
+			{label}
+			<select value={value} onChange={(e) => onChange(e.target.value)}>
+				<option value="">any</option>
+				{values.map((v) => (
+					<option key={v} value={v}>
+						{v}
+					</option>
+				))}
+			</select>
+		</label>
 	);
 }

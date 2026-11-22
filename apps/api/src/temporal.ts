@@ -1,4 +1,9 @@
+import type { ClassifierSweep } from "@exporter/contract";
 import {
+	CLASSIFY_PROGRESS_QUERY,
+	CLASSIFY_WORKFLOW_ID,
+	type ClassifyWorkflowArgs,
+	type ClassifyWorkflowResult,
 	type FeedSyncWorkflowArgs,
 	type PingWorkflowResult,
 	type SearchRunWorkflowArgs,
@@ -9,6 +14,8 @@ import {
 	Client,
 	Connection,
 	WorkflowExecutionAlreadyStartedError,
+	WorkflowFailedError,
+	WorkflowNotFoundError,
 } from "@temporalio/client";
 
 /**
@@ -32,6 +39,22 @@ export type StartSearchRun = (args: SearchRunWorkflowArgs) => Promise<void>;
 export type StartFeedSync = (args: FeedSyncWorkflowArgs) => Promise<void>;
 
 /**
+ * Starts the classifier sweep (D70, proposed) under its fixed workflow ID,
+ * so only one runs at a time. Resolves with `alreadyRunning` true when one
+ * was running, in which case nothing new started. Rejects with `StartFailed`.
+ */
+export type StartClassify = (
+	args: ClassifyWorkflowArgs,
+) => Promise<{ workflowId: string; alreadyRunning: boolean }>;
+
+/**
+ * The classifier sweep's state, from Temporal: its status, and its totals
+ * (a query while it runs, the result once it completed). Never rejects:
+ * Temporal being unreachable is the state `unavailable`.
+ */
+export type DescribeClassify = () => Promise<ClassifierSweep>;
+
+/**
  * The workflow did not start. `sent` is false when no request reached
  * Temporal (the connection failed), so the workflow certainly does not
  * exist; true when the start request may have been accepted.
@@ -49,6 +72,8 @@ export type Temporal = {
 	runPing: RunPing;
 	startSearchRun: StartSearchRun;
 	startFeedSync: StartFeedSync;
+	startClassify: StartClassify;
+	describeClassify: DescribeClassify;
 	/**
 	 * A client on the shared connection, connecting first if needed. Rejects
 	 * when Temporal is unreachable. Used by schedules.ts.
@@ -190,6 +215,57 @@ export function createTemporal(
 		},
 		startSearchRun: (args) => startRun(WORKFLOWS.searchRun, args),
 		startFeedSync: (args) => startRun(WORKFLOWS.feedSync, args),
+		async startClassify(args) {
+			const signal = AbortSignal.timeout(deadlineMs);
+			let sent = false;
+			try {
+				await before(
+					signal,
+					(async () => {
+						const client = new Client({ connection: await connection() });
+						sent = true;
+						await client.withAbortSignal(signal, () =>
+							client.workflow.start(WORKFLOWS.classify, {
+								taskQueue: TASK_QUEUE,
+								workflowId: CLASSIFY_WORKFLOW_ID,
+								args: [args],
+							}),
+						);
+					})(),
+				);
+				return { workflowId: CLASSIFY_WORKFLOW_ID, alreadyRunning: false };
+			} catch (error) {
+				if (error instanceof WorkflowExecutionAlreadyStartedError) {
+					return { workflowId: CLASSIFY_WORKFLOW_ID, alreadyRunning: true };
+				}
+				const cause = error instanceof Error ? error.message : String(error);
+				throw new StartFailed(
+					`${WORKFLOWS.classify} did not start: ${cause}`,
+					sent,
+					error,
+				);
+			}
+		},
+		async describeClassify() {
+			const signal = AbortSignal.timeout(deadlineMs);
+			try {
+				return await before(
+					signal,
+					(async () => {
+						const client = new Client({ connection: await connection() });
+						return client.withAbortSignal(signal, () =>
+							readSweep(client.workflow.getHandle(CLASSIFY_WORKFLOW_ID)),
+						);
+					})(),
+				);
+			} catch (error) {
+				return {
+					...NO_SWEEP,
+					state: "unavailable",
+					error: error instanceof Error ? error.message : String(error),
+				};
+			}
+		},
 		async client() {
 			return new Client({ connection: await connection() });
 		},
@@ -203,5 +279,81 @@ export function createTemporal(
 				);
 			}
 		},
+	};
+}
+
+const NO_SWEEP: ClassifierSweep = {
+	state: "none",
+	startedAt: null,
+	closedAt: null,
+	totals: null,
+	error: null,
+};
+
+type SweepHandle = ReturnType<Client["workflow"]["getHandle"]>;
+
+/** The sweep's description and totals. Rejects only when Temporal does not answer. */
+async function readSweep(handle: SweepHandle): Promise<ClassifierSweep> {
+	let described: Awaited<ReturnType<SweepHandle["describe"]>>;
+	try {
+		described = await handle.describe();
+	} catch (error) {
+		if (error instanceof WorkflowNotFoundError) return NO_SWEEP;
+		throw error;
+	}
+	const name = described.status.name.toLowerCase();
+	const state = (
+		[
+			"running",
+			"completed",
+			"failed",
+			"canceled",
+			"terminated",
+			"timed_out",
+			"continued_as_new",
+		] as const
+	).find((s) => s === name);
+	const sweep: ClassifierSweep = {
+		state: state ?? "unknown",
+		startedAt: described.startTime.toISOString(),
+		closedAt: described.closeTime?.toISOString() ?? null,
+		totals: null,
+		error: null,
+	};
+	try {
+		if (state === "running") {
+			sweep.totals = toTotals(
+				await handle.query<ClassifyWorkflowResult>(CLASSIFY_PROGRESS_QUERY),
+			);
+		} else if (state === "completed") {
+			sweep.totals = toTotals(await handle.result());
+		} else if (state === "failed") {
+			await handle.result();
+		}
+	} catch (error) {
+		const cause =
+			error instanceof WorkflowFailedError && error.cause
+				? error.cause.message
+				: error instanceof Error
+					? error.message
+					: String(error);
+		sweep.error = cause;
+	}
+	return sweep;
+}
+
+/** The workflow's totals as the contract shapes them; older runs lack the newer fields. */
+function toTotals(value: unknown): ClassifierSweep["totals"] {
+	const t = (value ?? {}) as Partial<ClassifyWorkflowResult>;
+	return {
+		all: t.all ?? false,
+		classified: t.classified ?? 0,
+		jevEnabled: t.jevEnabled ?? false,
+		jevAsked: t.jevAsked ?? 0,
+		jevAnswered: t.jevAnswered ?? 0,
+		jevFailed: t.jevFailed ?? 0,
+		inputTokens: t.inputTokens ?? 0,
+		jevError: t.jevError ?? null,
+		lastId: t.lastId ?? 0,
 	};
 }

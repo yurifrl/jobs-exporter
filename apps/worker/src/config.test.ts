@@ -13,7 +13,18 @@ describe("loadConfig", () => {
 			feedMaxAgeDays: 5,
 			apiUrl: "http://127.0.0.1:4400",
 			feedFirstSyncDays: 30,
+			openrouterApiKey: null,
 		});
+	});
+
+	it("reads OPENROUTER_API_KEY, which turns on Jev", () => {
+		const base = { TEMPORAL_ADDRESS: "localhost:7233", DATABASE_URL };
+		expect(
+			loadConfig({ ...base, OPENROUTER_API_KEY: " key " }).openrouterApiKey,
+		).toBe("key");
+		expect(
+			loadConfig({ ...base, OPENROUTER_API_KEY: "" }).openrouterApiKey,
+		).toBe(null);
 	});
 
 	it("reads API_URL, and names it when it is not an http address", () => {

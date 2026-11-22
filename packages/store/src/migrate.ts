@@ -43,7 +43,6 @@ export const READONLY_GRANTS: Record<string, readonly string[]> = {
 		"first_seen_at",
 		"last_seen_at",
 		"remote_scope",
-		"requires_degree",
 		"pay_yearly_usd",
 	],
 	posting_origins: [
@@ -101,6 +100,30 @@ export const READONLY_GRANTS: Record<string, readonly string[]> = {
 		"created_at",
 	],
 	search_postings: ["search_id", "posting_id", "first_run_id"],
+	// The classifier's answers (D70, proposed). `evidence` holds short
+	// quotes from descriptions, cut to 240 characters each.
+	posting_classifications: [
+		"posting_id",
+		"version",
+		"workplace",
+		"remote_scope",
+		"brazil",
+		"brazil_reason",
+		"degree",
+		"hiring_model",
+		"seniority",
+		"role_family",
+		"years_min",
+		"tz_min",
+		"tz_max",
+		"skills",
+		"evidence",
+		"classified_by",
+		"confidence",
+		"needs_jev",
+		"jev_model",
+		"classified_at",
+	],
 };
 
 /** Columns the read-only role must never read: table name to column names. */

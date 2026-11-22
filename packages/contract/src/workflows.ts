@@ -29,7 +29,21 @@ export const WORKFLOWS = {
 	 * the same admit step as one started from the page.
 	 */
 	scheduledRun: "scheduledRunWorkflow",
+	/**
+	 * The classifier sweep (D70, proposed): classifies stored postings that
+	 * need it, or all of them. Started by `postings.classify`.
+	 */
+	classify: "classifyWorkflow",
 } as const;
+
+/** The fixed workflow ID of the classifier sweep: one at a time. */
+export const CLASSIFY_WORKFLOW_ID = "exporter-classify";
+
+/**
+ * The classifier sweep's query: its totals so far (`ClassifyWorkflowResult`),
+ * read by the Classifier page while it runs.
+ */
+export const CLASSIFY_PROGRESS_QUERY = "progress";
 
 /** What the ping workflow returns. */
 export type PingWorkflowResult = { reply: "pong"; worker: string };
@@ -62,4 +76,33 @@ export type ScheduledRunResult = {
 	runIds: number[];
 	/** The API's message when it refused. */
 	message?: string;
+};
+
+/** What the classifier counts; the sweep returns the totals. */
+export type ClassifyWorkflowResult = {
+	classified: number;
+	/** Postings Jev was asked about. */
+	jevAsked: number;
+	/** Attributes Jev answered with enough confidence. */
+	jevAnswered: number;
+	/** Postings whose Jev request failed; they are asked again by the next sweep. */
+	jevFailed: number;
+	inputTokens: number;
+	jevError: string | null;
+	/** Whether the worker had `OPENROUTER_API_KEY`, so Jev could be asked. */
+	jevEnabled: boolean;
+	/** The highest posting ID done so far. */
+	lastId: number;
+	/** `all`: every posting; otherwise only those that need it. */
+	all: boolean;
+};
+
+/**
+ * The classifier sweep's argument. `all`: every posting, not only those
+ * that need it. `afterId` and `carried` are set when it continues as new.
+ */
+export type ClassifyWorkflowArgs = {
+	all: boolean;
+	afterId?: number;
+	carried?: ClassifyWorkflowResult;
 };

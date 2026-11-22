@@ -5,6 +5,7 @@
 // server, and nothing is fetched: the fake plugin yields records from memory.
 
 import { fileURLToPath } from "node:url";
+import { postingClassifications } from "@exporter/classify";
 import { TASK_QUEUE, WORKFLOWS } from "@exporter/contract/workflows";
 import {
 	jobs,
@@ -22,6 +23,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createClassifyActivities } from "../activities/classify.ts";
 import {
 	type ActivityHandle,
 	createFeedSyncActivities,
@@ -144,6 +146,7 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 				jobs,
 				postings,
 				postingOrigins,
+				postingClassifications,
 			}),
 		);
 		for (const statement of statements) await db.execute(sql.raw(statement));
@@ -174,7 +177,7 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 	beforeEach(async () => {
 		fake.reset();
 		await db.execute(
-			sql`truncate runs, plugins, searches, search_postings, jobs, postings, posting_origins restart identity cascade`,
+			sql`truncate runs, plugins, searches, search_postings, jobs, postings, posting_origins, posting_classifications restart identity cascade`,
 		);
 		await recordPlugins(db, { plugins: [fakeFeed], loadErrors: [] });
 	});
@@ -233,14 +236,17 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 			connection: env.nativeConnection,
 			taskQueue: TASK_QUEUE,
 			workflowBundle,
-			activities: createFeedSyncActivities({
-				db,
-				plugins: [fakeFeed],
-				env: processEnv,
-				feedMaxAgeDays: 5,
-				...(feedFirstSyncDays === undefined ? {} : { feedFirstSyncDays }),
-				now: () => NOW,
-			}),
+			activities: {
+				...createFeedSyncActivities({
+					db,
+					plugins: [fakeFeed],
+					env: processEnv,
+					feedMaxAgeDays: 5,
+					...(feedFirstSyncDays === undefined ? {} : { feedFirstSyncDays }),
+					now: () => NOW,
+				}),
+				...createClassifyActivities({ db, jev: null, now: () => NOW }),
+			},
 		});
 		// Started by the contract's name, as the API starts it.
 		return worker.runUntil(
@@ -320,6 +326,21 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 			[goAny, 2, runId],
 		]);
 		expect((await pluginRow())?.lastSuccessAt).toBeInstanceOf(Date);
+		// The stored postings are classified (rules only: no Jev here).
+		const classified = await db
+			.select({
+				postingId: postingClassifications.postingId,
+				workplace: postingClassifications.workplace,
+				needsJev: postingClassifications.needsJev,
+			})
+			.from(postingClassifications)
+			.orderBy(postingClassifications.postingId);
+		expect(classified.map((c) => [c.postingId, c.workplace])).toEqual([
+			[1, "remote"],
+			[2, "hybrid"],
+			[3, "remote"],
+		]);
+		expect(classified.every((c) => c.needsJev)).toBe(true);
 	});
 
 	it("asks since the last ok sync minus a day, never past the age window", async () => {

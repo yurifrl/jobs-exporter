@@ -4,10 +4,13 @@ import type { OperationMeta } from "./effect.ts";
 import {
 	Budget,
 	ById,
+	ClassifierStatus,
 	FeedSyncInput,
 	FeedSyncOutput,
 	NoOutput,
 	PluginsListOutput,
+	PostingsClassifyInput,
+	PostingsClassifyOutput,
 	PostingsGetOutput,
 	PostingsListInput,
 	PostingsListOutput,
@@ -177,7 +180,7 @@ export const contract = {
 				method: "GET",
 				path: "/postings",
 				summary:
-					"List stored job postings without descriptions, one page at a time. By default only postings matched by an enabled saved search (scope=searches); scope=all includes every stored posting (whole job boards). Filter by search, source, text, skill (a name stats.topSkills returns), workplace, posting date, openToBrazil (yes/no), remoteScope, degree (not-required/required), hasPay, minPayUsd; sort by posted date or pay",
+					"List stored job postings without descriptions, one page at a time, each with the classifier's attributes. By default only postings matched by an enabled saved search (scope=searches); scope=all includes every stored posting (whole job boards). Filter by search, source, text, skill (a name stats.topSkills returns: the classifier's skills), workplace, posting date, openToBrazil (yes/no), remoteScope, hasPay, minPayUsd, and the classifier's brazil (yes/no/unverified/open), degree (strict/soft/none/unknown, or not-strict for no degree required), hiringModel, seniority, roleFamily, skills (comma-separated, all required), maxYears, nearBrazilTime, classifierState; sort by posted date or pay",
 			})
 			.input(PostingsListInput)
 			.output(PostingsListOutput),
@@ -190,6 +193,27 @@ export const contract = {
 			})
 			.input(ById)
 			.output(PostingsGetOutput),
+		classify: write
+			.route({
+				method: "POST",
+				path: "/postings/classify",
+				summary:
+					"Start the classifier sweep: classify stored postings not classified yet (or all, with all=true) by rules, and by Jev for what the rules leave unknown when the worker has OPENROUTER_API_KEY; returns at once",
+			})
+			.input(PostingsClassifyInput)
+			.output(PostingsClassifyOutput),
+	},
+
+	classifier: {
+		status: read
+			.route({
+				method: "GET",
+				path: "/classifier",
+				summary:
+					"The classifier's state: coverage (classified, unclassified, stale, waiting for Jev), the sweep's progress from Temporal, every attribute's values with counts (and how many from Jev), Jev's answers and confidence, and per role family how many postings fit (Brazil not ruled out, no strict degree) with their median pay",
+			})
+			.input(NoInput)
+			.output(ClassifierStatus),
 	},
 
 	stats: {
@@ -207,7 +231,7 @@ export const contract = {
 				method: "GET",
 				path: "/stats/pay-by-title",
 				summary:
-					"Pay by normalised job title over postings matching the filters (same filters as postings.list, e.g. scope=searches by default, openToBrazil=yes, degree=not-required): count, pay coverage, median and 75th percentile yearly USD",
+					"Pay by normalised job title over postings matching the filters (same filters as postings.list, e.g. scope=searches by default, openToBrazil=yes, degree=not-strict): count, pay coverage, median and 75th percentile yearly USD",
 			})
 			.input(StatsPayByTitleInput)
 			.output(StatsPayByTitleOutput),
@@ -216,7 +240,7 @@ export const contract = {
 				method: "GET",
 				path: "/stats/top-skills",
 				summary:
-					"Most mentioned skills and tools in postings matching the filters (same filters as postings.list, scope=searches by default), with the share of postings and median yearly USD of each",
+					"Most mentioned skills and tools in postings matching the filters (same filters as postings.list, scope=searches by default), from the classifier's skills (names usable in the skill and skills filters), with the share of postings and median yearly USD of each, and how many matching postings are not classified yet",
 			})
 			.input(StatsTopSkillsInput)
 			.output(StatsTopSkillsOutput),
@@ -228,7 +252,7 @@ export const contract = {
 				method: "POST",
 				path: "/sql",
 				summary:
-					"Run one read-only SELECT over the jobs database (tables postings, jobs, searches, search_postings, runs, plugins, posting_origins; no descriptions or payloads); 5-second limit, at most 1,000 rows",
+					"Run one read-only SELECT over the jobs database (tables postings, jobs, searches, search_postings, runs, plugins, posting_origins, posting_classifications; no descriptions or payloads); 5-second limit, at most 1,000 rows",
 			})
 			.input(SqlQueryInput)
 			.output(SqlQueryOutput),

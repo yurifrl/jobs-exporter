@@ -38,6 +38,8 @@ describe("the contract", () => {
 			"budget.get",
 			"postings.list",
 			"postings.get",
+			"postings.classify",
+			"classifier.status",
 			"stats.bySearch",
 			"stats.payByTitle",
 			"stats.topSkills",
@@ -135,6 +137,31 @@ describe("GET inputs", () => {
 		},
 	);
 
+	it("reads the classifier's filters from a query string (D70, proposed)", () => {
+		const list = zodShape(contract.postings.list["~orpc"].inputSchema);
+		expect(
+			list.parse({
+				brazil: "open",
+				degree: "not-strict",
+				seniority: "staff",
+				roleFamily: "ai-infra",
+				skills: "kubernetes,terraform",
+				maxYears: "8",
+				nearBrazilTime: "yes",
+			}),
+		).toMatchObject({
+			brazil: "open",
+			maxYears: 8,
+			skills: "kubernetes,terraform",
+		});
+		expect(list.safeParse({ skills: "Kubernetes, terraform" }).success).toBe(
+			false,
+		);
+		expect(list.safeParse({ brazil: "maybe" }).success).toBe(false);
+		const classify = zodShape(contract.postings.classify["~orpc"].inputSchema);
+		expect(classify.parse({})).toEqual({ all: false });
+	});
+
 	it("coerce IDs, limits and pages from strings", () => {
 		const get = zodShape(contract.searches.get["~orpc"].inputSchema);
 		expect(get.parse({ id: "7" })).toEqual({ id: 7 });
@@ -157,7 +184,7 @@ describe("GET inputs", () => {
 				limit: "500",
 				workplace: "remote",
 				openToBrazil: "yes",
-				degree: "not-required",
+				degree: "not-strict",
 				minPayUsd: "120000",
 				sort: "pay",
 			}),
@@ -168,7 +195,7 @@ describe("GET inputs", () => {
 			limit: 500,
 			workplace: "remote",
 			openToBrazil: "yes",
-			degree: "not-required",
+			degree: "not-strict",
 			minPayUsd: 120000,
 			sort: "pay",
 		});

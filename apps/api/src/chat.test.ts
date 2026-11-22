@@ -4,6 +4,7 @@ import { createApp } from "./app.ts";
 import { chatStatus, INSTRUCTIONS } from "./chat.ts";
 import { allowedHosts } from "./origin.ts";
 import { testDeps } from "./test-deps.ts";
+import { uiInstructions } from "./ui.ts";
 
 const BASE = "http://localhost:4400";
 const HOST = { host: "localhost:4400" };
@@ -57,7 +58,11 @@ describe("the chat's system prompt", () => {
 		);
 		await response.text();
 		const [system] = model.doStreamCalls[0]?.prompt ?? [];
-		expect(system).toEqual({ role: "system", content: INSTRUCTIONS });
+		// The goal, then how to show UI (D71, proposed).
+		expect(system).toEqual({
+			role: "system",
+			content: `${INSTRUCTIONS}\n\n${uiInstructions()}`,
+		});
 		// The tools include the M7 analysis operations.
 		const tools = (model.doStreamCalls[0]?.tools ?? []).map((t) => t.name);
 		expect(tools).toEqual(
@@ -66,6 +71,7 @@ describe("the chat's system prompt", () => {
 				"stats_payByTitle",
 				"stats_topSkills",
 				"sql_query",
+				"render_ui",
 			]),
 		);
 	});

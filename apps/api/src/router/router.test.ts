@@ -306,7 +306,10 @@ describe("every contract procedure is reachable", () => {
 
 		// What the chat route really handed to the model.
 		const offered = model.doStreamCalls[0]?.tools ?? [];
-		expect(offered.map((tool) => tool.name).sort()).toEqual(agentToolNames);
+		// Plus render_ui, which is not an operation (D71, proposed).
+		expect(offered.map((tool) => tool.name).sort()).toEqual(
+			[...agentToolNames, "render_ui"].sort(),
+		);
 		for (const { name, procedure } of agentProcedures) {
 			const tool = offered.find((t) => t.name === name.replaceAll(".", "_"));
 			expect(tool).toMatchObject({

@@ -207,10 +207,18 @@ export function Insights({ params }: { params: URLSearchParams }) {
 						{(data) => (
 							<>
 								<p className="muted small">
-									Share of {formatNumber(data.postings)} postings whose title or
-									description mentions each skill, and the median yearly USD of
-									those with pay. Click a skill for its postings, a column to
-									sort by it.
+									Share of {formatNumber(data.postings)} classified postings
+									whose title or description mentions each skill, and the median
+									yearly USD of those with pay. Click a skill for its postings,
+									a column to sort by it.
+									{data.unclassified > 0 && (
+										<>
+											{" "}
+											{formatNumber(data.unclassified)} matching postings are
+											not classified yet and are left out (run
+											postings.classify).
+										</>
+									)}
 								</p>
 								{data.skills.length === 0 ? (
 									<p className="empty">No postings match.</p>

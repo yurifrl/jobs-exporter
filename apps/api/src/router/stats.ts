@@ -1,7 +1,9 @@
-// `stats.bySearch`, `stats.payByTitle` and `stats.topSkills` (M7). The
+// `stats.bySearch`, `stats.payByTitle` and `stats.topSkills` (M7;
+// `topSkills` counts the classifier's skills, D70). The
 // figures are computed here from plain rows: medians cannot be added up from
 // per-group results, and the database is small enough to read.
 
+import { postingClassifications } from "@exporter/classify";
 import { postings } from "@exporter/postings";
 import { runs } from "@exporter/runs";
 import { searches, searchPostings } from "@exporter/searches";
@@ -9,7 +11,6 @@ import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { os } from "./base.ts";
 import { postingsFilter } from "./postings.ts";
-import { skillsIn } from "./skills.ts";
 
 // Figures ---------------------------------------------------------------
 
@@ -316,18 +317,23 @@ export function statsRouter(deps: {
 			};
 		}),
 
+		// The classifier's skills (D70, proposed): one skill list for the app.
 		topSkills: os.stats.topSkills.handler(async ({ input }) => {
 			const rows = await db
 				.select({
-					title: postings.title,
-					description: postings.description,
+					skills: postingClassifications.skills,
 					payYearlyUsd: postings.payYearlyUsd,
 				})
 				.from(postings)
+				.leftJoin(
+					postingClassifications,
+					eq(postingClassifications.postingId, postings.id),
+				)
 				.where(postingsFilter(input, deps.timeZone));
+			const classified = rows.filter((row) => row.skills !== null);
 			const counts = new Map<string, { postings: number; usd: number[] }>();
-			for (const row of rows) {
-				for (const skill of skillsIn(`${row.title}\n${row.description}`)) {
+			for (const row of classified) {
+				for (const skill of row.skills ?? []) {
 					const count = counts.get(skill) ?? { postings: 0, usd: [] };
 					count.postings += 1;
 					if (row.payYearlyUsd !== null) count.usd.push(row.payYearlyUsd);
@@ -338,12 +344,18 @@ export function statsRouter(deps: {
 				.map(([skill, count]) => ({
 					skill,
 					postings: count.postings,
-					share: ratio(count.postings, rows.length),
+					share: ratio(count.postings, classified.length),
 					medianUsd: quantile(ascending(count.usd), 0.5),
 				}))
-				.sort((a, b) => b.postings - a.postings)
+				.sort(
+					(a, b) => b.postings - a.postings || a.skill.localeCompare(b.skill),
+				)
 				.slice(0, input.limit);
-			return { postings: rows.length, skills };
+			return {
+				postings: classified.length,
+				unclassified: rows.length - classified.length,
+				skills,
+			};
 		}),
 	};
 }

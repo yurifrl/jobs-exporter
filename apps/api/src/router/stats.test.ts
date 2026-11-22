@@ -9,6 +9,7 @@ import {
 	expect,
 	test,
 } from "bun:test";
+import { classifyAndSave } from "@exporter/classify";
 import type { StartedBy } from "@exporter/contract";
 import { derive, jobs, postings } from "@exporter/postings";
 import { runs } from "@exporter/runs";
@@ -22,7 +23,6 @@ import {
 } from "../test-db.ts";
 import { testDeps } from "../test-deps.ts";
 import { createRouter } from "./index.ts";
-import { skillsIn } from "./skills.ts";
 import { checkSelect } from "./sql.ts";
 import { normalizeTitle, quantile, withoutOutliers } from "./stats.ts";
 
@@ -38,23 +38,6 @@ describe("normalizeTitle", () => {
 		["Lead DevOps Engineer - Kubernetes", "devops engineer"],
 	])("%s is %s", (title, expected) => {
 		expect(normalizeTitle(title)).toBe(expected);
-	});
-});
-
-describe("skillsIn", () => {
-	test("finds skills, and Go only where it is the language", () => {
-		expect(
-			skillsIn("We use TypeScript, Go, Kubernetes (EKS) and Terraform on AWS."),
-		).toEqual(
-			expect.arrayContaining([
-				"TypeScript",
-				"Go",
-				"Kubernetes",
-				"Terraform",
-				"AWS",
-			]),
-		);
-		expect(skillsIn("Ready to go the extra mile")).not.toContain("Go");
 	});
 });
 
@@ -148,8 +131,12 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 		jobId?: number;
 	};
 
-	/** Inserts postings with their derived fields, as `storeRecords` would. */
-	async function add(seeds: Seed[]): Promise<number[]> {
+	/**
+	 * Inserts postings with their derived fields, as `storeRecords` would,
+	 * and classifies them by rules, as the worker would (unless `classify`
+	 * is false).
+	 */
+	async function add(seeds: Seed[], classify = true): Promise<number[]> {
 		const ids: number[] = [];
 		for (const [n, seed] of seeds.entries()) {
 			let jobId = seed.jobId;
@@ -183,6 +170,18 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 				})
 				.returning({ id: postings.id });
 			ids.push(row?.id as number);
+			if (classify) {
+				await classifyAndSave(db, [
+					{
+						postingId: row?.id as number,
+						input: {
+							...fields,
+							company: "Acme",
+							remoteScope: derive(fields).remoteScope,
+						},
+					},
+				]);
+			}
 		}
 		return ids;
 	}
@@ -244,7 +243,7 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 			{
 				scope: "all",
 				openToBrazil: "yes",
-				degree: "not-required",
+				degree: "not-strict",
 				hasPay: "yes",
 			},
 			cli,
@@ -271,24 +270,29 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 			cli,
 		);
 		expect(rich.total).toBe(2);
-		expect(byPay.postings[0]).toMatchObject({
-			remoteScope: "us-only",
-			requiresDegree: "unknown",
-		});
+		expect(byPay.postings[0]).toMatchObject({ remoteScope: "us-only" });
+		expect(byPay.postings[0]?.classification?.degree).toBe("unknown");
+		// The classifier's degree replaced D64's (D70): "or equivalent" is soft.
+		const strict = await call(
+			r.postings.list,
+			{ scope: "all", degree: "strict" },
+			cli,
+		);
+		expect(strict.postings.map((p) => p.title)).toEqual(["SRE"]);
 	});
 
 	test("the skill filter finds the postings stats.topSkills counts", async () => {
 		await add([
 			...SEEDS,
-			// Word boundaries as JavaScript sees them: "vue" ends a word after "é",
-			// "go" counts in a list, and C++ and C# end in symbols.
+			// "go" counts in a list, and C++ and C# end in symbols. Both read
+			// the classifier's skills (D71), so they always agree.
 			{ title: "Développeur", description: "Une réunion est prévue." },
 			{ title: "Engineer", description: "Python, Go, C++ or C#/.NET; CI/CD" },
 		]);
 		const r = router();
 		const top = await call(r.stats.topSkills, { scope: "all" }, cli);
 		expect(top.skills.map((s) => s.skill)).toEqual(
-			expect.arrayContaining(["Vue", "Go", "C++", "C#", "CI/CD"]),
+			expect.arrayContaining(["go", "c++", "csharp", "ci-cd"]),
 		);
 		for (const { skill, postings: counted } of top.skills) {
 			const listed = await call(
@@ -356,16 +360,24 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 		});
 	});
 
-	test("stats.topSkills counts postings per skill", async () => {
+	test("stats.topSkills counts the classifier's skills per posting (D70)", async () => {
 		await add(SEEDS);
+		await add(
+			[{ title: "Kubernetes Engineer", description: "Kubernetes." }],
+			false,
+		);
 		const result = await call(router().stats.topSkills, { scope: "all" }, cli);
-		expect(result.postings).toBe(5);
+		// The unclassified posting is counted apart, not in the skills.
+		expect(result).toMatchObject({ postings: 5, unclassified: 1 });
 		expect(result.skills[0]).toEqual({
-			skill: "Kubernetes",
+			skill: "kubernetes",
 			postings: 3,
 			share: 0.6,
 			medianUsd: 160_000,
 		});
+		expect(result.skills.map((s) => s.skill)).toEqual(
+			expect.arrayContaining(["sre", "terraform", "typescript", "nodejs"]),
+		);
 	});
 
 	test("stats.bySearch counts per search and source, with cap hits and pay", async () => {
