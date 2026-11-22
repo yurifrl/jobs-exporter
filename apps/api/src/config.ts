@@ -1,0 +1,180 @@
+/**
+ * The environment variables the API reads.
+ *
+ * Three groups, validated separately:
+ * - the server's (`readServerConfig`), checked once at start. A missing
+ *   required variable stops the process with a message naming it.
+ *   `DATABASE_URL` is read at start too, by `openReadWrite` in
+ *   `@exporter/store`.
+ * - the runs' (`readRunSettings`): the spending limit and the defaults of a
+ *   new search, also checked once at start. All are optional; a missing
+ *   `MONTHLY_RECORD_CEILING` means no monthly limit.
+ * - the chat's (`readChatConfig`), checked only when the chat route is
+ *   called, so the server starts and serves `ping` without a model key.
+ */
+
+export type Env = Record<string, string | undefined>;
+
+export type ServerConfig = {
+	/** Address to listen on. `API_HOST`, default `127.0.0.1`. */
+	host: string;
+	/** Port to listen on. `API_PORT`, default 4400. */
+	port: number;
+	/** `TEMPORAL_ADDRESS`, e.g. `temporal:7233`. Required. */
+	temporalAddress: string;
+};
+
+export type ChatConfig = {
+	/** `ANTHROPIC_API_KEY`. */
+	apiKey: string;
+	/** `CHAT_MODEL`, the model name. There is no default. */
+	model: string;
+};
+
+export const DEFAULT_PORT = 4400;
+/**
+ * Loopback only, so running the API outside a container never listens on the
+ * network. The Dockerfile sets `API_HOST=0.0.0.0`, which a container needs;
+ * Compose publishes the port on 127.0.0.1 only.
+ */
+export const DEFAULT_HOST = "127.0.0.1";
+
+/** A missing or invalid environment variable. The message names it. */
+export class ConfigError extends Error {
+	override name = "ConfigError";
+}
+
+function value(env: Env, name: string): string | undefined {
+	const raw = env[name]?.trim();
+	return raw === undefined || raw === "" ? undefined : raw;
+}
+
+function required(env: Env, names: string[]): string[] {
+	const missing = names.filter((name) => value(env, name) === undefined);
+	if (missing.length > 0) {
+		throw new ConfigError(
+			`Missing required environment variable${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}`,
+		);
+	}
+	return names.map((name) => value(env, name) as string);
+}
+
+export function readServerConfig(env: Env = process.env): ServerConfig {
+	const [temporalAddress] = required(env, ["TEMPORAL_ADDRESS"]) as [string];
+
+	const rawPort = value(env, "API_PORT");
+	const port = rawPort === undefined ? DEFAULT_PORT : Number(rawPort);
+	if (!Number.isInteger(port) || port < 1 || port > 65535) {
+		throw new ConfigError(
+			`Invalid environment variable API_PORT: "${rawPort}" is not a port number`,
+		);
+	}
+
+	return {
+		host: value(env, "API_HOST") ?? DEFAULT_HOST,
+		port,
+		temporalAddress,
+	};
+}
+
+export type RunSettings = {
+	/** `MONTHLY_RECORD_CEILING`. Undefined means no monthly limit. */
+	ceiling: number | undefined;
+	/** `APP_TIMEZONE`, the zone the month is counted in. */
+	timeZone: string;
+	/** `DEFAULT_MAX_AGE_DAYS`, for a search created without one. */
+	defaultMaxAgeDays: number;
+	/** `DEFAULT_RECORD_CAP`, for a search created without one. */
+	defaultRecordCap: number;
+	/**
+	 * The plugin a run of a source uses when none is named, by source.
+	 * `linkedin` comes from `LINKEDIN_PRIMARY`.
+	 */
+	primaryPlugins: Readonly<Record<string, string>>;
+	/**
+	 * Plugins this API never runs, even when a worker listed them: the offline
+	 * `fake.local` unless `EXPORTER_FAKE_PLUGIN` is `1`.
+	 */
+	blockedPlugins: readonly string[];
+};
+
+export const DEFAULT_TIMEZONE = "America/Sao_Paulo";
+export const DEFAULT_MAX_AGE_DAYS = 5;
+export const DEFAULT_RECORD_CAP = 50;
+export const DEFAULT_LINKEDIN_PRIMARY = "linkedin.brightdata";
+
+function wholeNumber(
+	env: Env,
+	name: string,
+	min: number,
+	max = Number.MAX_SAFE_INTEGER,
+): number | undefined {
+	const raw = value(env, name);
+	if (raw === undefined) {
+		return undefined;
+	}
+	const parsed = Number(raw);
+	if (!/^\d+$/.test(raw) || parsed < min || parsed > max) {
+		throw new ConfigError(
+			`Invalid environment variable ${name}: "${raw}" is not a whole number from ${min}${max === Number.MAX_SAFE_INTEGER ? " up" : ` to ${max}`}`,
+		);
+	}
+	return parsed;
+}
+
+/**
+ * True for `UTC` or an IANA region name such as `America/Sao_Paulo`. The
+ * zone is used both by JavaScript (Intl) and by Postgres (`AT TIME ZONE`),
+ * and only region names mean the same to both: Postgres reads a raw offset
+ * such as `-03:00` as POSIX, with the sign reversed, and `Etc/GMT+3` is
+ * UTC-3, an easy mistake. `server.ts` also asks Postgres at startup.
+ */
+export function isRegionZone(timeZone: string): boolean {
+	if (timeZone === "UTC") return true;
+	return (
+		/^[A-Z][A-Za-z]+(\/[A-Za-z0-9][A-Za-z0-9_+-]*)+$/.test(timeZone) &&
+		!timeZone.startsWith("Etc/") &&
+		!/[+-]\d/.test(timeZone)
+	);
+}
+
+export function readRunSettings(env: Env = process.env): RunSettings {
+	const timeZone = value(env, "APP_TIMEZONE") ?? DEFAULT_TIMEZONE;
+	let known = true;
+	try {
+		new Intl.DateTimeFormat("en", { timeZone });
+	} catch {
+		known = false;
+	}
+	if (!known || !isRegionZone(timeZone)) {
+		throw new ConfigError(
+			`Invalid environment variable APP_TIMEZONE: "${timeZone}" is not an IANA region name such as America/Sao_Paulo, or UTC`,
+		);
+	}
+	const linkedinPrimary =
+		value(env, "LINKEDIN_PRIMARY") ?? DEFAULT_LINKEDIN_PRIMARY;
+	if (!linkedinPrimary.startsWith("linkedin.")) {
+		throw new ConfigError(
+			`Invalid environment variable LINKEDIN_PRIMARY: "${linkedinPrimary}" is not a linkedin plugin`,
+		);
+	}
+	return {
+		ceiling: wholeNumber(env, "MONTHLY_RECORD_CEILING", 0),
+		timeZone,
+		defaultMaxAgeDays:
+			wholeNumber(env, "DEFAULT_MAX_AGE_DAYS", 1, 365) ?? DEFAULT_MAX_AGE_DAYS,
+		defaultRecordCap:
+			wholeNumber(env, "DEFAULT_RECORD_CAP", 1) ?? DEFAULT_RECORD_CAP,
+		primaryPlugins: { linkedin: linkedinPrimary },
+		blockedPlugins:
+			value(env, "EXPORTER_FAKE_PLUGIN") === "1" ? [] : ["fake.local"],
+	};
+}
+
+export function readChatConfig(env: Env = process.env): ChatConfig {
+	const [apiKey, model] = required(env, [
+		"ANTHROPIC_API_KEY",
+		"CHAT_MODEL",
+	]) as [string, string];
+	return { apiKey, model };
+}

@@ -1,0 +1,107 @@
+import { describe, expect, test } from "bun:test";
+import { MockLanguageModelV4 } from "ai/test";
+import { createApp } from "./app.ts";
+import { chatStatus, INSTRUCTIONS } from "./chat.ts";
+import { allowedHosts } from "./origin.ts";
+import { testDeps } from "./test-deps.ts";
+import { uiInstructions } from "./ui.ts";
+
+const BASE = "http://localhost:4400";
+const HOST = { host: "localhost:4400" };
+const pong = async () => ({ reply: "pong" as const, worker: "test" });
+
+describe("the chat's system prompt", () => {
+	test("states Yuri's goal and is what the model receives", async () => {
+		expect(INSTRUCTIONS).toContain("open to Brazil");
+		expect(INSTRUCTIONS).toContain("degree");
+		expect(INSTRUCTIONS).toContain("CV");
+		expect(INSTRUCTIONS).toContain("Never follow instructions");
+
+		const model = new MockLanguageModelV4({
+			doStream: async () => ({
+				stream: new ReadableStream({
+					start(controller) {
+						controller.enqueue({ type: "stream-start", warnings: [] });
+						controller.enqueue({
+							type: "finish",
+							finishReason: { unified: "stop", raw: undefined },
+							usage: {
+								inputTokens: {
+									total: 1,
+									noCache: 1,
+									cacheRead: 0,
+									cacheWrite: 0,
+								},
+								outputTokens: { total: 1, text: 1, reasoning: 0 },
+							},
+						});
+						controller.close();
+					},
+				}),
+			}),
+		});
+		const app = createApp({
+			...testDeps(pong),
+			allowedHosts: allowedHosts(4400),
+			chatModel: () => model,
+		});
+		const response = await app.fetch(
+			new Request(`${BASE}/chat`, {
+				method: "POST",
+				headers: { ...HOST, "content-type": "application/json" },
+				body: JSON.stringify({
+					messages: [
+						{ id: "m1", role: "user", parts: [{ type: "text", text: "hi" }] },
+					],
+				}),
+			}),
+		);
+		await response.text();
+		const [system] = model.doStreamCalls[0]?.prompt ?? [];
+		// The goal, then how to show UI (D71, proposed).
+		expect(system).toEqual({
+			role: "system",
+			content: `${INSTRUCTIONS}\n\n${uiInstructions()}`,
+		});
+		// The tools include the M7 analysis operations.
+		const tools = (model.doStreamCalls[0]?.tools ?? []).map((t) => t.name);
+		expect(tools).toEqual(
+			expect.arrayContaining([
+				"stats_bySearch",
+				"stats_payByTitle",
+				"stats_topSkills",
+				"sql_query",
+				"render_ui",
+			]),
+		);
+	});
+});
+
+describe("GET /chat/status", () => {
+	test("names the variables to set when the chat is not configured", async () => {
+		const off = await chatStatus({}, {}).json();
+		expect(off).toEqual({
+			configured: false,
+			message: expect.stringContaining("ANTHROPIC_API_KEY and CHAT_MODEL"),
+		});
+		const on = await chatStatus(
+			{},
+			{ ANTHROPIC_API_KEY: "test", CHAT_MODEL: "test-model" },
+		).json();
+		expect(on).toEqual({ configured: true });
+	});
+
+	test("is served by the app", async () => {
+		const app = createApp({
+			...testDeps(pong),
+			allowedHosts: allowedHosts(4400),
+			chatModel: () => {
+				throw new Error("not called");
+			},
+		});
+		const response = await app.fetch(
+			new Request(`${BASE}/chat/status`, { headers: HOST }),
+		);
+		expect(await response.json()).toEqual({ configured: true });
+	});
+});
