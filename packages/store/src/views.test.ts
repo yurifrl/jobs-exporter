@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { POSTINGS_VIEWS_SQL } from "./views.ts";
 
 const MIGRATION = fileURLToPath(
-	new URL("../drizzle/0011_retention.sql", import.meta.url),
+	new URL("../drizzle/0013_retention.sql", import.meta.url),
 );
 
 describe("the view SQL", () => {

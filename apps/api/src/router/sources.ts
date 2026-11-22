@@ -39,6 +39,7 @@ import {
 	type LinkStoredDeps,
 	linkStored,
 } from "./linkStored.ts";
+import { notInASubmission } from "./retention.ts";
 import { toRun } from "./runs.ts";
 
 export type SourcesDeps = {
@@ -161,6 +162,8 @@ export function sourcesRouter(deps: SourcesDeps) {
 		const expiringCounts = await countPastTtl(db, {
 			now: deps.now(),
 			ttlDays: await readTtlDays(db),
+			// A posting with a submission never expires, so it is not "expiring".
+			canExpire: notInASubmission,
 		});
 		const postingCounts = new Map(
 			(

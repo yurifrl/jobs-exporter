@@ -82,7 +82,10 @@ const server = Bun.serve({
 			return Response.json({ runIds: [11] });
 		}
 		// The real contract's commands; the CLI does not check the answer's shape.
-		if (/^\/api\/(filters|runs)\/\d+$/.test(pathname)) {
+		if (pathname === "/api/submissions/12/text") {
+			return Response.json({ text: "T" });
+		}
+		if (/^\/api\/(filters|runs|submissions)\/\d+$/.test(pathname)) {
 			return Response.json({ id: Number(pathname.split("/").at(-1)) });
 		}
 		if (pathname === "/api/runs") {
@@ -241,10 +244,16 @@ describe("flags", () => {
 		expect(made.slice(1).every((f) => !f.required)).toBe(true);
 	});
 
-	it("makes a flag for every input field of every procedure in the real contract", () => {
+	it("makes a flag for every input field of every procedure in the real contract, except a list of objects", () => {
+		// `setFields` takes a list of objects, which no flag can carry.
+		const unsupported = ["submissions.setFields"];
 		for (const { name, procedure } of listProcedures(realContract)) {
 			const schema = procedure["~orpc"].inputSchema;
 			expect(schema, name).toBeInstanceOf(z.ZodObject);
+			if (unsupported.includes(name)) {
+				expect(() => flagsOf(schema), name).toThrow('"fields"');
+				continue;
+			}
 			const fields = Object.keys((schema as z.ZodObject).shape);
 			expect(flagsOf(schema).map((f) => f.key)).toEqual(fields);
 		}
@@ -639,5 +648,59 @@ describe("fields given as JSON", () => {
 		);
 		expect(bad.code).toBe(2);
 		expect(bad.err).toContain("--settings needs JSON");
+	});
+});
+
+describe("submissions", () => {
+	const real = { contract: realContract };
+
+	it("cannot set fields from the command line, and sends nothing", async () => {
+		const result = await jobs(["submissions", "setFields", "--id", "3"], real);
+		expect(result.code).toBe(1);
+		expect(result.err).toContain(
+			"jobs submissions setFields cannot be run from the command line",
+		);
+		expect(result.err).toContain('"fields"');
+		expect(seen).toHaveLength(0);
+	});
+
+	it("prints a result that is only text as that text", () => {
+		expect(formatResult({ text: "a\nb" })).toBe("a\nb");
+		expect(formatResult({ text: 1 })).toBe("text  1");
+		expect(formatResult({ text: "x", other: 1 })).toBe("text   x\nother  1");
+	});
+
+	it("text prints the text; --json prints the raw result", async () => {
+		const result = await jobs(["submissions", "text", "--id", "12"], real);
+		expect(result.code).toBe(0);
+		expect(seen[0]).toMatchObject({
+			method: "GET",
+			path: "/api/submissions/12/text",
+		});
+		expect(result.out).toBe("T");
+
+		const json = await jobs(
+			["submissions", "text", "--id", "12", "--json"],
+			real,
+		);
+		expect(json.out).toBe(JSON.stringify({ text: "T" }, null, 2));
+	});
+
+	it("update sends the company ID in the body, and null with --no-company-id", async () => {
+		await jobs(
+			["submissions", "update", "--id", "2", "--company-id", "3"],
+			real,
+		);
+		expect(seen[0]).toMatchObject({
+			method: "PATCH",
+			path: "/api/submissions/2",
+		});
+		expect(seen[0]?.body).toEqual({ companyId: 3 });
+		await jobs(["submissions", "update", "--id", "2", "--no-company-id"], real);
+		expect(seen[1]).toMatchObject({
+			method: "PATCH",
+			path: "/api/submissions/2",
+		});
+		expect(seen[1]?.body).toEqual({ companyId: null });
 	});
 });

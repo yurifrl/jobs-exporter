@@ -6,7 +6,7 @@
 
 import { randomBytes } from "node:crypto";
 import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
-import { eq } from "drizzle-orm";
+import { eq, notInArray, type SQL, sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -122,15 +122,20 @@ describe.skipIf(!databaseUrl)("retention against Postgres", () => {
 	const originsOf = (id: number) =>
 		db.select().from(postingOrigins).where(eq(postingOrigins.postingId, id));
 
+	/** No extra rule: the caller of the sweep adds its own (the API passes "not in a submission"). */
+	const ANY: SQL = sql`true`;
+
 	/** The sweep's usual call: `test` was fetched successfully on day 19. */
 	const sweep = (
 		lastOk: Record<string, Date> = { test: day(19) },
 		inTransaction?: Parameters<typeof sweepExpired>[1]["inTransaction"],
+		canExpire: SQL = ANY,
 	) =>
 		sweepExpired(db, {
 			now: NOW,
 			ttlDays: 7,
 			lastOkFetchStart: new Map(Object.entries(lastOk)),
+			canExpire,
 			...(inTransaction ? { inTransaction } : {}),
 		});
 
@@ -287,9 +292,38 @@ describe.skipIf(!databaseUrl)("retention against Postgres", () => {
 			const live = await seen(test, "live", day(1));
 			await setKeep(db, kept, true);
 			expect(
-				await expirePostings(db, [kept, live, 9999], { now: NOW }),
+				await expirePostings(db, [kept, live, 9999], {
+					now: NOW,
+					canExpire: ANY,
+				}),
 			).toEqual([live]);
-			expect(await expirePostings(db, [live], { now: NOW })).toEqual([]);
+			expect(
+				await expirePostings(db, [live], { now: NOW, canExpire: ANY }),
+			).toEqual([]);
+		});
+	});
+
+	describe("a row the caller's rule protects", () => {
+		it("stays in the sweep, in the batch and out of the expiring count; the others expire", async () => {
+			const protectedId = await seen(test, "protected", day(1));
+			const free = await seen(test, "free", day(1));
+			const canExpire = notInArray(rawPostings.id, [protectedId]);
+
+			const input = { now: NOW, ttlDays: 7 };
+			expect([
+				...(await countPastTtl(db, { ...input, canExpire: ANY })),
+			]).toEqual([["test", 2]]);
+			expect([...(await countPastTtl(db, { ...input, canExpire }))]).toEqual([
+				["test", 1],
+			]);
+			expect(
+				await expirePostings(db, [protectedId], { now: NOW, canExpire }),
+			).toEqual([]);
+			expect(await sweep({ test: day(19) }, undefined, canExpire)).toEqual({
+				test: 1,
+			});
+			expect((await rowOf(protectedId)).expiredAt).toBeNull();
+			expect((await rowOf(free)).expiredAt).toEqual(NOW);
 		});
 	});
 
@@ -300,9 +334,13 @@ describe.skipIf(!databaseUrl)("retention against Postgres", () => {
 			await seen(test, "old", day(1));
 			await seen(test, "recent", day(18));
 			const expired = await seen(test, "expired", day(1));
-			await expirePostings(db, [expired], { now: NOW });
+			await expirePostings(db, [expired], { now: NOW, canExpire: ANY });
 			await seen(other, "old", day(2));
-			const counts = await countPastTtl(db, { now: NOW, ttlDays: 7 });
+			const counts = await countPastTtl(db, {
+				now: NOW,
+				ttlDays: 7,
+				canExpire: ANY,
+			});
 			expect([...counts]).toEqual(
 				expect.arrayContaining([
 					["test", 1],
@@ -349,6 +387,7 @@ describe.skipIf(!databaseUrl)("retention against Postgres", () => {
 					now: day(22),
 					ttlDays: 7,
 					lastOkFetchStart: new Map([["test", day(22)]]),
+					canExpire: ANY,
 				}),
 			).toEqual({});
 		});

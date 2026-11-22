@@ -20,10 +20,13 @@ const MIGRATIONS_FOLDER = fileURLToPath(new URL("../drizzle", import.meta.url));
  * The AI reads postings through views (D72): `postings` (the raw rows an
  * enabled filter links to) and the views of classifications and jobs that
  * hold rows of those postings only (`views.ts`). Every column of every
- * granted table or view, except `postings.description` and `postings.expired_at` (see `sql.query` in
- * docs/designs/exporter-v1.md). `migrate.test.ts` fails when a column in the
- * database is in none of `READONLY_GRANTS`, `READONLY_EXCLUDED` and
- * `READONLY_HIDDEN`.
+ * granted table or view, except `postings.description` and
+ * `postings.expired_at` (see `sql.query` in docs/designs/exporter-v1.md), and
+ * the seven submission and company tables, which hold Yuri's answers on
+ * employers' forms and his contacts and are listed in `READONLY_EXCLUDED` with
+ * every column (docs/designs/submission-manager-sm1.md, S25).
+ * `migrate.test.ts` fails when a column in the database is in none of
+ * `READONLY_GRANTS`, `READONLY_EXCLUDED` and `READONLY_HIDDEN`.
  */
 export const READONLY_GRANTS: Record<string, readonly string[]> = {
 	visible_jobs: ["id", "created_at"],
@@ -143,6 +146,75 @@ export const READONLY_GRANTS: Record<string, readonly string[]> = {
 export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 	// `expired_at` is always null in the view (expired rows are left out).
 	postings: ["description", "expired_at"],
+	// Submission manager (SM1, S25): whole tables, no column readable.
+	companies: [
+		"id",
+		"name",
+		"name_key",
+		"website",
+		"linkedin_url",
+		"description",
+		"notes",
+		"created_at",
+		"updated_at",
+	],
+	company_people: [
+		"id",
+		"company_id",
+		"name",
+		"role",
+		"linkedin_url",
+		"message",
+		"notes",
+		"created_at",
+		"updated_at",
+	],
+	submission_field_options: ["id", "field_id", "label", "position"],
+	submission_field_values: [
+		"id",
+		"field_id",
+		"part",
+		"position",
+		"value_text",
+		"value_number",
+		"value_date",
+		"value_boolean",
+	],
+	submission_fields: [
+		"id",
+		"submission_id",
+		"label",
+		"type",
+		"required",
+		"position",
+		"hint",
+		"value_origin",
+		"origin_note",
+		"updated_at",
+	],
+	submission_stages: [
+		"id",
+		"submission_id",
+		"stage",
+		"entered_at",
+		"outcome",
+		"note",
+		"person_id",
+		"set_by",
+	],
+	submissions: [
+		"id",
+		"posting_id",
+		"company_id",
+		"title",
+		"company_name",
+		"form_url",
+		"apply_action",
+		"cv_text",
+		"note",
+		"created_at",
+		"updated_at",
+	],
 };
 
 /**

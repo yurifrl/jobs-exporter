@@ -1,0 +1,280 @@
+import {
+	companyNameKey,
+	EmptyCompanyNameError,
+	findCompanyByKey,
+	getCompany,
+	getPerson,
+} from "@exporter/companies";
+import type {
+	Field,
+	StageRow,
+	StartedBy,
+	Submission,
+	SubmissionSummary,
+} from "@exporter/contract";
+import { postings } from "@exporter/postings";
+import {
+	addStage,
+	createSubmission,
+	deleteField,
+	deleteStage,
+	deleteSubmission,
+	FieldInputError,
+	getSubmission,
+	listSubmissions,
+	type Origin,
+	renderText,
+	StageDateError,
+	type StoredField,
+	type StoredStage,
+	type StoredSubmission,
+	type SubmissionSummary as StoredSummary,
+	setFields,
+	updateSubmission,
+} from "@exporter/submissions";
+import { ORPCError } from "@orpc/server";
+import { eq } from "drizzle-orm";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { os } from "./base.ts";
+
+export type SubmissionsDeps = {
+	db: PostgresJsDatabase;
+	now: () => Date;
+	/** The app's time zone, which decides what "today" is for a stage date. */
+	timeZone: string;
+};
+
+/** Who wrote a value: the callers the API sets itself, and a schedule, are AI. */
+function originOf(startedBy: StartedBy): Origin {
+	return startedBy === "page" || startedBy === "cli" ? "yuri" : "ai";
+}
+
+function notFound(what: string, id: number): ORPCError<"NOT_FOUND", unknown> {
+	return new ORPCError("NOT_FOUND", { message: `No ${what} with ID ${id}` });
+}
+
+function toField(field: StoredField): Field {
+	return { ...field, updatedAt: field.updatedAt.toISOString() };
+}
+
+function toStageRow(row: StoredStage): StageRow {
+	return { ...row, enteredAt: row.enteredAt.toISOString() };
+}
+
+function toSummary(row: StoredSummary): SubmissionSummary {
+	return {
+		id: row.id,
+		postingId: row.postingId,
+		companyId: row.companyId,
+		title: row.title,
+		companyName: row.companyName,
+		formUrl: row.formUrl,
+		currentStage: row.currentStage,
+		stageEnteredAt: row.stageEnteredAt.toISOString(),
+		createdAt: row.createdAt.toISOString(),
+		updatedAt: row.updatedAt.toISOString(),
+	};
+}
+
+function toSubmission(
+	row: StoredSubmission,
+	company: { id: number; name: string } | null,
+): Submission {
+	return {
+		id: row.id,
+		postingId: row.postingId,
+		companyId: row.companyId,
+		title: row.title,
+		companyName: row.companyName,
+		formUrl: row.formUrl,
+		applyAction: row.applyAction,
+		cvText: row.cvText,
+		note: row.note,
+		company,
+		currentStage: row.currentStage,
+		fields: row.fields.map(toField),
+		stages: row.stages.map(toStageRow),
+		createdAt: row.createdAt.toISOString(),
+		updatedAt: row.updatedAt.toISOString(),
+	};
+}
+
+/** A form link is stored only when it is an `http` or `https` address. */
+function formLink(...candidates: (string | null)[]): string | undefined {
+	return (
+		candidates.find((c) => c !== null && /^https?:\/\//i.test(c)) ?? undefined
+	);
+}
+
+export function submissionsRouter({ db, now, timeZone }: SubmissionsDeps) {
+	/** The submission as the contract shows it, with its company's name. */
+	async function present(id: number): Promise<Submission> {
+		const stored = await getSubmission(db, id);
+		if (!stored) throw notFound("submission", id);
+		const company =
+			stored.companyId === null ? null : await getCompany(db, stored.companyId);
+		return toSubmission(
+			stored,
+			company ? { id: company.id, name: company.name } : null,
+		);
+	}
+
+	return {
+		create: os.submissions.create.handler(async ({ input, context }) => {
+			let { title, companyName, formUrl } = input;
+			if (input.postingId !== undefined) {
+				const [posting] = await db
+					.select({
+						title: postings.title,
+						company: postings.company,
+						url: postings.url,
+						applyUrl: postings.applyUrl,
+					})
+					.from(postings)
+					.where(eq(postings.id, input.postingId));
+				if (!posting) throw notFound("posting", input.postingId);
+				title ??= posting.title;
+				companyName ??= posting.company;
+				formUrl ??= formLink(posting.applyUrl, posting.url);
+			} else if (title === undefined || companyName === undefined) {
+				throw new ORPCError("BAD_REQUEST", {
+					message:
+						"title and companyName are required when there is no postingId",
+				});
+			}
+
+			// The company record is linked when its key matches. A name with no
+			// key (only punctuation) links nothing and is not an error.
+			let companyId: number | null = null;
+			try {
+				const company = await findCompanyByKey(db, companyNameKey(companyName));
+				companyId = company?.id ?? null;
+			} catch (error) {
+				if (!(error instanceof EmptyCompanyNameError)) throw error;
+			}
+
+			const id = await createSubmission(
+				db,
+				{
+					postingId: input.postingId,
+					companyId,
+					title,
+					companyName,
+					formUrl,
+					cvText: input.cvText,
+					note: input.note,
+					setBy: originOf(context.startedBy),
+				},
+				now(),
+			);
+			return present(id);
+		}),
+
+		get: os.submissions.get.handler(({ input }) => present(input.id)),
+
+		list: os.submissions.list.handler(async ({ input }) => {
+			const { submissions, total } = await listSubmissions(db, input);
+			return {
+				submissions: submissions.map(toSummary),
+				page: input.page,
+				limit: input.limit,
+				total,
+			};
+		}),
+
+		update: os.submissions.update.handler(async ({ input }) => {
+			const { id, ...changes } = input;
+			if (typeof changes.companyId === "number") {
+				if (!(await getCompany(db, changes.companyId))) {
+					throw notFound("company", changes.companyId);
+				}
+			}
+			const updated = await updateSubmission(db, id, changes, now());
+			if (!updated) throw notFound("submission", id);
+			return present(id);
+		}),
+
+		delete: os.submissions.delete.handler(async ({ input }) => {
+			if (!(await deleteSubmission(db, input.id))) {
+				throw notFound("submission", input.id);
+			}
+			return {};
+		}),
+
+		setFields: os.submissions.setFields.handler(async ({ input, context }) => {
+			const { startedBy } = context;
+			try {
+				const result = await setFields(db, {
+					submissionId: input.id,
+					items: input.fields,
+					origin: originOf(startedBy),
+					// Only callers the API sets itself are held to S40.
+					protectYuriValues: startedBy === "mcp" || startedBy === "chat",
+					now: now(),
+				});
+				if (!result) throw notFound("submission", input.id);
+				return { fields: result.fields.map(toField), skipped: result.skipped };
+			} catch (error) {
+				if (error instanceof FieldInputError) {
+					throw new ORPCError("BAD_REQUEST", { message: error.message });
+				}
+				throw error;
+			}
+		}),
+
+		deleteField: os.submissions.deleteField.handler(async ({ input }) => {
+			if (!(await deleteField(db, input.id, input.fieldId, now()))) {
+				throw notFound(`field of submission ${input.id}`, input.fieldId);
+			}
+			return {};
+		}),
+
+		addStage: os.submissions.addStage.handler(async ({ input, context }) => {
+			if (
+				input.personId !== undefined &&
+				!(await getPerson(db, input.personId))
+			) {
+				throw notFound("person", input.personId);
+			}
+			try {
+				const added = await addStage(db, {
+					submissionId: input.id,
+					stage: input.stage,
+					date: input.date,
+					outcome: input.outcome,
+					note: input.note,
+					personId: input.personId,
+					setBy: originOf(context.startedBy),
+					now: now(),
+					timeZone,
+				});
+				if (!added) throw notFound("submission", input.id);
+			} catch (error) {
+				if (error instanceof StageDateError) {
+					throw new ORPCError("BAD_REQUEST", { message: error.message });
+				}
+				throw error;
+			}
+			return present(input.id);
+		}),
+
+		deleteStage: os.submissions.deleteStage.handler(async ({ input }) => {
+			const result = await deleteStage(db, input.id, input.stageId, now());
+			if (result === "missing") {
+				throw notFound(`stage row of submission ${input.id}`, input.stageId);
+			}
+			if (result === "last") {
+				throw new ORPCError("CONFLICT", {
+					message: `Stage row ${input.stageId} is the last of submission ${input.id}; a submission keeps at least one`,
+				});
+			}
+			return {};
+		}),
+
+		text: os.submissions.text.handler(async ({ input }) => {
+			const stored = await getSubmission(db, input.id);
+			if (!stored) throw notFound("submission", input.id);
+			return { text: renderText(stored) };
+		}),
+	};
+}

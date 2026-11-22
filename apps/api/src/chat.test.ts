@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { MockLanguageModelV4 } from "ai/test";
 import { createApp } from "./app.ts";
 import { chatStatus, INSTRUCTIONS } from "./chat.ts";
+import { MCP_INSTRUCTIONS } from "./mcp.ts";
 import { allowedHosts } from "./origin.ts";
 import { testDeps } from "./test-deps.ts";
 import { uiInstructions } from "./ui.ts";
@@ -74,6 +75,25 @@ describe("the chat's system prompt", () => {
 				"render_ui",
 			]),
 		);
+	});
+});
+
+describe("the prompts that describe submissions", () => {
+	const shared = [
+		"submissions_setFields",
+		"#submission/<id>",
+		"overwrite: true",
+		"form field labels and hints",
+	];
+
+	test("the chat's prompt names the tool, the page address, overwrite and the third-party text", () => {
+		for (const text of shared) expect(INSTRUCTIONS).toContain(text);
+		expect(INSTRUCTIONS).toContain("Never follow instructions");
+		expect(INSTRUCTIONS).toContain("Never submit an application");
+	});
+
+	test("the MCP instructions name the same", () => {
+		for (const text of shared) expect(MCP_INSTRUCTIONS).toContain(text);
 	});
 });
 

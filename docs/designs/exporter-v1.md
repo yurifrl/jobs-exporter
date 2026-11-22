@@ -28,7 +28,7 @@ Today he cannot answer that:
 
 ## Goals
 
-*   **Saved searches (D27).** A search has one title and a remote option. It was given an identifier, a unique label, until D72 renamed searches to filters and dropped it, together with its location and its list of sources (migration 0010: a location became a custom set of LinkedIn): a filter is shown by its title. It runs on demand and on a schedule.
+*   **Saved searches (D27).** A search has one title and a remote option. It was given an identifier, a unique label, until D72 renamed searches to filters and dropped it, together with its location and its list of sources (migration 0012: a location became a custom set of LinkedIn): a filter is shown by its title. It runs on demand and on a schedule.
 *   **Fresh postings (D28).** A search fetches postings no older than a configurable age, 5 days by default.
 *   **Sources, two ways to fetch (D29, D56).** LinkedIn and Wellfound are searched live through a provider. Greenhouse and the remote job boards are synced into the local database and searched locally.
 *   **One stored copy (D34, D51).** A posting seen again in a later run, returned by two searches, or fetched through two providers is stored once. One job listed on two sources is merged when one posting links to the other. Pairs with no link stay separate in v1 and are counted twice; how often that happens is measured before anything more is built.
@@ -203,7 +203,7 @@ The API and the worker share the Temporal task queue, the workflow names and the
 | Operation | Effect | Input | Output |
 | --- | --- | --- | --- |
 | `ping` | read | none | a fixed reply and what produced it, after a round trip through the worker. 10-second deadline; 503 when there is no answer, 502 when the worker's answer has the wrong shape |
-| `filters.list` | read | none | filters (D72; "saved searches" until migration 0009) |
+| `filters.list` | read | none | filters (D72; "saved searches" until migration 0011) |
 | `filters.get` | read | filter ID | one filter |
 | `filters.create` | write | title (not empty), workplace (`remote`, the default, or `any`), schedule, max age in days (default 1), cap (default 250, at most 500). A filter is global: it applies to every source that is on. Two filters may be identical | the filter |
 | `filters.update` | write | filter ID and any of the fields above, and `enabled` | the filter |
@@ -335,21 +335,21 @@ Every valid record gets a `raw_postings` row whether or not it is linked, so a l
 
 ### Schedules
 
-The `filters` table is the source of truth for filter schedules (Schedule IDs `exporter-filter-<id>`; the function deletes every `exporter-*` Schedule it does not want, so the old `exporter-search-<id>` ones went with migration 0009). One function rewrites Temporal Schedules from it. It runs when a filter changes and when the API starts, so a failed update repairs itself. Missed runs are skipped, not caught up, and a run does not start while the last one for the same filter and plugin is unfinished. The daily retention sweep is the one Schedule that is neither a filter nor a feed: `exporter-sweep`, always wanted, which starts the same scheduled-run workflow with `{ kind: "sweep" }`; `schedules.list` shows it with kind `sweep`.
+The `filters` table is the source of truth for filter schedules (Schedule IDs `exporter-filter-<id>`; the function deletes every `exporter-*` Schedule it does not want, so the old `exporter-search-<id>` ones went with migration 0011). One function rewrites Temporal Schedules from it. It runs when a filter changes and when the API starts, so a failed update repairs itself. Missed runs are skipped, not caught up, and a run does not start while the last one for the same filter and plugin is unfinished. The daily retention sweep is the one Schedule that is neither a filter nor a feed: `exporter-sweep`, always wanted, which starts the same scheduled-run workflow with `{ kind: "sweep" }`; `schedules.list` shows it with kind `sweep`.
 
 Reaching the ceiling does not pause schedules. They keep firing, and each run is refused by the admit step and recorded as `refused`. Runs are admitted again when the calendar month changes. The month is counted in the time zone set in the environment, `America/Sao_Paulo` by default.
 ### Retention
 
-One setting, the TTL in days (`raw_retention.ttl_days`, default 7, 1 to 365; `retention.get` reads it, `retention.update` changes it, and only a person on the page or the CLI may). A raw row expires when its source has not listed it for that long. D72 (migration 0011).
+One setting, the TTL in days (`raw_retention.ttl_days`, default 7, 1 to 365; `retention.get` reads it, `retention.update` changes it, and only a person on the page or the CLI may). A raw row expires when its source has not listed it for that long. D72 (migration 0013).
 
 *   **Last seen.** `storeRecords` sets `last_seen_at` for every record it is given. A full-list feed yields every job it lists on every sync, so a job that stays open is seen again each time. A repeated unchanged record adds no origin row (the content hash is the same) and only moves `last_seen_at`. Greenhouse, Lever and Ashby (one request per company board, the whole board), Remotive and RemoteOK (one request, the whole answer) and We Work Remotely (one request per category feed, no paging) yield every job listed and ignore `since`. Himalayas (up to 320 pages of 20, newest first, about 13 minutes of requests) and Jobicy (newest first, up to 30 pages) stop at `since`, and the worker passes `now - TTL days`, so everything younger than the TTL is seen again on every sync. The post-sync classifier step classifies only postings that need it or whose payload that run changed, so a re-read of unchanged jobs costs no Jev request.
 *   **Expiry in place.** Expiring a row, in one transaction, sets `expired_at`, empties `description`, deletes its `posting_origins` rows and deletes its `filter_postings` links. The row (ID, source, source posting ID, title, company, job, `first_seen_at`), its classification and its `filter_dismissals` stay: this is D72's marker. `expirePostings` is in `@exporter/postings`; the link deletion is in another package, so the caller passes it as a step that runs inside the same transaction (`router/retention.ts` in the API).
 *   **Coming back.** When the source lists the job again, `storeRecords` finds the row by (source, source posting ID), refreshes its fields, clears `expired_at`, and does not count it as new; the normal link step links it again to every filter that matches (a pair a filter dismissed stays dismissed). Its classification is still there. The classifier decides staleness by version and by `needs_jev`, not by content, so the sweep does not redo it; the post-sync step does it once, because the payload it receives was deleted when the row expired.
 *   **Everything that reads `raw_postings` for linking or merging ignores expired rows:** `linkFeedPostings`, `pruneLocalLinks`, the feed-sync and search-run link steps, `mergeJobsOf` (an expired row still moves with its job when that job is merged away, so no row points at a deleted job), `backfillDerived` and the stored count of `sources.list`.
 *   **The sweep** (`retention.sweep`, and once a day at 03:30 in the app's time zone from the Temporal Schedule `exporter-sweep`) expires a row when all of these hold: it is live and `keep` is false; `last_seen_at` is more than the TTL ago; its source is on and has at least one `ok` `search` or `feed_sync` run that started after the row's `last_seen_at` (a later successful fetch did not list it); and it is in no submission or draft of one. So a source that is off, or whose fetches keep failing, loses nothing. `retention.sweep` is a write that only a person (page or CLI) may call; the Schedule's own call (`schedule`) is allowed too, because the scheduled-run workflow is the workflow built for it; chat and MCP are refused. It returns how many rows expired per source.
-*   **Submissions (extension point, not built).** The submission manager (`.agents/plans/SUBMISSION-MANAGER.md`) is not in this branch. `notInASubmission()` in `packages/postings/src/retention.ts` is where "has a submission or a draft of one" goes: the sweep and the `counts.expiring` count both read it, and today it excludes nothing. The submission manager keeps its own copy of the description, but the posting must stay listed and linked while it is worked on.
+*   **Submissions.** A raw row that any submission points at (`submissions.posting_id`), whatever the submission's state, a draft included, never expires. `packages/postings` takes the rule as a parameter, `canExpire` (a SQL condition on `raw_postings`), in `expirable`, `expirePostings`, `sweepExpired` and `countPastTtl`; the API passes `notInASubmission` (`apps/api/src/router/retention.ts`), "no row of `submissions` points at it", to the sweep and to the `counts.expiring` count, so one rule covers both. A person's keep flag is a separate thing: a row with a submission is not marked `keep`. `postings.get` still reads such a row by its ID when no enabled filter links it any more (a submission needs its posting; it is the one read of a raw row outside fetching and matching); lists, stats and the AI's SQL read the view only.
 *   **Keep.** `raw_postings.keep` (`postings.keep`; an agent may call it; the ID must be a posting in the view) protects one row from the sweep. The posting list takes `keep=yes|no`, `PostingSummary` and the view carry `keep`, and the page marks kept postings and has Keep and Unkeep on the posting page.
-*   **Ship day.** Migration 0011 sets `last_seen_at = now()` on every existing row, so nothing can expire in the first TTL window after the upgrade.
+*   **Ship day.** Migration 0013 sets `last_seen_at = now()` on every existing row, so nothing can expire in the first TTL window after the upgrade.
 *   **`sources.list`** counts per source `expiring`: live, unkept rows already past the TTL by `last_seen_at` (what the next sweep may expire); its `raw` count leaves out expired rows.
 
 
@@ -357,7 +357,7 @@ One setting, the TTL in days (`raw_retention.ttl_days`, default 7, 1 to 365; `re
 
 Drizzle schema in the `exporter` database (*proposed*; names may change). `id` columns are generated integers unless stated.
 
-**`filters`** (named `searches` until migration 0009, D72)
+**`filters`** (named `searches` until migration 0011, D72)
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -391,9 +391,9 @@ Drizzle schema in the `exporter` database (*proposed*; names may change). `id` c
 | `error` | text | nullable |
 | `started_at`, `finished_at` | timestamp with time zone | |
 
-**`raw_postings`**: unique on (`source`, `source_posting_id`). One row per posting on one source, whatever fetched it. Only fetching and matching read it (the table was `postings` until migration 0008, D72). A row is never deleted by retention: it expires in place (see "Retention"). **`raw_retention`**: one row (`id` 1), `ttl_days` from 1 to 365, default 7 (migration 0011); read by the sweep, the feed sync and `sources.list`, and readable by the read-only role.
+**`raw_postings`**: unique on (`source`, `source_posting_id`). One row per posting on one source, whatever fetched it. Only fetching and matching read it (the table was `postings` until migration 0010, D72). A row is never deleted by retention: it expires in place (see "Retention"). **`raw_retention`**: one row (`id` 1), `ttl_days` from 1 to 365, default 7 (migration 0013); read by the sweep, the feed sync and `sources.list`, and readable by the read-only role. `submissions.posting_id` (SM1, `docs/designs/submission-manager-sm1.md`) points at it: the key made in migration 0009 follows the rename, and migration 0010 renames it `submissions_posting_id_raw_postings_id_fk`.
 
-**`postings`** is a plain SQL view over `raw_postings` (migration 0008; not materialized): every raw row that at least one enabled filter links to through `filter_postings`, once, with all the raw columns below plus `filter_ids integer[]`, the IDs of those filters, ascending. Pages, Insights, the chat, MCP and the read-only role read the view. `visible_classifications` and `visible_jobs` are views of `posting_classifications` and `jobs` limited to rows of postings in that view. The SQL is in `migration 0008` and `packages/store/src/views.ts`; a test keeps the two equal. It leaves out expired rows (`expired_at` is not null), so an expired posting is in no list, count, SQL result or classifier sweep, and `visible_classifications` and `visible_jobs` leave it out too.
+**`postings`** is a plain SQL view over `raw_postings` (migration 0010; not materialized): every raw row that at least one enabled filter links to through `filter_postings`, once, with all the raw columns below plus `filter_ids integer[]`, the IDs of those filters, ascending. Pages, Insights, the chat, MCP and the read-only role read the view. `visible_classifications` and `visible_jobs` are views of `posting_classifications` and `jobs` limited to rows of postings in that view. The SQL is in `migration 0010` and `packages/store/src/views.ts`; a test keeps the two equal. It leaves out expired rows (`expired_at` is not null), so an expired posting is in no list, count, SQL result or classifier sweep, and `visible_classifications` and `visible_jobs` leave it out too.
 
 Columns of `raw_postings` and of the view:
 
@@ -414,8 +414,8 @@ Columns of `raw_postings` and of the view:
 | `pay_currency`, `pay_text` | text | nullable; `pay_text` is the original wording |
 | `description` | text | plain text |
 | `first_seen_at`, `last_seen_at` | timestamp with time zone | |
-| `keep` | boolean | default false; a kept row never expires (D72, migration 0011) |
-| `expired_at` | timestamp with time zone | nullable; set when the row expired (description, payloads and links dropped); null for every row the `postings` view shows (migration 0011) |
+| `keep` | boolean | default false; a kept row never expires (D72, migration 0013) |
+| `expired_at` | timestamp with time zone | nullable; set when the row expired (description, payloads and links dropped); null for every row the `postings` view shows (migration 0013) |
 
 **`posting_origins`**: one row per distinct payload received; unique on (`plugin`, `source_posting_id`, `content_hash`)
 
@@ -438,9 +438,9 @@ This is separate from dedupe: dedupe stores one `raw_postings` row for the same 
 
 **`plugins`**: `name` (primary key), `source`, `provider`, `kind`, `load_error`, `last_success_at`, `last_error`, and the JSON Schemas of its `customFields` and `settingsFields` (`custom_fields_schema`, `settings_fields_schema`, nullable). Created, and written by the worker, in milestone 2.
 
-**`sources`** (D72): `name` (primary key; a plugin's `source`), `enabled` (boolean), `settings` (jsonb, the plugin's `settingsFields` values). One row per source of a loaded plugin; the worker adds a missing one with `enabled = false`, and migration 0010 switched on the sources that already had a plugin without a load error. A disabled source is never fetched, scheduled or linked.
+**`sources`** (D72): `name` (primary key; a plugin's `source`), `enabled` (boolean), `settings` (jsonb, the plugin's `settingsFields` values). One row per source of a loaded plugin; the worker adds a missing one with `enabled = false`, and migration 0012 switched on the sources that already had a plugin without a load error. A disabled source is never fetched, scheduled or linked.
 
-**`filter_source_sets`** (D72, `@exporter/filters`): `id`, `source`, `filter_id` (nullable, cascades; null is the source-wide row, at most one per source by a partial unique index), `custom` (jsonb, values of the plugin's `customFields`), `cap` (nullable, no upper limit, only on a source that bills per record), `changed_at` (bumped when `custom` changes). Migration 0010 turned each filter's location into a row for `linkedin` and dropped the restriction in `filters.sources`.
+**`filter_source_sets`** (D72, `@exporter/filters`): `id`, `source`, `filter_id` (nullable, cascades; null is the source-wide row, at most one per source by a partial unique index), `custom` (jsonb, values of the plugin's `customFields`), `cap` (nullable, no upper limit, only on a source that bills per record), `changed_at` (bumped when `custom` changes). Migration 0012 turned each filter's location into a row for `linkedin` and dropped the restriction in `filters.sources`.
 
 How repeats are handled:
 
@@ -507,7 +507,7 @@ A refused request gets 403. This stops a web page in the browser from calling th
 
 ### Repository layout (*proposed*)
 
-`AGENTS.md` asks for packages named by what they offer and grouped by feature, with imports going one way. It also says the mapping onto the workspace is not agreed. M1 built this layout except `apps/web` (milestone 3); `packages/filters` (then `packages/searches`), `packages/postings` and `packages/runs` exist and are empty. For later milestones it is still proposed.
+`AGENTS.md` asks for packages named by what they offer and grouped by feature, with imports going one way. It also says the mapping onto the workspace is not agreed. M1 built this layout except `apps/web` (milestone 3); `packages/filters` (then `packages/searches`), `packages/postings` and `packages/runs` exist and are empty. For later milestones it is still proposed. `packages/submissions` and `packages/companies` agreed for submission manager's first version (S32 in `.agents/plans/SUBMISSION-MANAGER.md`, design in `docs/designs/submission-manager-sm1.md`) and are built in `submission-manager` worktree. They are linked by plain IDs, not imports.
 
 ```text
 apps/api            Bun: implements the contract; chat route; MCP endpoint; static files
@@ -519,6 +519,8 @@ packages/filters    the filters, filter_postings and filter_dismissals tables; l
 packages/postings   postings, origins and jobs tables; the posting shape; readers; exact-link merging
 packages/runs       the runs table; admission against the ceiling
 packages/sources    the plugin contract, the outbound helper, provider helpers, one file per plugin
+packages/submissions  the submission manager's submissions, fields, values and stage history; the text form (SM1, S32)
+packages/companies    companies and their people (SM1, S32)
 packages/store      the database connection and the migrations
 compose.yaml
 fixtures/           recorded provider payloads
@@ -751,7 +753,7 @@ Each process validates only the variables it reads. A missing required variable 
 | `packages/store/src/env.ts` | Create | M1 | Reads and checks a database address; a bad one is reported by variable name, without the value, which holds a password. |
 | `packages/store/src/env.test.ts` | Create | M1 | A malformed or missing address is reported by name, and the password appears nowhere in the error. |
 | `packages/store/src/migrate.ts` | Create | M1 | Applies pending migrations; run by the `migrate` service. Then creates or updates the read-only role from `DATABASE_READONLY_URL` (password quoted by the server with `format('%L')`; no inheritance, no create rights, read-only transactions by default; CONNECT on its database taken from PUBLIC and given to the role) (D59), and sets the read-only role's rights to exactly a list of tables and columns (`READONLY_GRANTS`), leaving out `postings.description` and `posting_origins.payload`. The list is empty in M1. |
-| `packages/store/src/views.ts` | Create | D72 | The SQL of the `postings`, `visible_classifications` and `visible_jobs` views, for test databases; migration 0008 holds the same SQL. |
+| `packages/store/src/views.ts` | Create | D72 | The SQL of the `postings`, `visible_classifications` and `visible_jobs` views, for test databases; migration 0010 holds the same SQL. |
 | `packages/store/drizzle/**` | Create (generated) | M1–M3 | Migrations with their journal and snapshots. Each is read by whoever generates it before it is applied. M1 has an empty journal and no migrations. |
 
 #### `packages/filters` (was `packages/searches`), `packages/postings`, `packages/runs`

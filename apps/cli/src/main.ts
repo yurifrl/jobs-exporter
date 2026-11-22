@@ -409,6 +409,15 @@ export function formatResult(result: unknown): string {
 		return result.map(cell).join("\n");
 	}
 	if (isRecord(result)) {
+		// `submissions text` answers `{ text }`: print the text, not a `text` row.
+		const keys = Object.keys(result);
+		if (
+			keys.length === 1 &&
+			keys[0] === "text" &&
+			typeof result.text === "string"
+		) {
+			return result.text;
+		}
 		return columns(Object.entries(result).map(([k, v]) => [k, cell(v)]));
 	}
 	return cell(result);

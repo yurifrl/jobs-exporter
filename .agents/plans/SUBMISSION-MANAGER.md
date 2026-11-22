@@ -2,7 +2,7 @@
 
 A feature of the exporter app with its own plan and its own version numbers. It takes over everything about applying that used to sit in `PLAN.md`: the profile, the apply page, CV and cover-letter versions, the tracker, email and the calendar. `PLAN.md` keeps job search (its v1) and points here for the rest.
 
-Status: brainstorm in progress (started 2026-11-22). Nothing here is built. The architecture is not decided: every architectural decision goes through Yuri before it is written down as agreed.
+Status: brainstorm in progress (started 2026-11-22). Nothing here is built except SM1, which is built in a worktree and not merged (see "SM1 built on 2026-11-22"). The architecture is not decided: every architectural decision goes through Yuri before it is written down as agreed.
 
 Decisions made here are numbered **S1, S2, ...**, so they cannot collide with `D` numbers in `PLAN.md` or on the `classifier` branch. (The `S` prefix itself is a proposal.) Decisions moved from `PLAN.md` keep their `D` numbers.
 
@@ -78,6 +78,28 @@ The rules in `PLAN.md` and `AGENTS.md` apply. Two matter most here:
 
 - **S37.** Field values are not stored as JSON. A field row is one question on a form: its submission, label, named type, required flag and position. A value row belongs to a field and holds one plain value in a column that matches its kind (text, number, date, yes/no), with a name for the part. A simple field has one value row; money has three (amount, currency, period); multiple choice has one per chosen option. The options a choice field offers are rows in their own table.
 - **S38.** The web page gets no automated tests and no manual checklist in SM1, like the rest of the page today. The operations behind it are tested through the API.
+
+- **S39.** An AI may delete a submission, a stage row, a company and a person through MCP and chat. S3 stays as written: every operation is available there except submit and send. Yuri chose this over page-only deletes, knowing a delete cannot be undone.
+
+- **S40.** An AI does not overwrite a value Yuri typed. When it sends the form again, a field whose value Yuri wrote is skipped and reported back; the AI can replace it only by saying so explicitly for that field.
+
+- **S41.** All browser interaction goes through Firecrawl Local (`https://www.firecrawl.dev/changelog/firecrawl-local`, repository `https://github.com/firecrawl/firecrawl`), run as a Docker container. It is the only allowed way to touch a browser, in every version. This replaces S8 (a browser set by a URL in the config, in the manner of `agent-browser`).
+  - Checked on 2026-11-22: the announcement describes scrape, crawl and map, and says it works with the Firecrawl MCP and SDKs. It does not mention clicking, typing or filling a form, a logged-in session, or a person taking over for a login or a captcha, and gives no image name, command or port. Reading a form's fields fits what it describes. Filling and submitting a form (SM4) is not confirmed to be possible with it and must be checked against the repository before SM4 is designed.
+
+On 2026-11-22 Yuri reviewed four more questions from the design review and said they were not his to decide. They were settled by the design's author and are listed in the design under "Choices made by following the existing code": one flat value shape in the API, choice options in their own table, the company record linked automatically on create and shown with a way to unlink, and delete tools marked destructive for MCP clients.
+
+The SM1 design is `docs/designs/submission-manager-sm1.md`. It was reviewed on 2026-11-22; the result is `docs/designs/reviews/submission-manager-sm1/consolidated_review_report.md`.
+
+## SM1 built on 2026-11-22
+
+SM1 is built in the git worktree `.worktrees/submission-manager`, on the branch `submission-manager`. It is not merged, and it has not run against the real database. It follows `docs/designs/submission-manager-sm1.md`.
+
+- Two packages: `packages/submissions` and `packages/companies` (S32).
+- Migrations 0008 and 0009. The seven new tables are left out of the read-only SQL role, so the AI's free SQL tool cannot read them (S25).
+- 18 operations: 10 `submissions.*` and 8 `companies.*`, through the API, MCP, chat and CLI. Deletes are open to MCP and chat and carry `destructiveHint` in MCP (S39). No operation submits or sends (S27).
+- Four views in the page: Submissions, a submission's detail, Companies and a company's detail. A posting's page lists its submissions, has a button to make one, and links the company record.
+
+SM2 and later are not started.
 
 ## Review of 2026-11-22
 

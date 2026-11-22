@@ -9,6 +9,7 @@
  * Used by tests only.
  */
 import { postingClassifications } from "@exporter/classify";
+import { companies, companyPeople } from "@exporter/companies";
 import {
 	filterDismissals,
 	filterPostings,
@@ -23,6 +24,13 @@ import {
 } from "@exporter/postings";
 import { plugins, runs, sources } from "@exporter/runs";
 import { POSTINGS_VIEWS_SQL } from "@exporter/store";
+import {
+	submissionFieldOptions,
+	submissionFields,
+	submissionFieldValues,
+	submissionStages,
+	submissions,
+} from "@exporter/submissions";
 import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
 import { sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -44,6 +52,13 @@ export const TABLES = {
 	rawRetention,
 	postingOrigins,
 	postingClassifications,
+	companies,
+	companyPeople,
+	submissions,
+	submissionStages,
+	submissionFields,
+	submissionFieldOptions,
+	submissionFieldValues,
 };
 
 /** Creates the tables, then the views over them, in an empty database. */
@@ -91,7 +106,7 @@ export async function createTestDatabase(
 		async reset() {
 			await db.execute(
 				sql.raw(
-					"truncate runs, plugins, sources, filter_source_sets, filters, filter_postings, filter_dismissals, jobs, raw_postings, raw_retention, posting_origins, posting_classifications restart identity cascade",
+					"truncate runs, plugins, sources, filter_source_sets, filters, filter_postings, filter_dismissals, jobs, raw_postings, raw_retention, posting_origins, posting_classifications, companies, company_people, submissions, submission_stages, submission_fields, submission_field_options, submission_field_values restart identity cascade",
 				),
 			);
 		},

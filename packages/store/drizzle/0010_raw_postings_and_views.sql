@@ -8,6 +8,9 @@
 -- The table and its constraints are declared in @exporter/postings; the view
 -- SQL below is also in packages/store/src/views.ts (`views.test.ts` checks
 -- the two agree).
+--
+-- The submission manager's key from `submissions` to `postings` (0009) follows
+-- the rename; only its name changes, here, like the other keys to postings.
 ALTER TABLE "postings" RENAME TO "raw_postings";--> statement-breakpoint
 ALTER SEQUENCE "postings_id_seq" RENAME TO "raw_postings_id_seq";--> statement-breakpoint
 ALTER INDEX "postings_pkey" RENAME TO "raw_postings_pkey";--> statement-breakpoint
@@ -19,6 +22,7 @@ ALTER TABLE "raw_postings" RENAME CONSTRAINT "postings_job_id_jobs_id_fk" TO "ra
 ALTER TABLE "posting_origins" RENAME CONSTRAINT "posting_origins_posting_id_postings_id_fk" TO "posting_origins_posting_id_raw_postings_id_fk";--> statement-breakpoint
 ALTER TABLE "search_postings" RENAME CONSTRAINT "search_postings_posting_id_postings_id_fk" TO "search_postings_posting_id_raw_postings_id_fk";--> statement-breakpoint
 ALTER TABLE "posting_classifications" RENAME CONSTRAINT "posting_classifications_posting_id_postings_id_fk" TO "posting_classifications_posting_id_raw_postings_id_fk";--> statement-breakpoint
+ALTER TABLE "submissions" RENAME CONSTRAINT "submissions_posting_id_postings_id_fk" TO "submissions_posting_id_raw_postings_id_fk";--> statement-breakpoint
 ALTER INDEX "postings_first_seen_at_idx" RENAME TO "raw_postings_first_seen_at_idx";--> statement-breakpoint
 ALTER INDEX "postings_posted_at_idx" RENAME TO "raw_postings_posted_at_idx";--> statement-breakpoint
 ALTER INDEX "postings_job_id_idx" RENAME TO "raw_postings_job_id_idx";--> statement-breakpoint

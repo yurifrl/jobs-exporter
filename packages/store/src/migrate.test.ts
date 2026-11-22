@@ -80,23 +80,34 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		const tables = await owner<{ table_name: string; table_type: string }[]>`
 			SELECT table_name, table_type FROM information_schema.tables
 			WHERE table_schema = 'public' ORDER BY table_name`;
-		expect(tables.map((t) => [t.table_name, t.table_type])).toEqual([
-			["filter_dismissals", "BASE TABLE"],
-			["filter_postings", "BASE TABLE"],
-			["filter_source_sets", "BASE TABLE"],
-			["filters", "BASE TABLE"],
-			["jobs", "BASE TABLE"],
-			["plugins", "BASE TABLE"],
-			["posting_classifications", "BASE TABLE"],
-			["posting_origins", "BASE TABLE"],
-			["postings", "VIEW"],
-			["raw_postings", "BASE TABLE"],
-			["raw_retention", "BASE TABLE"],
-			["runs", "BASE TABLE"],
-			["sources", "BASE TABLE"],
-			["visible_classifications", "VIEW"],
-			["visible_jobs", "VIEW"],
-		]);
+		// Sorted on both sides, so the test does not depend on the server's
+		// collation.
+		expect(tables.map((t) => `${t.table_name} ${t.table_type}`).sort()).toEqual(
+			[
+				"companies BASE TABLE",
+				"company_people BASE TABLE",
+				"filter_dismissals BASE TABLE",
+				"filter_postings BASE TABLE",
+				"filter_source_sets BASE TABLE",
+				"filters BASE TABLE",
+				"jobs BASE TABLE",
+				"plugins BASE TABLE",
+				"posting_classifications BASE TABLE",
+				"posting_origins BASE TABLE",
+				"postings VIEW",
+				"raw_postings BASE TABLE",
+				"raw_retention BASE TABLE",
+				"runs BASE TABLE",
+				"sources BASE TABLE",
+				"submission_field_options BASE TABLE",
+				"submission_field_values BASE TABLE",
+				"submission_fields BASE TABLE",
+				"submission_stages BASE TABLE",
+				"submissions BASE TABLE",
+				"visible_classifications VIEW",
+				"visible_jobs VIEW",
+			].sort(),
+		);
 		const { count: applied } = one(
 			await owner<{ count: number }[]>`
 			SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations`,
@@ -289,6 +300,24 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 					to: "raw_postings",
 					on_delete: "c",
 				},
+				{
+					name: "submissions_posting_id_raw_postings_id_fk",
+					from: "submissions",
+					to: "raw_postings",
+					on_delete: "n",
+				},
+				{
+					name: "submissions_company_id_companies_id_fk",
+					from: "submissions",
+					to: "companies",
+					on_delete: "n",
+				},
+				{
+					name: "submission_stages_person_id_company_people_id_fk",
+					from: "submission_stages",
+					to: "company_people",
+					on_delete: "n",
+				},
 			]),
 		);
 	});
@@ -430,7 +459,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		expect(unlinked).toBeDefined();
 	});
 
-	it("rename the postings table in place: rows, IDs, links and keys survive 0008", async () => {
+	it("rename the postings table in place: rows, IDs, links and keys survive 0010", async () => {
 		const upgraded = `${database}_up`;
 		await admin`CREATE DATABASE ${admin(upgraded)}`;
 		const upUrl = new URL(env.DATABASE_URL as string);
@@ -448,7 +477,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 				}
 			};
 			const tags = journal.entries.map((entry) => entry.tag);
-			const last = tags.indexOf("0008_raw_postings_and_views");
+			const last = tags.indexOf("0010_raw_postings_and_views");
 			expect(last).toBeGreaterThan(0);
 			for (const tag of tags.slice(0, last)) await apply(tag);
 
@@ -478,8 +507,14 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			await up`
 				INSERT INTO search_postings (search_id, posting_id, first_run_id)
 				VALUES (${oldSearch.id}, ${oldPosting.id}, ${oldRun.id})`;
+			// A submission (SM1, 0008 and 0009) pointing at the posting.
+			const oldSubmission = one(
+				await up<{ id: number }[]>`
+				INSERT INTO submissions (posting_id, title, company_name)
+				VALUES (${oldPosting.id}, 'Engineer', 'Acme') RETURNING id`,
+			);
 
-			await apply("0008_raw_postings_and_views");
+			await apply("0010_raw_postings_and_views");
 
 			const kept = await up<{ id: number; title: string }[]>`
 				SELECT id, title FROM raw_postings`;
@@ -503,6 +538,20 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 					>`SELECT posting_id FROM search_postings`
 				).map((row) => row.posting_id),
 			);
+			// The submission's key follows the rename, under the new name.
+			expect(
+				await up<{ posting_id: number; key: string; to: string }[]>`
+				SELECT s.posting_id, c.conname AS key, c.confrelid::regclass::text AS to
+				FROM submissions s, pg_constraint c
+				WHERE s.id = ${oldSubmission.id} AND c.conrelid = 'submissions'::regclass
+					AND c.contype = 'f' AND c.conname LIKE 'submissions\_posting\_id\_%'`,
+			).toEqual([
+				{
+					posting_id: oldPosting.id,
+					key: "submissions_posting_id_raw_postings_id_fk",
+					to: "raw_postings",
+				},
+			]);
 			// No constraint, index or sequence keeps the old name.
 			const stale = await up<{ name: string }[]>`
 				SELECT conname AS name FROM pg_constraint
@@ -517,7 +566,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
 		}
 	});
-	it("rename searches to filters in place: rows, IDs, links and keys survive 0009", async () => {
+	it("rename searches to filters in place: rows, IDs, links and keys survive 0011", async () => {
 		const upgraded = `${database}_up9`;
 		await admin`CREATE DATABASE ${admin(upgraded)}`;
 		const upUrl = new URL(env.DATABASE_URL as string);
@@ -535,7 +584,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 				}
 			};
 			const tags = journal.entries.map((entry) => entry.tag);
-			const last = tags.indexOf("0009_filters_and_dismissals");
+			const last = tags.indexOf("0011_filters_and_dismissals");
 			expect(last).toBeGreaterThan(0);
 			for (const tag of tags.slice(0, last)) await apply(tag);
 
@@ -567,7 +616,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 				INSERT INTO search_postings (search_id, posting_id, first_run_id)
 				VALUES (${(onlySearch as { id: number }).id}, ${posting.id}, ${run.id})`;
 
-			await apply("0009_filters_and_dismissals");
+			await apply("0011_filters_and_dismissals");
 
 			const onlyId = (onlySearch as { id: number }).id;
 			const anyId = (anySearch as { id: number }).id;
@@ -642,7 +691,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		}
 	});
 
-	it("turn locations into LinkedIn sets and switch on the sources that run: data survives 0010", async () => {
+	it("turn locations into LinkedIn sets and switch on the sources that run: data survives 0012", async () => {
 		const upgraded = `${database}_up10`;
 		await admin`CREATE DATABASE ${admin(upgraded)}`;
 		const upUrl = new URL(env.DATABASE_URL as string);
@@ -660,7 +709,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 				}
 			};
 			const tags = journal.entries.map((entry) => entry.tag);
-			const last = tags.indexOf("0010_sources_and_custom_sets");
+			const last = tags.indexOf("0012_sources_and_custom_sets");
 			expect(last).toBeGreaterThan(0);
 			for (const tag of tags.slice(0, last)) await apply(tag);
 
@@ -709,7 +758,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 				INSERT INTO filter_postings (filter_id, posting_id, first_run_id)
 				VALUES (${locatedId}, ${posting.id}, ${(locatedRun as { id: number }).id})`;
 
-			await apply("0010_sources_and_custom_sets");
+			await apply("0012_sources_and_custom_sets");
 
 			// Three shapes of filter data: one location became a set; one
 			// restriction in `sources` was dropped (so it is lost).
@@ -814,7 +863,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		}
 	});
 
-	it("start every raw row's last_seen_at at the upgrade, with keep off and the TTL at 7: data survives 0011", async () => {
+	it("start every raw row's last_seen_at at the upgrade, with keep off and the TTL at 7: data survives 0013", async () => {
 		const upgraded = `${database}_up11`;
 		await admin`CREATE DATABASE ${admin(upgraded)}`;
 		const upUrl = new URL(env.DATABASE_URL as string);
@@ -832,7 +881,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 				}
 			};
 			const tags = journal.entries.map((entry) => entry.tag);
-			const last = tags.indexOf("0011_retention");
+			const last = tags.indexOf("0013_retention");
 			expect(last).toBeGreaterThan(0);
 			for (const tag of tags.slice(0, last)) await apply(tag);
 
@@ -869,7 +918,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 				VALUES (${filter.id}, ${aId}, ${run.id})`;
 			const before = new Date();
 
-			await apply("0011_retention");
+			await apply("0013_retention");
 
 			// Every row was last seen at the upgrade; nothing is kept or expired.
 			const rows = await up<
@@ -916,5 +965,78 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			await up.end({ timeout: 5 });
 			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
 		}
+	});
+
+	it("null the link when a posting, company or person a submission points at is deleted", async () => {
+		const job = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO jobs DEFAULT VALUES RETURNING id`,
+		);
+		const posting = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO raw_postings (source, source_posting_id, job_id, url, title,
+				company, workplace, description, first_seen_at, last_seen_at)
+			VALUES ('linkedin', 'sm1', ${job.id}, 'https://example.invalid/sm1',
+				'Engineer', 'Acme', 'remote', 'text', now(), now())
+			RETURNING id`,
+		);
+		const company = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO companies (name, name_key) VALUES ('Acme', 'acme') RETURNING id`,
+		);
+		const person = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO company_people (company_id, name) VALUES (${company.id}, 'Sam')
+			RETURNING id`,
+		);
+		const submission = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submissions (posting_id, company_id, title, company_name)
+			VALUES (${posting.id}, ${company.id}, 'Engineer', 'Acme') RETURNING id`,
+		);
+		const stage = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submission_stages (submission_id, stage, person_id, set_by)
+			VALUES (${submission.id}, 'saved', ${person.id}, 'yuri') RETURNING id`,
+		);
+
+		await owner`DELETE FROM company_people WHERE id = ${person.id}`;
+		await owner`DELETE FROM companies WHERE id = ${company.id}`;
+		await owner`DELETE FROM raw_postings WHERE id = ${posting.id}`;
+
+		expect(
+			one(
+				await owner<{ posting_id: number | null; company_id: number | null }[]>`
+				SELECT posting_id, company_id FROM submissions WHERE id = ${submission.id}`,
+			),
+		).toEqual({ posting_id: null, company_id: null });
+		expect(
+			one(
+				await owner<{ person_id: number | null }[]>`
+				SELECT person_id FROM submission_stages WHERE id = ${stage.id}`,
+			),
+		).toEqual({ person_id: null });
+	});
+
+	it("refuse the read-only role the submission and company tables", async () => {
+		await expect(readonly`SELECT id FROM submissions`).rejects.toMatchObject({
+			code: "42501",
+		});
+		await expect(
+			readonly`SELECT value_text FROM submission_field_values`,
+		).rejects.toMatchObject({ code: "42501" });
+		await expect(
+			readonly`SELECT name FROM company_people`,
+		).rejects.toMatchObject({ code: "42501" });
+		await expect(readonly`SELECT * FROM companies`).rejects.toMatchObject({
+			code: "42501",
+		});
+	});
+
+	it("refuse a submission whose form_url is not an http or https link", async () => {
+		await expect(
+			owner`INSERT INTO submissions (title, company_name, form_url)
+				VALUES ('T', 'C', 'javascript:x')`,
+		).rejects.toMatchObject({ code: "23514" });
 	});
 });

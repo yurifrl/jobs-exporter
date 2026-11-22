@@ -23,6 +23,7 @@ import {
 	setKeep,
 } from "@exporter/postings";
 import { plugins, runs } from "@exporter/runs";
+import { submissions } from "@exporter/submissions";
 import { ORPCError } from "@orpc/server";
 import {
 	and,
@@ -30,6 +31,7 @@ import {
 	count,
 	desc,
 	eq,
+	getTableColumns,
 	getViewSelectedFields,
 	gte,
 	ilike,
@@ -473,10 +475,27 @@ export function postingsRouter(deps: {
 		}),
 
 		get: os.postings.get.handler(async ({ input }) => {
-			const [row] = await db
+			const [visible] = await db
 				.select()
 				.from(postings)
 				.where(eq(postings.id, input.id));
+			// A posting a submission points at stays readable by its ID when no
+			// enabled filter links it any more (D72). This is the one read of a
+			// raw row outside fetching and matching: the submission needs the
+			// posting it was made from, and the row never expires while it
+			// exists (`notInASubmission`, retention.ts).
+			const [held] = visible
+				? []
+				: await db
+						.select(getTableColumns(rawPostings))
+						.from(rawPostings)
+						.where(
+							and(
+								eq(rawPostings.id, input.id),
+								sql`exists (select 1 from ${submissions} where ${submissions.postingId} = ${input.id})`,
+							),
+						);
+			const row: PostingRow | undefined = visible ?? held;
 			if (!row) {
 				throw new ORPCError("NOT_FOUND", {
 					message: `No posting with ID ${input.id}`,

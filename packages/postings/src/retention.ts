@@ -9,16 +9,7 @@
 // source lists the job again `storeRecords` finds the row by (source, source
 // posting ID), fills it in, clears `expired_at`, and the posting has its old ID.
 
-import {
-	and,
-	count,
-	eq,
-	inArray,
-	isNull,
-	lt,
-	type SQL,
-	sql,
-} from "drizzle-orm";
+import { and, count, eq, inArray, isNull, lt, type SQL } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { postingOrigins, rawPostings, rawRetention } from "./tables.ts";
 
@@ -75,38 +66,30 @@ type Transaction = Parameters<
 	Parameters<PostgresJsDatabase["transaction"]>[0]
 >[0];
 
-/**
- * EXTENSION POINT: rows the sweep must never expire because a submission, or
- * a draft of one, needs them (the submission manager keeps its own copy of
- * the description, but the posting must stay listed and linked while it is
- * being worked on). The submission manager is not in this branch
- * (.agents/plans/SUBMISSION-MANAGER.md), so nothing is excluded yet. When it
- * lands, return `not exists (select 1 from submissions where
- * submissions.posting_id = raw_postings.id)` here, or the matching clause:
- * the sweep and the "expiring" count both read it, so one change covers both.
- */
-function notInASubmission(): SQL {
-	return sql`true`;
-}
-
 /** The moment `days` days before `now`. */
 function daysAgo(now: Date, days: number): Date {
 	return new Date(now.getTime() - days * DAY_MS);
 }
 
 /**
- * The raw rows of `source` the sweep may expire: live, not kept, not in a
- * submission, last seen more than `ttlDays` ago, and last seen BEFORE its
+ * The raw rows of `source` the sweep may expire: live, not kept, last seen
+ * more than `ttlDays` ago, allowed by `canExpire`, and last seen BEFORE its
  * source's latest successful fetch started (`lastOkFetchStart`): a later
  * fetch that succeeded and did not list the job is what shows it is gone. A
  * source with no such fetch is never swept, so a source that is off or keeps
  * failing loses nothing.
+ *
+ * `canExpire` is a condition on `raw_postings` that a row must also meet: the
+ * caller builds it from what this package cannot see. The API passes "no
+ * submission points at the row", whatever the submission's state, because a
+ * submission needs its posting for as long as it exists (D72).
  */
 export function expirable(input: {
 	source: string;
 	now: Date;
 	ttlDays: number;
 	lastOkFetchStart: Date;
+	canExpire: SQL;
 }): SQL {
 	return and(
 		eq(rawPostings.source, input.source),
@@ -114,12 +97,12 @@ export function expirable(input: {
 		eq(rawPostings.keep, false),
 		lt(rawPostings.lastSeenAt, daysAgo(input.now, input.ttlDays)),
 		lt(rawPostings.lastSeenAt, input.lastOkFetchStart),
-		notInASubmission(),
+		input.canExpire,
 	) as SQL;
 }
 
 /**
- * Expires these rows (those still live and not kept), each batch in one
+ * Expires these rows (those still live, not kept and allowed by `canExpire`), each batch in one
  * transaction: `expired_at` is set, the description emptied, the payloads
  * deleted. `inTransaction` runs in the same transaction with the IDs just
  * expired, for what lives in another package (the caller deletes the filter
@@ -131,16 +114,18 @@ export async function expirePostings(
 	ids: readonly number[],
 	options: {
 		now?: Date;
+		/** As in `expirable`; checked again here, in the update itself. */
+		canExpire: SQL;
 		inTransaction?: (tx: Transaction, expired: number[]) => Promise<void>;
-	} = {},
+	},
 ): Promise<number[]> {
 	const now = options.now ?? new Date();
 	const expired: number[] = [];
 	for (let i = 0; i < ids.length; i += BATCH) {
 		const batch = ids.slice(i, i + BATCH);
 		await db.transaction(async (tx) => {
-			// Live and unkept again here: a row kept or expired since the caller
-			// chose it is left alone.
+			// Live, unkept and allowed again here: a row kept, expired or given a
+			// submission since the caller chose it is left alone.
 			const rows = await tx
 				.update(rawPostings)
 				.set({ expiredAt: now, description: "" })
@@ -149,6 +134,7 @@ export async function expirePostings(
 						inArray(rawPostings.id, batch),
 						isNull(rawPostings.expiredAt),
 						eq(rawPostings.keep, false),
+						options.canExpire,
 					),
 				)
 				.returning({ id: rawPostings.id });
@@ -173,6 +159,8 @@ export type SweepInput = {
 	 * (`runs` is another package) and leaves out sources that are off.
 	 */
 	lastOkFetchStart: ReadonlyMap<string, Date>;
+	/** As in `expirable`. */
+	canExpire: SQL;
 	inTransaction?: (tx: Transaction, expired: number[]) => Promise<void>;
 };
 
@@ -195,6 +183,7 @@ export async function sweepExpired(
 					now: input.now,
 					ttlDays: input.ttlDays,
 					lastOkFetchStart,
+					canExpire: input.canExpire,
 				}),
 			);
 		if (candidates.length === 0) continue;
@@ -203,6 +192,7 @@ export async function sweepExpired(
 			candidates.map((row) => row.id),
 			{
 				now: input.now,
+				canExpire: input.canExpire,
 				...(input.inTransaction ? { inTransaction: input.inTransaction } : {}),
 			},
 		);
@@ -213,12 +203,12 @@ export async function sweepExpired(
 
 /**
  * Per source, how many live, unkept rows are already past the TTL by
- * `last_seen_at`: what the next sweep may expire, ignoring whether the
- * source has been fetched since.
+ * `last_seen_at` and allowed by `canExpire` (as in `expirable`): what the
+ * next sweep may expire, ignoring whether the source has been fetched since.
  */
 export async function countPastTtl(
 	db: PostgresJsDatabase,
-	input: { now: Date; ttlDays: number },
+	input: { now: Date; ttlDays: number; canExpire: SQL },
 ): Promise<Map<string, number>> {
 	const rows = await db
 		.select({ source: rawPostings.source, n: count() })
@@ -228,7 +218,7 @@ export async function countPastTtl(
 				isNull(rawPostings.expiredAt),
 				eq(rawPostings.keep, false),
 				lt(rawPostings.lastSeenAt, daysAgo(input.now, input.ttlDays)),
-				notInASubmission(),
+				input.canExpire,
 			),
 		)
 		.groupBy(rawPostings.source);

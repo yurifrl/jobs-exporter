@@ -5,6 +5,7 @@ import {
 	ErrorNote,
 	ExternalLink,
 	filterName,
+	formatDate,
 	formatDateTime,
 	formatPay,
 	formatPosted,
@@ -12,7 +13,7 @@ import {
 	useLoad,
 	WorkplaceBadge,
 } from "../components/ui.tsx";
-import { hashOf } from "../route.ts";
+import { hashOf, navigate } from "../route.ts";
 import { lastPostingsHash } from "./Postings.tsx";
 
 export function PostingDetail({ id }: { id: number | null }) {
@@ -130,6 +131,8 @@ export function PostingDetail({ id }: { id: number | null }) {
 							)}
 						</dl>
 
+						<PostingSubmissions posting={posting} />
+
 						<h3>Classifier</h3>
 						{posting.classification ? (
 							<ClassificationTable classification={posting.classification} />
@@ -235,6 +238,101 @@ export function PostingDetail({ id }: { id: number | null }) {
 				)}
 			</LoadGate>
 		</section>
+	);
+}
+
+/**
+ * The submissions made from this posting, a button to make one, and a link to
+ * the company record the posting's company text matches.
+ */
+function PostingSubmissions({
+	posting,
+}: {
+	posting: { id: number; company: string };
+}) {
+	const { id, company } = posting;
+	const loadSubmissions = useCallback(
+		() => client.submissions.list({ postingId: id }),
+		[id],
+	);
+	const submissions = useLoad(loadSubmissions);
+	// A company text with no usable name answers BAD_REQUEST: no company.
+	const loadCompany = useCallback(async () => {
+		try {
+			const found = await client.companies.list({ name: company });
+			return found.companies[0] ?? null;
+		} catch (error) {
+			if (failureOf(error).code === "BAD_REQUEST") {
+				return null;
+			}
+			throw error;
+		}
+	}, [company]);
+	const companyRecord = useLoad(loadCompany);
+	const [busy, setBusy] = useState(false);
+	const [failure, setFailure] = useState<Failure | null>(null);
+
+	async function create() {
+		setBusy(true);
+		setFailure(null);
+		try {
+			const created = await client.submissions.create({ postingId: id });
+			navigate(`#submission/${created.id}`);
+		} catch (error) {
+			setFailure(failureOf(error));
+		}
+		setBusy(false);
+	}
+
+	return (
+		<>
+			<h3>Submissions</h3>
+			<p>
+				<button type="button" disabled={busy} onClick={() => void create()}>
+					{busy ? "Creating…" : "Create submission"}
+				</button>
+			</p>
+			{failure !== null && (
+				<ErrorNote failure={failure} what="Could not create the submission" />
+			)}
+			<LoadGate loaded={submissions} what="the submissions of this posting">
+				{(data) =>
+					data.submissions.length === 0 ? (
+						<p className="empty">No submission was made from this posting.</p>
+					) : (
+						<ul>
+							{data.submissions.map((submission) => (
+								<li key={submission.id}>
+									<a href={`#submission/${submission.id}`}>
+										{submission.title}
+									</a>{" "}
+									<span className={`badge stage-${submission.currentStage}`}>
+										{submission.currentStage}
+									</span>{" "}
+									<span className="muted">
+										{formatDate(submission.stageEnteredAt)}
+									</span>
+								</li>
+							))}
+						</ul>
+					)
+				}
+			</LoadGate>
+			{companyRecord.failure !== null && (
+				<ErrorNote
+					failure={companyRecord.failure}
+					what="Could not look up the company record"
+				/>
+			)}
+			{companyRecord.data !== null && (
+				<p>
+					Company record:{" "}
+					<a href={`#company/${companyRecord.data.id}`}>
+						{companyRecord.data.name}
+					</a>
+				</p>
+			)}
+		</>
 	);
 }
 

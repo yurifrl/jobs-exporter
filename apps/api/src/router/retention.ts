@@ -7,14 +7,26 @@
 // of each source (`@exporter/runs`) and the filter links to delete with each
 // expired row (`@exporter/filters`). The packages never import each other, so
 // the API passes the first in as data and the second as a callback that
-// `expirePostings` runs in the same transaction.
+// `expirePostings` runs in the same transaction. A third thing the API
+// passes in is the rule that a posting a submission points at never expires,
+// whatever the submission's state (`notInASubmission`, below).
 
 import { filterPostings } from "@exporter/filters";
 import { readTtlDays, setTtlDays, sweepExpired } from "@exporter/postings";
 import { plugins, runs, sources } from "@exporter/runs";
-import { and, eq, inArray, max } from "drizzle-orm";
+import { submissions } from "@exporter/submissions";
+import { and, eq, inArray, max, type SQL, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { os } from "./base.ts";
+
+/**
+ * A row of `raw_postings` no submission points at (D72). A submission needs
+ * its posting for as long as it exists, so a row with one, a draft included,
+ * never expires, kept or not. Written with the outer column spelled out:
+ * drizzle leaves a column unqualified in a one-table select, where it would
+ * name the inner table. Passed to the sweep and to the "expiring" count.
+ */
+export const notInASubmission: SQL = sql`not exists (select 1 from ${submissions} where ${submissions.postingId} = "raw_postings"."id")`;
 
 /**
  * Per source that is on, when its latest `ok` search or feed-sync run
@@ -53,6 +65,7 @@ export async function sweep(
 		now,
 		ttlDays,
 		lastOkFetchStart: await lastOkFetchStarts(db),
+		canExpire: notInASubmission,
 		// Links go in the same transaction as the expiry. The classification
 		// and the dismissals stay: a returning posting is linked and classified
 		// as before, and a posting dismissed from a filter stays dismissed.

@@ -3,7 +3,7 @@
 //
 // Two places hold these statements, because a migration is history and must
 // not change when a view does: the latest migration that defines the views,
-// `drizzle/0011_retention.sql` (what the real database gets; it drops and
+// `drizzle/0013_retention.sql` (what the real database gets; it drops and
 // creates them again after adding the columns `r.*` must now include), and this
 // list (what the test databases get, after their tables are created from the
 // Drizzle tables). `views.test.ts` fails when the two differ. When a later

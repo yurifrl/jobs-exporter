@@ -2,11 +2,15 @@ import { useEffect, useState } from "react";
 import { Chat } from "./Chat.tsx";
 import { Operations } from "./Operations.tsx";
 import { Classifier } from "./pages/Classifier.tsx";
+import { Companies } from "./pages/Companies.tsx";
+import { Company } from "./pages/Company.tsx";
 import { Insights } from "./pages/Insights.tsx";
 import { PostingDetail } from "./pages/PostingDetail.tsx";
 import { Postings } from "./pages/Postings.tsx";
 import { Runs } from "./pages/Runs.tsx";
 import { Sources } from "./pages/Sources.tsx";
+import { SubmissionDetail } from "./pages/SubmissionDetail.tsx";
+import { Submissions } from "./pages/Submissions.tsx";
 import { parseHash, useHash, type View } from "./route.ts";
 import { Status } from "./Status.tsx";
 
@@ -16,15 +20,23 @@ const TABS: { view: View; label: string }[] = [
 	{ view: "sources", label: "Sources" },
 	{ view: "runs", label: "Runs" },
 	{ view: "postings", label: "Postings" },
+	{ view: "submissions", label: "Submissions" },
+	{ view: "companies", label: "Companies" },
 	{ view: "insights", label: "Insights" },
 	{ view: "classifier", label: "Classifier" },
 	{ view: "tools", label: "Tools" },
 ];
 
+const DETAIL_TABS: Partial<Record<View, View>> = {
+	posting: "postings",
+	submission: "submissions",
+	company: "companies",
+};
+
 export function App() {
 	const route = parseHash(useHash());
-	// The posting detail belongs to the Postings tab.
-	const tab: View = route.view === "posting" ? "postings" : route.view;
+	// A detail view belongs to the tab of its list.
+	const tab: View = DETAIL_TABS[route.view] ?? route.view;
 	// Tools stay mounted once opened, so the chat keeps its messages.
 	const [toolsOpened, setToolsOpened] = useState(false);
 	useEffect(() => {
@@ -65,6 +77,12 @@ export function App() {
 				{route.view === "posting" && (
 					<PostingDetail key={route.id} id={route.id} />
 				)}
+				{route.view === "submissions" && <Submissions params={route.params} />}
+				{route.view === "submission" && (
+					<SubmissionDetail key={route.id} id={route.id} />
+				)}
+				{route.view === "companies" && <Companies />}
+				{route.view === "company" && <Company key={route.id} id={route.id} />}
 				{(tab === "tools" || toolsOpened) && (
 					<div className="stack" hidden={tab !== "tools"}>
 						<Status />

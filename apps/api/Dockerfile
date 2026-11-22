@@ -12,12 +12,14 @@ COPY apps/api/package.json apps/api/
 COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
+COPY packages/companies/package.json packages/companies/
 COPY packages/contract/package.json packages/contract/
 COPY packages/filters/package.json packages/filters/
 COPY packages/postings/package.json packages/postings/
 COPY packages/runs/package.json packages/runs/
 COPY packages/sources/package.json packages/sources/
 COPY packages/store/package.json packages/store/
+COPY packages/submissions/package.json packages/submissions/
 RUN bun install --frozen-lockfile
 COPY tsconfig.base.json ./
 COPY packages packages
@@ -35,12 +37,14 @@ COPY apps/api/package.json apps/api/
 COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
+COPY packages/companies/package.json packages/companies/
 COPY packages/contract/package.json packages/contract/
 COPY packages/filters/package.json packages/filters/
 COPY packages/postings/package.json packages/postings/
 COPY packages/runs/package.json packages/runs/
 COPY packages/sources/package.json packages/sources/
 COPY packages/store/package.json packages/store/
+COPY packages/submissions/package.json packages/submissions/
 RUN bun install --frozen-lockfile --production
 
 COPY tsconfig.base.json ./

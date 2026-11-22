@@ -95,6 +95,8 @@ export type Failure = {
 	status: number | null;
 	message: string;
 	refusal: Refusal | null;
+	/** The API error's own `data`, when it is an API error that carries some. */
+	data?: unknown;
 };
 
 function refusalOf(...texts: unknown[]): Refusal | null {
@@ -139,6 +141,7 @@ export function failureOf(error: unknown): Failure {
 					? `${error.message}: ${details.join("; ")}`
 					: error.message,
 			refusal: refusalOf(reason, error.code, error.message),
+			...(error.data === undefined ? {} : { data: error.data }),
 		};
 	}
 	return {
@@ -147,4 +150,20 @@ export function failureOf(error: unknown): Failure {
 		message: error instanceof Error ? error.message : String(error),
 		refusal: null,
 	};
+}
+
+/**
+ * The ID of the company a CONFLICT answer points at (`data.existingId`), or
+ * `null` when the failure is another one.
+ */
+export function existingCompanyId(failure: Failure): number | null {
+	if (failure.code !== "CONFLICT") {
+		return null;
+	}
+	const data = failure.data;
+	if (typeof data !== "object" || data === null || !("existingId" in data)) {
+		return null;
+	}
+	const id = (data as { existingId: unknown }).existingId;
+	return typeof id === "number" && Number.isInteger(id) && id > 0 ? id : null;
 }

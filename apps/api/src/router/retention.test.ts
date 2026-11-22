@@ -29,6 +29,7 @@ import {
 	storeRecords,
 } from "@exporter/postings";
 import { plugins, runs, sources } from "@exporter/runs";
+import { createSubmission, submissionStages } from "@exporter/submissions";
 import { call, ORPCError } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -560,6 +561,47 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 			expect((await rowOf(unlinked)).keep).toBe(false);
 		});
 
+		test("never expires a posting a submission points at, whatever its stage; the same row expires with none", async () => {
+			await addRun("greenhouse.api", "feed_sync", "ok", day(19));
+			const draft = await addPosting("greenhouse", 1, day(1));
+			const rejected = await addPosting("greenhouse", 2, day(1));
+			const none = await addPosting("greenhouse", 3, day(1));
+			const submit = (postingId: number | null) =>
+				createSubmission(
+					db,
+					{
+						postingId,
+						title: "Engineer",
+						companyName: "Acme",
+						setBy: "yuri",
+					},
+					NOW,
+				);
+			await submit(draft);
+			const second = await submit(rejected);
+			await db.insert(submissionStages).values({
+				submissionId: second,
+				stage: "rejected",
+				enteredAt: NOW,
+				setBy: "yuri",
+			});
+			// A submission with no posting protects nothing.
+			await submit(null);
+
+			expect(await call(router().retention.sweep, {}, cli)).toEqual({
+				ttlDays: 7,
+				total: 1,
+				bySource: [{ source: "greenhouse", expired: 1 }],
+			});
+			expect((await rowOf(none)).expiredAt).toEqual(NOW);
+			for (const id of [draft, rejected]) {
+				const row = await rowOf(id);
+				expect(row.expiredAt).toBeNull();
+				expect(row.description).toBe("Long description");
+				expect(row.keep).toBe(false);
+			}
+		});
+
 		test("a kept posting is not expired, and stays kept when unkept and swept later", async () => {
 			await addRun("greenhouse.api", "feed_sync", "ok", day(19));
 			const filter = await addFilter();
@@ -579,6 +621,28 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 	});
 
 	describe("sources.list", () => {
+		test("does not count a posting with a submission as expiring", async () => {
+			await addRun("greenhouse.api", "feed_sync", "ok", day(19));
+			const held = await addPosting("greenhouse", 1, day(1));
+			await addPosting("greenhouse", 2, day(1));
+			await createSubmission(
+				db,
+				{
+					postingId: held,
+					title: "Engineer",
+					companyName: "Acme",
+					setBy: "yuri",
+				},
+				NOW,
+			);
+			const { sources: listed } = await call(router().sources.list, {}, cli);
+			expect(listed.find((s) => s.name === "greenhouse")?.counts).toEqual({
+				raw: 2,
+				postings: 0,
+				expiring: 1,
+			});
+		});
+
 		test("counts only live rows as stored, and says how many are past the TTL", async () => {
 			await addRun("greenhouse.api", "feed_sync", "ok", day(19));
 			await addPosting("greenhouse", 1, day(1));
