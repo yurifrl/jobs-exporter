@@ -1,0 +1,30 @@
+{
+	"name": "@exporter/web",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"build": "vite build",
+		"typecheck": "tsc --noEmit -p ."
+	},
+	"devDependencies": {
+		"@types/react": "19.3.0",
+		"@types/react-dom": "19.3.0",
+		"@vitejs/plugin-react": "6.3.0",
+		"typescript": "catalog:",
+		"vite": "8.3.8"
+	},
+	"dependencies": {
+		"@a2ui/react": "0.15.0",
+		"@a2ui/web_core": "0.15.0",
+		"@ai-sdk/react": "4.0.177",
+		"@exporter/contract": "workspace:*",
+		"@orpc/client": "catalog:",
+		"@orpc/contract": "catalog:",
+		"@orpc/openapi-client": "catalog:",
+		"ai": "7.0.173",
+		"react": "19.3.1",
+		"react-dom": "19.3.1"
+	}
+}
