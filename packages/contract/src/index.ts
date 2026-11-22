@@ -3,6 +3,14 @@ import * as z from "zod";
 import type { OperationMeta } from "./effect.ts";
 import {
 	AddStageInput,
+	AgentDefinition,
+	AgentListRunsInput,
+	AgentListRunsOutput,
+	AgentNameInput,
+	AgentRun,
+	AgentRunDetail,
+	AgentRunInput,
+	AgentsListOutput,
 	AttachCvInput,
 	Budget,
 	ById,
@@ -958,6 +966,65 @@ export const contract = {
 			})
 			.input(CalendarUpcomingInput)
 			.output(CalendarUpcomingOutput),
+	},
+	// Agents (SM6): YAML files in `agents/` run on the worker, calling these
+	// same operations as an AI caller. `agents.run` is for the page, the CLI,
+	// MCP and chat; an agent starts another only through its agents list.
+	agents: {
+		list: read
+			.route({
+				method: "GET",
+				path: "/agents",
+				summary:
+					"List the agent files with their description, inputs, tools and the agents each may call; says whether running agents is turned on (AGENTS_ENABLED). A file that does not validate is listed with its error and cannot run",
+			})
+			.input(NoInput)
+			.output(AgentsListOutput),
+		get: read
+			.route({
+				method: "GET",
+				path: "/agents/{name}",
+				summary:
+					"Read one agent file: its instructions, inputs, tools and agents. Works with running agents turned off, so you can do the task yourself from the same instructions, using only its tools",
+			})
+			.input(AgentNameInput)
+			.output(AgentDefinition),
+		run: write
+			.route({
+				method: "POST",
+				path: "/agents/{name}/runs",
+				summary:
+					"Start an agent run with its inputs (a list of name and value, as text). It runs on the worker in the background; this returns the run at once, in status running. Tell Yuri to watch it on the Agents tab of the page (#agents). Refused when running agents is turned off",
+			})
+			.input(AgentRunInput)
+			.output(AgentRun),
+		getRun: read
+			.route({
+				method: "GET",
+				path: "/agents/runs/{id}",
+				summary:
+					"Read an agent run: its status, inputs, answer or error, and every step in order (model text, each call with a short request and result, the runs of agents it called)",
+			})
+			.input(ById)
+			.output(AgentRunDetail),
+		listRuns: read
+			.route({
+				method: "GET",
+				path: "/agents/runs",
+				summary:
+					"List agent runs, newest first, of one agent or one submission or all of them, without their steps",
+			})
+			.input(AgentListRunsInput)
+			.output(AgentListRunsOutput),
+		cancelRun: write
+			.route({
+				method: "POST",
+				path: "/agents/runs/{id}/cancel",
+				summary:
+					"Stop a running agent run (and the agents it called); what it already wrote stays. A run that has ended is returned as it is",
+			})
+			.input(ById)
+			.output(AgentRun),
 	},
 };
 

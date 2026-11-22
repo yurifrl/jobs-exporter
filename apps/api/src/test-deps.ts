@@ -14,7 +14,12 @@ import {
 	type RunSettings,
 } from "./config.ts";
 import type { RouterDeps } from "./router/index.ts";
-import type { RunPing, StartSearchRun } from "./temporal.ts";
+import type {
+	CancelAgentRun,
+	RunPing,
+	StartAgentRun,
+	StartSearchRun,
+} from "./temporal.ts";
 
 export const testSettings: RunSettings = {
 	ceiling: undefined,
@@ -45,6 +50,28 @@ export function recordingStarter(): StartSearchRun & {
 	return Object.assign(start, { started });
 }
 
+/** An agent-run starter that records each start instead of calling Temporal. */
+export function recordingAgentStarter(): StartAgentRun & {
+	started: Parameters<StartAgentRun>[0][];
+} {
+	const started: Parameters<StartAgentRun>[0][] = [];
+	const start: StartAgentRun = async (args) => {
+		started.push(args);
+	};
+	return Object.assign(start, { started });
+}
+
+/** An agent-run canceller that records each workflow it was asked to cancel. */
+export function recordingAgentCanceller(): CancelAgentRun & {
+	cancelled: string[];
+} {
+	const cancelled: string[] = [];
+	const cancel: CancelAgentRun = async (workflowId) => {
+		cancelled.push(workflowId);
+	};
+	return Object.assign(cancel, { cancelled });
+}
+
 export function testDeps(
 	runPing: RunPing,
 	over: Partial<RouterDeps> = {},
@@ -59,6 +86,8 @@ export function testDeps(
 			workflowId: "exporter-classify",
 			alreadyRunning: false,
 		}),
+		startAgentRun: recordingAgentStarter(),
+		cancelAgentRun: async () => {},
 		describeClassify: async () => ({
 			state: "none",
 			startedAt: null,

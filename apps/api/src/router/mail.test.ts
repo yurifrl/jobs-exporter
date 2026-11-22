@@ -43,6 +43,7 @@ const cli = as("cli");
 const page = as("page");
 const mcp = as("mcp");
 const chat = as("chat");
+const agent = as("agent");
 
 async function failure(promise: Promise<unknown>) {
 	const error = await promise.then(
@@ -326,9 +327,9 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 			]);
 		});
 
-		test("a custom query is refused from MCP and the chat without calling gws, and allowed from the page and the CLI", async () => {
+		test("a custom query is refused from MCP, the chat and an agent without calling gws, and allowed from the page and the CLI", async () => {
 			const id = await submission();
-			for (const who of [mcp, chat, as("schedule")]) {
+			for (const who of [mcp, chat, agent, as("schedule")]) {
 				const error = await failure(
 					call(
 						router().mail.search,
@@ -593,7 +594,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 				page,
 			);
 			expect(draft.origin).toBe("yuri");
-			for (const who of [mcp, chat]) {
+			for (const who of [mcp, chat, agent]) {
 				const error = await failure(
 					call(r.mail.setDraft, { id, draftId: draft.id, body: "Theirs" }, who),
 				);
@@ -645,7 +646,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 	});
 
 	describe("send", () => {
-		test("is refused from MCP and the chat, hidden as a tool, and sends nothing", async () => {
+		test("is refused from MCP, the chat and an agent, hidden as a tool, and sends nothing", async () => {
 			const id = await submission();
 			const r = router();
 			const draft = await call(
@@ -653,7 +654,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 				{ id, to: ["sam@acme.test"], subject: "Hi", body: "Text" },
 				mcp,
 			);
-			for (const who of [mcp, chat]) {
+			for (const who of [mcp, chat, agent]) {
 				const error = await failure(
 					call(r.mail.send, { id, draftId: draft.id }, who),
 				);
@@ -663,6 +664,20 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 			expect(gwsVerbs().filter((v) => v.includes("send"))).toEqual([]);
 
 			const app = createApp({ ...deps(), allowedHosts: allowedHosts(4400) });
+			// The worker's agents call over HTTP with the header `agent`: refused too.
+			const viaHttp = await app.fetch(
+				new Request(`${BASE}/api/submissions/${id}/drafts/${draft.id}/send`, {
+					method: "POST",
+					headers: {
+						host: "localhost:4400",
+						"content-type": "application/json",
+						"x-exporter-started-by": "agent",
+					},
+					body: "{}",
+				}),
+			);
+			expect(viaHttp.status).toBe(403);
+			expect(gwsVerbs().filter((v) => v.includes("send"))).toEqual([]);
 			const client = new Client({ name: "mail-test", version: "0.0.0" });
 			await client.connect(
 				new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {

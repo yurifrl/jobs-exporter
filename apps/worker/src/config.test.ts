@@ -1,5 +1,6 @@
+import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ConfigError, loadConfig } from "./config.ts";
+import { ConfigError, DEFAULT_AGENTS_DIR, loadConfig } from "./config.ts";
 
 const DATABASE_URL = "postgres://exporter:secret@localhost:5432/exporter";
 
@@ -12,7 +13,31 @@ describe("loadConfig", () => {
 			databaseUrl: DATABASE_URL,
 			apiUrl: "http://127.0.0.1:4400",
 			openrouterApiKey: null,
+			anthropicApiKey: null,
+			chatModel: null,
+			agentsDir: DEFAULT_AGENTS_DIR,
 		});
+	});
+
+	it("reads the chat's model settings for agent runs, and AGENTS_DIR", () => {
+		const base = { TEMPORAL_ADDRESS: "localhost:7233", DATABASE_URL };
+		const config = loadConfig({
+			...base,
+			ANTHROPIC_API_KEY: " key ",
+			CHAT_MODEL: "claude-test",
+			AGENTS_DIR: "/srv/agents",
+		});
+		expect(config).toMatchObject({
+			anthropicApiKey: "key",
+			chatModel: "claude-test",
+			agentsDir: "/srv/agents",
+		});
+		expect(DEFAULT_AGENTS_DIR.endsWith("/agents")).toBe(true);
+		// It is the folder of the shipped files.
+		expect(readdirSync(DEFAULT_AGENTS_DIR)).toContain("field-filler.yaml");
+		expect(
+			loadConfig({ ...base, ANTHROPIC_API_KEY: "", CHAT_MODEL: " " }),
+		).toMatchObject({ anthropicApiKey: null, chatModel: null });
 	});
 
 	it("reads OPENROUTER_API_KEY, which turns on Jev", () => {

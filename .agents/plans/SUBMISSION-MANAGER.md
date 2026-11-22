@@ -134,13 +134,26 @@ SM5 is built in the same worktree and branch, `.worktrees/submission-manager` (`
 
 SM4 and later are not started (SM5 above was built first).
 
+## SM6 built on 2026-11-22
+
+SM6 is built in the same worktree and branch, `.worktrees/submission-manager` (`submission-manager`), after SM5 and still before SM4. It is not merged, it has not run against the real database, and no real model was called: the tests use the AI SDK's mock model and a fake API. It follows `docs/designs/submission-manager-sm6.md` (S13, S14, S44); ax is not used.
+
+- One package: `packages/agents` (`@exporter/agents`). It imports no other package: the reading and checking of agent files (`definition.ts`; the caller passes the operations that exist), the three tables and their store, and the pure loop decisions (`loop.ts`, also exported as `@exporter/agents/loop` so the workflow's sandbox can import it).
+- Migrations 0016 (`agent_runs`, `agent_run_inputs`, `agent_run_steps`) and 0017 (the key from `agent_runs.submission_id` to `submissions`, set null on delete). All columns of the three tables are left out of the read-only SQL role (S25).
+- The worker: the workflow `agentRun` and the activities `agentStart`, `agentModelStep`, `agentCallOperation`, `agentStartChild`, `agentRecordStep` and `agentFinish`. Operations are called over HTTP through `appFetch` (the one function allowed to reach the app's own API) with the caller `agent`; a called agent is a child workflow.
+- `startedBy` has a new value, `agent`, an AI caller like `chat` and `mcp` (`AI_CALLERS` in the contract): refused by `attendedOnly`, origin `ai`, S40 and S18 held, no free mail search.
+- 6 operations: `agents.list`, `get`, `run`, `getRun`, `listRuns`, `cancelRun`, through the API, MCP, chat and CLI. `AGENTS_ENABLED` (S14) is off by default; off, `agents.run` answers `PRECONDITION_FAILED` and `list` and `get` still work.
+- Five agent files in `agents/`: `field-filler`, `answer-writer`, `cv-tailor`, `company-brief`, `follow-up-writer`; a test loads the real folder against the real contract.
+- The page: an Agents tab (the files, a run form, recent runs), a run's page that refreshes while it runs, and "Agents" on a submission.
+- Chosen where the design was silent or could not be followed: `company-brief` saves its notes in the submission's note (`submissions.update`), keeping Yuri's text, because no operation changes the note of an existing stage row; `agents.run` is refused for the caller `agent` too, so an agent starts another only through its agents list.
+
 ## Review of 2026-11-22
 
 Seven reviewers read this plan and the code. Their merged findings, the alternatives rejected and 22 open decisions are in `concepts_brief.md` at the repository root. S21 and S23 settled two contradictions it found. Still open: which version holds the answer bank, CV rendering, evidence and feature switches.
 
 ## Versions
 
-SM1 to SM3 follow S21 (agreed). SM5 was built before SM4 (S43). SM4 and SM6 are proposed.
+SM1 to SM3 follow S21 (agreed). SM5 was built before SM4 (S43). SM4 is proposed; SM6 was built after SM5 (S44).
 
 | Version | Usable result |
 | --- | --- |
@@ -149,7 +162,7 @@ SM1 to SM3 follow S21 (agreed). SM5 was built before SM4 (S43). SM4 and SM6 are 
 | SM3 | CV pool, named versions with overrides and Update, YAML import and export, HTML render (S19, S26). |
 | SM4 | *Proposed.* Reading a form's fields (Greenhouse by API, otherwise a browser) and submitting after Yuri's approval; evidence (S20). Found on 2026-11-22: only Greenhouse gives a form's questions without the employer's key; Ashby and Lever do not, and none of the three accepts a submission without that key, so every submit is a browser action. |
 | SM5 | Email threads and drafts, pipeline view, calendar, through `gws` (S43). Built before SM4. |
-| SM6 | *Proposed.* Agent jobs: one file per agent, chained, on the ax substrate, behind a switch. |
+| SM6 | Agent jobs: one file per agent, chained, run by the app's own worker, behind a switch (S44). Built on 2026-11-22; ax comes later. |
 
 ## Moved from PLAN.md on 2026-11-22
 

@@ -10,6 +10,7 @@ Documentation for the exporter app.
 
 - `designs/submission-manager-sm3.md`: the design of the submission manager's third version (the CV: a pool of items, named versions with edits and frozen revisions, "Update from pool", YAML import and export, HTML and text renders). Written 2026-11-22. Built; it follows the SM1 and SM2 designs.
 
+- `designs/submission-manager-sm6.md`: the design of the submission manager's sixth version (agent jobs: one YAML file per agent, run on the app's own worker, calling the same operations as the chat as an AI caller, with a record of each run's steps). Written 2026-11-22. Built the same day, after SM5.
 - `designs/submission-manager-sm5.md`: the design of the submission manager's fifth version (the pipeline view, Gmail threads and drafts, sending after Yuri's click, read-only calendar, through `gws`). Written 2026-11-22. Built the same day, before SM4.
 
 - `profile-starter.yaml`: a starter profile for the Profile page's YAML import: the fifteen modules found in real forms as entries with labels and types and no values.

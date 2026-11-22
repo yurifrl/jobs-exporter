@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
 	ConfigError,
+	DEFAULT_AGENTS_DIR,
 	isRegionZone,
+	readAgentSettings,
 	readMailSettings,
 	readRunSettings,
 } from "./config.ts";
@@ -71,6 +73,34 @@ describe("mail and calendar settings", () => {
 	test("refuses a value that is not a switch, naming the variable", () => {
 		expect(() => readMailSettings({ MAIL_ENABLED: "yes" })).toThrow(
 			/MAIL_ENABLED/,
+		);
+	});
+});
+
+describe("agent settings", () => {
+	test("are off, and read the agents folder at the repository root, unless set", () => {
+		expect(readAgentSettings({})).toEqual({
+			agentsEnabled: false,
+			agentsDir: DEFAULT_AGENTS_DIR,
+		});
+		expect(DEFAULT_AGENTS_DIR.endsWith("/agents")).toBe(true);
+	});
+
+	test("read AGENTS_ENABLED and AGENTS_DIR", () => {
+		expect(
+			readAgentSettings({ AGENTS_ENABLED: "1", AGENTS_DIR: " /srv/agents " }),
+		).toEqual({ agentsEnabled: true, agentsDir: "/srv/agents" });
+		expect(readAgentSettings({ AGENTS_ENABLED: "false" }).agentsEnabled).toBe(
+			false,
+		);
+	});
+
+	test("name the variable when the switch is not 1, 0, true or false", () => {
+		expect(() => readAgentSettings({ AGENTS_ENABLED: "yes" })).toThrow(
+			ConfigError,
+		);
+		expect(() => readAgentSettings({ AGENTS_ENABLED: "yes" })).toThrow(
+			"AGENTS_ENABLED",
 		);
 	});
 });

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Chat } from "./Chat.tsx";
 import { Operations } from "./Operations.tsx";
+import { AgentRunDetail } from "./pages/AgentRunDetail.tsx";
+import { Agents } from "./pages/Agents.tsx";
 import { Classifier } from "./pages/Classifier.tsx";
 import { Companies } from "./pages/Companies.tsx";
 import { Company } from "./pages/Company.tsx";
@@ -27,6 +29,7 @@ const TABS: { view: View; label: string }[] = [
 	{ view: "companies", label: "Companies" },
 	{ view: "profile", label: "Profile" },
 	{ view: "cv", label: "CV" },
+	{ view: "agents", label: "Agents" },
 	{ view: "insights", label: "Insights" },
 	{ view: "classifier", label: "Classifier" },
 	{ view: "tools", label: "Tools" },
@@ -37,6 +40,7 @@ const DETAIL_TABS: Partial<Record<View, View>> = {
 	submission: "submissions",
 	company: "companies",
 	cvversion: "cv",
+	agentrun: "agents",
 };
 
 export function App() {
@@ -93,6 +97,10 @@ export function App() {
 				{route.view === "cv" && <Cv params={route.params} />}
 				{route.view === "cvversion" && (
 					<CvVersionDetail key={route.id} id={route.id} params={route.params} />
+				)}
+				{route.view === "agents" && <Agents />}
+				{route.view === "agentrun" && (
+					<AgentRunDetail key={route.id} id={route.id} />
 				)}
 				{(tab === "tools" || toolsOpened) && (
 					<div className="stack" hidden={tab !== "tools"}>

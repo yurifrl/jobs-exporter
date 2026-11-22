@@ -44,6 +44,7 @@ const cli = as("cli");
 const page = as("page");
 const mcp = as("mcp");
 const chat = as("chat");
+const agent = as("agent");
 
 /** What a call failed with. */
 async function failure(promise: Promise<unknown>) {
@@ -139,8 +140,8 @@ describe.skipIf(!TEST_DATABASE_URL)("profile operations (Postgres)", () => {
 			}
 		});
 
-		test("from MCP or the chat creates entries that are not reviewed, origin ai", async () => {
-			for (const who of [mcp, chat]) {
+		test("from MCP, the chat or an agent creates entries that are not reviewed, origin ai", async () => {
+			for (const who of [mcp, chat, agent]) {
 				await test_db.reset();
 				const { entries } = await set([text("a.x", "X", "v")], who);
 				expect(entries[0]).toMatchObject({
@@ -149,6 +150,15 @@ describe.skipIf(!TEST_DATABASE_URL)("profile operations (Postgres)", () => {
 					reviewedAt: null,
 				});
 			}
+		});
+
+		test("an agent cannot overwrite a reviewed entry without overwrite either", async () => {
+			await set([text("a.x", "X", "Yuri's answer")]);
+			const refused = await set([text("a.x", "X", "Agent's answer")], agent);
+			expect(refused.entries).toEqual([]);
+			expect(refused.skipped).toEqual([
+				{ key: "a.x", reason: "reviewed by Yuri; pass overwrite to replace" },
+			]);
 		});
 
 		test("an MCP caller cannot overwrite a reviewed entry without overwrite", async () => {
@@ -248,9 +258,9 @@ describe.skipIf(!TEST_DATABASE_URL)("profile operations (Postgres)", () => {
 	});
 
 	describe("review", () => {
-		test("is refused from MCP and the chat, and marks entries reviewed for the page", async () => {
+		test("is refused from MCP, the chat and an agent, and marks entries reviewed for the page", async () => {
 			await set([text("a.x", "X", "v")], mcp);
-			for (const who of [mcp, chat]) {
+			for (const who of [mcp, chat, agent]) {
 				const error = await failure(
 					call(router().profile.review, { ids: [1] }, who),
 				);

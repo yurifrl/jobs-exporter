@@ -10,9 +10,13 @@
  *   new filter, also checked once at start. All are optional; a missing
  *   `MONTHLY_RECORD_CEILING` means no monthly limit.
  * - the mail and calendar switches (`readMailSettings`), off unless set.
+ * - the agents' switch and folder (`readAgentSettings`), off unless set.
  * - the chat's (`readChatConfig`), checked only when the chat route is
  *   called, so the server starts and serves `ping` without a model key.
  */
+
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export type Env = Record<string, string | undefined>;
 
@@ -200,6 +204,32 @@ export function readMailSettings(env: Env = process.env): MailSettings {
 		mailEnabled: flag(env, "MAIL_ENABLED"),
 		calendarEnabled: flag(env, "CALENDAR_ENABLED"),
 		gwsPath: value(env, "GWS_PATH") ?? DEFAULT_GWS_PATH,
+	};
+}
+
+export type AgentSettings = {
+	/** `AGENTS_ENABLED`: `agents.run` works; off it answers "agents are turned off". */
+	agentsEnabled: boolean;
+	/** `AGENTS_DIR`: the folder of agent files, default `agents/` at the repository root. */
+	agentsDir: string;
+};
+
+/** `agents/` at the repository root, found from this file's location. */
+export const DEFAULT_AGENTS_DIR = fileURLToPath(
+	new URL("../../../agents", import.meta.url),
+);
+
+/**
+ * Agent runs (SM6, S14): the switch is off unless set, because a run spends
+ * model tokens and writes through the API. Reading the files works either
+ * way. Checked once at start.
+ */
+export function readAgentSettings(env: Env = process.env): AgentSettings {
+	return {
+		agentsEnabled: flag(env, "AGENTS_ENABLED"),
+		agentsDir: value(env, "AGENTS_DIR")
+			? resolve(value(env, "AGENTS_DIR") as string)
+			: DEFAULT_AGENTS_DIR,
 	};
 }
 

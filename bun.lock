@@ -22,6 +22,7 @@
         "@a2ui/agent": "0.1.0",
         "@a2ui/web_core": "0.15.0",
         "@ai-sdk/anthropic": "4.0.105",
+        "@exporter/agents": "workspace:*",
         "@exporter/classify": "workspace:*",
         "@exporter/companies": "workspace:*",
         "@exporter/contract": "workspace:*",
@@ -99,6 +100,8 @@
       "name": "@exporter/worker",
       "version": "0.0.0",
       "dependencies": {
+        "@ai-sdk/anthropic": "4.0.105",
+        "@exporter/agents": "workspace:*",
         "@exporter/classify": "workspace:*",
         "@exporter/contract": "workspace:*",
         "@exporter/filters": "workspace:*",
@@ -106,15 +109,34 @@
         "@exporter/runs": "workspace:*",
         "@exporter/sources": "workspace:*",
         "@exporter/store": "workspace:*",
+        "@orpc/client": "catalog:",
+        "@orpc/openapi-client": "catalog:",
         "@temporalio/activity": "1.25.0",
         "@temporalio/common": "1.25.0",
         "@temporalio/worker": "1.25.0",
         "@temporalio/workflow": "1.25.0",
+        "ai": "7.0.173",
         "drizzle-orm": "catalog:",
         "zod": "catalog:",
       },
       "devDependencies": {
         "@temporalio/testing": "1.25.0",
+        "@types/node": "catalog:",
+        "drizzle-kit": "0.31.11",
+        "postgres": "4.1.1",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
+    "packages/agents": {
+      "name": "@exporter/agents",
+      "version": "0.0.0",
+      "dependencies": {
+        "drizzle-orm": "catalog:",
+        "yaml": "2.8.1",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
         "@types/node": "catalog:",
         "drizzle-kit": "0.31.11",
         "postgres": "4.1.1",
@@ -414,6 +436,8 @@
     "@esbuild/win32-ia32": ["@esbuild/win32-ia32@0.25.12", "", { "os": "win32", "cpu": "ia32" }, "sha512-HkqnmmBoCbCwxUKKNPBixiWDGCpQGVsrQfJoVGYLPT41XWF8lHuE5N6WhVia2n4o5QK5M4tYr21827fNhi4byQ=="],
 
     "@esbuild/win32-x64": ["@esbuild/win32-x64@0.25.12", "", { "os": "win32", "cpu": "x64" }, "sha512-alJC0uCZpTFrSL0CCDjcgleBXPnCrEAhTBILpeAp7M/OFgoqtAetfBzX0xM00MUsVVPpVjlPuMbREqnZCXaTnA=="],
+
+    "@exporter/agents": ["@exporter/agents@workspace:packages/agents"],
 
     "@exporter/api": ["@exporter/api@workspace:apps/api"],
 

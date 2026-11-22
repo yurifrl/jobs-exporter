@@ -2,20 +2,29 @@ import {
 	contract,
 	type ListedProcedure,
 	listProcedures,
+	operationsByName,
 } from "@exporter/contract";
 import type { Run } from "@exporter/mail";
 import type { AnyContractRouter } from "@orpc/contract";
 import { type AnyProcedure, isProcedure } from "@orpc/server";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import type { MailSettings, RunSettings } from "../config.ts";
+import {
+	type AgentSettings,
+	DEFAULT_AGENTS_DIR,
+	type MailSettings,
+	type RunSettings,
+} from "../config.ts";
 import type { Schedules } from "../schedules.ts";
 import type {
+	CancelAgentRun,
 	DescribeClassify,
 	RunPing,
+	StartAgentRun,
 	StartClassify,
 	StartFeedSync,
 	StartSearchRun,
 } from "../temporal.ts";
+import { agentsRouter } from "./agents.ts";
 import { type Admit, effectGate, os } from "./base.ts";
 import { budgetGate } from "./budget.ts";
 import { classifierRouter } from "./classifier.ts";
@@ -55,6 +64,15 @@ export type RouterDeps = {
 	startFeedSync: StartFeedSync;
 	/** Starts the classifier sweep (D70, proposed). */
 	startClassify: StartClassify;
+	/** Starts the agent-run workflow of a recorded agent run (SM6). */
+	startAgentRun: StartAgentRun;
+	/** Asks Temporal to cancel an agent run's workflow. */
+	cancelAgentRun: CancelAgentRun;
+	/**
+	 * The agents' switch and folder (SM6): without it running agents is off,
+	 * and the files are read from the default folder.
+	 */
+	agents?: AgentSettings;
 	/** Reads the classifier sweep's state from Temporal. */
 	describeClassify: DescribeClassify;
 	/**
@@ -90,6 +108,10 @@ export function createRouter(deps: RouterDeps) {
 		run: async () => {
 			throw new Error("gws is not configured");
 		},
+	};
+	const agentSettings = deps.agents ?? {
+		agentsEnabled: false,
+		agentsDir: DEFAULT_AGENTS_DIR,
 	};
 	return os.use(effectGate(admit)).router({
 		ping: ping(deps.runPing),
@@ -140,6 +162,14 @@ export function createRouter(deps: RouterDeps) {
 		cv: cvRouter({ db, now }),
 		mail: mailRouter({ db, now, ...mailDeps }),
 		calendar: calendarRouter({ db, now, ...mailDeps }),
+		agents: agentsRouter({
+			db,
+			now,
+			settings: agentSettings,
+			operations: operationsByName(contract),
+			startAgentRun: deps.startAgentRun,
+			cancelAgentRun: deps.cancelAgentRun,
+		}),
 	});
 }
 

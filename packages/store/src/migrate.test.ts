@@ -84,6 +84,9 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		// collation.
 		expect(tables.map((t) => `${t.table_name} ${t.table_type}`).sort()).toEqual(
 			[
+				"agent_run_inputs BASE TABLE",
+				"agent_run_steps BASE TABLE",
+				"agent_runs BASE TABLE",
 				"companies BASE TABLE",
 				"company_people BASE TABLE",
 				"cv_items BASE TABLE",
@@ -366,6 +369,36 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 					name: "mail_drafts_thread_id_submission_threads_id_fk",
 					from: "mail_drafts",
 					to: "submission_threads",
+					on_delete: "n",
+				},
+				{
+					name: "agent_runs_submission_id_submissions_id_fk",
+					from: "agent_runs",
+					to: "submissions",
+					on_delete: "n",
+				},
+				{
+					name: "agent_runs_parent_run_id_agent_runs_id_fk",
+					from: "agent_runs",
+					to: "agent_runs",
+					on_delete: "n",
+				},
+				{
+					name: "agent_run_inputs_run_id_agent_runs_id_fk",
+					from: "agent_run_inputs",
+					to: "agent_runs",
+					on_delete: "c",
+				},
+				{
+					name: "agent_run_steps_run_id_agent_runs_id_fk",
+					from: "agent_run_steps",
+					to: "agent_runs",
+					on_delete: "c",
+				},
+				{
+					name: "agent_run_steps_child_run_id_agent_runs_id_fk",
+					from: "agent_run_steps",
+					to: "agent_runs",
 					on_delete: "n",
 				},
 			]),
@@ -1216,6 +1249,67 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		await owner`DELETE FROM submissions WHERE id = ${submission.id}`;
 		expect(
 			await owner`SELECT id FROM mail_drafts WHERE id = ${draft.id}`,
+		).toHaveLength(0);
+	});
+
+	it("refuse the read-only role the agent-run tables", async () => {
+		for (const [table, column] of [
+			["agent_runs", "answer"],
+			["agent_run_inputs", "value"],
+			["agent_run_steps", "result"],
+		] as const) {
+			await expect(
+				readonly.unsafe(`SELECT ${column} FROM ${table}`),
+				table,
+			).rejects.toMatchObject({ code: "42501" });
+		}
+	});
+
+	it("keep an agent run when its submission is deleted, and delete its inputs and steps with it", async () => {
+		const submission = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submissions (title, company_name) VALUES ('Engineer', 'Acme')
+			RETURNING id`,
+		);
+		const run = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO agent_runs (agent, started_by, workflow_id, submission_id)
+			VALUES ('field-filler', 'page', 'agent-run-1', ${submission.id})
+			RETURNING id`,
+		);
+		await owner`INSERT INTO agent_run_inputs (run_id, name, value)
+			VALUES (${run.id}, 'submissionId', ${String(submission.id)})`;
+		await owner`INSERT INTO agent_run_steps (run_id, number, kind, ok)
+			VALUES (${run.id}, 1, 'model', true)`;
+		await expect(
+			owner`INSERT INTO agent_run_steps (run_id, number, kind, ok)
+				VALUES (${run.id}, 1, 'model', true)`,
+		).rejects.toMatchObject({ code: "23505" });
+		await expect(
+			owner`INSERT INTO agent_run_steps (run_id, number, kind, ok, child_run_id)
+				VALUES (${run.id}, 2, 'tool', true, ${run.id})`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`INSERT INTO agent_run_steps (run_id, number, kind, ok, result)
+				VALUES (${run.id}, 3, 'model', true, ${"x".repeat(2001)})`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`INSERT INTO agent_runs (agent, started_by, workflow_id, submission_id)
+				VALUES ('x', 'page', 'w', 9999999)`,
+		).rejects.toMatchObject({ code: "23503" });
+		await owner`DELETE FROM submissions WHERE id = ${submission.id}`;
+		expect(
+			one(
+				await owner<{ submission_id: number | null }[]>`
+				SELECT submission_id FROM agent_runs WHERE id = ${run.id}`,
+			),
+		).toEqual({ submission_id: null });
+		await owner`DELETE FROM agent_runs WHERE id = ${run.id}`;
+		expect(
+			await owner`SELECT id FROM agent_run_inputs WHERE run_id = ${run.id}`,
+		).toHaveLength(0);
+		expect(
+			await owner`SELECT id FROM agent_run_steps WHERE run_id = ${run.id}`,
 		).toHaveLength(0);
 	});
 

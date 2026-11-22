@@ -2136,3 +2136,144 @@ export const CalendarUpcomingOutput = z.object({
 	events: z.array(CalendarEvent),
 });
 export type CalendarUpcomingOutput = z.infer<typeof CalendarUpcomingOutput>;
+
+// Agents (SM6) -----------------------------------------------------------
+
+export const AGENT_INPUT_TYPES = ["text", "number", "yes_no"] as const;
+export const AGENT_RUN_STATUSES = [
+	"running",
+	"done",
+	"failed",
+	"cancelled",
+] as const;
+export const AGENT_STEP_KINDS = ["model", "tool", "agent"] as const;
+
+/** One input an agent file declares. */
+export const AgentInput = z.object({
+	name: z.string(),
+	type: z.enum(AGENT_INPUT_TYPES),
+	description: z.string(),
+	required: z.boolean(),
+});
+export type AgentInput = z.infer<typeof AgentInput>;
+
+/** An agent file without its instructions, for lists. */
+export const AgentSummary = z.object({
+	/** The file's name without `.yaml`. */
+	name: z.string(),
+	description: z.string(),
+	inputs: z.array(AgentInput),
+	/** The operations it may call, e.g. `submissions.get`. */
+	tools: z.array(z.string()),
+	/** The agents it may call. */
+	agents: z.array(z.string()),
+	/** `default` (the chat's model) or a model ID. */
+	model: z.string(),
+	maxSteps: z.number().int().positive(),
+	/** False when the file does not validate; then `error` says why and it cannot run. */
+	valid: z.boolean(),
+	error: z.string().nullable(),
+});
+export type AgentSummary = z.infer<typeof AgentSummary>;
+
+/** Everything in an agent file. */
+export const AgentDefinition = AgentSummary.extend({
+	instructions: z.string(),
+});
+export type AgentDefinition = z.infer<typeof AgentDefinition>;
+
+export const AgentsListOutput = z.object({
+	/** Whether `agents.run` works (`AGENTS_ENABLED`); the rest works either way. */
+	enabled: z.boolean(),
+	/** By name. */
+	agents: z.array(AgentSummary),
+});
+export type AgentsListOutput = z.infer<typeof AgentsListOutput>;
+
+export const AgentNameInput = z.object({
+	/** The agent's name, as `agents.list` shows it. */
+	name: NonBlank,
+});
+export type AgentNameInput = z.input<typeof AgentNameInput>;
+
+/** One input of a run: its name in the file and its value as text. */
+export const AgentRunInputPair = z.object({
+	name: NonBlank,
+	/** A number as its digits, a yes_no input as yes or no. */
+	value: z.string(),
+});
+export type AgentRunInputPair = z.infer<typeof AgentRunInputPair>;
+
+export const AgentRunInput = z.object({
+	/** The agent's name. */
+	name: NonBlank,
+	inputs: z.array(AgentRunInputPair).max(30).default([]).meta({
+		flag: "json",
+		description:
+			'The inputs, as a JSON list: [{"name":"submissionId","value":"12"}]',
+	}),
+});
+export type AgentRunInput = z.input<typeof AgentRunInput>;
+
+/** One step of a run, with short text summaries (at most 2,000 characters each). */
+export const AgentRunStep = z.object({
+	/** 1, 2, 3 ... in the order the steps happened. */
+	number: z.number().int().positive(),
+	kind: z.enum(AGENT_STEP_KINDS),
+	/** The operation or agent called; null for a model step. */
+	name: z.string().nullable(),
+	/** The tool's input as text; empty for a model step. */
+	request: z.string(),
+	/** The model's text, the tool's outcome, or the error. */
+	result: z.string(),
+	ok: z.boolean(),
+	/** The run of the agent called, for an `agent` step. */
+	childRunId: Id.nullable(),
+	createdAt: Timestamp,
+});
+export type AgentRunStep = z.infer<typeof AgentRunStep>;
+
+export const AgentRun = z.object({
+	id: Id,
+	agent: z.string(),
+	status: z.enum(AGENT_RUN_STATUSES),
+	/** The model's last text; null while running. */
+	answer: z.string().nullable(),
+	error: z.string().nullable(),
+	/** The run of the agent that called this one. */
+	parentRunId: Id.nullable(),
+	/** Set when an input is named `submissionId`. */
+	submissionId: Id.nullable(),
+	startedBy: z.enum(STARTED_BY),
+	workflowId: z.string(),
+	/** How many times the model was called. */
+	stepCount: z.number().int().nonnegative(),
+	inputTokens: z.number().int().nonnegative(),
+	outputTokens: z.number().int().nonnegative(),
+	startedAt: Timestamp,
+	finishedAt: Timestamp.nullable(),
+	inputs: z.array(AgentRunInputPair),
+});
+export type AgentRun = z.infer<typeof AgentRun>;
+
+/** A run with its steps, oldest first. */
+export const AgentRunDetail = AgentRun.extend({
+	steps: z.array(AgentRunStep),
+});
+export type AgentRunDetail = z.infer<typeof AgentRunDetail>;
+
+export const AgentListRunsInput = z.object({
+	/** Only the runs of this agent. */
+	agent: NonBlank.optional(),
+	/** Only the runs for this submission. */
+	submissionId: IdInput.optional(),
+	/** 1 to 200, 50 when not given. */
+	limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+export type AgentListRunsInput = z.input<typeof AgentListRunsInput>;
+
+export const AgentListRunsOutput = z.object({
+	/** Newest first. */
+	runs: z.array(AgentRun),
+});
+export type AgentListRunsOutput = z.infer<typeof AgentListRunsOutput>;

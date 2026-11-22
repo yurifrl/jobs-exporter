@@ -12,6 +12,7 @@ COPY apps/api/package.json apps/api/
 COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
+COPY packages/agents/package.json packages/agents/
 COPY packages/classify/package.json packages/classify/
 COPY packages/companies/package.json packages/companies/
 COPY packages/contract/package.json packages/contract/
@@ -41,6 +42,7 @@ COPY apps/api/package.json apps/api/
 COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
+COPY packages/agents/package.json packages/agents/
 COPY packages/classify/package.json packages/classify/
 COPY packages/companies/package.json packages/companies/
 COPY packages/contract/package.json packages/contract/
@@ -58,6 +60,9 @@ RUN bun install --frozen-lockfile --production
 COPY tsconfig.base.json ./
 COPY packages packages
 COPY apps/api apps/api
+# The agent files (SM6): `agents.list` reads them, from ../../../agents
+# relative to apps/api/src.
+COPY agents agents
 # Where static.ts looks by default: ../../web/dist from apps/api/src.
 COPY --from=web /app/apps/web/dist apps/web/dist
 

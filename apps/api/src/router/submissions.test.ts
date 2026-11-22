@@ -52,6 +52,7 @@ const as = (startedBy: StartedBy) => ({ context: { startedBy } });
 const cli = as("cli");
 const page = as("page");
 const mcp = as("mcp");
+const agent = as("agent");
 const chat = as("chat");
 
 /** What a call failed with. */
@@ -388,7 +389,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			);
 		});
 
-		test("a value Yuri typed is skipped for mcp and chat, replaced for page, cli and overwrite", async () => {
+		test("a value Yuri typed is skipped for mcp, chat and agent, replaced for page, cli and overwrite", async () => {
 			const { id } = await addSubmission();
 			const r = router();
 			const typed = await call(
@@ -426,6 +427,12 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 
 			const viaChat = await call(r.submissions.setFields, again(), chat);
 			expect(viaChat.skipped).toHaveLength(1);
+			const viaAgent = await call(r.submissions.setFields, again(), agent);
+			expect(viaAgent.skipped).toHaveLength(1);
+			expect(viaAgent.fields[0]).toMatchObject({
+				value: { text: "Yuri" },
+				valueOrigin: "yuri",
+			});
 
 			const replaced = await call(r.submissions.setFields, again(true), mcp);
 			expect(replaced.skipped).toEqual([]);

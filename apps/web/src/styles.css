@@ -1738,3 +1738,68 @@ button.primary {
 	max-height: 11rem;
 	overflow-y: auto;
 }
+
+/* Agents (SM6) -------------------------------------------------------------- */
+
+.agent-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.agent-item {
+	padding: 10px 0;
+	border-top: 1px solid var(--border);
+}
+
+.agent-item:first-child {
+	border-top: none;
+}
+
+.agent-item h3 {
+	font-size: 15px;
+	margin: 0 0 4px;
+}
+
+.agent-field {
+	width: 100%;
+}
+
+.agent-steps {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.agent-step {
+	padding: 8px 0;
+	border-top: 1px solid var(--border);
+}
+
+.agent-step:first-child {
+	border-top: none;
+}
+
+.agent-step.failed {
+	border-left: 3px solid var(--bad);
+	padding-left: 8px;
+}
+
+.agent-step-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+}
+
+.agent-text {
+	margin: 4px 0 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 280px;
+	overflow-y: auto;
+}
+
+.agent-answer {
+	max-height: none;
+}

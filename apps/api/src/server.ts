@@ -19,6 +19,7 @@ import { sql } from "drizzle-orm";
 import { createApp } from "./app.ts";
 import {
 	ConfigError,
+	readAgentSettings,
 	readMailSettings,
 	readRunSettings,
 	readServerConfig,
@@ -46,6 +47,8 @@ const config = orExit(() => readServerConfig());
 const settings = orExit(() => readRunSettings());
 // Gmail and Calendar through `gws`; both off unless MAIL_ENABLED / CALENDAR_ENABLED.
 const mailSettings = orExit(() => readMailSettings());
+// Agent runs; off unless AGENTS_ENABLED (the files are readable either way).
+const agentSettings = orExit(() => readAgentSettings());
 // `DATABASE_URL`, required. The pool connects on the first query.
 const database = orExit(() => openReadWrite());
 // `DATABASE_READONLY_URL`, optional: `sql.query` answers 503 without it.
@@ -92,7 +95,10 @@ const app = createApp({
 	startSearchRun: temporal.startSearchRun,
 	startFeedSync: temporal.startFeedSync,
 	startClassify: temporal.startClassify,
+	startAgentRun: temporal.startAgentRun,
+	cancelAgentRun: temporal.cancelAgentRun,
 	describeClassify: temporal.describeClassify,
+	agents: agentSettings,
 	schedules,
 	db: database.db,
 	readonlyDb: readonly?.db,

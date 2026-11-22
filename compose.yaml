@@ -87,6 +87,8 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       ANTHROPIC_API_KEY:
       CHAT_MODEL:
+      # Agent runs (SM6) are off unless this is 1; reading the agent files works either way.
+      AGENTS_ENABLED:
       MONTHLY_RECORD_CEILING:
       DEFAULT_CAP:
       DEFAULT_MAX_AGE_DAYS:
@@ -128,6 +130,9 @@ services:
       APIFY_TOKEN:
       # Jev, through OpenRouter, for the classifier (D70, proposed); rules only when unset.
       OPENROUTER_API_KEY:
+      # The model of agent runs (SM6): the same as the chat's. Without them a run fails.
+      ANTHROPIC_API_KEY:
+      CHAT_MODEL:
     depends_on:
       migrate:
         condition: service_completed_successfully

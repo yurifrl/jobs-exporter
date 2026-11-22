@@ -8,6 +8,7 @@ import {
 	effectOf,
 	listProcedures,
 	NoInput,
+	operationsByName,
 	read,
 	write,
 } from "./index.ts";
@@ -108,6 +109,12 @@ describe("the contract", () => {
 			"mail.deleteDraft",
 			"mail.send",
 			"calendar.upcoming",
+			"agents.list",
+			"agents.get",
+			"agents.run",
+			"agents.getRun",
+			"agents.listRuns",
+			"agents.cancelRun",
 		]);
 		expect(procedures.find((p) => p.name === "filters.run")?.path).toEqual([
 			"filters",
@@ -991,6 +998,86 @@ describe("mail and calendar", () => {
 		expect(upcoming.parse({ days: "90" })).toEqual({ days: 90 });
 		expect(upcoming.safeParse({ days: 91 }).success).toBe(false);
 		expect(upcoming.safeParse({ days: 0 }).success).toBe(false);
+	});
+});
+
+describe("agents", () => {
+	const input = (name: keyof typeof contract.agents) =>
+		zodShape(contract.agents[name]["~orpc"].inputSchema);
+
+	it("has the routes of the design", () => {
+		expect(
+			Object.entries(contract.agents).map(([name, procedure]) => [
+				name,
+				`${procedure["~orpc"].route.method} ${procedure["~orpc"].route.path}`,
+			]),
+		).toEqual([
+			["list", "GET /agents"],
+			["get", "GET /agents/{name}"],
+			["run", "POST /agents/{name}/runs"],
+			["getRun", "GET /agents/runs/{id}"],
+			["listRuns", "GET /agents/runs"],
+			["cancelRun", "POST /agents/runs/{id}/cancel"],
+		]);
+	});
+
+	it("is reads and writes only, none attended only: chat, MCP and the page may all start a run", () => {
+		const reads = ["list", "get", "getRun", "listRuns"];
+		for (const [name, procedure] of Object.entries(contract.agents)) {
+			expect(effectOf(procedure), name).toBe(
+				reads.includes(name) ? "read" : "write",
+			);
+			expect(procedure["~orpc"].meta.attendedOnly, name).toBeUndefined();
+		}
+	});
+
+	it("run takes the agent's name and a list of named values, none by default", () => {
+		expect(input("run").parse({ name: " field-filler " })).toEqual({
+			name: "field-filler",
+			inputs: [],
+		});
+		expect(
+			input("run").parse({
+				name: "field-filler",
+				inputs: [{ name: "submissionId", value: "12" }],
+			}),
+		).toMatchObject({ inputs: [{ name: "submissionId", value: "12" }] });
+		expect(
+			input("run").safeParse({ name: "a", inputs: [{ name: "x" }] }).success,
+		).toBe(false);
+		expect(input("run").safeParse({ name: " " }).success).toBe(false);
+		expect(
+			input("run").safeParse({
+				name: "a",
+				inputs: Array.from({ length: 31 }, () => ({ name: "x", value: "1" })),
+			}).success,
+		).toBe(false);
+	});
+
+	it("listRuns takes an agent, a submission and a limit of 1 to 200 (50 by default)", () => {
+		expect(input("listRuns").parse({})).toEqual({ limit: 50 });
+		expect(
+			input("listRuns").parse({
+				agent: "cv-tailor",
+				submissionId: "7",
+				limit: "5",
+			}),
+		).toEqual({ agent: "cv-tailor", submissionId: 7, limit: 5 });
+		expect(input("listRuns").safeParse({ limit: 201 }).success).toBe(false);
+	});
+
+	it("takes the run's ID by path and coerces it", () => {
+		expect(input("getRun").parse({ id: "3" })).toEqual({ id: 3 });
+		expect(input("cancelRun").safeParse({ id: 0 }).success).toBe(false);
+	});
+
+	it("operationsByName names every operation with whether only a person may call it", () => {
+		const known = operationsByName(contract);
+		expect(known.get("submissions.get")).toEqual({ attendedOnly: false });
+		expect(known.get("mail.send")).toEqual({ attendedOnly: true });
+		expect(known.get("agents.run")).toEqual({ attendedOnly: false });
+		expect(known.has("submissions.nothing")).toBe(false);
+		expect(known.size).toBe(procedures.length);
 	});
 });
 

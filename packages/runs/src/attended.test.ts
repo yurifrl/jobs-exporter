@@ -14,8 +14,8 @@ describe("unattendedRefusal", () => {
 		}
 	});
 
-	it("refuses chat, MCP and the schedule unless the plugin declares yes", () => {
-		for (const by of ["chat", "mcp", "schedule"] as const) {
+	it("refuses chat, MCP, an agent and the schedule unless the plugin declares yes", () => {
+		for (const by of ["chat", "mcp", "schedule", "agent"] as const) {
 			expect(unattendedRefusal(plugin("unknown"), by)).toContain(
 				'enforcesRecordLimit "unknown"',
 			);

@@ -1,3 +1,6 @@
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 export type Config = {
 	temporalAddress: string;
 	/** The read-write database address. Never print it: it holds a password. */
@@ -13,9 +16,24 @@ export type Config = {
 	 * classifier uses its rules only. Never print it.
 	 */
 	openrouterApiKey: string | null;
+	/**
+	 * `ANTHROPIC_API_KEY` and `CHAT_MODEL`, the same as the API's chat: the
+	 * model agent runs use unless a file names another. Null when unset; an
+	 * agent run then fails with a message naming the variable. Never print
+	 * the key.
+	 */
+	anthropicApiKey: string | null;
+	chatModel: string | null;
+	/** `AGENTS_DIR`: the folder of agent files; default `agents/` at the repository root. */
+	agentsDir: string;
 };
 
 export const DEFAULT_API_URL = "http://127.0.0.1:4400";
+
+/** `agents/` at the repository root, found from this file's location. */
+export const DEFAULT_AGENTS_DIR = fileURLToPath(
+	new URL("../../../agents", import.meta.url),
+);
 
 /** Thrown when a variable is missing or invalid. The message names it. */
 export class ConfigError extends Error {
@@ -37,6 +55,11 @@ export function loadConfig(
 		databaseUrl: required(env, "DATABASE_URL"),
 		apiUrl: url(env, "API_URL", DEFAULT_API_URL),
 		openrouterApiKey: env.OPENROUTER_API_KEY?.trim() || null,
+		anthropicApiKey: env.ANTHROPIC_API_KEY?.trim() || null,
+		chatModel: env.CHAT_MODEL?.trim() || null,
+		agentsDir: env.AGENTS_DIR?.trim()
+			? resolve(env.AGENTS_DIR.trim())
+			: DEFAULT_AGENTS_DIR,
 	};
 }
 

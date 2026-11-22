@@ -4,6 +4,7 @@ import { TASK_QUEUE } from "@exporter/contract/workflows";
 import { loadPlugins } from "@exporter/sources";
 import { type Connection, openReadWrite } from "@exporter/store";
 import { NativeConnection, Worker } from "@temporalio/worker";
+import { anthropicModels, createAgentActivities } from "./activities/agent.ts";
 import { createClassifyActivities } from "./activities/classify.ts";
 import { createFeedSyncActivities } from "./activities/feedSync.ts";
 import { describeWorker } from "./activities/index.ts";
@@ -75,6 +76,12 @@ async function run(config: Config): Promise<void> {
 						env: process.env,
 					}),
 					...createScheduledRunActivities({ apiUrl: config.apiUrl }),
+					...createAgentActivities({
+						db: database.db,
+						apiUrl: config.apiUrl,
+						agentsDir: config.agentsDir,
+						model: anthropicModels(config),
+					}),
 					...createClassifyActivities({
 						db: database.db,
 						jev: config.openrouterApiKey
@@ -85,7 +92,7 @@ async function run(config: Config): Promise<void> {
 			});
 
 			console.log(
-				`Worker started: task queue "${TASK_QUEUE}", Temporal at ${config.temporalAddress}, ${await describeWorker()}, classifier: ${config.openrouterApiKey ? "rules and Jev (OpenRouter)" : "rules only (OPENROUTER_API_KEY unset)"}, plugins: ${
+				`Worker started: task queue "${TASK_QUEUE}", Temporal at ${config.temporalAddress}, ${await describeWorker()}, classifier: ${config.openrouterApiKey ? "rules and Jev (OpenRouter)" : "rules only (OPENROUTER_API_KEY unset)"}, agents: ${config.anthropicApiKey ? "model configured" : "no model (ANTHROPIC_API_KEY unset)"}, plugins: ${
 					loaded.plugins.map((p) => p.name).join(", ") || "none"
 				}`,
 			);

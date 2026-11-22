@@ -10,7 +10,7 @@ import {
 /** A run's status. `unknown`: the trigger's outcome is not known. */
 export type RunStatus = "running" | "ok" | "failed" | "refused" | "unknown";
 export type RunKind = "search" | "feed_sync" | "local_link";
-export type StartedBy = "page" | "cli" | "chat" | "mcp" | "schedule";
+export type StartedBy = "page" | "cli" | "chat" | "mcp" | "schedule" | "agent";
 /**
  * Whether a plugin's provider bills no more than the cap: `yes`, `no` or
  * `unknown`, or `free` when nothing is billed at all (a free public feed;

@@ -657,6 +657,36 @@ describe("fields given as JSON", () => {
 	});
 });
 
+describe("agents", () => {
+	const real = { contract: realContract };
+
+	it("runs an agent by name, with its inputs as a JSON list", async () => {
+		await jobs(
+			[
+				"agents",
+				"run",
+				"--name",
+				"field-filler",
+				"--inputs",
+				'[{"name":"submissionId","value":"12"}]',
+			],
+			real,
+		);
+		expect(seen[0]).toMatchObject({
+			method: "POST",
+			path: "/api/agents/field-filler/runs",
+			startedBy: "cli",
+			body: { inputs: [{ name: "submissionId", value: "12" }] },
+		});
+		const bad = await jobs(
+			["agents", "run", "--name", "field-filler", "--inputs", "{nope"],
+			real,
+		);
+		expect(bad.code).toBe(2);
+		expect(bad.err).toContain("--inputs needs JSON");
+	});
+});
+
 describe("submissions", () => {
 	const real = { contract: realContract };
 

@@ -5,14 +5,15 @@ import {
 	getCompany,
 	getPerson,
 } from "@exporter/companies";
-import type {
-	Field,
-	FieldInput,
-	Skipped,
-	StageRow,
-	StartedBy,
-	Submission,
-	SubmissionSummary,
+import {
+	AI_CALLERS,
+	type Field,
+	type FieldInput,
+	type Skipped,
+	type StageRow,
+	type StartedBy,
+	type Submission,
+	type SubmissionSummary,
 } from "@exporter/contract";
 import {
 	freezeVersion,
@@ -61,7 +62,7 @@ export type SubmissionsDeps = {
 	timeZone: string;
 };
 
-/** Who wrote a value: the callers the API sets itself, and a schedule, are AI. */
+/** Who wrote a value: everyone but the page and the CLI is AI (an agent too). */
 function originOf(startedBy: StartedBy): Origin {
 	return startedBy === "page" || startedBy === "cli" ? "yuri" : "ai";
 }
@@ -318,8 +319,9 @@ export function submissionsRouter({ db, now, timeZone }: SubmissionsDeps) {
 					submissionId: input.id,
 					items,
 					origin: originOf(startedBy),
-					// Only callers the API sets itself are held to S40.
-					protectYuriValues: startedBy === "mcp" || startedBy === "chat",
+					// Chat, MCP and agents are held to S40; they only narrow what is
+					// allowed, so the API takes the claim "agent" from a request.
+					protectYuriValues: AI_CALLERS.includes(startedBy),
 					now: now(),
 				});
 				if (!result) throw notFound("submission", input.id);

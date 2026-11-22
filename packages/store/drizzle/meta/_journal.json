@@ -113,6 +113,20 @@
       "when": 1795389229147,
       "tag": "0015_profile_cv_mail_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795389937809,
+      "tag": "0016_agents",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795389943836,
+      "tag": "0017_agents_keys",
+      "breakpoints": true
     }
   ]
 }

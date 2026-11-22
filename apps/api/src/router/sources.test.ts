@@ -301,7 +301,7 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 			expect(noCeiling.data?.reason).toBe("no_ceiling");
 			expect(noCeiling.message).toContain("MONTHLY_RECORD_CEILING");
 
-			for (const who of ["chat", "mcp", "schedule"] as const) {
+			for (const who of ["chat", "mcp", "schedule", "agent"] as const) {
 				const refused = await failure(
 					call(
 						router({ ceiling: 100 }).sources.update,
@@ -688,7 +688,7 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 				),
 			);
 			expect(free.message).toContain("does not bill per record");
-			for (const who of ["chat", "mcp"] as const) {
+			for (const who of ["chat", "mcp", "agent"] as const) {
 				const refused = await failure(
 					call(
 						r.sources.putSets,

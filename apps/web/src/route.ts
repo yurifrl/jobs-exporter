@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
  * the same view: `#sources`, `#runs?filter=3&status=running`,
  * `#postings?page=2`, `#posting/12`, `#submissions?stage=applied`,
  * `#submission/12`, `#companies`, `#company/5`, `#profile`, `#cv?view=versions`,
- * `#cvversion/3?revision=2`, `#tools`. No router library.
+ * `#cvversion/3?revision=2`, `#agents`, `#agentrun/7`, `#tools`. No router library.
  */
 export const VIEWS = [
 	"sources",
@@ -19,6 +19,8 @@ export const VIEWS = [
 	"profile",
 	"cv",
 	"cvversion",
+	"agents",
+	"agentrun",
 	"insights",
 	"classifier",
 	"tools",

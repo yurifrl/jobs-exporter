@@ -262,8 +262,8 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 			expect(await call(r.retention.get, {}, cli)).toEqual({ ttlDays: 14 });
 		});
 
-		test("update is refused for chat, MCP and the schedule", async () => {
-			for (const who of ["chat", "mcp", "schedule"] as const) {
+		test("update is refused for chat, MCP, an agent and the schedule", async () => {
+			for (const who of ["chat", "mcp", "schedule", "agent"] as const) {
 				const refused = await failure(
 					call(router().retention.update, { ttlDays: 3 }, as(who)),
 				);
@@ -277,8 +277,8 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 	});
 
 	describe("retention.sweep", () => {
-		test("is refused for chat and MCP, and allowed for the page, the CLI and the schedule", async () => {
-			for (const who of ["chat", "mcp"] as const) {
+		test("is refused for chat, MCP and an agent, and allowed for the page, the CLI and the schedule", async () => {
+			for (const who of ["chat", "mcp", "agent"] as const) {
 				const refused = await failure(
 					call(router().retention.sweep, {}, as(who)),
 				);

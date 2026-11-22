@@ -1,4 +1,8 @@
-import type { ProfileEntry, StartedBy } from "@exporter/contract";
+import {
+	AI_CALLERS,
+	type ProfileEntry,
+	type StartedBy,
+} from "@exporter/contract";
 import {
 	deleteEntry,
 	type EntryItem,
@@ -25,7 +29,7 @@ export type ProfileDeps = {
 	now: () => Date;
 };
 
-/** Who wrote an entry: the callers the API sets itself, and a schedule, are AI. */
+/** Who wrote an entry: everyone but the page and the CLI is AI (an agent too). */
 function originOf(startedBy: StartedBy): Origin {
 	return startedBy === "page" || startedBy === "cli" ? "yuri" : "ai";
 }
@@ -77,8 +81,8 @@ export function profileRouter({ db, now }: ProfileDeps) {
 		try {
 			const { entries, skipped } = await setEntries(db, items, {
 				origin: originOf(startedBy),
-				// Only callers the API sets itself are held to the review rule.
-				protectReviewed: startedBy === "mcp" || startedBy === "chat",
+				// Chat, MCP and agents are held to the review rule.
+				protectReviewed: AI_CALLERS.includes(startedBy),
 				now: now(),
 			});
 			return {

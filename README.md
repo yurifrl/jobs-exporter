@@ -35,6 +35,7 @@ The whole stack in Compose instead: `task up` (and `task down`). It has not run 
 | Profile | Your personal data and saved answers, one entry per fact or answer ("Full name", "Notice period", "Why do you want to work in SRE?"), grouped by section. Each shows its key, value, where it came from and a "not reviewed" mark; an entry an AI wrote stays unreviewed, and fills no field, until you review it ("Review", "Review all"). Add, edit and delete entries; "Export YAML" and "Import YAML". `docs/profile-starter.yaml` lists the usual fields with no values. |
 | CV | Two views. **Pool**: every line of every CV you wrote (header lines, summaries, skills with a weight, experiences and projects with their bullets, highlights); add, edit, archive, delete; "Show archived"; "Import YAML". **Versions**: named CVs made by picking pool items or by copying another version. A version's page lists its items in CV order with inline editing (an edit is kept in the version and marked, with "Reset to pool"; "The pool text changed since your edit" shows after an update), "Add from pool", "Add item only here", "Update from pool" (a new revision with the pool's current text under your edits), a revision picker (older revisions are read-only), "Preview", "Download HTML", "Copy text" and "Export YAML". A submission's page attaches a version: the newest revision is frozen and its text is written to the CV text. |
 | Mail and calendar (on a submission, and the Submissions list) | Off until `MAIL_ENABLED` and `CALENDAR_ENABLED` are set (they need `gws`, below). The Submissions list starts with a **Pipeline** panel (counts per stage, the median days in each, conversion from applied to reply, interview and offer, replies by CV version, and what has waited over 14 days) and, with the calendar on, **Upcoming** (calendar events that name a company or person of a submission in play). A submission's **Mail** panel: "Find mail" (the Gmail search, editable; the app builds one from the company name and the people's addresses), the found threads with "Link", the linked threads (AI-made links are marked; "Read", "Unlink") and drafts (to, cc, subject, text, "Save", "Delete", **Send**, which asks once). A draft an AI wrote is marked. Nothing is sent until you click Send. |
+| Agents | The agent files in `agents/` (description, inputs, tools, the agents each may call, and any error that stops one from running), a form to run one, and the recent runs. A run opens its page: inputs, every step in order (the model's text, each operation it called with a short request and result, the runs of agents it called as links), the answer, and "Cancel" while it runs; it refreshes until it ends. A submission's page has "Agents": the agents that take a submission, and the runs made for it. Off until `AGENTS_ENABLED` is set; the files stay readable. |
 | Insights | For the same filters: pay by normalised title (count, coverage, median and 75th percentile in yearly USD) and the most mentioned skills. |
 | Tools | Every operation as a form, and the AI chat (needs `ANTHROPIC_API_KEY`). |
 
@@ -58,6 +59,30 @@ The first adds the CV's pieces to the pool and makes the version `General`; the 
 ### Mail, calendar and pipeline operations
 
 `submissions.pipeline`, `mail.search`, `mail.link`, `mail.unlink`, `mail.listThreads`, `mail.readThread`, `mail.setDraft`, `mail.listDrafts`, `mail.deleteDraft`, `mail.send` and `calendar.upcoming`. All are API routes, chat tools and CLI commands (`jobs mail search --id 4`); all but `mail.send` are MCP tools (`mail_search`, ...). Mail and calendar go through the Google Workspace CLI `gws` on this machine, which must be logged in (`gws auth login`); nothing watches the mailbox, a search runs when someone asks for one submission. Choices that keep an AI on a short lead: from MCP and the chat `mail.search` takes no query of its own (it uses the one the app builds), `mail.readThread` takes a link's ID and not a Gmail thread ID, so only linked threads can be read, and `mail.send` is page and CLI only, as `profile.review` is; an AI writes drafts and hands you the page. A draft you wrote is changed by an AI only with `overwrite`. Message bodies are not stored; a link keeps the subject, the people, the date and Gmail's snippet. The mail tables are not readable through `sql.query`. A person's email address (`companies.addPerson`, `updatePerson`) is what the default search uses.
+
+### Agents
+
+An agent is one YAML file in `agents/`, named like its file (`field-filler.yaml`): its instructions, the operations it may call and the other agents it may call. A run executes the file on the app's own Temporal worker (the workflow `agentRun`) and keeps a record: what it was asked, each step, and its answer. It has no power of its own: it calls the same operations as the chat, over HTTP, as the caller `agent`, so everything the chat cannot do an agent cannot do. What it writes is marked as AI's, it cannot overwrite what you typed, the profile entries it adds wait for your review, and it cannot send or submit (`mail.send` is not a tool it can have). ax is not used yet.
+
+```yaml
+name: field-filler            # must equal the file name: lower case letters, digits, dashes
+description: Fill a submission's fields from the personal data store
+inputs:                       # types: text, number, yes_no; required defaults to false
+  submissionId: { type: number, description: The submission to fill, required: true }
+model: default                # the chat's model (CHAT_MODEL), or a model ID
+maxSteps: 12                  # model calls, 1 to 40, default 12
+tools:                        # operations of the contract; not attended-only ones, not agents.*
+  - submissions.get
+  - submissions.setFields
+agents:                       # other agent files it may call, each as the tool agent_<name>
+  - answer-writer
+instructions: |
+  You fill the fields of one job application ...
+```
+
+The first message to the model is the inputs as `name: value` lines; the run's answer is the model's last text. An input named `submissionId` (a number) ties the run to a submission. A file that does not validate (bad YAML, an unknown or attended-only tool, an agent that is not there, a call cycle) is listed with its error and cannot run. Limits: agents may call agents three levels deep, no agent may reach itself, a tool result over 20,000 characters goes back to the model cut, and a run that is still asking for tools at `maxSteps` ends failed. Five are shipped: `field-filler`, `answer-writer`, `cv-tailor`, `company-brief` and `follow-up-writer`.
+
+Operations: `agents.list`, `agents.get`, `agents.run`, `agents.getRun`, `agents.listRuns` and `agents.cancelRun`, as API routes, chat tools, MCP tools (`agents_run`, ...) and CLI commands (`jobs agents run --name field-filler --inputs '[{"name":"submissionId","value":"12"}]'`). With `AGENTS_ENABLED` unset `agents.run` answers `PRECONDITION_FAILED` and `agents.list` and `agents.get` still work, so the chat or Claude Code can read an agent and do the same task itself from its instructions. A run needs `ANTHROPIC_API_KEY` and `CHAT_MODEL` in the worker's environment; the worker reaches the API at `API_URL`. The three agent tables are not readable through `sql.query`.
 
 ## Sources
 
@@ -95,14 +120,16 @@ Secrets come from 1Password: `.env.op` holds `op://` references only, and `task 
 | `POSTGRES_PASSWORD`, `EXPORTER_READONLY_PASSWORD` | Compose, `migrate` | Letters, digits, `-` and `_` only. |
 | `TEMPORAL_ADDRESS` | api, worker | `task dev` defaults to `127.0.0.1:7233`. |
 | `API_PORT`, `API_HOST` | api | Default `4400`, `127.0.0.1`. |
-| `API_URL` | worker | Where scheduled runs call the API. Default `http://127.0.0.1:4400`; Compose sets `http://api:4400`. |
+| `API_URL` | worker | Where scheduled runs and agent runs call the API. Default `http://127.0.0.1:4400`; Compose sets `http://api:4400`. |
 | `BRIGHTDATA_API_TOKEN` | worker | LinkedIn through Bright Data. |
 | `APIFY_TOKEN` | worker | Loads `linkedin.apify` and `wellfound.apify`. Not set yet. |
-| `ANTHROPIC_API_KEY`, `CHAT_MODEL` | api | The chat. Not set yet; everything else works without them. |
+| `ANTHROPIC_API_KEY`, `CHAT_MODEL` | api, worker | The chat (api) and agent runs (worker; Compose passes both). Not set yet; everything else works without them. |
 | `DEFAULT_CAP`, `DEFAULT_MAX_AGE_DAYS` | api | Defaults of a new filter (250, 1). The cap is at most 500. |
 | `MONTHLY_RECORD_CEILING` | api | Optional. Unset means no monthly limit, and a source that bills provider records cannot be turned on. |
 | `LINKEDIN_PRIMARY` | api | Which LinkedIn plugin a filter uses. Default `linkedin.brightdata`. |
 | `APP_TIMEZONE` | api | Zone for schedules and the month. |
+| `AGENTS_ENABLED` | api | `1` or `true` lets `agents.run` start runs. Off by default (a run spends model tokens and writes through the API); reading the agent files works either way. |
+| `AGENTS_DIR` | api, worker | The folder of agent files. Default `agents/` at the repository root; the Dockerfiles copy it to `/app/agents`. |
 | `MAIL_ENABLED`, `CALENDAR_ENABLED` | api | `1` or `true` turns on the `mail.*` operations and `calendar.upcoming`. Off by default and off in Compose (the containers have no `gws`). |
 | `GWS_PATH` | api | The Google Workspace CLI binary. Default `gws`. |
 | `FEED_SYNC_INTERVAL_HOURS` | api | Feed schedule interval, 1 to 720. Default 24. |

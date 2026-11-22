@@ -156,6 +156,28 @@ describe("the prompts that describe mail", () => {
 	});
 });
 
+describe("the prompts that describe agents", () => {
+	const shared = [
+		"agents_list",
+		"agents_run",
+		"Agents tab",
+		"#agents",
+		"agents_getRun",
+		"cannot overwrite what Yuri typed",
+		"cannot send or submit",
+		"agents_get",
+		"do the task yourself",
+		"using only its tools",
+	];
+
+	test("the chat's prompt and the MCP instructions say to list agents, run one when on, watch it on the Agents tab, and read it and do the task when off", () => {
+		for (const text of shared) {
+			expect(INSTRUCTIONS).toContain(text);
+			expect(MCP_INSTRUCTIONS).toContain(text);
+		}
+	});
+});
+
 describe("GET /chat/status", () => {
 	test("names the variables to set when the chat is not configured", async () => {
 		const off = await chatStatus({}, {}).json();

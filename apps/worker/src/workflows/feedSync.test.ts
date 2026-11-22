@@ -517,7 +517,7 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 	});
 
 	it("refuses an unattended start unless the plugin is capped or free", async () => {
-		for (const startedBy of ["chat", "mcp", "schedule"] as const) {
+		for (const startedBy of ["chat", "mcp", "schedule", "agent"] as const) {
 			fake.reset();
 			const runId = await newRun({ startedBy });
 			const result = await execute(runId);

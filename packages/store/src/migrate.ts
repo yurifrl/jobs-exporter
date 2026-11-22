@@ -25,8 +25,10 @@ const MIGRATIONS_FOLDER = fileURLToPath(new URL("../drizzle", import.meta.url));
  * the seven submission and company tables, the two profile tables, the four
  * CV tables and the two mail tables, which hold Yuri's answers on employers'
  * forms, his contacts, his personal data, his CV and his mail threads and
- * drafts and are listed in `READONLY_EXCLUDED` with every column
- * (docs/designs/submission-manager-sm1.md, -sm2.md, -sm3.md and -sm5.md, S25).
+ * drafts, and the three agent-run tables (what an agent was asked, did and
+ * answered), and are listed in `READONLY_EXCLUDED` with every column
+ * (docs/designs/submission-manager-sm1.md, -sm2.md, -sm3.md, -sm5.md and
+ * -sm6.md, S25).
  * `migrate.test.ts` fails when a column in the database is in none of
  * `READONLY_GRANTS`, `READONLY_EXCLUDED` and `READONLY_HIDDEN`.
  */
@@ -270,6 +272,37 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"sent_at",
 		"created_at",
 		"updated_at",
+	],
+	// Agent runs (SM6, S25): whole tables. What an agent was asked and
+	// answered holds the same personal data as the tables it read.
+	agent_runs: [
+		"id",
+		"agent",
+		"status",
+		"answer",
+		"error",
+		"parent_run_id",
+		"submission_id",
+		"started_by",
+		"workflow_id",
+		"steps",
+		"input_tokens",
+		"output_tokens",
+		"started_at",
+		"finished_at",
+	],
+	agent_run_inputs: ["id", "run_id", "name", "value"],
+	agent_run_steps: [
+		"id",
+		"run_id",
+		"number",
+		"kind",
+		"name",
+		"request",
+		"result",
+		"ok",
+		"child_run_id",
+		"created_at",
 	],
 	submission_field_options: ["id", "field_id", "label", "position"],
 	submission_field_values: [

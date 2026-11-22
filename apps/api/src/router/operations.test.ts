@@ -829,7 +829,7 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			const id = stuck?.id as number;
 			const r = router();
 
-			for (const startedBy of ["chat", "mcp"] as const) {
+			for (const startedBy of ["chat", "mcp", "agent"] as const) {
 				const refused = await failure(
 					call(r.runs.abandon, { id }, { context: { startedBy } }),
 				);
