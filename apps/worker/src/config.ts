@@ -9,9 +9,15 @@ export type Config = {
 	 * `http://127.0.0.1:4400`, the API's default address.
 	 */
 	apiUrl: string;
+	/**
+	 * `FEED_FIRST_SYNC_DAYS`: how far back a plugin's first feed sync asks,
+	 * when it has no successful sync yet. Default 30 (proposed, PLAN.md).
+	 */
+	feedFirstSyncDays: number;
 };
 
 export const DEFAULT_API_URL = "http://127.0.0.1:4400";
+export const DEFAULT_FEED_FIRST_SYNC_DAYS = 30;
 
 export const DEFAULT_FEED_MAX_AGE_DAYS = 5;
 
@@ -33,6 +39,11 @@ export function loadConfig(
 		temporalAddress: required(env, "TEMPORAL_ADDRESS"),
 		databaseUrl: required(env, "DATABASE_URL"),
 		feedMaxAgeDays: days(env, "FEED_MAX_AGE_DAYS", DEFAULT_FEED_MAX_AGE_DAYS),
+		feedFirstSyncDays: days(
+			env,
+			"FEED_FIRST_SYNC_DAYS",
+			DEFAULT_FEED_FIRST_SYNC_DAYS,
+		),
 		apiUrl: url(env, "API_URL", DEFAULT_API_URL),
 	};
 }

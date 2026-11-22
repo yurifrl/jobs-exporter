@@ -145,7 +145,10 @@ describe("feedFetch", () => {
 	it.each([
 		...LINKEDIN,
 		"https://api.brightdata.com/datasets/v3/trigger",
-		"https://boards-api.greenhouse.io/v1/boards/acme/jobs",
+		// The job pages are not the APIs: only the API hosts are listed.
+		"https://job-boards.greenhouse.io/acme/jobs/1",
+		"https://jobs.lever.co/acme",
+		"https://jobs.ashbyhq.com/acme",
 		"https://himalayas.app.evil.test/jobs/api",
 		"https://sub.himalayas.app/jobs/api",
 		"http://himalayas.app/jobs/api",

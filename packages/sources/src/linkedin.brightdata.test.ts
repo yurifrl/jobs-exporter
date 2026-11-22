@@ -34,7 +34,7 @@ describe("linkedin.brightdata", () => {
 			source: "linkedin",
 			provider: "brightdata",
 			kind: "search",
-			enforcesRecordLimit: "unknown",
+			enforcesRecordLimit: "yes",
 			requiredEnv: ["BRIGHTDATA_API_TOKEN"],
 		});
 	});
@@ -314,5 +314,91 @@ describe("linkedin.brightdata normalize (synthetic records)", () => {
 				plugin.volatileFields,
 			),
 		).not.toBe(contentHash(record(1), plugin.volatileFields));
+	});
+});
+
+// Shaped like the records of the first real snapshots (2026-11-22), with the
+// text cut down. The IDs and companies are made up.
+describe("linkedin.brightdata normalize (real record shape)", () => {
+	const real = {
+		url: "https://www.linkedin.com/jobs/view/senior-platform-engineer-at-acme-4492209148?_l=en",
+		job_posting_id: "4492209148",
+		job_title: "Senior Platform Engineer (Hybrid)",
+		company_name: "Acme",
+		company_id: "2135371",
+		job_location: "Campinas, São Paulo, Brazil",
+		job_summary: "Run the platform.",
+		job_seniority_level: "Mid-Senior level",
+		job_employment_type: "Full-time",
+		job_posted_time: "5 days ago",
+		job_num_applicants: 0,
+		discovery_input: { location: "Brazil", keyword: "Platform Engineer" },
+		apply_link: null,
+		country_code: null,
+		job_posted_date: "2026-11-17T02:46:45.521Z",
+		job_poster: null,
+		application_availability: true,
+		job_description_formatted: "Run the platform.",
+		job_base_pay_range: "CA$150,000.00/yr - CA$185,000.00/yr",
+		base_salary: {
+			min_amount: 150000,
+			max_amount: 185000,
+			currency: "CA$",
+			payment_period: "yr",
+		},
+		is_easy_apply: false,
+		timestamp: "2026-11-22T02:46:45.548Z",
+		input: { url: "https://br.linkedin.com/jobs/view/4492209148" },
+	};
+
+	it("marks a posted date counted back from the scrape time as relative", () => {
+		expect(plugin.normalize(real)).toMatchObject({
+			sourcePostingId: "4492209148",
+			applyUrl: null,
+			postedAt: new Date("2026-11-17T02:46:45.521Z"),
+			postedPrecision: "relative",
+		});
+	});
+
+	it("keeps a posted date LinkedIn gave as exact", () => {
+		expect(
+			plugin.normalize({
+				...real,
+				job_posted_time: "1 day ago",
+				job_posted_date: "2026-11-20T22:33:32.000Z",
+			}),
+		).toMatchObject({
+			postedAt: new Date("2026-11-20T22:33:32.000Z"),
+			postedPrecision: "exact",
+		});
+	});
+
+	it("reads a currency symbol in base_salary and the workplace from the title", () => {
+		expect(plugin.normalize(real)).toMatchObject({
+			payMin: 150_000,
+			payMax: 185_000,
+			payCurrency: "CAD",
+			workplace: "hybrid",
+		});
+		expect(
+			plugin.normalize({
+				...real,
+				job_base_pay_range: undefined,
+				base_salary: { ...real.base_salary, currency: "$" },
+				job_title: "Staff Golang Engineer - Remote Work",
+			}),
+		).toMatchObject({ payCurrency: "USD", workplace: "remote" });
+	});
+
+	it("hashes a refetch the same when only the counted date and the poster moved", () => {
+		const refetch = {
+			...real,
+			timestamp: "2026-11-22T02:52:10.000Z",
+			job_posted_date: "2026-11-17T02:52:09.990Z",
+			job_poster: { name: "Someone", url: "https://www.linkedin.com/in/x" },
+		};
+		expect(contentHash(refetch, plugin.volatileFields)).toBe(
+			contentHash(real, plugin.volatileFields),
+		);
 	});
 });

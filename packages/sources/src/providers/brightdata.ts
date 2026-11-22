@@ -1,8 +1,12 @@
 // Bright Data's dataset ("Scraper") HTTP API: trigger, poll, download.
 //
-// Written from the public documentation read on 2026-11-21. NO REAL CALL HAS
-// BEEN MADE. The milestone 1 fixture recording is the first one; correct this
-// file from what it shows.
+// Written from the public documentation read on 2026-11-21 and checked live
+// on 2026-11-22: trigger (with limit_per_input in the body and
+// limit_multiple_results in the query, sent together), progress (starting,
+// running, ready) and download with format=json (one JSON array, no redirect)
+// all worked as written below. Snapshot IDs look like "sd_mwr8j8cu2qgq9392xe".
+// Delivered records never exceeded the limit (caps 25 and 50). Not yet seen:
+// a failed or empty snapshot, error records, 202/409 on download.
 //
 // Pages relied on:
 //   [T] https://docs.brightdata.com/api-reference/web-scraper-api/asynchronous-requests

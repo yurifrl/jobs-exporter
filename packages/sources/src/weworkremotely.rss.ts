@@ -6,7 +6,7 @@
 // remote-job-rss-feed) refused to be read on 2026-11-21 (HTTP 403), so the
 // shape below is from the research ("RSS per category ... `<region>` field",
 // read once, directly, 2026-11-19, before the access rule) and from the
-// feeds' widely used public format. NO REAL CALL HAS BEEN MADE yet.
+// feeds' widely used public format, checked on real answers (2026-11-22).
 //   * One RSS 2.0 document per category at
 //     `https://weworkremotely.com/categories/<category>.rss`, and one for all
 //     jobs at `https://weworkremotely.com/remote-jobs.rss`. No paging. One
@@ -20,12 +20,13 @@
 //   * The order of items is not documented, so a sync keeps the items posted
 //     since `since` without stopping early.
 //
-// What the first real sync must settle:
-//   * Which feed addresses exist (the all-jobs feed and the category slugs
-//     are ASSUMED) and whether the all-jobs feed is complete, which would make
-//     the category feeds unnecessary.
-//   * The item elements above, and whether pay ever appears (a `salary`
-//     element is read if present; none is known).
+// Settled by real answers (2026-11-22):
+//   * The all-jobs feed holds only 100 items, the 10 newest of each of the
+//     ten categories, so every category feed is read too (each about a month
+//     of jobs).
+//   * `country` starts with a flag emoji ("🇺🇸 United States of America"),
+//     which is dropped. There is no salary element; pay is read from the
+//     description when it states a range (`payInText`).
 
 import { htmlToText, Posting, readDate } from "@exporter/postings";
 import type { FeedPlugin, PluginContext, RawRecord } from "./contract.ts";
@@ -39,6 +40,7 @@ import {
 	remoteUnlessSaid,
 	structuredPay,
 	text,
+	withPayInText,
 } from "./feeds.ts";
 import { parseRssItems } from "./rss.ts";
 
@@ -53,6 +55,11 @@ export const FEED_URLS: readonly string[] = [
 	"https://weworkremotely.com/categories/remote-front-end-programming-jobs.rss",
 	"https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss",
 	"https://weworkremotely.com/categories/remote-product-jobs.rss",
+	"https://weworkremotely.com/categories/remote-design-jobs.rss",
+	"https://weworkremotely.com/categories/remote-customer-support-jobs.rss",
+	"https://weworkremotely.com/categories/remote-sales-and-marketing-jobs.rss",
+	"https://weworkremotely.com/categories/remote-management-and-finance-jobs.rss",
+	"https://weworkremotely.com/categories/all-other-remote-jobs.rss",
 ];
 
 function posted(item: Record<string, unknown>) {
@@ -75,9 +82,20 @@ function itemId(item: Record<string, unknown>): string | null {
 	return text(item.guid) ?? text(item.link);
 }
 
+/** The text without a leading flag emoji ("🇺🇸 United States" to "United States"). */
+function withoutFlag(value: unknown): string | null {
+	return text(
+		text(value)?.replace(/^(?:\p{Regional_Indicator}{2}\s*)+/u, "") ?? null,
+	);
+}
+
 /** Region first, then state and country when given. */
 function location(item: Record<string, unknown>): string | null {
-	const parts = [text(item.region), text(item.state), text(item.country)];
+	const parts = [
+		text(item.region),
+		text(item.state),
+		withoutFlag(item.country),
+	];
 	const unique = [...new Set(parts.filter((p): p is string => p !== null))];
 	return unique.length > 0 ? unique.join(", ") : null;
 }
@@ -94,13 +112,15 @@ export function normalize(raw: RawRecord): Posting {
 	const { company, title } = splitTitle(text(item.title));
 	const locationText = location(item);
 	const date = posted(item);
-	const pay = structuredPay({
+	const statedPay = structuredPay({
 		min: null,
 		max: null,
 		currency: null,
 		period: null,
 		text: text(item.salary),
 	});
+	const description = htmlToText(text(item.description));
+	const pay = withPayInText(statedPay, description);
 	return Posting.parse({
 		source: "weworkremotely",
 		sourcePostingId: id,
@@ -118,7 +138,7 @@ export function normalize(raw: RawRecord): Posting {
 		payMax: pay.max,
 		payCurrency: pay.currency,
 		payText: pay.text,
-		description: htmlToText(text(item.description)),
+		description,
 	});
 }
 

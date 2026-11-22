@@ -120,3 +120,34 @@ describe("remotive.api", () => {
 		expect(calls.length).toBeGreaterThan(0);
 	});
 });
+
+describe("remotive.api on a trimmed REAL answer (2026-11-22)", () => {
+	const real = fixtureJson<{ jobs: Record<string, unknown>[] }>(
+		"remotive.api.real.json",
+	).jobs;
+
+	it("maps every job and reads its salary text", () => {
+		const postings = real.map(normalize);
+		expect(postings.map((p) => [p.payMin, p.payMax, p.payCurrency])).toEqual([
+			[29_120, 29_120, "USD"],
+			[170_000, 200_000, "USD"],
+			// "70K-80K" names no currency, so nothing is guessed.
+			[null, null, null],
+		]);
+		expect(postings[0]).toMatchObject({
+			sourcePostingId: "2091177",
+			locationText: "USA",
+			postedAt: new Date("2026-11-19T14:58:42Z"),
+		});
+	});
+
+	it("keeps every job of the answer since `since` (it holds only the 16 newest)", async () => {
+		const { network: fake } = fakeNetwork({
+			[FEED_URL]: () => json({ jobs: real }),
+		});
+		const out = await collect(
+			plugin.sync(new Date("2026-10-23T00:00:00Z"), 1, feedContext(fake)),
+		);
+		expect(out).toHaveLength(2);
+	});
+});

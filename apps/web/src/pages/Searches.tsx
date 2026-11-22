@@ -1,6 +1,8 @@
 import {
+	cronProblem,
 	REMOTE,
 	type Remote,
+	type Schedule,
 	type Search,
 	type SearchCreateInput,
 	type SearchUpdateInput,
@@ -9,6 +11,7 @@ import { type FormEvent, useCallback, useState } from "react";
 import { client, type Failure, failureOf } from "../client.ts";
 import {
 	ErrorNote,
+	formatDateTime,
 	formatNumber,
 	LoadGate,
 	useLoad,
@@ -32,6 +35,64 @@ function wholeNumber(label: string, text: string, max?: number): number | null {
 		);
 	}
 	return value;
+}
+
+/**
+ * The schedules the form offers, in the app's time zone. Anything else is
+ * typed as a cron expression.
+ */
+const SCHEDULE_PRESETS = [
+	{ label: "none", cron: "" },
+	{ label: "daily (08:00)", cron: "0 8 * * *" },
+	{ label: "every 12 hours", cron: "0 */12 * * *" },
+	{ label: "weekly (Monday 08:00)", cron: "0 8 * * 1" },
+] as const;
+
+/** A typed schedule: null when empty; throws with what is wrong. */
+function scheduleOrNull(text: string): string | null {
+	const cron = textOrNull(text);
+	if (cron === null) return null;
+	const problem = cronProblem(cron);
+	if (problem !== undefined) throw new Error(`Schedule: ${problem}.`);
+	return cron;
+}
+
+/** A preset picker plus the cron expression it fills, editable by hand. */
+function ScheduleField({
+	value,
+	onChange,
+	label,
+}: {
+	value: string;
+	onChange: (cron: string) => void;
+	label: string;
+}) {
+	const preset = SCHEDULE_PRESETS.find((p) => p.cron === value.trim());
+	return (
+		<span className="schedule-field">
+			<select
+				aria-label={`${label} preset`}
+				value={preset?.cron ?? "custom"}
+				onChange={(e) => {
+					if (e.target.value !== "custom") onChange(e.target.value);
+				}}
+			>
+				{SCHEDULE_PRESETS.map((p) => (
+					<option key={p.label} value={p.cron}>
+						{p.label}
+					</option>
+				))}
+				<option value="custom">custom cron</option>
+			</select>
+			<input
+				className="cron"
+				aria-label={`${label} cron expression`}
+				value={value}
+				placeholder="cron, e.g. 0 8 * * *"
+				onChange={(e) => onChange(e.target.value)}
+			/>
+		</span>
+	);
 }
 
 function textOrNull(text: string): string | null {
@@ -115,7 +176,7 @@ function changesOf(search: Search, draft: Draft): SearchUpdateInput {
 	if (draft.remote !== search.remote) update.remote = draft.remote;
 	const sources = sourcesOf(draft.sources);
 	if (sources.join(",") !== search.sources.join(",")) update.sources = sources;
-	const schedule = textOrNull(draft.schedule);
+	const schedule = scheduleOrNull(draft.schedule);
 	if (schedule !== search.schedule) update.schedule = schedule;
 	const maxAgeDays = wholeNumber("Max age", draft.maxAgeDays, 365);
 	if (maxAgeDays === null) throw new Error("Max age is required.");
@@ -135,6 +196,16 @@ type Pending =
 export function Searches() {
 	const load = useCallback(() => client.searches.list({}), []);
 	const searches = useLoad(load);
+	const loadSchedules = useCallback(() => client.schedules.list({}), []);
+	const schedules = useLoad(loadSchedules);
+	/** When each search's schedule fires next, by search ID. */
+	const nextRuns = new Map<number, string | null>();
+	for (const s of schedules.data?.schedules ?? []) {
+		if (s.searchId !== null) nextRuns.set(s.searchId, s.nextRunAt);
+	}
+	const feedSchedules = (schedules.data?.schedules ?? []).filter(
+		(s) => s.kind === "feed",
+	);
 	const [pending, setPending] = useState<Pending | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [rowFailure, setRowFailure] = useState<{
@@ -172,6 +243,10 @@ export function Searches() {
 			if (Object.keys(update).length > 1) {
 				await client.searches.update(update);
 				searches.reload({ quiet: true });
+				// The API rewrites the Schedule in the background.
+				if ("schedule" in update || "enabled" in update) {
+					setTimeout(() => schedules.reload({ quiet: true }), 1500);
+				}
 			}
 			setPending(null);
 		});
@@ -195,7 +270,12 @@ export function Searches() {
 
 	return (
 		<>
-			<NewSearch onCreated={() => searches.reload({ quiet: true })} />
+			<NewSearch
+				onCreated={() => {
+					searches.reload({ quiet: true });
+					setTimeout(() => schedules.reload({ quiet: true }), 1500);
+				}}
+			/>
 			<section className="panel">
 				<div className="panel-head">
 					<h2>Saved searches</h2>
@@ -247,6 +327,7 @@ export function Searches() {
 												onSave={save}
 												onDelete={remove}
 												onRun={run}
+												nextRun={nextRuns.get(search.id)}
 											/>
 										))}
 									</tbody>
@@ -255,8 +336,38 @@ export function Searches() {
 						)
 					}
 				</LoadGate>
+				<FeedSchedules
+					schedules={feedSchedules}
+					error={schedules.data?.error ?? null}
+				/>
 			</section>
 		</>
+	);
+}
+
+/** One line on the feed syncs the schedule runs, and when the next is. */
+function FeedSchedules({
+	schedules,
+	error,
+}: {
+	schedules: Schedule[];
+	error: string | null;
+}) {
+	if (error !== null) {
+		return <p className="muted">Schedules unavailable: {error}</p>;
+	}
+	if (schedules.length === 0) return null;
+	const next = schedules
+		.map((s) => s.nextRunAt)
+		.filter((t) => t !== null)
+		.sort()[0];
+	const specs = [...new Set(schedules.map((s) => s.spec))].join(", ");
+	return (
+		<p className="muted">
+			Feed syncs: {schedules.length} feeds, {specs}
+			{next === undefined ? "" : `; next ${formatDateTime(next)}`}. Scheduled
+			runs show as “schedule” on the Runs page.
+		</p>
 	);
 }
 
@@ -270,6 +381,7 @@ function SearchRow({
 	onSave,
 	onDelete,
 	onRun,
+	nextRun,
 }: {
 	search: Search;
 	pending: Pending | null;
@@ -280,6 +392,8 @@ function SearchRow({
 	onSave: (search: Search, draft: Draft) => void;
 	onDelete: (search: Search) => void;
 	onRun: (search: Search) => void;
+	/** When the schedule fires next; undefined when Temporal holds none. */
+	nextRun?: string | null;
 }) {
 	const columns = 10;
 	if (pending?.action === "edit") {
@@ -334,11 +448,10 @@ function SearchRow({
 						/>
 					</td>
 					<td>
-						<input
-							aria-label={label("Schedule")}
+						<ScheduleField
+							label={label("Schedule")}
 							value={draft.schedule}
-							placeholder="none"
-							onChange={(e) => set({ schedule: e.target.value })}
+							onChange={(schedule) => set({ schedule })}
 						/>
 					</td>
 					<td>
@@ -414,7 +527,17 @@ function SearchRow({
 					{search.schedule === null ? (
 						<span className="muted">none</span>
 					) : (
-						<code>{search.schedule}</code>
+						<>
+							<code>{search.schedule}</code>
+							{nextRun != null && (
+								<small className="muted next-run">
+									next {formatDateTime(nextRun)}
+								</small>
+							)}
+							{nextRun === undefined && search.enabled && (
+								<small className="muted next-run">not scheduled yet</small>
+							)}
+						</>
 					)}
 				</td>
 				<td className="num">{search.maxAgeDays} d</td>
@@ -545,6 +668,8 @@ function NewSearch({ onCreated }: { onCreated: () => void }) {
 			if (recordCap !== null) input.recordCap = recordCap;
 			const maxAgeDays = wholeNumber("Max age", draft.maxAgeDays, 365);
 			if (maxAgeDays !== null) input.maxAgeDays = maxAgeDays;
+			const schedule = scheduleOrNull(draft.schedule);
+			if (schedule !== null) input.schedule = schedule;
 		} catch (error) {
 			setFailure(inputError(error));
 			return;
@@ -639,6 +764,14 @@ function NewSearch({ onCreated }: { onCreated: () => void }) {
 						placeholder="default"
 					/>
 				</label>
+				<fieldset className="schedule-picker">
+					<legend>Schedule</legend>
+					<ScheduleField
+						label="Schedule"
+						value={draft.schedule}
+						onChange={(schedule) => set({ schedule })}
+					/>
+				</fieldset>
 				<fieldset className="source-picker" aria-describedby="sources-hint">
 					<legend>Sources</legend>
 					{plugins.failure !== null ? (

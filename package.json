@@ -36,9 +36,12 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.7",
+		"@exporter/postings": "workspace:*",
 		"@exporter/sources": "workspace:*",
 		"@types/bun": "catalog:",
 		"@types/node": "catalog:",
+		"drizzle-orm": "catalog:",
+		"postgres": "4.1.1",
 		"typescript": "catalog:"
 	}
 }

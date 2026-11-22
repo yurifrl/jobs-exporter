@@ -27,6 +27,17 @@ describe("locationScope", () => {
 		["LATAM,  Canada,  USA", "latam"],
 		["Latin America Only", "latam"],
 		["Americas Only", "americas"],
+		["San Francisco", "us-only"],
+		["Western US", "us-only"],
+		["Atlanta; Charlotte", "us-only"],
+		["US CA - Remote", "us-only"],
+		["CN - Shenzhen; CN - Guangzhou", "other"],
+		["HK - Hong Kong SAR", "other"],
+		["Remote-NAMER", "other"],
+		["Remote-Germany", "eu-only"],
+		["London-UK", "eu-only"],
+		["Zürich, CH", "eu-only"],
+		["Sao Jose dos Campos", "brazil-ok"],
 	])("%s is %s", (location, scope) => {
 		expect(locationScope(location)).toBe(scope);
 	});
@@ -34,7 +45,7 @@ describe("locationScope", () => {
 	it("names nothing for an empty, bare remote or unknown place", () => {
 		expect(locationScope(null)).toBeNull();
 		expect(locationScope("Remote")).toBeNull();
-		expect(locationScope("Arlington")).toBeNull();
+		expect(locationScope("Atlantis")).toBeNull();
 	});
 });
 
@@ -60,9 +71,7 @@ describe("readRemoteScope", () => {
 		expect(remote(null, "You must be authorized to work in the US.")).toBe(
 			"us-only",
 		);
-		expect(remote(null, "Applicants must be based in the UK.")).toBe(
-			"eu-only",
-		);
+		expect(remote(null, "Applicants must be based in the UK.")).toBe("eu-only");
 		expect(remote(null, "Work from anywhere.")).toBe("worldwide");
 	});
 
@@ -75,7 +84,10 @@ describe("readRemoteScope", () => {
 			readRemoteScope({ locationText: "Toronto", workplace: "onsite" }),
 		).toBe("other");
 		expect(
-			readRemoteScope({ locationText: "São Paulo, Brazil", workplace: "hybrid" }),
+			readRemoteScope({
+				locationText: "São Paulo, Brazil",
+				workplace: "hybrid",
+			}),
 		).toBe("brazil-ok");
 	});
 });
@@ -98,9 +110,9 @@ describe("yearlyUsd", () => {
 		expect(
 			yearlyUsd({ payMin: 100_000, payMax: 140_000, payCurrency: "USD" }),
 		).toBe(120_000);
-		expect(yearlyUsd({ payMin: 100_000, payMax: null, payCurrency: "EUR" })).toBe(
-			108_000,
-		);
+		expect(
+			yearlyUsd({ payMin: 100_000, payMax: null, payCurrency: "EUR" }),
+		).toBe(108_000);
 	});
 
 	it("gives null for an unknown currency or an implausible amount", () => {
@@ -111,7 +123,9 @@ describe("yearlyUsd", () => {
 		expect(
 			yearlyUsd({ payMin: 260_000_000, payMax: null, payCurrency: "USD" }),
 		).toBeNull();
-		expect(yearlyUsd({ payMin: null, payMax: null, payCurrency: null })).toBeNull();
+		expect(
+			yearlyUsd({ payMin: null, payMax: null, payCurrency: null }),
+		).toBeNull();
 	});
 });
 

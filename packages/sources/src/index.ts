@@ -9,6 +9,9 @@ import type { Plugin } from "./contract.ts";
 // nothing outside needs it.
 
 export type * from "./contract.ts";
+// The one exception: the worker's scheduled runs ask the app's own API to
+// start a run, through `appFetch`, which sends to nothing else.
+export { AccessRefusedError, appFetch, type FetchLike } from "./http.ts";
 
 export type PluginLoader = {
 	/** `source.provider`; must equal the loaded plugin's own name. */
@@ -53,6 +56,9 @@ const PLUGIN_LOADERS: readonly PluginLoader[] = [
 		load: () => import("./weworkremotely.rss.ts"),
 	},
 	{ name: "jobicy.api", load: () => import("./jobicy.api.ts") },
+	{ name: "greenhouse.api", load: () => import("./greenhouse.api.ts") },
+	{ name: "lever.api", load: () => import("./lever.api.ts") },
+	{ name: "ashby.api", load: () => import("./ashby.api.ts") },
 	{
 		name: "linkedin.apify",
 		load: () => import("./linkedin.apify.ts"),

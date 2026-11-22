@@ -1,6 +1,6 @@
 // Eligibility readers: where a posting hires (`readRemoteScope`) and whether
 // it asks for a degree (`readDegree`). Both are worked out when a posting is
-// stored (D60, proposed) so filters and SQL can use them.
+// stored (D64, proposed) so filters and SQL can use them.
 //
 // The rule from Yuri: a role is only treated as closed to Brazil when the
 // posting says so plainly. A remote job board's location field ("USA",
@@ -42,24 +42,299 @@ export type ScopeInput = {
 	description?: string;
 };
 
-type Region = "remote" | "brazil" | "latam" | "americas" | "world" | "us" | "eu" | "other";
+type Region =
+	| "remote"
+	| "brazil"
+	| "latam"
+	| "americas"
+	| "world"
+	| "us"
+	| "eu"
+	| "other";
 
 const BRAZIL =
-	/\b(brazil|brasil|s[aã]o paulo|rio de janeiro|campinas|florian[oó]polis|belo horizonte|curitiba|porto alegre|recife|bras[ií]lia)\b/;
+	/\b(brazil|brasil|br|s[aã]o paulo|rio de janeiro|campinas|florian[oó]polis|belo horizonte|curitiba|porto alegre|recife|bras[ií]lia|s[aã]o jos[eé] dos campos|ribeir[aã]o preto)\b/;
 const LATAM = /\b(latam|latin america|south america|am[eé]rica latina)\b/;
 const AMERICAS = /\b(americas|western hemisphere)\b/;
-const US =
-	/^(usa?|u\.s\.a?\.?|united states( of america)?|america|north america \(us\)|[a-z .]+, (al|ak|az|ar|ca|co|ct|de|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|vt|va|wa|wv|wi|wy|dc))$/;
-const US_STATE =
-	/^(al|ak|az|ar|ca|co|ct|de|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|vt|va|wa|wv|wi|wy|dc|california|texas|new york|florida|washington|delaware|colorado|massachusetts|illinois|virginia|georgia)$/;
-const EU =
-	/^(europe|eu|european union|emea|uk|u\.k\.|united kingdom( of great britain and northern ireland)?|great britain|england|scotland|wales|ireland|germany|france|spain|portugal|italy|netherlands|the netherlands|belgium|luxembourg|poland|sweden|norway|denmark|finland|iceland|austria|switzerland|hungary|croatia|greece|romania|serbia|slovakia|slovenia|czechia|czech republic|bulgaria|estonia|latvia|lithuania|cyprus|malta|ukraine|europe only|cet|cest|london( area)?|berlin|paris|madrid|barcelona|lisbon|amsterdam|dublin|warsaw|munich|m[uü]nchen|vienna|zurich|stockholm|copenhagen|helsinki|prague|budapest)$/;
-const OTHER =
-	/^(canada|mexico|australia|new zealand|india|philippines|singapore|asia|apac|oceania|uae|united arab emirates|israel|japan|south korea|korea|hong kong|china|taiwan|thailand|vietnam|indonesia|malaysia|pakistan|bangladesh|sri lanka|nigeria|kenya|south africa|africa|egypt|turkey|t[uü]rkiye|saudi arabia|qatar|middle east|north america|argentina|chile|colombia|peru|uruguay|paraguay|bolivia|ecuador|venezuela|costa rica|guatemala|panama|ontario|quebec|british columbia|toronto|vancouver|montreal|sydney|melbourne|kuala lumpur|bangalore|bengaluru|tokyo)$/;
+
+/** Two-letter state codes: only a whole segment ("Seattle, WA") counts. */
+const US_STATE_CODE =
+	/^(al|ak|az|ar|ca|co|ct|de|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|vt|va|wa|wv|wi|wy|dc)$/;
+
+// Names found anywhere in a segment, as whole words.
+const US_NAMES = [
+	"us",
+	"usa",
+	"u\\.s\\.a?",
+	"united states( of america)?",
+	"america",
+	"california",
+	"texas",
+	"new york",
+	"florida",
+	"washington",
+	"colorado",
+	"massachusetts",
+	"illinois",
+	"virginia",
+	"georgia",
+	"oregon",
+	"arizona",
+	"utah",
+	"ohio",
+	"michigan",
+	"minnesota",
+	"pennsylvania",
+	"north carolina",
+	"tennessee",
+	"san francisco",
+	"sf",
+	"nyc",
+	"chicago",
+	"seattle",
+	"austin",
+	"boston",
+	"los angeles",
+	"denver",
+	"atlanta",
+	"charlotte",
+	"miami",
+	"dallas",
+	"houston",
+	"san antonio",
+	"san diego",
+	"san jose",
+	"portland",
+	"philadelphia",
+	"minneapolis",
+	"tampa",
+	"salt lake city",
+	"phoenix",
+	"detroit",
+	"nashville",
+	"raleigh",
+	"pittsburgh",
+	"arlington",
+	"boise",
+	"bay area",
+	"silicon valley",
+	"palo alto",
+	"mountain view",
+	"menlo park",
+	"sunnyvale",
+	"brooklyn",
+	"manhattan",
+];
+const EU_NAMES = [
+	"europe",
+	"eu",
+	"european union",
+	"emea",
+	"uk",
+	"u\\.k\\.",
+	"gb",
+	"united kingdom",
+	"great britain",
+	"england",
+	"scotland",
+	"wales",
+	"ireland",
+	"germany",
+	"deutschland",
+	"france",
+	"spain",
+	"portugal",
+	"italy",
+	"netherlands",
+	"belgium",
+	"luxembourg",
+	"poland",
+	"sweden",
+	"norway",
+	"denmark",
+	"finland",
+	"iceland",
+	"austria",
+	"switzerland",
+	"ch",
+	"hungary",
+	"croatia",
+	"greece",
+	"romania",
+	"serbia",
+	"slovakia",
+	"slovenia",
+	"czechia",
+	"czech republic",
+	"bulgaria",
+	"estonia",
+	"latvia",
+	"lithuania",
+	"lt",
+	"cyprus",
+	"malta",
+	"ukraine",
+	"cet",
+	"cest",
+	"london",
+	"berlin",
+	"paris",
+	"madrid",
+	"barcelona",
+	"lisbon",
+	"porto",
+	"amsterdam",
+	"rotterdam",
+	"dublin",
+	"warsaw",
+	"krakow",
+	"munich",
+	"m[uü]nchen",
+	"hamburg",
+	"frankfurt",
+	"vienna",
+	"z[uü]rich",
+	"geneva",
+	"stockholm",
+	"copenhagen",
+	"helsinki",
+	"oslo",
+	"prague",
+	"budapest",
+	"bucharest",
+	"milan",
+	"rome",
+	"brussels?",
+	"ghent",
+	"vilnius",
+	"riga",
+	"tallinn",
+	"harju maakond",
+	"athens",
+	"belgrade",
+	"zagreb",
+	"sofia",
+	"kyiv",
+	"edinburgh",
+	"glasgow",
+	"manchester",
+	"cambridge",
+];
+const OTHER_NAMES = [
+	"canada",
+	"mexico",
+	"australia",
+	"new zealand",
+	"nz",
+	"india",
+	"philippines",
+	"singapore",
+	"sg",
+	"asia",
+	"apac",
+	"oceania",
+	"uae",
+	"united arab emirates",
+	"israel",
+	"japan",
+	"jp",
+	"south korea",
+	"korea",
+	"kr",
+	"hong kong",
+	"hk",
+	"china",
+	"cn",
+	"taiwan",
+	"tw",
+	"thailand",
+	"vietnam",
+	"vn",
+	"indonesia",
+	"malaysia",
+	"pakistan",
+	"bangladesh",
+	"sri lanka",
+	"nigeria",
+	"kenya",
+	"south africa",
+	"africa",
+	"egypt",
+	"turkey",
+	"t[uü]rkiye",
+	"saudi arabia",
+	"qatar",
+	"middle east",
+	"north america",
+	"namer",
+	"argentina",
+	"chile",
+	"colombia",
+	"peru",
+	"uruguay",
+	"paraguay",
+	"bolivia",
+	"ecuador",
+	"venezuela",
+	"costa rica",
+	"heredia",
+	"guatemala",
+	"panama",
+	"ontario",
+	"quebec",
+	"british columbia",
+	"toronto",
+	"vancouver",
+	"montreal",
+	"ottawa",
+	"calgary",
+	"sydney",
+	"melbourne",
+	"brisbane",
+	"auckland",
+	"kuala lumpur",
+	"bangalore",
+	"bengaluru",
+	"hyderabad",
+	"mumbai",
+	"delhi",
+	"pune",
+	"chennai",
+	"tokyo",
+	"seoul",
+	"shanghai",
+	"beijing",
+	"shenzhen",
+	"guangzhou",
+	"hangzhou",
+	"qingdao",
+	"yiwu",
+	"ho chi minh city",
+	"hanoi",
+	"manila",
+	"jakarta",
+	"bali",
+	"bangkok",
+	"dubai",
+	"tel aviv",
+	"mexico city",
+	"guadalajara",
+	"buenos aires",
+	"santiago",
+	"bogot[aá]",
+	"medell[ií]n",
+	"lima",
+	"montevideo",
+];
+const words = (names: readonly string[]) =>
+	new RegExp(`(^|[^\\p{L}])(${names.join("|")})($|[^\\p{L}])`, "u");
+const US_WORDS = words(US_NAMES);
+const EU_WORDS = words(EU_NAMES);
+const OTHER_WORDS = words(OTHER_NAMES);
 
 /** Words that carry no place: "Remote - US" is "US", "USA Only" is "USA". */
 const FILLER =
-	/\b(only|remote|fully|hybrid|on-?site|based|time ?zones?|timezone|preferred|greater|metropolitan|metro|area|region|est|pst|cst)\b|[()[\]|]/g;
+	/\b(only|remote|remote-friendly|fully|hybrid|on-?site|office|hq|based|time ?zones?|timezone|preferred|greater|metropolitan|metro|area|region|est|pst|cst|travel required)\b|[()[\]|]/g;
 
 function segmentRegion(segment: string): Region | null {
 	if (BRAZIL.test(segment)) return "brazil";
@@ -68,13 +343,18 @@ function segmentRegion(segment: string): Region | null {
 	if (/\b(anywhere|worldwide|world ?wide|global|the world)\b/.test(segment)) {
 		return "world";
 	}
-	const place = segment.replace(FILLER, " ").replace(/\s+/g, " ").trim();
+	const place = segment
+		.replace(/\bremote-/g, "remote ")
+		.replace(FILLER, " ")
+		.replace(/\s+/g, " ")
+		.trim();
 	if (place === "") return /\bremote\b/.test(segment) ? "remote" : null;
-	if (US.test(place) || US_STATE.test(place) || /\b(usa|united states)\b/.test(place)) {
-		return "us";
-	}
-	if (EU.test(place)) return "eu";
-	if (OTHER.test(place)) return "other";
+	if (US_STATE_CODE.test(place)) return "us";
+	// "North America" names the US too, but also Canada and Mexico.
+	if (/\b(north|central) america\b/.test(place)) return "other";
+	if (US_WORDS.test(place)) return "us";
+	if (EU_WORDS.test(place)) return "eu";
+	if (OTHER_WORDS.test(place)) return "other";
 	return null;
 }
 
@@ -182,10 +462,16 @@ const DEGREE_OPTIONAL = [
 	/\bno (college |university )?degree (is )?(required|necessary|needed)\b/,
 	/\bdegrees? (is |are )?not (required|necessary|needed|mandatory)\b/,
 	/\b(without|don't need|do not need|no need for) a (college |university )?degree\b/,
-	new RegExp(`\\b${DEGREE}[^.;\\n]{0,120}\\bor\\b[^.;\\n]{0,40}\\bequivalent\\b`),
-	new RegExp(`\\b${DEGREE}[^.;\\n]{0,80}\\b(or|and/or) (relevant|related|comparable|practical|professional|work|industry) experience\\b`),
+	new RegExp(
+		`\\b${DEGREE}[^.;\\n]{0,120}\\bor\\b[^.;\\n]{0,40}\\bequivalent\\b`,
+	),
+	new RegExp(
+		`\\b${DEGREE}[^.;\\n]{0,80}\\b(or|and/or) (relevant|related|comparable|practical|professional|work|industry) experience\\b`,
+	),
 	/\bequivalent (practical |work |professional |industry |relevant )?experience\b/,
-	new RegExp(`\\b${DEGREE}[^.;\\n]{0,60}\\b(preferred|a plus|nice to have|is a bonus|bonus points|helpful|desirable)\\b`),
+	new RegExp(
+		`\\b${DEGREE}[^.;\\n]{0,60}\\b(preferred|a plus|nice to have|is a bonus|bonus points|helpful|desirable)\\b`,
+	),
 	/\b(self[- ]taught|bootcamp grads?|non[- ]traditional backgrounds?)\b/,
 ];
 const DEGREE_REQUIRED = [

@@ -114,7 +114,8 @@ function wellfoundUrl(value: unknown): string | null {
 	if (t === null || !URL.canParse(t)) return null;
 	const url = new URL(t);
 	return url.protocol === "https:" &&
-		(url.hostname === "wellfound.com" || url.hostname.endsWith(".wellfound.com"))
+		(url.hostname === "wellfound.com" ||
+			url.hostname.endsWith(".wellfound.com"))
 		? t
 		: null;
 }
@@ -128,7 +129,9 @@ function postingId(record: Record<string, unknown>): string | null {
 	if (fromField !== null && /^\d+$/.test(fromField)) return fromField;
 	// `/jobs/<id>-<slug>` in the posting's URL.
 	const url = text(record.detailUrl) ?? text(record.portalUrl);
-	return url === null ? null : (/\/jobs\/(\d+)(?:-|\/|$|\?)/.exec(url)?.[1] ?? null);
+	return url === null
+		? null
+		: (/\/jobs\/(\d+)(?:-|\/|$|\?)/.exec(url)?.[1] ?? null);
 }
 
 /**

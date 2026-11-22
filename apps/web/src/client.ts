@@ -121,10 +121,23 @@ export function failureOf(error: unknown): Failure {
 			typeof data === "object" && data !== null && "reason" in data
 				? (data as { reason: unknown }).reason
 				: undefined;
+		// A validation failure names each problem in `data.issues`.
+		const issues =
+			typeof data === "object" && data !== null && "issues" in data
+				? (data as { issues: unknown }).issues
+				: undefined;
+		const details = Array.isArray(issues)
+			? issues
+					.map((i: { message?: unknown }) => i?.message)
+					.filter((m): m is string => typeof m === "string")
+			: [];
 		return {
 			code: error.code,
 			status: error.status,
-			message: error.message,
+			message:
+				details.length > 0
+					? `${error.message}: ${details.join("; ")}`
+					: error.message,
 			refusal: refusalOf(reason, error.code, error.message),
 		};
 	}

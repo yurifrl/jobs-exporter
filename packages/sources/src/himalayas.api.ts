@@ -2,34 +2,30 @@
 // directly (`feedFetch`, D57).
 //
 // From the API docs (https://himalayas.app/api and
-// https://himalayas.app/docs/openapi.json, read 2026-11-21; NO REAL CALL HAS
-// BEEN MADE yet):
-//   * Browse, `GET /jobs/api?limit=20&cursor=...`, walks every job (about
-//     118,000) with a cursor, in an order the docs do not state.
-//   * Search, `GET /jobs/api/search?sort=recent&page=N`, is documented as
-//     newest first with `sort=recent`, 20 jobs a page, 1-based pages, "keep
-//     paging until a page comes back empty", and "de-duplicate on guid"
-//     because jobs can move between pages. This plugin uses search, so a sync
-//     can stop at the first posting older than `since` instead of walking the
-//     whole feed.
+// https://himalayas.app/docs/openapi.json) and real answers (2026-11-22):
+//   * Search, `GET /jobs/api/search?country=BR&sort=recent&page=N`, 20 jobs
+//     a page, 1-based pages. `country=BR` keeps the jobs open to Brazil,
+//     worldwide-friendly ones included (about 5,900 of Himalayas' 120,000),
+//     the jobs this app is for (proposed, PLAN.md). Without a filter the
+//     feed takes a new job every minute or so, mostly unreachable from
+//     Brazil, and the unfiltered search repeated page 2 at page 10.
+//   * `sort=recent` is newest first by `pubDate`, EXCEPT that page 1 opens
+//     with up to ten featured jobs of any age. So a job older than `since` is
+//     skipped, and the sync stops at the first page whose jobs are all older
+//     (the first sync stopped at the first old featured job and kept 4).
+//   * Browse, `GET /jobs/api?cursor=...`, walks all 120,000 jobs, 20 at a
+//     time; not used.
 //   * Job fields: title, excerpt, companyName, companySlug, employmentType,
-//     minSalary, maxSalary (number or null), currency, salaryPeriod (hourly,
-//     weekly, fortnightly, monthly, annual), locationRestrictions (array of
-//     { alpha2, name, slug }; empty means worldwide), timezoneRestrictions
-//     (array such as "UTC-3"; empty means none, and some unrestricted jobs
-//     list every offset), description (HTML), pubDate (Unix seconds, when the
-//     job was LAST UPDATED), expiryDate, applicationLink, guid.
-//   * Without a key the rate limit is "lower" with no number given; data
-//     refreshes daily. One second is waited between pages.
-//
-// What the first real sync must settle:
-//   * Whether search answers with no filter at all (only `sort` and `page`).
-//   * Whether `sort=recent` orders by `pubDate`. If not, the early stop at
-//     `since` would cut the sync short.
-//   * The `guid` format: the schema's example is a slug, while the single-job
-//     endpoint implies a URL. Both are handled.
-//   * `pubDate` is the last update, not first publication; it is used as the
-//     posted date because it is the only date given.
+//     seniority, minSalary, maxSalary (number or null), currency,
+//     salaryPeriod (hourly, weekly, fortnightly, monthly, annual),
+//     locationRestrictions (array of country names, or of { name }; empty
+//     means worldwide), timezoneRestrictions (array of NUMBERS such as -3 or
+//     5.5; empty means none, and unrestricted jobs list every offset),
+//     description (HTML), pubDate (Unix seconds, when the job was LAST
+//     UPDATED), expiryDate, applicationLink, guid (the job's page URL).
+//   * Without a key the rate limit is "lower" with no number given. About
+//     30 requests in a minute were answered 429, so 2.5 seconds are waited
+//     between pages, and a 429 is waited out and sent again (`feedGet`).
 
 import { htmlToText, Posting, readDate } from "@exporter/postings";
 import type { FeedPlugin, PluginContext, RawRecord } from "./contract.ts";
@@ -42,21 +38,24 @@ import {
 	positiveAmount,
 	record,
 	remoteUnlessSaid,
-	strings,
 	structuredPay,
 	text,
+	utcOffset,
 } from "./feeds.ts";
 
 const NAME = "himalayas.api";
 const SEARCH_URL = "https://himalayas.app/jobs/api/search";
-const PAGE_PAUSE_MS = 1_000;
-/** 50 pages of 20: 1,000 postings, more than a five-day window holds. */
-const MAX_REQUESTS = 50;
+/** Jobs open to people in this country, worldwide ones included. */
+const COUNTRY = "BR";
+/** About 30 requests in a minute were answered 429 (2026-11-22). */
+const PAGE_PAUSE_MS = 2_500;
+/** 320 pages of 20: every job open to Brazil (about 5,900 in November 2026). */
+const MAX_REQUESTS = 320;
 /** Above this many offsets a timezone list says "anywhere" and is left out. */
 const MANY_TIMEZONES = 12;
 
 export function pageUrl(page: number): string {
-	return `${SEARCH_URL}?sort=recent&page=${page}`;
+	return `${SEARCH_URL}?country=${COUNTRY}&sort=recent&page=${page}`;
 }
 
 function posted(job: Record<string, unknown>) {
@@ -72,7 +71,11 @@ function location(job: Record<string, unknown>): string {
 	const countries = restrictions
 		.map((entry) => text(record(entry)?.name) ?? text(entry))
 		.filter((name): name is string => name !== null);
-	const zones = strings(job.timezoneRestrictions);
+	const zones = (
+		Array.isArray(job.timezoneRestrictions) ? job.timezoneRestrictions : []
+	)
+		.map(utcOffset)
+		.filter((zone): zone is string => zone !== null);
 	const where = countries.length > 0 ? countries.join(", ") : "Worldwide";
 	return zones.length > 0 && zones.length <= MANY_TIMEZONES
 		? `${where} (${zones.join(", ")})`
@@ -126,9 +129,10 @@ export function normalize(raw: RawRecord): Posting {
 }
 
 /**
- * Pages search newest first. Stops at the first job older than `since`, at an
- * empty page, or after `maxRequests` pages. A job seen on an earlier page is
- * not yielded again.
+ * Pages search newest first. Skips a job older than `since` (featured jobs
+ * of any age open page 1) and stops at the first page with no job since
+ * then, at an empty page, or after `maxRequests` pages. A job seen on an
+ * earlier page is not yielded again.
  */
 async function* sync(
 	since: Date,
@@ -143,11 +147,12 @@ async function* sync(
 		const jobs = Array.isArray(body?.jobs) ? body.jobs : null;
 		if (jobs === null) throw new Error(`${NAME}: the answer has no jobs list`);
 		if (jobs.length === 0) return;
+		let recent = 0;
 		for (const raw of jobs) {
 			const job = record(raw);
 			if (job === null) continue;
-			const date = posted(job);
-			if (olderThan(date?.at ?? null, since)) return;
+			if (olderThan(posted(job)?.at ?? null, since)) continue;
+			recent += 1;
 			const guid = text(job.guid);
 			if (guid !== null) {
 				if (seen.has(guid)) continue;
@@ -155,6 +160,7 @@ async function* sync(
 			}
 			yield raw;
 		}
+		if (recent === 0) return;
 	}
 }
 

@@ -17,6 +17,8 @@ import { pluginsRouter, postingsRouter } from "./postings.ts";
 import { budgetRouter, runsRouter } from "./runs.ts";
 import { schedulesRouter } from "./schedules.ts";
 import { searchesRouter } from "./searches.ts";
+import { sqlRouter } from "./sql.ts";
+import { statsRouter } from "./stats.ts";
 
 export type { Admit, ApiContext } from "./base.ts";
 
@@ -25,6 +27,11 @@ export type RouterDeps = {
 	runPing: RunPing;
 	/** The read-write connection (`DATABASE_URL`); tests pass a test database. */
 	db: PostgresJsDatabase;
+	/**
+	 * The read-only connection (`DATABASE_READONLY_URL`) `sql.query` runs on.
+	 * Without it `sql.query` answers 503.
+	 */
+	readonlyDb?: PostgresJsDatabase;
 	/** The spending limit and a new search's defaults (`readRunSettings`). */
 	settings: RunSettings;
 	/** Starts the search-run workflow of an admitted run. */
@@ -66,6 +73,8 @@ export function createRouter(deps: RouterDeps) {
 		runs: runsRouter(db),
 		budget: budgetRouter({ db, settings, now }),
 		postings: postingsRouter({ db, timeZone: settings.timeZone }),
+		stats: statsRouter({ db, timeZone: settings.timeZone }),
+		sql: sqlRouter({ readonlyDb: deps.readonlyDb }),
 		plugins: pluginsRouter(db),
 		feeds: feedsRouter({
 			db,

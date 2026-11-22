@@ -176,7 +176,12 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 	});
 
 	async function newSearch(
-		fields: { title?: string; remote?: "only" | "any"; enabled?: boolean } = {},
+		fields: {
+			title?: string;
+			remote?: "only" | "any";
+			enabled?: boolean;
+			sources?: string[];
+		} = {},
 	): Promise<number> {
 		const [row] = await db
 			.insert(searches)
@@ -185,6 +190,7 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 				title: fields.title ?? "go engineer",
 				remote: fields.remote ?? "only",
 				enabled: fields.enabled ?? true,
+				sources: fields.sources ?? [],
 				maxAgeDays: 30,
 				recordCap: 10,
 			})
@@ -217,6 +223,7 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 	async function execute(
 		runId: number,
 		processEnv: Record<string, string | undefined> = {},
+		feedFirstSyncDays?: number,
 	): Promise<FeedSyncResult> {
 		const worker = await Worker.create({
 			connection: env.nativeConnection,
@@ -227,6 +234,7 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 				plugins: [fakeFeed],
 				env: processEnv,
 				feedMaxAgeDays: 5,
+				...(feedFirstSyncDays === undefined ? {} : { feedFirstSyncDays }),
 				now: () => NOW,
 			}),
 		});
@@ -326,6 +334,32 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 		const second = await newRun();
 		expect((await execute(second)).status).toBe("ok");
 		expect(fake.calls[0]?.since).toEqual(new Date(NOW.getTime() - 5 * DAY_MS));
+	});
+
+	it("asks the first-sync window when the plugin has no ok sync yet", async () => {
+		const runId = await newRun();
+		expect((await execute(runId, {}, 30)).status).toBe("ok");
+		expect(fake.calls[0]?.since).toEqual(new Date(NOW.getTime() - 30 * DAY_MS));
+
+		// After an ok sync, the usual rule: the last sync minus a day.
+		fake.reset();
+		const next = await newRun();
+		expect((await execute(next, {}, 30)).status).toBe("ok");
+		expect(fake.calls[0]?.since).toEqual(new Date(NOW.getTime() - DAY_MS));
+	});
+
+	it("links only to searches that cover the plugin's source", async () => {
+		const all = await newSearch({ title: "go" });
+		const board = await newSearch({
+			title: "go",
+			sources: ["linkedin", "board"],
+		});
+		await newSearch({ title: "go", sources: ["linkedin"] });
+		fake.records = [record("1")];
+		const result = await execute(await newRun());
+		expect(result.linked).toBe(2);
+		const links = await db.select().from(searchPostings);
+		expect(links.map((l) => l.searchId).sort()).toEqual([all, board].sort());
 	});
 
 	it("fails closed when a required variable is unset: nothing is sent, the plugin shows the error", async () => {

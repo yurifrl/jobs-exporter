@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { derive } from "./derive.ts";
+import { mergeJobsOf } from "./merge.ts";
 import { Posting } from "./shape.ts";
 import { jobs, postingOrigins, postings } from "./tables.ts";
 
@@ -150,6 +151,9 @@ export async function storeRecords(
 			}
 		}
 	}
+	// Exact-link repeats (D34, D51): a posting that is or points at a stored
+	// Greenhouse, Lever or Ashby job joins that job. Never fails the step.
+	await mergeJobsOf(db, result.postingIds);
 	return result;
 }
 

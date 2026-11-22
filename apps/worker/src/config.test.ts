@@ -12,6 +12,7 @@ describe("loadConfig", () => {
 			databaseUrl: DATABASE_URL,
 			feedMaxAgeDays: 5,
 			apiUrl: "http://127.0.0.1:4400",
+			feedFirstSyncDays: 30,
 		});
 	});
 

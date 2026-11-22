@@ -38,7 +38,7 @@ export const POSTED_PRECISIONS = ["exact", "day", "relative"] as const;
 export type PostedPrecision = (typeof POSTED_PRECISIONS)[number];
 
 /**
- * Where a posting hires, worked out when it is stored (D60, proposed). The
+ * Where a posting hires, worked out when it is stored (D64, proposed). The
  * same list as `REMOTE_SCOPES` in `@exporter/postings`.
  */
 export const REMOTE_SCOPES = [

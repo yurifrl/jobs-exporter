@@ -1,0 +1,401 @@
+// stats.*, sql.query and the posting filters of postings.list. The pure
+// helpers always run; the operations need TEST_DATABASE_URL (see test-db.ts).
+
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "bun:test";
+import type { StartedBy } from "@exporter/contract";
+import { derive, jobs, postings } from "@exporter/postings";
+import { runs } from "@exporter/runs";
+import { searches, searchPostings } from "@exporter/searches";
+import { call, ORPCError } from "@orpc/server";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import {
+	createTestDatabase,
+	TEST_DATABASE_URL,
+	type TestDatabase,
+} from "../test-db.ts";
+import { testDeps } from "../test-deps.ts";
+import { createRouter } from "./index.ts";
+import { checkSelect } from "./sql.ts";
+import { normalizeTitle, quantile, skillsIn } from "./stats.ts";
+
+const pong = async () => ({ reply: "pong" as const, worker: "test" });
+const cli = { context: { startedBy: "cli" as StartedBy } };
+
+describe("normalizeTitle", () => {
+	test.each([
+		["Senior Software Engineer, Backend", "software engineer"],
+		["Sr. Back-End Engineer II", "backend engineer"],
+		["Staff SRE (Remote)", "site reliability engineer"],
+		["Grupo QuintoAndar | Senior Platform Engineer", "platform engineer"],
+		["Lead DevOps Engineer - Kubernetes", "devops engineer"],
+	])("%s is %s", (title, expected) => {
+		expect(normalizeTitle(title)).toBe(expected);
+	});
+});
+
+describe("skillsIn", () => {
+	test("finds skills, and Go only where it is the language", () => {
+		expect(
+			skillsIn("We use TypeScript, Go, Kubernetes (EKS) and Terraform on AWS."),
+		).toEqual(
+			expect.arrayContaining([
+				"TypeScript",
+				"Go",
+				"Kubernetes",
+				"Terraform",
+				"AWS",
+			]),
+		);
+		expect(skillsIn("Ready to go the extra mile")).not.toContain("Go");
+	});
+});
+
+describe("quantile", () => {
+	test("interpolates and is null when empty", () => {
+		expect(quantile([1, 2, 3, 4], 0.5)).toBe(3);
+		expect(quantile([100, 200], 0.75)).toBe(175);
+		expect(quantile([], 0.5)).toBeNull();
+	});
+});
+
+describe("checkSelect", () => {
+	test("accepts one SELECT or WITH, with a trailing semicolon", () => {
+		expect(checkSelect("select 1;")).toEqual({ ok: true, sql: "select 1" });
+		expect(checkSelect("WITH a AS (SELECT 1) SELECT * FROM a").ok).toBe(true);
+		// Words inside strings and comments do not count.
+		expect(
+			checkSelect("select 'delete; drop' as x -- update\nfrom postings").ok,
+		).toBe(true);
+	});
+
+	test("refuses anything else", () => {
+		for (const statement of [
+			"delete from postings",
+			"select 1; select 2",
+			"with x as (delete from postings returning *) select * from x",
+			"select * from postings for update",
+			"set role postgres",
+		]) {
+			expect(checkSelect(statement).ok).toBe(false);
+		}
+	});
+});
+
+if (!TEST_DATABASE_URL) {
+	process.stderr.write(
+		"stats.test.ts: database tests skipped, TEST_DATABASE_URL is not set\n",
+	);
+}
+
+describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
+	let testDb: TestDatabase;
+	let db: PostgresJsDatabase;
+
+	beforeAll(async () => {
+		testDb = await createTestDatabase(
+			TEST_DATABASE_URL as string,
+			`api_stats_test_${process.pid}`,
+		);
+		db = testDb.db;
+	});
+	afterAll(async () => {
+		await testDb?.drop();
+	});
+	beforeEach(async () => {
+		await testDb.reset();
+	});
+
+	const router = (readonly = true) =>
+		createRouter(
+			testDeps(pong, { db, ...(readonly ? { readonlyDb: db } : {}) }),
+		);
+
+	type Seed = {
+		title: string;
+		source?: string;
+		locationText?: string | null;
+		description?: string;
+		payMin?: number | null;
+		payMax?: number | null;
+		payCurrency?: string | null;
+		jobId?: number;
+	};
+
+	/** Inserts postings with their derived fields, as `storeRecords` would. */
+	async function add(seeds: Seed[]): Promise<number[]> {
+		const ids: number[] = [];
+		for (const [n, seed] of seeds.entries()) {
+			let jobId = seed.jobId;
+			if (jobId === undefined) {
+				const [job] = await db.insert(jobs).values({}).returning();
+				jobId = job?.id as number;
+			}
+			const fields = {
+				title: seed.title,
+				locationText: seed.locationText ?? null,
+				workplace: "remote" as const,
+				description: seed.description ?? "",
+				payMin: seed.payMin ?? null,
+				payMax: seed.payMax ?? null,
+				payCurrency: seed.payCurrency ?? (seed.payMin ? "USD" : null),
+			};
+			const [row] = await db
+				.insert(postings)
+				.values({
+					...fields,
+					...derive(fields),
+					source: seed.source ?? "jobicy",
+					sourcePostingId: `s${n}-${Math.random()}`,
+					jobId,
+					url: `https://example.com/${n}`,
+					company: "Acme",
+					postedAt: new Date(Date.now() - n * 60_000),
+					postedPrecision: "exact",
+					firstSeenAt: new Date(),
+					lastSeenAt: new Date(),
+				})
+				.returning({ id: postings.id });
+			ids.push(row?.id as number);
+		}
+		return ids;
+	}
+
+	const SEEDS: Seed[] = [
+		{
+			title: "Senior SRE",
+			locationText: "Anywhere in the World",
+			description: "Kubernetes and AWS. No degree required.",
+			payMin: 150_000,
+			payMax: 170_000,
+		},
+		{
+			title: "SRE",
+			locationText: "LATAM",
+			description:
+				"Terraform, AWS. Bachelor's degree in Computer Science required.",
+			payMin: 90_000,
+			payMax: 110_000,
+		},
+		{
+			title: "Site Reliability Engineer",
+			locationText: "USA",
+			description: "Kubernetes.",
+			payMin: 200_000,
+			payMax: 220_000,
+		},
+		{
+			title: "Backend Engineer",
+			locationText: null,
+			description: "TypeScript and Node.js.",
+		},
+		{
+			title: "Platform Engineer",
+			locationText: "Brazil",
+			description: "Kubernetes.",
+			payMin: 300_000,
+			payMax: 300_000,
+			payCurrency: "BRL",
+		},
+	];
+
+	test("postings.list filters by Brazil, degree and pay, and sorts by pay", async () => {
+		await add(SEEDS);
+		const r = router();
+		const open = await call(r.postings.list, { openToBrazil: "yes" }, cli);
+		expect(open.postings.map((p) => p.title).sort()).toEqual([
+			"Backend Engineer",
+			"Platform Engineer",
+			"SRE",
+			"Senior SRE",
+		]);
+		const noDegree = await call(
+			r.postings.list,
+			{ openToBrazil: "yes", degree: "not-required", hasPay: "yes" },
+			cli,
+		);
+		expect(noDegree.postings.map((p) => p.title).sort()).toEqual([
+			"Platform Engineer",
+			"Senior SRE",
+		]);
+		const byPay = await call(r.postings.list, { sort: "pay" }, cli);
+		expect(byPay.postings.map((p) => p.payYearlyUsd)).toEqual([
+			210_000,
+			160_000,
+			100_000,
+			54_000,
+			null,
+		]);
+		const rich = await call(r.postings.list, { minPayUsd: 150_000 }, cli);
+		expect(rich.total).toBe(2);
+		expect(byPay.postings[0]).toMatchObject({
+			remoteScope: "us-only",
+			requiresDegree: "unknown",
+		});
+	});
+
+	test("stats.payByTitle groups normalised titles with medians", async () => {
+		await add(SEEDS);
+		const result = await call(
+			router().stats.payByTitle,
+			{ minPostings: 1 },
+			cli,
+		);
+		expect(result).toMatchObject({ postings: 5, withPay: 4 });
+		expect(result.titles[0]).toMatchObject({
+			title: "site reliability engineer",
+			postings: 3,
+			withPay: 3,
+			coverage: 1,
+			medianUsd: 160_000,
+			p75Usd: 185_000,
+			maxUsd: 210_000,
+		});
+		const open = await call(
+			router().stats.payByTitle,
+			{ minPostings: 1, openToBrazil: "yes" },
+			cli,
+		);
+		expect(open.titles[0]).toMatchObject({ postings: 2, medianUsd: 130_000 });
+	});
+
+	test("stats.topSkills counts postings per skill", async () => {
+		await add(SEEDS);
+		const result = await call(router().stats.topSkills, {}, cli);
+		expect(result.postings).toBe(5);
+		expect(result.skills[0]).toEqual({
+			skill: "Kubernetes",
+			postings: 3,
+			share: 0.6,
+			medianUsd: 160_000,
+		});
+	});
+
+	test("stats.bySearch counts per search and source, with cap hits and pay", async () => {
+		const ids = await add(SEEDS);
+		const [search] = await db
+			.insert(searches)
+			.values({
+				identifier: "sre",
+				title: "sre",
+				remote: "any",
+				sources: [],
+				maxAgeDays: 5,
+				recordCap: 2,
+			})
+			.returning();
+		const searchId = search?.id as number;
+		const [run] = await db
+			.insert(runs)
+			.values({
+				searchId,
+				plugin: "jobicy.api",
+				kind: "search",
+				startedBy: "cli",
+				status: "ok",
+				recordCap: 2,
+				capHit: true,
+			})
+			.returning();
+		await db.insert(searchPostings).values(
+			ids.slice(0, 2).map((postingId) => ({
+				searchId,
+				postingId,
+				firstRunId: run?.id as number,
+			})),
+		);
+		const result = await call(router().stats.bySearch, {}, cli);
+		expect(result.all).toMatchObject({ jobs: 5, postings: 5, atLeast: false });
+		expect(result.all.pay).toMatchObject({ withPay: 4, coverage: 0.8 });
+		expect(result.all.pay.byCurrency).toEqual([
+			{
+				currency: "USD",
+				postings: 3,
+				median: 160_000,
+				min: 100_000,
+				max: 210_000,
+			},
+			{
+				currency: "BRL",
+				postings: 1,
+				median: 300_000,
+				min: 300_000,
+				max: 300_000,
+			},
+		]);
+		expect(result.searches).toEqual([
+			expect.objectContaining({
+				id: searchId,
+				identifier: "sre",
+				jobs: 2,
+				postings: 2,
+				atLeast: true,
+				sources: [
+					expect.objectContaining({
+						source: "jobicy",
+						postings: 2,
+						atLeast: true,
+					}),
+				],
+			}),
+		]);
+	});
+
+	test("sql.query returns rows, limits them, and refuses writes", async () => {
+		await add(SEEDS);
+		const r = router();
+		const result = await call(
+			r.sql.query,
+			{
+				sql: "select title, pay_yearly_usd, first_seen_at from postings order by id",
+			},
+			cli,
+		);
+		expect(result.columns).toEqual([
+			"title",
+			"pay_yearly_usd",
+			"first_seen_at",
+		]);
+		expect(result).toMatchObject({ rowCount: 5, truncated: false });
+		expect(typeof result.rows[0]?.first_seen_at).toBe("string");
+
+		const many = await call(
+			r.sql.query,
+			{ sql: "select g from generate_series(1, 1500) as g" },
+			cli,
+		);
+		expect(many).toMatchObject({ rowCount: 1000, truncated: true });
+
+		for (const statement of [
+			"delete from postings",
+			"select 1; delete from postings",
+		]) {
+			const error = await call(r.sql.query, { sql: statement }, cli).catch(
+				(e: unknown) => e,
+			);
+			expect(error).toBeInstanceOf(ORPCError);
+			expect((error as ORPCError<string, unknown>).code).toBe("BAD_REQUEST");
+		}
+		const bad = await call(
+			r.sql.query,
+			{ sql: "select nope from postings" },
+			cli,
+		).catch((e: unknown) => e);
+		expect((bad as Error).message).toContain("nope");
+
+		const off = await call(
+			router(false).sql.query,
+			{ sql: "select 1" },
+			cli,
+		).catch((e: unknown) => e);
+		expect((off as ORPCError<string, unknown>).code).toBe(
+			"SERVICE_UNAVAILABLE",
+		);
+	});
+});

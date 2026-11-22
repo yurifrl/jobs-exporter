@@ -38,6 +38,10 @@ describe("the contract", () => {
 			"budget.get",
 			"postings.list",
 			"postings.get",
+			"stats.bySearch",
+			"stats.payByTitle",
+			"stats.topSkills",
+			"sql.query",
 			"plugins.list",
 			"feeds.sync",
 			"schedules.list",
@@ -138,15 +142,29 @@ describe("GET inputs", () => {
 		expect(get.safeParse({ id: "0" }).success).toBe(false);
 
 		const list = zodShape(contract.postings.list["~orpc"].inputSchema);
-		expect(list.parse({})).toEqual({ page: 1, limit: 100 });
+		expect(list.parse({})).toEqual({ sort: "posted", page: 1, limit: 100 });
 		expect(
 			list.parse({
 				searchId: "3",
 				page: "2",
 				limit: "500",
 				workplace: "remote",
+				openToBrazil: "yes",
+				degree: "not-required",
+				minPayUsd: "120000",
+				sort: "pay",
 			}),
-		).toEqual({ searchId: 3, page: 2, limit: 500, workplace: "remote" });
+		).toEqual({
+			searchId: 3,
+			page: 2,
+			limit: 500,
+			workplace: "remote",
+			openToBrazil: "yes",
+			degree: "not-required",
+			minPayUsd: 120000,
+			sort: "pay",
+		});
+		expect(list.safeParse({ openToBrazil: "true" }).success).toBe(false);
 		expect(list.safeParse({ limit: "501" }).success).toBe(false);
 		expect(list.safeParse({ postedSince: "2026-11-01" }).success).toBe(true);
 		expect(

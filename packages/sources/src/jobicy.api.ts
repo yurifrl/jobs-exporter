@@ -22,9 +22,10 @@
 // pay `annualSalaryMin`/`annualSalaryMax` and dated `pubDate` as
 // "2024-05-14 05:19:47". The current docs name neither; both are still read.
 //
-// What the first real sync must settle:
-//   * That `/api/jobs` answers as documented (the research used the v2 path).
-//   * The full list of `salaryPeriod` values.
+// Settled by the first real sync (2026-11-22): `/api/jobs` answers as
+// documented, newest first; `pubDate` has an offset; pay comes as
+// salaryMin/salaryMax/salaryCurrency/salaryPeriod ("yearly" seen), in USD,
+// GBP, EUR and others; `jobType` and `jobIndustry` are arrays.
 
 import { htmlToText, Posting, readDate } from "@exporter/postings";
 import type { FeedPlugin, PluginContext, RawRecord } from "./contract.ts";
@@ -39,14 +40,18 @@ import {
 	remoteUnlessSaid,
 	structuredPay,
 	text,
+	withPayInText,
 } from "./feeds.ts";
 
 const NAME = "jobicy.api";
 const FEED_URL = "https://jobicy.com/api/jobs";
 const PAGE_SIZE = 100;
 const PAGE_PAUSE_MS = 1_100;
-/** Seven days of jobs at 100 a page. */
-const MAX_REQUESTS = 10;
+/**
+ * Seven days of jobs at 100 a page. About 200 jobs a day were posted in
+ * November 2026, so ten pages (the first limit) cut a five-day sync at 1,000.
+ */
+const MAX_REQUESTS = 30;
 
 export function pageUrl(cursor: string | null): string {
 	const url = new URL(FEED_URL);
@@ -79,7 +84,7 @@ export function normalize(raw: RawRecord): Posting {
 	if (id === null) throw new Error(`${NAME}: the record has no id`);
 	const locationText = text(job.jobGeo);
 	const date = posted(job);
-	const pay = structuredPay({
+	const statedPay = structuredPay({
 		min: positiveAmount(job.salaryMin ?? job.annualSalaryMin),
 		max: positiveAmount(job.salaryMax ?? job.annualSalaryMax),
 		currency: text(job.salaryCurrency),
@@ -90,6 +95,10 @@ export function normalize(raw: RawRecord): Posting {
 				: null),
 	});
 	const slug = text(job.jobSlug);
+	const description = htmlToText(
+		text(job.jobDescription) ?? text(job.jobExcerpt),
+	);
+	const pay = withPayInText(statedPay, description);
 	return Posting.parse({
 		source: "jobicy",
 		sourcePostingId: id,
@@ -110,7 +119,7 @@ export function normalize(raw: RawRecord): Posting {
 		payMax: pay.max,
 		payCurrency: pay.currency,
 		payText: pay.text,
-		description: htmlToText(text(job.jobDescription) ?? text(job.jobExcerpt)),
+		description,
 	});
 }
 

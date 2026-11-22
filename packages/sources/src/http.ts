@@ -224,3 +224,51 @@ export async function feedFetch(
 		headers: responseHeaders,
 	});
 }
+
+/**
+ * Hosts of the app's own API: the loopback addresses, and `api`, the API's
+ * service name in compose. Never a job site.
+ */
+export const APP_HOSTS: ReadonlySet<string> = new Set([
+	"127.0.0.1",
+	"localhost",
+	"[::1]",
+	"api",
+]);
+
+/**
+ * Sends a request to the app's own API, under `/api/` (the worker's
+ * scheduled runs ask it to start a run). Refuses any host not on
+ * `APP_HOSTS` and any other path. Never follows a redirect.
+ */
+export async function appFetch(
+	input: string | URL,
+	init: RequestInit = {},
+	options: { fetch?: FetchLike } = {},
+): Promise<Response> {
+	let url: URL;
+	try {
+		url = new URL(input);
+	} catch {
+		throw new AccessRefusedError("appFetch: not a valid address");
+	}
+	if (url.protocol !== "http:" && url.protocol !== "https:") {
+		throw new AccessRefusedError(
+			`appFetch: only http and https are allowed, got ${url.protocol}`,
+		);
+	}
+	if (!APP_HOSTS.has(url.hostname) || url.username !== "") {
+		throw new AccessRefusedError(
+			`appFetch: ${url.hostname} is not the app's own API`,
+		);
+	}
+	if (!url.pathname.startsWith("/api/")) {
+		throw new AccessRefusedError(
+			`appFetch: only the API's /api/ routes, got ${url.pathname}`,
+		);
+	}
+	const send = options.fetch ?? globalThis.fetch;
+	const response = await send(url, { ...init, redirect: "manual" });
+	refuseRedirect("appFetch", url, response);
+	return response;
+}

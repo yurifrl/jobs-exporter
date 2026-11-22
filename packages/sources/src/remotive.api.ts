@@ -2,7 +2,7 @@
 // fetched directly (`feedFetch`, D57).
 //
 // From the API docs (https://github.com/remotive-com/remote-jobs-api, read
-// 2026-11-21; NO REAL CALL HAS BEEN MADE yet):
+// 2026-11-21) and a real answer (2026-11-22):
 //   * `GET https://remotive.com/api/remote-jobs` returns every active job in
 //     one answer: { "0-legal-notice", "job-count", jobs: [...] }. There is no
 //     paging; `limit` only caps the count. "Sorted by publication date", but
@@ -15,9 +15,14 @@
 //   * At most 4 fetches a day are advised; more than 2 a minute are blocked.
 //     Listings are delayed by 24 hours. One request per sync.
 //
-// What the first real sync must settle:
-//   * The offset of `publication_date`. It has none, and is read as UTC.
-//   * The size of the full answer (no category filter is sent).
+// Settled by real answers (2026-11-22):
+//   * The free API now returns only the 16 newest jobs ("total-job-count":
+//     16), newest first, whatever `category` or `limit` is sent; the full
+//     list is a paid API. So a sync keeps at most 16 jobs, reaching about a
+//     month back, and a five-day window kept 1.
+//   * `publication_date` has no offset and is read as UTC.
+//   * `salary` is free text ("$14/hour"); it is parsed when it names a
+//     currency.
 
 import { htmlToText, Posting, readDate } from "@exporter/postings";
 import type { FeedPlugin, PluginContext, RawRecord } from "./contract.ts";
@@ -30,6 +35,7 @@ import {
 	remoteUnlessSaid,
 	structuredPay,
 	text,
+	withPayInText,
 } from "./feeds.ts";
 
 const NAME = "remotive.api";
@@ -61,7 +67,7 @@ export function normalize(raw: RawRecord): Posting {
 	const date = posted(job);
 	// The docs say the text is "usually" yearly USD; only the text is read, so a
 	// figure with no currency sign stays unparsed rather than guessed.
-	const pay = structuredPay({
+	const statedPay = structuredPay({
 		min: null,
 		max: null,
 		currency: null,
@@ -71,6 +77,8 @@ export function normalize(raw: RawRecord): Posting {
 	const url =
 		httpUrl(job.url) ??
 		`https://remotive.com/remote-jobs/${encodeURIComponent(id)}`;
+	const description = htmlToText(text(job.description));
+	const pay = withPayInText(statedPay, description);
 	return Posting.parse({
 		source: "remotive",
 		sourcePostingId: id,
@@ -87,7 +95,7 @@ export function normalize(raw: RawRecord): Posting {
 		payMax: pay.max,
 		payCurrency: pay.currency,
 		payText: pay.text,
-		description: htmlToText(text(job.description)),
+		description,
 	});
 }
 

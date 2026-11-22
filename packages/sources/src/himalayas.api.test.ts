@@ -44,7 +44,7 @@ describe("himalayas.api", () => {
 			volatileFields: [],
 		});
 		expect(pageUrl(2)).toBe(
-			"https://himalayas.app/jobs/api/search?sort=recent&page=2",
+			"https://himalayas.app/jobs/api/search?country=BR&sort=recent&page=2",
 		);
 	});
 
@@ -112,7 +112,7 @@ describe("himalayas.api", () => {
 		expect(() => normalize(null)).toThrow(/not an object/);
 	});
 
-	it("pages newest first, skips a repeated job, and stops at the first job older than since", async () => {
+	it("pages newest first, skips a repeated job and a job older than since", async () => {
 		const { calls, network: fake } = network();
 		const ctx = feedContext(fake);
 		const out = await collect(
@@ -123,9 +123,34 @@ describe("himalayas.api", () => {
 			"Site Reliability Engineer",
 			"Backend Developer",
 			"Data Engineer",
+			"Never Reached",
 		]);
-		expect(calls).toEqual([pageUrl(1), pageUrl(2)]);
-		expect(ctx.pauses).toEqual([1_000]);
+		expect(calls).toEqual([pageUrl(1), pageUrl(2), pageUrl(3)]);
+		expect(ctx.pauses).toEqual([2_500, 2_500]);
+	});
+
+	it("on real pages: skips old featured jobs on page 1, stops at a page with nothing since", async () => {
+		const real = fixtureJson<{ pages: Page[] }>("himalayas.api.real.json");
+		const old = { jobs: [{ ...real.pages[0]?.jobs[1], pubDate: 1794000000 }] };
+		const { calls, network: fake } = fakeNetwork({
+			[pageUrl(1)]: () => json(real.pages[0]),
+			[pageUrl(2)]: () => json(real.pages[1]),
+			[pageUrl(3)]: () => json(old),
+		});
+		const out = await collect(
+			plugin.sync(new Date("2026-11-21T00:00:00Z"), 10, feedContext(fake)),
+		);
+		// Page 1 opens with four featured jobs from 2026-10-29 to 2026-11-20.
+		expect(out).toHaveLength(3 + 3);
+		expect(calls).toEqual([pageUrl(1), pageUrl(2), pageUrl(3)]);
+		const postings = out.map(normalize);
+		for (const posting of postings) {
+			expect(Posting.safeParse(posting).success).toBe(true);
+		}
+		// Real timezone restrictions are numbers.
+		expect(postings[1]?.locationText).toBe(
+			"Brazil (UTC-5, UTC-4, UTC-3, UTC-2)",
+		);
 	});
 
 	it("stops at an empty page", async () => {

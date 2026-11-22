@@ -2,7 +2,7 @@
 //
 // RemoteOK publishes no API documentation page; the API's own answer is the
 // documentation, and it was read once, directly, in the research (2026-11-19,
-// before the access rule; NO REAL CALL HAS BEEN MADE yet). The
+// before the access rule) and checked on real answers (2026-11-22). The
 // shape below is from that research and from RemoteOK's widely used public
 // format:
 //   * `GET https://remoteok.com/api` returns one JSON array: the first element
@@ -16,9 +16,11 @@
 //     apply_url, url.
 //   * The terms ask for a link back to RemoteOK; the posting's `url` is kept.
 //
-// What the first real sync must settle:
-//   * Every field name above, since none is documented.
-//   * That salary amounts are yearly USD (ASSUMED) and 0 means "not given".
+// Settled by the first real sync (2026-11-22): the answer is the notice and
+// the 100 newest jobs (about three days); field names are as above;
+// salary_min/salary_max are 0 on almost every job, so pay is also read from
+// the description when it states a range (`payInText`). `apply_url` is the
+// posting's own RemoteOK page.
 
 import { htmlToText, Posting, readDate } from "@exporter/postings";
 import type { FeedPlugin, PluginContext, RawRecord } from "./contract.ts";
@@ -32,6 +34,7 @@ import {
 	remoteUnlessSaid,
 	structuredPay,
 	text,
+	withPayInText,
 } from "./feeds.ts";
 
 const NAME = "remoteok.api";
@@ -70,12 +73,14 @@ export function normalize(raw: RawRecord): Posting {
 	if (id === null) throw new Error(`${NAME}: the record has no id`);
 	const locationText = text(job.location);
 	const date = posted(job);
-	const pay = structuredPay({
+	const statedPay = structuredPay({
 		min: positiveAmount(job.salary_min),
 		max: positiveAmount(job.salary_max),
 		currency: "USD",
 		period: "year",
 	});
+	const description = htmlToText(text(job.description));
+	const pay = withPayInText(statedPay, description);
 	return Posting.parse({
 		source: "remoteok",
 		sourcePostingId: id,
@@ -93,7 +98,7 @@ export function normalize(raw: RawRecord): Posting {
 		payMax: pay.max,
 		payCurrency: pay.min === null ? null : pay.currency,
 		payText: pay.text,
-		description: htmlToText(text(job.description)),
+		description,
 	});
 }
 

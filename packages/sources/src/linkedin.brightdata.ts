@@ -9,35 +9,43 @@
 // drop titles that lack the keywords), jobs_to_not_include (array of job IDs),
 // location_radius. All but `location` are optional.
 //
-// What the docs do not settle (NO REAL CALL HAS BEEN MADE):
-//   * `time_range`: the only value shown is "Past month". "Past week" and
-//     "Past 24 hours" below are INFERRED from LinkedIn's own filter labels.
-//   * `remote`: documented values are "Remote", "On-site", "Hybrid".
-//   * `location` is required, but a search may have none. "Worldwide" is sent
-//     then; the research run through the MCP tool used it and got results.
-//   * Whether optional fields may be left out. The docs' examples send them as
-//     empty strings; the schema marks them optional. They are left out here.
-//   * The docs' example calls the synchronous /scrape endpoint. The same
-//     query (type=discover_new, discover_by=keyword) on /trigger is what the
-//     generic trigger page documents, and is what this plugin uses.
-//   * The research found `location` and `remote` to be loose filters.
+// Checked live on 2026-11-22 (runs 5, 14, 15, 16; fixtures under
+// fixtures/linkedin.brightdata/):
+//   * POST /trigger?dataset_id=...&type=discover_new&discover_by=keyword with
+//     the body below is accepted; the snapshot ID looks like
+//     "sd_mwr8j8cu2qgq9392xe". A capped run of 50 is ready in about 90 s.
+//   * Optional fields may be left out: the echoed `discovery_input` shows
+//     them filled with "".
+//   * `time_range` "Past week" is accepted and holds: no posting older than
+//     "6 days ago" came back.
+//   * "Worldwide" is accepted as `location`.
+//   * `remote: "Remote"` is accepted but barely filters: most results are
+//     on-site or hybrid postings. Discovery by a LinkedIn search URL with
+//     f_WT=2 (tried once, 25 records) is no stricter. Remote is therefore
+//     not something a LinkedIn search can promise; the workplace of each
+//     posting is read from its location and title.
+//   * The limit held: 50 asked, 50 delivered (25 for 25).
 //
 // Output fields, from the same pages: job_posting_id, url, apply_link,
 // job_posted_date, job_posted_time, job_title, company_name, job_location,
 // job_summary, job_description_formatted, job_employment_type,
 // job_seniority_level, job_num_applicants, job_base_pay_range, base_salary.
-// `normalize` is written from that list and tested over SYNTHETIC records in
-// `test-fixtures/`. What the first real fixture must settle:
-//   * `timestamp` (the scrape time) is ASSUMED, as on other Bright Data
-//     datasets. It is the only fetch time `normalize` can see, so without it a
-//     relative `job_posted_time` gives no posted date.
-//   * The inner shape of `base_salary` is ASSUMED: { min_amount, max_amount,
-//     currency, payment_period }, with periods such as "yr", "mo", "hr".
-//   * No structured workplace field is documented. `job_workplace_type` is
-//     read if present (a guess); otherwise the location text decides. The
-//     echoed search input (`discovery_input`) is never read: the remote filter
-//     is loose and says nothing about one posting.
-//   * Whether `job_posting_id` is a string or a number; both are accepted.
+// What the real records showed (150 records, 3 searches):
+//   * Every record also has timestamp (the scrape time, ISO), company_id,
+//     company_url, company_logo, country_code (often null), job_industries,
+//     job_poster, application_availability, is_easy_apply, salary_standards,
+//     title_id, discovery_input and input.
+//   * `job_posting_id` is a string of digits on every record.
+//   * `apply_link` was null on all 150, Easy Apply or not: the apply link is
+//     not delivered by discovery. The LinkedIn `url` is the way in.
+//   * `job_posted_date` is an ISO time, usually counted back from the
+//     scrape time; see `posted` below.
+//   * Pay is rare (4 of 50, US and Canadian postings): `job_base_pay_range`
+//     "$92,500.00/yr - $209,500.00/yr" and `base_salary` { min_amount,
+//     max_amount, currency: "$" or "CA$" (a symbol), payment_period: "yr" }.
+//   * No workplace field. `job_workplace_type` is still read if present.
+//     The echoed search input (`discovery_input`) is never read: the remote
+//     filter is loose and says nothing about one posting.
 
 import {
 	htmlToText,
@@ -122,11 +130,16 @@ const SOURCE = "linkedin";
  * the company logo, whose LinkedIn media link carries an expiring signature.
  * `discovery_input` and `input` echo the search that found the record, not
  * the posting, so a second search finding it adds no origin row.
+ * Seen in real snapshots: `job_posted_date` is usually counted back from the
+ * scrape time (it moved on 37 of 50 refetches), and `job_poster` comes and
+ * goes between two fetches of the same posting.
  */
 export const VOLATILE_FIELDS = [
 	"timestamp",
 	"job_num_applicants",
 	"job_posted_time",
+	"job_posted_date",
+	"job_poster",
 	"company_logo",
 	"discovery_input",
 	"input",
@@ -186,21 +199,64 @@ function postingId(record: Record<string, unknown>): string | null {
 
 type Posted = { at: Date | null; precision: Posting["postedPrecision"] };
 
-/** `job_posted_date` when it reads as a date; else the relative `job_posted_time` back from `timestamp`. */
+/**
+ * Within this of the relative age counted back from `timestamp`,
+ * `job_posted_date` is Bright Data's own count, not a date LinkedIn gave.
+ */
+const DERIVED_DATE_SLACK_MS = 60_000;
+
+/**
+ * `job_posted_date` when it is a date LinkedIn gave; else the relative
+ * `job_posted_time` counted back from `timestamp`.
+ *
+ * Seen in the first real snapshots (2026-11-22): for most postings Bright
+ * Data fills `job_posted_date` by counting "5 days ago" back from the scrape
+ * time, to the millisecond, so it moves on every fetch. Such a date is
+ * marked `relative`, not `exact`.
+ */
 function posted(record: Record<string, unknown>): Posted {
+	const fetchedAt = readDate(record.timestamp, new Date(0));
+	const relative =
+		fetchedAt !== null && fetchedAt.precision !== "relative"
+			? readDate(record.job_posted_time, fetchedAt.at)
+			: null;
 	// A relative answer here would be counted from no real time, so it is ignored.
 	const precise = readDate(record.job_posted_date, new Date(0));
 	if (precise !== null && precise.precision !== "relative") {
-		return { at: precise.at, precision: precise.precision };
+		const derived =
+			relative !== null &&
+			relative.precision === "relative" &&
+			Math.abs(precise.at.getTime() - relative.at.getTime()) <=
+				DERIVED_DATE_SLACK_MS;
+		return derived
+			? { at: precise.at, precision: "relative" }
+			: { at: precise.at, precision: precise.precision };
 	}
-	const fetchedAt = readDate(record.timestamp, new Date(0));
-	if (fetchedAt !== null && fetchedAt.precision !== "relative") {
-		const relative = readDate(record.job_posted_time, fetchedAt.at);
-		if (relative !== null) {
-			return { at: relative.at, precision: relative.precision };
-		}
+	if (relative !== null) {
+		return { at: relative.at, precision: relative.precision };
 	}
 	return { at: null, precision: null };
+}
+
+/** Currency symbols seen in `base_salary.currency` ("$", "CA$"), as ISO codes. */
+const CURRENCY_SYMBOLS: Record<string, string> = {
+	$: "USD",
+	US$: "USD",
+	CA$: "CAD",
+	C$: "CAD",
+	A$: "AUD",
+	AU$: "AUD",
+	R$: "BRL",
+	"€": "EUR",
+	"£": "GBP",
+	"₹": "INR",
+};
+
+function currency(value: unknown): string | null {
+	const t = text(value)?.toUpperCase();
+	if (t === undefined) return null;
+	if (/^[A-Z]{3}$/.test(t)) return t;
+	return CURRENCY_SYMBOLS[t] ?? null;
 }
 
 function pay(record: Record<string, unknown>) {
@@ -214,7 +270,7 @@ function pay(record: Record<string, unknown>) {
 		text: range,
 		min: amount(salary.min_amount),
 		max: amount(salary.max_amount),
-		currency: text(salary.currency)?.toUpperCase() ?? null,
+		currency: currency(salary.currency),
 		period: period === undefined ? null : (PERIODS[period] ?? null),
 	});
 	return read;
@@ -238,22 +294,30 @@ export function normalize(raw: RawRecord): Posting {
 		);
 	}
 	const locationText = text(record.job_location);
+	const title = text(record.job_title) ?? "";
 	const date = posted(record);
 	const salary = pay(record);
 	const html =
 		text(record.job_description_formatted) ?? text(record.job_summary);
+	// The records carry no workplace field; the location rarely says. A title
+	// such as "Platform Engineer (Hybrid)" or "SRE - Remote" is the next hint.
+	const fromLocation = readWorkplace({
+		label: text(record.job_workplace_type),
+		locationText,
+	});
+	const workplace =
+		fromLocation === "unknown"
+			? readWorkplace({ locationText: title })
+			: fromLocation;
 	return Posting.parse({
 		source: SOURCE,
 		sourcePostingId: id,
 		url: httpUrl(record.url) ?? `https://www.linkedin.com/jobs/view/${id}/`,
 		applyUrl: httpUrl(record.apply_link),
-		title: text(record.job_title) ?? "",
+		title,
 		company: text(record.company_name) ?? "",
 		locationText,
-		workplace: readWorkplace({
-			label: text(record.job_workplace_type),
-			locationText,
-		}),
+		workplace,
 		postedAt: date.at,
 		postedPrecision: date.precision,
 		payMin: salary.min,
@@ -278,10 +342,11 @@ export const plugin: SearchPlugin = {
 	provider: "brightdata",
 	kind: "search",
 	appliesInputs: { title: true, location: true, remote: true, age: true },
-	// The docs say the limit caps the records returned and that billing is per
-	// delivered record; no page says the limit caps billing. Set after the
-	// first real call is checked against the account's usage.
-	enforcesRecordLimit: "unknown",
+	// Billing is per delivered record (docs), and in the first live runs
+	// (2026-11-22) the limit held every time: caps of 50, 50, 50, 50 and 25
+	// delivered exactly that many. Not yet checked against the account's
+	// usage page.
+	enforcesRecordLimit: "yes",
 	requiredEnv: [TOKEN_VARIABLE],
 
 	describeTrigger(search, cap, since, ctx): TriggerDescription {

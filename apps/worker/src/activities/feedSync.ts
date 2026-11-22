@@ -39,6 +39,11 @@ export type FeedSyncDeps = {
 	env?: Readonly<Record<string, string | undefined>>;
 	/** `FEED_MAX_AGE_DAYS`, the age window of every feed (config.ts). */
 	feedMaxAgeDays: number;
+	/**
+	 * `FEED_FIRST_SYNC_DAYS`, the window of a plugin's first sync, when it has
+	 * no `ok` sync yet (config.ts). Default: `feedMaxAgeDays`.
+	 */
+	feedFirstSyncDays?: number;
 	/** Replaces the network in tests; passed to the plugin as `ctx.fetch`. */
 	fetch?: PluginContext["fetch"];
 	/** Replaces the pause between a feed's pages in tests. */
@@ -55,7 +60,8 @@ export type LoadedFeedSync = {
 	/**
 	 * Ask the feed for postings since then (ISO time): the start of the last
 	 * `ok` sync of this plugin minus one day, and never further back than the
-	 * age window (`FEED_MAX_AGE_DAYS`).
+	 * age window (`FEED_MAX_AGE_DAYS`). With no `ok` sync yet, the first-sync
+	 * window (`FEED_FIRST_SYNC_DAYS`).
 	 */
 	since: string;
 };
@@ -117,11 +123,12 @@ export function createFeedSyncActivities(deps: FeedSyncDeps) {
 				throw fatal(`run ${runId} is not a feed sync`);
 			}
 			const oldest = now().getTime() - deps.feedMaxAgeDays * DAY_MS;
+			const firstDays = deps.feedFirstSyncDays ?? deps.feedMaxAgeDays;
 			const loaded: LoadedFeedSync = {
 				runId,
 				status: run.status,
 				plugin: run.plugin,
-				since: new Date(oldest).toISOString(),
+				since: new Date(now().getTime() - firstDays * DAY_MS).toISOString(),
 			};
 			if (run.status !== "running") return loaded;
 
@@ -202,8 +209,10 @@ export function createFeedSyncActivities(deps: FeedSyncDeps) {
 		},
 
 		/**
-		 * Links the sync's postings to every enabled search that they pass
-		 * (rules 1, 2 and 4 of "Linking postings to searches"). Safe to repeat.
+		 * Links the sync's postings to every enabled search that covers the
+		 * plugin's source (its `sources` name it, or are empty) and that they
+		 * pass (rules 1, 2 and 4 of "Linking postings to searches"). Safe to
+		 * repeat.
 		 * Returns how many (search, posting) pairs pass.
 		 */
 		async linkFeedSync(input: {
@@ -211,10 +220,19 @@ export function createFeedSyncActivities(deps: FeedSyncDeps) {
 			postingIds: number[];
 		}): Promise<{ linked: number; newLinks: number }> {
 			if (input.postingIds.length === 0) return { linked: 0, newLinks: 0 };
-			const enabled = await db
-				.select()
-				.from(searches)
-				.where(eq(searches.enabled, true));
+			const [run] = await db
+				.select({ plugin: runs.plugin })
+				.from(runs)
+				.where(eq(runs.id, input.runId));
+			const source = deps.plugins.find((p) => p.name === run?.plugin)?.source;
+			// A search covers its own sources; an empty list means all.
+			const enabled = (
+				await db.select().from(searches).where(eq(searches.enabled, true))
+			).filter(
+				(search) =>
+					search.sources.length === 0 ||
+					(source !== undefined && search.sources.includes(source)),
+			);
 			if (enabled.length === 0) return { linked: 0, newLinks: 0 };
 			const rows = await db
 				.select({

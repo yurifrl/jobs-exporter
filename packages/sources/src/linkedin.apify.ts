@@ -88,7 +88,8 @@ export function searchUrl(
 	const location = search.location?.trim();
 	const query = new URLSearchParams({
 		keywords: title,
-		location: location === undefined || location === "" ? "Worldwide" : location,
+		location:
+			location === undefined || location === "" ? "Worldwide" : location,
 		f_TPR: `r${ageInDays(search, since, now) * 24 * 60 * 60}`,
 		sortBy: "DD",
 	});

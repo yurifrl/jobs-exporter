@@ -13,6 +13,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	AccessRefusedError,
+	APP_HOSTS,
+	appFetch,
 	FEED_HOSTS,
 	type FetchLike,
 	feedFetch,
@@ -175,8 +177,8 @@ describe("LinkedIn is reached only through a provider", () => {
 		}
 	});
 
-	it("has no LinkedIn host on either list", () => {
-		for (const host of [...PROVIDER_HOSTS, ...FEED_HOSTS]) {
+	it("has no LinkedIn host on any list", () => {
+		for (const host of [...PROVIDER_HOSTS, ...FEED_HOSTS, ...APP_HOSTS]) {
 			expect(isLinkedInHost(host), host).toBe(false);
 		}
 	});
@@ -210,12 +212,12 @@ describe("LinkedIn is reached only through a provider", () => {
 		expect(text).not.toMatch(/(?<![A-Za-z0-9_$.])import\s*\(/);
 		expect(text).not.toMatch(/\brequire\s*\(/);
 		// The network is reached through `globalThis.fetch`, once in each fetcher.
-		expect(text.match(/globalThis\s*\.\s*fetch/g)).toHaveLength(2);
+		expect(text.match(/globalThis\s*\.\s*fetch/g)).toHaveLength(3);
 		expect(text).not.toMatch(/(?<![A-Za-z0-9_$.])fetch\s*\(/);
 		const fetchers = [
 			...text.matchAll(/export\s+async\s+function\s+(\w+)/g),
 		].map((match) => match[1]);
-		expect(fetchers.sort()).toEqual(["feedFetch", "providerFetch"]);
+		expect(fetchers.sort()).toEqual(["appFetch", "feedFetch", "providerFetch"]);
 		for (const name of fetchers) {
 			const body = text.slice(
 				text.indexOf(`function ${name}`),
@@ -236,5 +238,34 @@ describe("LinkedIn is reached only through a provider", () => {
 			),
 		);
 		expect(users).toEqual([]);
+	});
+});
+
+describe("appFetch reaches only the app's own API", () => {
+	it("sends to a loopback /api/ route and refuses anything else first", async () => {
+		const calls: string[] = [];
+		const fake: FetchLike = async (input) => {
+			calls.push(String(input));
+			return new Response("{}");
+		};
+		await appFetch(
+			"http://127.0.0.1:4400/api/searches/1/run",
+			{},
+			{ fetch: fake },
+		);
+		expect(calls).toEqual(["http://127.0.0.1:4400/api/searches/1/run"]);
+		for (const target of [
+			"https://www.linkedin.com/api/jobs",
+			"https://remotive.com/api/remote-jobs",
+			"http://127.0.0.1.example.com/api/x",
+			"http://127.0.0.1:4400/chat",
+			"file:///api/x",
+		]) {
+			await expect(
+				appFetch(target, {}, { fetch: fake }),
+				target,
+			).rejects.toThrow(AccessRefusedError);
+		}
+		expect(calls).toHaveLength(1);
 	});
 });

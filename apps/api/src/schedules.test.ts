@@ -2,7 +2,14 @@
 // rewrite (database to Temporal) against a real Postgres named by
 // TEST_DATABASE_URL and Temporal's test environment (never the live server).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "bun:test";
 import { TASK_QUEUE, WORKFLOWS } from "@exporter/contract/workflows";
 import { plugins } from "@exporter/runs";
 import { searches } from "@exporter/searches";
@@ -90,7 +97,12 @@ describe("reconcile", () => {
 		await reconcile([daily, feed], store);
 		calls.length = 0;
 		const again = await reconcile([daily, feed], store);
-		expect(again).toEqual({ created: [], replaced: [], deleted: [], errors: [] });
+		expect(again).toEqual({
+			created: [],
+			replaced: [],
+			deleted: [],
+			errors: [],
+		});
 		expect(calls).toEqual([]);
 	});
 
@@ -132,7 +144,9 @@ describe("schedule IDs and settings", () => {
 
 	test("FEED_SYNC_INTERVAL_HOURS defaults to 24 and is checked", () => {
 		expect(readFeedSyncIntervalHours({})).toBe(24);
-		expect(readFeedSyncIntervalHours({ FEED_SYNC_INTERVAL_HOURS: "6" })).toBe(6);
+		expect(readFeedSyncIntervalHours({ FEED_SYNC_INTERVAL_HOURS: "6" })).toBe(
+			6,
+		);
 		expect(() =>
 			readFeedSyncIntervalHours({ FEED_SYNC_INTERVAL_HOURS: "0" }),
 		).toThrow('Invalid environment variable FEED_SYNC_INTERVAL_HOURS: "0"');
@@ -202,7 +216,12 @@ describe.skipIf(!TEST_DATABASE_URL)("schedules (Postgres and Temporal)", () => {
 		await addSearch(null);
 		await addSearch("0 9 * * *", false);
 		await testDb.db.insert(plugins).values([
-			{ name: "remotive.api", source: "remotive", provider: "api", kind: "feed" },
+			{
+				name: "remotive.api",
+				source: "remotive",
+				provider: "api",
+				kind: "feed",
+			},
 			{ name: "fake.local", source: "fake", provider: "local", kind: "feed" },
 			{
 				name: "linkedin.brightdata",
@@ -265,9 +284,10 @@ describe.skipIf(!TEST_DATABASE_URL)("schedules (Postgres and Temporal)", () => {
 		expect((await s.reconcile()).deleted).toEqual([
 			`exporter-search-${scheduled.id}`,
 		]);
-		await expect(
-			env.client.schedule.getHandle("someone-else").describe(),
-		).resolves.toBeDefined();
+		const other = await env.client.schedule
+			.getHandle("someone-else")
+			.describe();
+		expect(other.scheduleId).toBe("someone-else");
 	}, 60_000);
 
 	test("lists the app's Schedules with when each fires next", async () => {

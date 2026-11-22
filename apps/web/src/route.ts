@@ -10,6 +10,7 @@ export const VIEWS = [
 	"runs",
 	"postings",
 	"posting",
+	"insights",
 	"tools",
 ] as const;
 export type View = (typeof VIEWS)[number];

@@ -9,13 +9,14 @@ import type {
 	ScheduledRunResult,
 	ScheduledRunWorkflowArgs,
 } from "@exporter/contract/workflows";
+import { appFetch, type FetchLike } from "@exporter/sources";
 import { ApplicationFailure } from "@temporalio/common";
 
 export type ScheduledRunDeps = {
 	/** The API's base address, e.g. `http://127.0.0.1:4400` (`API_URL`). */
 	apiUrl: string;
-	/** Default: the global `fetch`. Tests pass a fake. */
-	fetch?: typeof fetch;
+	/** Replaces the network in tests; `appFetch`'s refusals still apply. */
+	fetch?: FetchLike;
 };
 
 /** The API route that starts `target`. */
@@ -26,7 +27,6 @@ export function routeFor(target: ScheduledRunWorkflowArgs): string {
 }
 
 export function createScheduledRunActivities(deps: ScheduledRunDeps) {
-	const send = deps.fetch ?? fetch;
 	return {
 		/**
 		 * Asks the API to start `target`. A refusal (4xx) is an answer, not a
@@ -38,15 +38,19 @@ export function createScheduledRunActivities(deps: ScheduledRunDeps) {
 		async startScheduledRun(
 			target: ScheduledRunWorkflowArgs,
 		): Promise<ScheduledRunResult> {
-			const response = await send(new URL(routeFor(target), deps.apiUrl), {
-				method: "POST",
-				headers: {
-					"content-type": "application/json",
-					[STARTED_BY_HEADER]: "schedule",
+			const response = await appFetch(
+				new URL(routeFor(target), deps.apiUrl),
+				{
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						[STARTED_BY_HEADER]: "schedule",
+					},
+					body: "{}",
+					signal: AbortSignal.timeout(60_000),
 				},
-				body: "{}",
-				signal: AbortSignal.timeout(60_000),
-			});
+				{ fetch: deps.fetch },
+			);
 			const body = (await response.json().catch(() => ({}))) as {
 				runIds?: number[];
 				runId?: number;

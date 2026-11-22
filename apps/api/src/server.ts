@@ -5,10 +5,13 @@
  *   GET  /api/openapi.json   the OpenAPI file
  *   *    /api/...            one route per contract procedure (GET /api/ping)
  *   POST /chat               the chat
+ *   GET  /chat/status        whether the chat is configured
  *   POST /mcp                the MCP endpoint
  *   GET  /, /assets/...      the web page, from apps/web/dist (WEB_DIST_DIR)
  */
+import { backfillDerived } from "@exporter/postings";
 import {
+	openReadOnly,
 	openReadWrite,
 	ConfigError as StoreConfigError,
 } from "@exporter/store";
@@ -37,6 +40,13 @@ const config = orExit(() => readServerConfig());
 const settings = orExit(() => readRunSettings());
 // `DATABASE_URL`, required. The pool connects on the first query.
 const database = orExit(() => openReadWrite());
+// `DATABASE_READONLY_URL`, optional: `sql.query` answers 503 without it.
+const readonly = process.env.DATABASE_READONLY_URL?.trim()
+	? orExit(() => openReadOnly())
+	: undefined;
+if (readonly === undefined) {
+	console.log("api: DATABASE_READONLY_URL is not set; sql.query is off");
+}
 // Postgres must know APP_TIMEZONE as Intl does (`isRegionZone`). Checked in
 // the background: the server still starts while the database is down.
 database.db
@@ -75,6 +85,7 @@ const app = createApp({
 	startFeedSync: temporal.startFeedSync,
 	schedules,
 	db: database.db,
+	readonlyDb: readonly?.db,
 	settings,
 	allowedHosts: allowedHosts(config.port),
 	staticDir: staticDirFromEnv(),
@@ -89,6 +100,20 @@ const server = Bun.serve({
 });
 
 console.log(`api: listening on http://${server.hostname}:${server.port}`);
+
+// Recomputes the derived posting fields (remote scope, degree, USD pay) so a
+// changed reader applies to rows stored before it (D64, proposed). In the
+// background; a failure is logged and the server keeps running.
+backfillDerived(database.db).then(
+	({ scanned, changed }) =>
+		console.log(
+			`api: derived fields checked on ${scanned} postings, ${changed} updated`,
+		),
+	(error: unknown) =>
+		console.error(
+			`api: derived-field backfill failed: ${error instanceof Error ? error.message : String(error)}`,
+		),
+);
 schedules.start();
 
 /**
@@ -111,7 +136,11 @@ async function shutdown(): Promise<void> {
 		server.stop(),
 		Bun.sleep(SHUTDOWN_GRACE_MS).then(() => server.stop(true)),
 	]);
-	await Promise.allSettled([temporal.close(), database.close()]);
+	await Promise.allSettled([
+		temporal.close(),
+		database.close(),
+		readonly?.close(),
+	]);
 	process.exit(0);
 }
 process.on("SIGINT", shutdown);

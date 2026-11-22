@@ -35,8 +35,12 @@ const { description: _description, ...summaryColumns } =
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** How many postings share the row's job, the row included (D34, D51). */
-const jobPostingsCount = sql<number>`(select count(*)::int from ${postings} as same_job where same_job.job_id = ${postings.jobId})`;
+/**
+ * How many postings share the row's job, the row included (D34, D51). The
+ * outer column is written out in full: drizzle leaves a column unqualified in
+ * a one-table select, where it would name the inner table.
+ */
+const jobPostingsCount = sql<number>`(select count(*)::int from ${postings} as same_job where same_job.job_id = "postings"."job_id")`;
 
 export function toPostingSummary(
 	row: Omit<PostingRow, "description">,
@@ -99,7 +103,7 @@ function sinceFilter(since: string, timeZone: string): SQL {
 /** The shared posting filters, as `postings.list` and the stats read them. */
 export type PostingsFilterValues = z.output<typeof PostingsFilter>;
 
-/** The scopes `openToBrazil=yes` keeps (D60, proposed). */
+/** The scopes `openToBrazil=yes` keeps (D64, proposed). */
 const OPEN_TO_BRAZIL_SQL = sql.raw(
 	OPEN_TO_BRAZIL.map((scope) => `'${scope}'`).join(", "),
 );
@@ -141,7 +145,9 @@ export function postingsFilter(
 		where.push(eq(postings.requiresDegree, "yes"));
 	}
 	if (input.hasPay === "yes") {
-		where.push(or(isNotNull(postings.payMin), isNotNull(postings.payMax)) as SQL);
+		where.push(
+			or(isNotNull(postings.payMin), isNotNull(postings.payMax)) as SQL,
+		);
 	} else if (input.hasPay === "no") {
 		where.push(and(isNull(postings.payMin), isNull(postings.payMax)) as SQL);
 	}

@@ -184,7 +184,10 @@ function field(value: unknown, name: string): unknown {
 }
 
 /** Starts an actor run and returns its run ID. Billed by the provider. */
-export async function startRun(args: RunArgs, auth: ApifyAuth): Promise<string> {
+export async function startRun(
+	args: RunArgs,
+	auth: ApifyAuth,
+): Promise<string> {
 	const request = buildRunRequest(args);
 	const response = await send(
 		"run",
@@ -256,7 +259,10 @@ export async function pollRun(
 		case "FAILED":
 			return { status: "failed", reason: `the Apify run failed${message}` };
 		case "ABORTED":
-			return { status: "failed", reason: `the Apify run was aborted${message}` };
+			return {
+				status: "failed",
+				reason: `the Apify run was aborted${message}`,
+			};
 		default:
 			throw new ApifyError(
 				`Apify run status: unknown status ${JSON.stringify(run.status)}`,

@@ -1,10 +1,14 @@
-import {
-	type PostingSummary,
-	WORKPLACES,
-	type Workplace,
-} from "@exporter/contract";
-import { type FormEvent, useCallback, useState } from "react";
+import type { PostingSummary } from "@exporter/contract";
+import { useCallback } from "react";
 import { client } from "../client.ts";
+import {
+	apiFilters,
+	FilterForm,
+	type Filters,
+	filtersOf,
+	hashParams,
+	isFiltered,
+} from "../components/PostingFilters.tsx";
 import {
 	formatNumber,
 	formatPay,
@@ -17,52 +21,25 @@ import { hashOf, intParam, navigate } from "../route.ts";
 
 const PAGE_SIZE = 50;
 
-function isWorkplace(value: string | null): value is Workplace {
-	return (WORKPLACES as readonly (string | null)[]).includes(value);
-}
-
-/** The postings filters, read from the hash. */
-type Filters = {
-	search?: number;
-	source?: string;
-	text?: string;
-	workplace?: Workplace;
-	since?: string;
-};
-
-function filtersOf(params: URLSearchParams): Filters {
-	const workplace = params.get("workplace");
-	const since = params.get("since");
-	return {
-		search: intParam(params, "search"),
-		source: params.get("source")?.trim() || undefined,
-		text: params.get("text")?.trim() || undefined,
-		workplace: isWorkplace(workplace) ? workplace : undefined,
-		since:
-			since !== null && /^\d{4}-\d{2}-\d{2}$/.test(since) ? since : undefined,
-	};
-}
-
 /** The last postings list hash, so the detail's back link returns to it. */
 export let lastPostingsHash = "#postings";
 
 export function Postings({ params }: { params: URLSearchParams }) {
 	const filters = filtersOf(params);
 	const page = intParam(params, "page") ?? 1;
-	const { search, source, text, workplace, since } = filters;
+	// The hash parameters as one string: a stable key for reloading.
+	const query = JSON.stringify(hashParams(filters));
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `query` stands for `filters`.
 	const loadPostings = useCallback(
 		() =>
 			client.postings.list({
-				searchId: search,
-				source,
-				text,
-				workplace,
-				postedSince: since,
+				...apiFilters(filters),
+				sort: filters.sort ?? "posted",
 				page,
 				limit: PAGE_SIZE,
 			}),
-		[search, source, text, workplace, since, page],
+		[query, page],
 	);
 	const postings = useLoad(loadPostings);
 	const loadSearches = useCallback(() => client.searches.list({}), []);
@@ -74,12 +51,12 @@ export function Postings({ params }: { params: URLSearchParams }) {
 		...new Set((plugins.data?.plugins ?? []).map((plugin) => plugin.source)),
 	].sort();
 	const go = (next: Filters, nextPage?: number) =>
-		navigate(hashOf("postings", { ...next, page: nextPage }));
+		navigate(hashOf("postings", { ...hashParams(next), page: nextPage }));
 	lastPostingsHash = hashOf("postings", {
-		...filters,
+		...hashParams(filters),
 		page: page === 1 ? undefined : page,
 	});
-	const filtered = Object.values(filters).some((value) => value !== undefined);
+	const filtered = isFiltered(filters);
 
 	return (
 		<section className="panel">
@@ -88,6 +65,10 @@ export function Postings({ params }: { params: URLSearchParams }) {
 				{postings.data !== null && (
 					<span className="muted">
 						{formatNumber(postings.data.total)} found
+						{!filters.anyPlace && " open to Brazil"} ·{" "}
+						<a href={hashOf("insights", hashParams(filters))}>
+							pay and skills for these filters
+						</a>
 					</span>
 				)}
 			</div>
@@ -124,112 +105,6 @@ export function Postings({ params }: { params: URLSearchParams }) {
 	);
 }
 
-function FilterForm({
-	filters,
-	searches,
-	sources,
-	onApply,
-}: {
-	filters: Filters;
-	searches: { id: number; identifier: string }[];
-	sources: string[];
-	onApply: (filters: Filters) => void;
-}) {
-	const [draft, setDraft] = useState({
-		search: filters.search === undefined ? "" : String(filters.search),
-		source: filters.source ?? "",
-		text: filters.text ?? "",
-		workplace: filters.workplace ?? "",
-		since: filters.since ?? "",
-	});
-	const set = (change: Partial<typeof draft>) =>
-		setDraft((previous) => ({ ...previous, ...change }));
-
-	function submit(event: FormEvent) {
-		event.preventDefault();
-		onApply({
-			search: draft.search === "" ? undefined : Number(draft.search),
-			source: draft.source.trim() || undefined,
-			text: draft.text.trim() || undefined,
-			workplace: isWorkplace(draft.workplace) ? draft.workplace : undefined,
-			since: draft.since || undefined,
-		});
-	}
-
-	return (
-		<form className="inline-form filters-form" onSubmit={submit}>
-			<label>
-				Text
-				<input
-					type="search"
-					value={draft.text}
-					onChange={(e) => set({ text: e.target.value })}
-					placeholder="title or company"
-				/>
-			</label>
-			<label>
-				Search
-				<select
-					value={draft.search}
-					onChange={(e) => set({ search: e.target.value })}
-				>
-					<option value="">all</option>
-					{filters.search !== undefined &&
-						!searches.some((s) => s.id === filters.search) && (
-							<option value={filters.search}>search {filters.search}</option>
-						)}
-					{searches.map((search) => (
-						<option key={search.id} value={search.id}>
-							{search.identifier}
-						</option>
-					))}
-				</select>
-			</label>
-			<label>
-				Source
-				<input
-					className="medium"
-					list="posting-sources"
-					value={draft.source}
-					onChange={(e) => set({ source: e.target.value })}
-					placeholder="all"
-				/>
-				<datalist id="posting-sources">
-					{sources.map((source) => (
-						<option key={source} value={source} />
-					))}
-				</datalist>
-			</label>
-			<label>
-				Workplace
-				<select
-					value={draft.workplace}
-					onChange={(e) => set({ workplace: e.target.value })}
-				>
-					<option value="">any</option>
-					{WORKPLACES.map((value) => (
-						<option key={value} value={value}>
-							{value}
-						</option>
-					))}
-				</select>
-			</label>
-			<label>
-				Posted since
-				<input
-					type="date"
-					value={draft.since}
-					onChange={(e) => set({ since: e.target.value })}
-				/>
-			</label>
-			<button type="submit">Filter</button>
-			<button type="button" onClick={() => onApply({})}>
-				Clear
-			</button>
-		</form>
-	);
-}
-
 function PostingTable({ postings }: { postings: PostingSummary[] }) {
 	// `jobPostings` counts every stored posting of the job (other sources and
 	// providers included). Older answers lack it; then this page's postings
@@ -244,19 +119,18 @@ function PostingTable({ postings }: { postings: PostingSummary[] }) {
 				<thead>
 					<tr>
 						<th>Title</th>
+						<th>Pay (USD/yr)</th>
 						<th>Company</th>
 						<th>Location</th>
-						<th>Workplace</th>
+						<th>Hires</th>
 						<th>Posted</th>
-						<th>Pay (yearly)</th>
 						<th>Source</th>
 						<th />
 					</tr>
 				</thead>
 				<tbody>
 					{postings.map((posting) => {
-						const count =
-							posting.jobPostings ?? perJob.get(posting.jobId) ?? 1;
+						const count = posting.jobPostings ?? perJob.get(posting.jobId) ?? 1;
 						const href = `#posting/${posting.id}`;
 						return (
 							<tr key={posting.id} onClick={() => navigate(href)}>
@@ -265,13 +139,27 @@ function PostingTable({ postings }: { postings: PostingSummary[] }) {
 										{posting.title}
 									</a>
 								</td>
+								<td className="pay-cell">
+									<PayCell posting={posting} />
+								</td>
 								<td>{posting.company}</td>
 								<td>{posting.locationText ?? ""}</td>
-								<td>
-									<WorkplaceBadge workplace={posting.workplace} />
+								<td className="nowrap">
+									<WorkplaceBadge workplace={posting.workplace} />{" "}
+									<ScopeBadge scope={posting.remoteScope} />
+									{posting.requiresDegree === "yes" && (
+										<>
+											{" "}
+											<span
+												className="badge degree-yes"
+												title="The description asks for a degree"
+											>
+												degree
+											</span>
+										</>
+									)}
 								</td>
 								<td className="nowrap">{formatPosted(posting)}</td>
-								<td>{formatPay(posting)}</td>
 								<td>{posting.source}</td>
 								<td className="nowrap">
 									{count > 1 && (
@@ -289,6 +177,57 @@ function PostingTable({ postings }: { postings: PostingSummary[] }) {
 				</tbody>
 			</table>
 		</div>
+	);
+}
+
+/** Yearly USD, short: 145000 is "$145k". */
+export function formatUsd(value: number): string {
+	return value >= 1000 ? `$${Math.round(value / 1000)}k` : `$${value}`;
+}
+
+/** The USD figure first and large; the stated pay under it when it differs. */
+function PayCell({ posting }: { posting: PostingSummary }) {
+	const stated = formatPay(posting);
+	if (posting.payYearlyUsd === null) {
+		return stated === "" ? (
+			<span className="muted">—</span>
+		) : (
+			<span className="muted small">{stated}</span>
+		);
+	}
+	return (
+		<>
+			<strong className="pay-usd">{formatUsd(posting.payYearlyUsd)}</strong>
+			{posting.payCurrency !== "USD" && stated !== "" && (
+				<div className="muted small">{stated}</div>
+			)}
+		</>
+	);
+}
+
+const SCOPE_LABELS: Record<PostingSummary["remoteScope"], string> = {
+	worldwide: "worldwide",
+	americas: "americas",
+	latam: "latam",
+	"brazil-ok": "brazil",
+	"us-only": "US only",
+	"eu-only": "Europe only",
+	other: "elsewhere",
+	unknown: "?",
+};
+
+export function ScopeBadge({
+	scope,
+}: {
+	scope: PostingSummary["remoteScope"];
+}) {
+	return (
+		<span
+			className={`badge scope-${scope}`}
+			title={`Hires: ${scope === "unknown" ? "the posting does not say" : scope}`}
+		>
+			{SCOPE_LABELS[scope]}
+		</span>
 	);
 }
 

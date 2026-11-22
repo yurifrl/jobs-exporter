@@ -73,24 +73,46 @@ export function pause(ctx: PluginContext, ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** One GET to the feed. Throws on a status that is not 2xx. */
+/**
+ * One GET to the feed. A 429 (too many requests) is waited out (its
+ * `Retry-After`, else 30 seconds) and sent again, up to three times. Throws
+ * on any other status that is not 2xx.
+ */
 export async function feedGet(
 	plugin: string,
 	url: string,
 	accept: string,
 	ctx: PluginContext,
 ): Promise<Response> {
-	const response = await feedFetch(
-		url,
-		{ method: "GET", headers: { accept } },
-		ctx.fetch ? { fetch: ctx.fetch } : {},
-	);
-	if (!response.ok) {
+	for (let attempt = 0; ; attempt += 1) {
+		const response = await feedFetch(
+			url,
+			{ method: "GET", headers: { accept } },
+			ctx.fetch ? { fetch: ctx.fetch } : {},
+		);
+		if (response.ok) return response;
+		if (response.status === 429 && attempt < RATE_LIMIT_RETRIES) {
+			await pause(ctx, retryAfterMs(response.headers.get("retry-after")));
+			continue;
+		}
 		throw new Error(
 			`${plugin}: ${new URL(url).hostname} answered HTTP ${response.status}`,
 		);
 	}
-	return response;
+}
+
+/** How many times a request answered 429 (too many requests) is sent again. */
+export const RATE_LIMIT_RETRIES = 3;
+const DEFAULT_RETRY_AFTER_MS = 30_000;
+const MAX_RETRY_AFTER_MS = 120_000;
+
+/** `Retry-After` in seconds, capped at two minutes; 30 seconds when absent. */
+function retryAfterMs(header: string | null): number {
+	const seconds = Number(header);
+	if (header === null || !Number.isFinite(seconds) || seconds < 0) {
+		return DEFAULT_RETRY_AFTER_MS;
+	}
+	return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
 }
 
 /** One GET to the feed, read as JSON. */
@@ -187,6 +209,70 @@ export function structuredPay(input: {
 		text:
 			input.text ?? `${range} ${currency ?? ""} ${word}`.replace(/\s+/g, " "),
 	};
+}
+
+const MONEY_SIGN = String.raw`(?:US\$|CA\$|C\$|A\$|R\$|\$|€|£|(?:USD|CAD|EUR|GBP|AUD|BRL)\s?\$?)`;
+const MONEY_NUMBER = String.raw`(?:\d{1,3}(?:[,.]\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d+)?\s?[kK]\b|\d{2,3}(?:\.\d{1,2})?)`;
+const MONEY_RANGE = new RegExp(
+	`${MONEY_SIGN}\\s?${MONEY_NUMBER}(?:\\s?(?:USD|CAD|EUR|GBP|AUD|BRL))?\\s*(?:-|–|—|to)\\s*${MONEY_SIGN}?\\s?${MONEY_NUMBER}`,
+	"g",
+);
+const PAY_WORDS =
+	/\b(salary|salaries|compensation|pay|paid|range|base|ote|wage|rate|remuneration|earn|annual|hourly|usd|cad|eur|gbp)\b/i;
+/** Yearly bounds outside which a range found in prose is not taken as pay. */
+const PROSE_PAY_MIN = 10_000;
+const PROSE_PAY_MAX = 2_000_000;
+
+/**
+ * Pay written in a description, such as "The base salary range is $145,000 -
+ * $175,000" or "CAD $146,250 - CAD $195,000" or "$45 – $60 per hour". Only a
+ * range with a currency, with a pay word in the 200 characters before it,
+ * whose yearly amounts fall from 10,000 to 2,000,000, is taken. Returns null
+ * otherwise, so a figure such as "$5M ARR" is not read as pay. `text` is the
+ * matched wording.
+ */
+export function payInText(description: string | null): Pay | null {
+	if (description === null) return null;
+	for (const match of description.matchAll(MONEY_RANGE)) {
+		const before = description.slice(
+			Math.max(0, match.index - 200),
+			match.index,
+		);
+		if (!PAY_WORDS.test(before) && !PAY_WORDS.test(match[0])) continue;
+		const end = match.index + match[0].length;
+		const after = description.slice(end, end + 30);
+		const tail =
+			/^\s*(?:USD|CAD|EUR|GBP|AUD|BRL)?\s*(?:\/\s*\p{L}+|per\s+\p{L}+|an?\s+(?:hour|year|month)|annually|hourly|yearly|monthly)?/iu.exec(
+				after,
+			)?.[0] ?? "";
+		const wording = `${match[0]}${tail}`.replace(/\s+/g, " ").trim();
+		const pay = readPay({ text: wording });
+		if (
+			pay.min !== null &&
+			pay.max !== null &&
+			pay.min >= PROSE_PAY_MIN &&
+			pay.max <= PROSE_PAY_MAX
+		) {
+			return pay;
+		}
+	}
+	return null;
+}
+
+/** `stated` when it has amounts, else pay found in the description, else `stated`. */
+export function withPayInText(stated: Pay, description: string | null): Pay {
+	if (stated.min !== null || stated.max !== null) return stated;
+	return payInText(description) ?? stated;
+}
+
+/** A UTC offset such as -3 or 5.5 as "UTC-3" or "UTC+5:30"; text kept as is. */
+export function utcOffset(value: unknown): string | null {
+	if (typeof value === "string") return text(value);
+	if (typeof value !== "number" || !Number.isFinite(value)) return null;
+	const sign = value < 0 ? "-" : "+";
+	const hours = Math.trunc(Math.abs(value));
+	const minutes = Math.round((Math.abs(value) - hours) * 60);
+	return `UTC${sign}${hours}${minutes > 0 ? `:${String(minutes).padStart(2, "0")}` : ""}`;
 }
 
 /** Throws unless `maxRequests` is a positive whole number. */

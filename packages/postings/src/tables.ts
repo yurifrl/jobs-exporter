@@ -11,10 +11,7 @@ import {
 	timestamp,
 	unique,
 } from "drizzle-orm/pg-core";
-import type {
-	DegreeRequirement,
-	RemoteScope,
-} from "./readers/eligibility.ts";
+import type { DegreeRequirement, RemoteScope } from "./readers/eligibility.ts";
 import type { DatePrecision, Workplace } from "./shape.ts";
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
@@ -50,7 +47,7 @@ export const postings = pgTable(
 		description: text("description").notNull(),
 		firstSeenAt: at("first_seen_at").notNull(),
 		lastSeenAt: at("last_seen_at").notNull(),
-		// Derived when stored (derive.ts, D60 proposed).
+		// Derived when stored (derive.ts, D64 proposed).
 		remoteScope: text("remote_scope")
 			.$type<RemoteScope>()
 			.notNull()

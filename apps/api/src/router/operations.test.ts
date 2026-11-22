@@ -847,6 +847,14 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			});
 			expect(output.sameJob.map((p) => p.id)).toEqual([second as number]);
 			expect(output.sameJob[0]).not.toHaveProperty("description");
+			// The list counts every posting of each job (D34, D51).
+			const listed = await call(router().postings.list, {}, cli);
+			expect(
+				Object.fromEntries(listed.postings.map((p) => [p.id, p.jobPostings])),
+			).toMatchObject({ [first as number]: 2, [second as number]: 2 });
+			expect(listed.postings.every((p) => (p.jobPostings ?? 0) >= 1)).toBe(
+				true,
+			);
 			expect(
 				(await failure(call(router().postings.get, { id: 999 }, cli))).code,
 			).toBe("NOT_FOUND");

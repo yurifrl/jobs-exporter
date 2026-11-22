@@ -1,11 +1,10 @@
-// The scheduled-run workflow against a fake API, in Temporal's test
+// The scheduled-run workflow against a fake API (an injected fetch; nothing
+// listens), in Temporal's test
 // environment (never the live server): it asks the API to start the run as
 // `schedule`, returns a refusal as an answer, and is what a Temporal Schedule
 // starts.
 
 import { fileURLToPath } from "node:url";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { STARTED_BY_HEADER } from "@exporter/contract";
 import {
 	type ScheduledRunResult,
@@ -13,7 +12,7 @@ import {
 	TASK_QUEUE,
 	WORKFLOWS,
 } from "@exporter/contract/workflows";
-import { WorkflowFailedError } from "@temporalio/testing";
+import type { FetchLike } from "@exporter/sources";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { Worker } from "@temporalio/worker";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -28,34 +27,33 @@ const api = {
 	seen: [] as Seen[],
 };
 
-let server: Server;
+/** The fake API: records the request, answers what `api` says. */
+const fakeFetch: FetchLike = async (input, init) => {
+	const url = new URL(String(input));
+	api.seen.push({
+		method: init?.method ?? "GET",
+		path: url.pathname,
+		startedBy: new Headers(init?.headers).get(STARTED_BY_HEADER) ?? undefined,
+	});
+	return new Response(JSON.stringify(api.body), {
+		status: api.status,
+		headers: { "content-type": "application/json" },
+	});
+};
+
 let env: TestWorkflowEnvironment;
 let worker: Worker;
 let running: Promise<void>;
 
 beforeAll(async () => {
-	server = createServer((request, response) => {
-		api.seen.push({
-			method: request.method ?? "",
-			path: request.url ?? "",
-			startedBy: request.headers[STARTED_BY_HEADER] as string | undefined,
-		});
-		request.resume();
-		request.on("end", () => {
-			response.writeHead(api.status, { "content-type": "application/json" });
-			response.end(JSON.stringify(api.body));
-		});
-	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const { port } = server.address() as AddressInfo;
-
 	env = await TestWorkflowEnvironment.createLocal();
 	worker = await Worker.create({
 		connection: env.nativeConnection,
 		taskQueue: TASK_QUEUE,
 		workflowsPath: fileURLToPath(new URL("./index.ts", import.meta.url)),
 		activities: createScheduledRunActivities({
-			apiUrl: `http://127.0.0.1:${port}`,
+			apiUrl: "http://127.0.0.1:4400",
+			fetch: fakeFetch,
 		}),
 	});
 	running = worker.run();
@@ -65,7 +63,6 @@ afterAll(async () => {
 	worker?.shutdown();
 	await running;
 	await env?.teardown();
-	await new Promise((resolve) => server?.close(resolve));
 });
 
 beforeEach(() => {
@@ -116,7 +113,7 @@ describe("scheduledRunWorkflow", () => {
 		api.status = 503;
 		api.body = { message: "workflow_not_started" };
 		await expect(execute({ kind: "search", searchId: 3 })).rejects.toThrow(
-			WorkflowFailedError,
+			"Workflow execution failed",
 		);
 		expect(api.seen).toHaveLength(1);
 	});

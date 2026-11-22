@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Chat } from "./Chat.tsx";
 import { Operations } from "./Operations.tsx";
+import { Insights } from "./pages/Insights.tsx";
 import { PostingDetail } from "./pages/PostingDetail.tsx";
 import { Postings } from "./pages/Postings.tsx";
 import { Runs } from "./pages/Runs.tsx";
@@ -14,6 +15,7 @@ const TABS: { view: View; label: string }[] = [
 	{ view: "searches", label: "Searches" },
 	{ view: "runs", label: "Runs" },
 	{ view: "postings", label: "Postings" },
+	{ view: "insights", label: "Insights" },
 	{ view: "tools", label: "Tools" },
 ];
 
@@ -56,6 +58,7 @@ export function App() {
 				{route.view === "searches" && <Searches />}
 				{route.view === "runs" && <Runs params={route.params} />}
 				{route.view === "postings" && <Postings params={route.params} />}
+				{route.view === "insights" && <Insights params={route.params} />}
 				{route.view === "posting" && (
 					<PostingDetail key={route.id} id={route.id} />
 				)}

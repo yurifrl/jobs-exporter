@@ -1,4 +1,15 @@
 export { backfillDerived, type Derived, derive } from "./derive.ts";
+export {
+	ATS_SYSTEMS,
+	type AtsJob,
+	type AtsSystem,
+	atsIdentity,
+	atsJobOf,
+	atsJobsOf,
+	mergeAllExactLinks,
+	mergeExactLinks,
+	mergeJobsOf,
+} from "./merge.ts";
 export { type ReadDate, readDate } from "./readers/date.ts";
 export {
 	DEGREE_REQUIREMENTS,

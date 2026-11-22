@@ -206,3 +206,31 @@ describe("weworkremotely.rss", () => {
 		expect(calls.length).toBeGreaterThan(0);
 	});
 });
+
+describe("weworkremotely.rss on a trimmed REAL feed (2026-11-22)", () => {
+	const real = parseRssItems(fixtureText("weworkremotely.rss.real.xml"));
+
+	it("drops the flag from the country", () => {
+		expect(normalize(real[0])).toMatchObject({
+			company: "Datadog",
+			title: "Major Account Manager (UK)",
+			locationText:
+				"Anywhere in the World, United Kingdom of Great Britain and Northern Ireland",
+			workplace: "remote",
+		});
+	});
+
+	it("reads the pay range stated in the description", () => {
+		expect(normalize(real[1])).toMatchObject({
+			company: "Coinbase",
+			payMin: 212_330,
+			payMax: 249_800,
+			payCurrency: "USD",
+		});
+	});
+
+	it("reads all ten category feeds after the all-jobs feed", () => {
+		expect(FEED_URLS).toHaveLength(11);
+		expect(new Set(FEED_URLS).size).toBe(11);
+	});
+});

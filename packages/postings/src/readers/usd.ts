@@ -1,5 +1,5 @@
 // Yearly pay in US dollars, for sorting and comparing postings in different
-// currencies. The rates are a small fixed table (D61, proposed): approximate
+// currencies. The rates are a small fixed table (D65, proposed): approximate
 // USD per unit, November 2026. Good enough to rank roles; not for accounting.
 
 /** US dollars per one unit of the currency. */

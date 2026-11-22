@@ -12,7 +12,7 @@ Status: milestone 1 (M1), the skeleton, is built and reviewed. It has one operat
 | --- | --- |
 | `.agents/plans/PLAN.md` | The plan: numbered decisions, versions, architecture, data model |
 | `.agents/plans/RESEARCH.md` | Background: sources tested, projects reviewed, field names per source |
-| `.agents/skills/job-search/SKILL.md` | Placeholder for the skill that will drive the app through MCP |
+| `.agents/skills/job-search/SKILL.md` | The skill for agents: using the app through the CLI, MCP and API to find, filter and analyse roles |
 | `apps/api` | The API on Bun: HTTP under `/api`, `/chat`, `/mcp` |
 | `apps/worker` | The Temporal worker on Bun |
 | `apps/cli` | The `jobs` command |

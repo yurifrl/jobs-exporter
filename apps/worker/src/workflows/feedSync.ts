@@ -27,9 +27,10 @@ const db = proxyActivities<FeedSyncActivities>({
  * schedule from milestone 6).
  */
 const sync = proxyActivities<FeedSyncActivities>({
-	// Himalayas makes up to 50 requests a second apart, each with its own
-	// time limit.
-	startToCloseTimeout: "30 minutes",
+	// Himalayas makes up to 320 requests 2.5 seconds apart (about 13
+	// minutes, more when it answers 429), and Greenhouse one per board for
+	// about 210 boards, each request with its own time limit.
+	startToCloseTimeout: "50 minutes",
 	retry: { maximumAttempts: 1 },
 });
 

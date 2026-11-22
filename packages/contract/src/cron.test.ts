@@ -27,7 +27,9 @@ describe("cronProblem", () => {
 		expect(cronProblem("60 8 * * *")).toBe(
 			'"60" is not a valid minute (0 to 59)',
 		);
-		expect(cronProblem("0 25 * * *")).toBe('"25" is not a valid hour (0 to 23)');
+		expect(cronProblem("0 25 * * *")).toBe(
+			'"25" is not a valid hour (0 to 23)',
+		);
 		expect(cronProblem("0 8 * * FUNDAY")).toBe(
 			'"FUNDAY" is not a valid day of week (0 to 6)',
 		);
@@ -37,14 +39,19 @@ describe("cronProblem", () => {
 		expect(cronProblem("*/0 * * * *")).toBe(
 			'the step "0" in the minute field is not a whole number above 0',
 		);
-		expect(cronProblem("@sometimes")).toMatch(/^"@sometimes" is not a known macro/);
+		expect(cronProblem("@sometimes")).toMatch(
+			/^"@sometimes" is not a known macro/,
+		);
 		expect(cronProblem("daily")).toMatch(/has 1$/);
 	});
 });
 
 describe("a search's schedule", () => {
 	it("is checked on create and update, with the problem in the message", () => {
-		const bad = SearchCreateInput.safeParse({ title: "SRE", schedule: "0 8 *" });
+		const bad = SearchCreateInput.safeParse({
+			title: "SRE",
+			schedule: "0 8 *",
+		});
 		expect(bad.success).toBe(false);
 		expect(bad.error?.issues[0]?.message).toMatch(
 			/^Invalid schedule: a cron expression has 5 fields/,

@@ -1,4 +1,4 @@
-// Fields worked out from a posting when it is stored (D60, proposed):
+// Fields worked out from a posting when it is stored (D64, proposed):
 // where it hires, whether it asks for a degree, and its yearly pay in USD.
 // `storeRecords` writes them with the posting; `backfillDerived` recomputes
 // them for rows already stored, after a reader changes.

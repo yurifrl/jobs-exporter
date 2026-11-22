@@ -1,0 +1,67 @@
+[
+	{
+		"additionalPlain": "",
+		"additional": "<div>\n<p dir=\"ltr\">The United States base range for this position is 75,645 - 94,556 USD plus equity. The benefits available for this position include health insurance, six-month paid parental leave, ",
+		"categories": {
+			"department": "Finance",
+			"location": "New York, NY",
+			"team": "Accounting",
+			"allLocations": ["New York, NY"]
+		},
+		"createdAt": 1794565648197,
+		"descriptionPlain": "",
+		"description": "<div>Our Global Content Accounting Operations team makes sure the songwriters behind the music on Spotify are accurately accounted for and paid, everywhere in the world. Reporting to the Manager of Content Accounting, you’ll support songwriter royalty accounting globally and partner closely with Leg",
+		"id": "b24fe5e5-dcb2-4238-a883-5fdb6bd404db",
+		"lists": [
+			{
+				"text": "What You'll do",
+				"content": "<div>\n\n<li>Execute the monthly global content accounting close, delivering accurate results on time for reporting, including account reconciliations, roll-forward analyses, and insight-driven flux com"
+			}
+		],
+		"salaryRange": {
+			"min": 75645,
+			"currency": "USD",
+			"interval": "per-year-salary",
+			"max": 94556
+		},
+		"text": "Accounting Analyst, Content Accounting",
+		"country": "US",
+		"workplaceType": "hybrid",
+		"opening": "",
+		"openingPlain": "",
+		"descriptionBody": "<div>Our Global Content Accounting Operations team makes sure the songwriters behind the music on Spotify are accurately accounted for and paid, everywhere in the world. Reporting to the Manager of Co",
+		"descriptionBodyPlain": "",
+		"hostedUrl": "https://jobs.lever.co/spotify/b24fe5e5-dcb2-4238-a883-5fdb6bd404db",
+		"applyUrl": "https://jobs.lever.co/spotify/b24fe5e5-dcb2-4238-a883-5fdb6bd404db/apply"
+	},
+	{
+		"additionalPlain": "The United States base range for this position is $110,392-157,704 plus equity. The benefits available for this position include health insurance, six month paid parental leave, 401(k) retirement plan",
+		"additional": "<div>The United States base range for this position is $110,392-157,704 plus equity. The benefits available for this position include health insurance, six month paid parental leave, 401(k) retirement",
+		"categories": {
+			"commitment": "Permanent",
+			"department": "Operations and Business Support",
+			"location": "New York, NY",
+			"team": "Platform",
+			"allLocations": ["New York, NY", "San Francisco, CA"]
+		},
+		"createdAt": 1792767393133,
+		"descriptionPlain": "Spotify Technology is our business-to-business software team, helping organizations improve how they build and deliver software. Our products, including Backstage Portal, Confidence, and Xirp, support",
+		"description": "<p>Spotify Technology is our business-to-business software team, helping organizations improve how they build and deliver software. Our products, including Backstage Portal, Confidence, and Xirp, support developers and AI-powered systems as they navigate increasingly complex engineering environments",
+		"id": "cf13d272-92ac-407d-89bf-7f20d20f7961",
+		"lists": [
+			{
+				"text": "What You'll Do",
+				"content": "<div>\n<p>• Identify and pursue new business opportunities with organizations of 1,000+ employees. This is a “Hunter” role with significant inbound and SDR support.</p>\n<p>• Research and prospect into "
+			}
+		],
+		"text": "Account Executive - Enterprise, Spotify Technology",
+		"country": "US",
+		"workplaceType": "remote",
+		"opening": "",
+		"openingPlain": "",
+		"descriptionBody": "<p>Spotify Technology is our business-to-business software team, helping organizations improve how they build and deliver software. Our products, including Backstage Portal, Confidence, and Xirp, supp",
+		"descriptionBodyPlain": "Spotify Technology is our business-to-business software team, helping organizations improve how they build and deliver software. Our products, including Backstage Portal, Confidence, and Xirp, support",
+		"hostedUrl": "https://jobs.lever.co/spotify/cf13d272-92ac-407d-89bf-7f20d20f7961",
+		"applyUrl": "https://jobs.lever.co/spotify/cf13d272-92ac-407d-89bf-7f20d20f7961/apply"
+	}
+]

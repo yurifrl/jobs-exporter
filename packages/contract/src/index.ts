@@ -198,7 +198,7 @@ export const contract = {
 				method: "GET",
 				path: "/stats/by-search",
 				summary:
-					"Compare saved searches: jobs and postings per search and source (\"at least\" when a run hit its cap), and pay per currency with coverage; also totals over all stored postings",
+					'Compare saved searches: jobs and postings per search and source ("at least" when a run hit its cap), and pay per currency with coverage; also totals over all stored postings',
 			})
 			.input(NoInput)
 			.output(StatsBySearchOutput),

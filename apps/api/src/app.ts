@@ -4,7 +4,7 @@ import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import type { AnyRouter } from "@orpc/server";
 import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
 import type { LanguageModel } from "ai";
-import { handleChat, type ToolCallLog } from "./chat.ts";
+import { chatStatus, handleChat, type ToolCallLog } from "./chat.ts";
 import { errorResponse } from "./errors.ts";
 import { handleMcp } from "./mcp.ts";
 import { checkOrigin } from "./origin.ts";
@@ -23,6 +23,8 @@ export const API_PREFIX = "/api";
 export const OPENAPI_PATH = "/api/openapi.json";
 /** `POST`: the chat route. */
 export const CHAT_PATH = "/chat";
+/** `GET`: whether the chat is configured. */
+export const CHAT_STATUS_PATH = "/chat/status";
 /** `POST`: the MCP endpoint (stateless streamable HTTP). */
 export const MCP_PATH = "/mcp";
 
@@ -105,6 +107,9 @@ export function createApp(options: AppOptions): App {
 				model: options.chatModel,
 				log: options.chatLog,
 			});
+		}
+		if (pathname === CHAT_STATUS_PATH && request.method === "GET") {
+			return chatStatus({ model: options.chatModel });
 		}
 		if (pathname === OPENAPI_PATH) {
 			if (request.method !== "GET") {

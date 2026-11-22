@@ -1,6 +1,6 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, getToolName, isToolUIPart } from "ai";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { parseErrorBody } from "./client.ts";
 
 const transport = new DefaultChatTransport({ api: "/chat" });
@@ -18,7 +18,31 @@ function json(value: unknown): string {
 	return value === undefined ? "" : JSON.stringify(value, null, 2);
 }
 
+/** `GET /chat/status`: null while unknown, or the one line to show when off. */
+function useChatOff(): string | null {
+	const [off, setOff] = useState<string | null>(null);
+	useEffect(() => {
+		let live = true;
+		fetch("/chat/status")
+			.then((response) => response.json())
+			.then((body: { configured?: boolean; message?: string }) => {
+				if (live && body.configured === false) {
+					setOff(
+						body.message ??
+							"The chat is off: set ANTHROPIC_API_KEY and CHAT_MODEL for the API.",
+					);
+				}
+			})
+			.catch(() => undefined);
+		return () => {
+			live = false;
+		};
+	}, []);
+	return off;
+}
+
 export function Chat() {
+	const off = useChatOff();
 	const { messages, sendMessage, status, error, clearError, stop } = useChat({
 		transport,
 	});
@@ -43,9 +67,12 @@ export function Chat() {
 				<span className="muted">{status}</span>
 			</div>
 			<div className="messages">
-				{messages.length === 0 && (
+				{off !== null && <p className="bad chat-error">{off}</p>}
+				{off === null && messages.length === 0 && (
 					<p className="muted">
-						Ask about the app. The chat can call the operations above.
+						Ask about the postings: "best-paid roles open to Brazil without a
+						degree", "which skills pay most for SRE roles", "what should I
+						change in my CV". The chat calls the operations above.
 					</p>
 				)}
 				{messages.map((message) => (
@@ -87,8 +114,9 @@ export function Chat() {
 				<input
 					value={text}
 					onChange={(event) => setText(event.target.value)}
-					placeholder="Ask something…"
+					placeholder={off === null ? "Ask something…" : "The chat is off"}
 					aria-label="Message"
+					disabled={off !== null}
 				/>
 				{busy ? (
 					<button type="button" onClick={() => void stop()}>
