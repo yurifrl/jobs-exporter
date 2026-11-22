@@ -1074,6 +1074,10 @@ export const Submission = z.object({
 	formUrl: z.string().nullable(),
 	applyAction: z.enum(APPLY_ACTIONS),
 	cvText: z.string().nullable(),
+	/** The frozen CV revision attached to the submission. */
+	cvRevisionId: Id.nullable(),
+	/** The name of the CV version that revision belongs to. */
+	cvVersionName: z.string().nullable(),
 	note: z.string().nullable(),
 	/** Null when `companyId` is null. */
 	company: CompanySummary.nullable(),
@@ -1203,6 +1207,13 @@ export const SuggestionsOutput = z.object({
 	suggestions: z.array(Suggestion),
 });
 export type SuggestionsOutput = z.infer<typeof SuggestionsOutput>;
+
+export const AttachCvInput = z.object({
+	id: IdInput,
+	/** The version to attach (its newest revision is frozen); null detaches. */
+	versionId: Id.nullable(),
+});
+export type AttachCvInput = z.input<typeof AttachCvInput>;
 
 // Companies --------------------------------------------------------------
 //
@@ -1413,3 +1424,277 @@ export type ProfileReviewOutput = z.infer<typeof ProfileReviewOutput>;
 
 export const ProfileYaml = z.object({ text: z.string() });
 export type ProfileYaml = z.infer<typeof ProfileYaml>;
+
+// CV ----------------------------------------------------------------------
+//
+// The pool of CV items, named versions made of them, and the renders. See
+// "Operations" in docs/designs/submission-manager-sm3.md.
+
+/** What a CV item is. The `@exporter/cv` package repeats this list. */
+export const CV_KINDS = [
+	"header",
+	"summary",
+	"highlight",
+	"skill",
+	"experience",
+	"project",
+	"bullet",
+] as const;
+export type CvKind = (typeof CV_KINDS)[number];
+
+/** The page templates. The `@exporter/cv` package repeats this list. */
+export const CV_TEMPLATES = ["site"] as const;
+export type CvTemplate = (typeof CV_TEMPLATES)[number];
+
+/** The most items one `cv.setItems` or `cv.setVersionItems` call takes. */
+export const MAX_CV_ITEMS_PER_CALL = 200;
+
+export const CvItem = z.object({
+	id: Id,
+	kind: z.enum(CV_KINDS),
+	/** The experience or project of a bullet. */
+	parentId: Id.nullable(),
+	/** For a header, the line (name, role, location, email, linkedin, github, languages). */
+	title: z.string().nullable(),
+	text: z.string().nullable(),
+	link: z.string().nullable(),
+	period: z.string().nullable(),
+	/** 1 to 10, for a skill. */
+	weight: z.number().int().nullable(),
+	position: z.number().int(),
+	note: z.string().nullable(),
+	archived: z.boolean(),
+	createdAt: Timestamp,
+	updatedAt: Timestamp,
+});
+export type CvItem = z.infer<typeof CvItem>;
+
+/** One item of `cv.setItems`. Unknown keys are refused. */
+export const CvItemInput = z.strictObject({
+	/** The item to change; without it one is created. */
+	id: Id.optional(),
+	/** Required to create; never changes after. */
+	kind: z.enum(CV_KINDS).optional(),
+	/** The experience or project a bullet belongs to. */
+	parentId: Id.nullable().optional(),
+	title: z.string().nullable().optional(),
+	text: z.string().nullable().optional(),
+	link: z.string().nullable().optional(),
+	period: z.string().nullable().optional(),
+	/** 1 to 10; a skill needs one. */
+	weight: z.number().int().nullable().optional(),
+	/** 0 or more; left out on a new item means last among its siblings. */
+	position: z.number().int().min(0).optional(),
+	note: z.string().nullable().optional(),
+	archived: z.boolean().optional(),
+});
+export type CvItemInput = z.input<typeof CvItemInput>;
+
+export const CvListItemsInput = z.object({
+	kind: z.enum(CV_KINDS).optional(),
+	/** `no` (the default) hides archived items, `yes` shows only them. */
+	archived: z.enum(["yes", "no", "all"]).optional(),
+});
+export type CvListItemsInput = z.input<typeof CvListItemsInput>;
+
+export const CvItemsOutput = z.object({ items: z.array(CvItem) });
+export type CvItemsOutput = z.infer<typeof CvItemsOutput>;
+
+export const CvSetItemsInput = z.object({
+	items: z.array(CvItemInput).min(1).max(MAX_CV_ITEMS_PER_CALL),
+});
+export type CvSetItemsInput = z.input<typeof CvSetItemsInput>;
+
+const CvContent = z.object({
+	title: z.string().nullable(),
+	text: z.string().nullable(),
+	link: z.string().nullable(),
+	period: z.string().nullable(),
+	weight: z.number().int().nullable(),
+});
+
+export const CvVersionItem = z.object({
+	/** The ID in this revision; a new revision has new IDs. */
+	id: Id,
+	/** The pool item; null for one that exists only in this version. */
+	itemId: Id.nullable(),
+	parentId: Id.nullable(),
+	kind: z.enum(CV_KINDS),
+	position: z.number().int(),
+	/** The values the CV shows: the edit when there is one, else the base. */
+	title: z.string().nullable(),
+	text: z.string().nullable(),
+	link: z.string().nullable(),
+	period: z.string().nullable(),
+	weight: z.number().int().nullable(),
+	/** The names of the fields Yuri edited. */
+	overridden: z.array(z.enum(["title", "text", "link", "period", "weight"])),
+	/** What the pool said when the revision was made or last updated. */
+	base: CvContent,
+	/** The pool's text changed under an edit and nobody looked at it yet. */
+	baseChanged: z.boolean(),
+});
+export type CvVersionItem = z.infer<typeof CvVersionItem>;
+
+export const CvRevision = z.object({
+	id: Id,
+	number: z.number().int().min(1),
+	frozen: z.boolean(),
+	frozenAt: Timestamp.nullable(),
+	note: z.string().nullable(),
+	skillsTitle: z.string(),
+	skillsMinWeight: z.number().int(),
+	projectsTitle: z.string(),
+	experienceTitle: z.string(),
+	createdAt: Timestamp,
+});
+export type CvRevision = z.infer<typeof CvRevision>;
+
+export const CvVersion = z.object({
+	id: Id,
+	name: z.string(),
+	/** The submission the version was made for. */
+	submissionId: Id.nullable(),
+	/** The revision `items` belongs to: the newest unless asked for another. */
+	revision: CvRevision,
+	/** Every revision, oldest first. */
+	revisions: z.array(
+		z.object({
+			/** The ID a submission's `cvRevisionId` refers to. */
+			id: Id,
+			number: z.number().int().min(1),
+			frozen: z.boolean(),
+			note: z.string().nullable(),
+			createdAt: Timestamp,
+		}),
+	),
+	/** In CV order, a bullet after its parent. */
+	items: z.array(CvVersionItem),
+});
+export type CvVersion = z.infer<typeof CvVersion>;
+
+export const CvVersionSummary = z.object({
+	id: Id,
+	name: z.string(),
+	submissionId: Id.nullable(),
+	/** The newest revision's number. */
+	revisionNumber: z.number().int().min(1),
+	frozen: z.boolean(),
+	itemCount: z.number().int().nonnegative(),
+	updatedAt: Timestamp,
+});
+export type CvVersionSummary = z.infer<typeof CvVersionSummary>;
+
+export const CvVersionsOutput = z.object({
+	versions: z.array(CvVersionSummary),
+});
+export type CvVersionsOutput = z.infer<typeof CvVersionsOutput>;
+
+export const CvVersionGetInput = z.object({
+	id: IdInput,
+	/** A revision number; left out means the newest. */
+	revision: z.coerce.number().int().min(1).optional(),
+});
+export type CvVersionGetInput = z.input<typeof CvVersionGetInput>;
+
+export const CvCreateVersionInput = z.object({
+	/** Not used by another version. */
+	name: NonBlank,
+	/** Pool items to pick, in this order. */
+	itemIds: z.array(Id).max(1000).optional(),
+	/** Also pick the bullets of a picked experience or project. Default true. */
+	withBullets: z.boolean().optional(),
+	/** Copy the newest revision of this version instead of picking items. */
+	fromVersionId: Id.optional(),
+	/** The submission the version is for. */
+	submissionId: Id.optional(),
+});
+export type CvCreateVersionInput = z.input<typeof CvCreateVersionInput>;
+
+export const CvUpdateVersionInput = z.object({
+	id: IdInput,
+	name: NonBlank.optional(),
+	/** Null clears the link. */
+	submissionId: Id.nullable().optional(),
+	skillsTitle: NonBlank.optional(),
+	/** 1 to 10: lighter skills are left out of the CV. */
+	skillsMinWeight: z.number().int().min(1).max(10).optional(),
+	projectsTitle: NonBlank.optional(),
+	experienceTitle: NonBlank.optional(),
+});
+export type CvUpdateVersionInput = z.input<typeof CvUpdateVersionInput>;
+
+/**
+ * One entry of `cv.setVersionItems`. Exactly one of `id`, `itemId` or `kind`
+ * says what it does: change an item of the revision, add a pool item, or add
+ * an item that exists only in this version.
+ */
+export const CvVersionItemInput = z.strictObject({
+	/** A revision item to change: an edit, or for an item only here its text. */
+	id: Id.optional(),
+	/** A pool item to add. */
+	itemId: Id.optional(),
+	/** The kind of an item that exists only in this version. */
+	kind: z.enum(CV_KINDS).optional(),
+	/** For a bullet only here: the revision item of its experience or project. */
+	parentId: Id.optional(),
+	position: z.number().int().min(0).optional(),
+	/** A value is an edit; null removes the edit. */
+	title: z.string().nullable().optional(),
+	text: z.string().nullable().optional(),
+	link: z.string().nullable().optional(),
+	period: z.string().nullable().optional(),
+	weight: z.number().int().nullable().optional(),
+});
+export type CvVersionItemInput = z.input<typeof CvVersionItemInput>;
+
+export const CvSetVersionItemsInput = z.object({
+	id: IdInput,
+	items: z.array(CvVersionItemInput).min(1).max(MAX_CV_ITEMS_PER_CALL),
+});
+export type CvSetVersionItemsInput = z.input<typeof CvSetVersionItemsInput>;
+
+export const CvRemoveVersionItemInput = z.object({
+	id: IdInput,
+	/** The revision item to remove (its ID in the newest revision). */
+	itemId: IdInput,
+});
+export type CvRemoveVersionItemInput = z.input<typeof CvRemoveVersionItemInput>;
+
+export const CvRefreshOutput = z.object({
+	version: CvVersion,
+	/** Items whose base text changed to the pool's. */
+	refreshed: z.number().int().nonnegative(),
+	/** Items of the new revision with an edit whose base text changed. */
+	changedUnderOverride: z.array(Id),
+});
+export type CvRefreshOutput = z.infer<typeof CvRefreshOutput>;
+
+export const CvRenderInput = z.object({
+	id: IdInput,
+	/** A revision number; left out means the newest. */
+	revision: z.coerce.number().int().min(1).optional(),
+});
+export type CvRenderInput = z.input<typeof CvRenderInput>;
+
+export const CvHtmlInput = CvRenderInput.extend({
+	template: z.enum(CV_TEMPLATES).optional(),
+});
+export type CvHtmlInput = z.input<typeof CvHtmlInput>;
+
+export const CvText = z.object({ text: z.string() });
+export type CvText = z.infer<typeof CvText>;
+
+export const CvImportInput = z.object({
+	text: z.string(),
+	/** The new version's name; required for the CV shape, ignored for the archive. */
+	name: z.string().optional(),
+});
+export type CvImportInput = z.input<typeof CvImportInput>;
+
+export const CvImportOutput = z.object({
+	itemsAdded: z.number().int().nonnegative(),
+	/** The version the CV shape made; null for the archive shape. */
+	version: CvVersion.nullable(),
+});
+export type CvImportOutput = z.infer<typeof CvImportOutput>;

@@ -115,6 +115,25 @@ describe("the prompts that describe the profile", () => {
 	});
 });
 
+describe("the prompts that describe the CV", () => {
+	const shared = [
+		"cv_createVersion",
+		"fromVersionId",
+		"cv_setVersionItems",
+		"CV page",
+		"Do not edit the pool",
+		"submissions_attachCv",
+		"only when he says it is ready",
+	];
+
+	test("the chat's prompt and the MCP instructions say to copy a version, edit the copy, leave the pool alone and attach only when told", () => {
+		for (const text of shared) {
+			expect(INSTRUCTIONS).toContain(text);
+			expect(MCP_INSTRUCTIONS).toContain(text);
+		}
+	});
+});
+
 describe("GET /chat/status", () => {
 	test("names the variables to set when the chat is not configured", async () => {
 		const off = await chatStatus({}, {}).json();

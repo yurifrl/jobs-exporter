@@ -19,6 +19,7 @@ import { type Admit, effectGate, os } from "./base.ts";
 import { budgetGate } from "./budget.ts";
 import { classifierRouter } from "./classifier.ts";
 import { companiesRouter } from "./companies.ts";
+import { cvRouter } from "./cv.ts";
 import { feedsRouter } from "./feeds.ts";
 import { ping } from "./ping.ts";
 import { pluginsRouter, postingsRouter } from "./postings.ts";
@@ -113,6 +114,7 @@ export function createRouter(deps: RouterDeps) {
 		}),
 		companies: companiesRouter({ db, now }),
 		profile: profileRouter({ db, now }),
+		cv: cvRouter({ db, now }),
 	});
 }
 

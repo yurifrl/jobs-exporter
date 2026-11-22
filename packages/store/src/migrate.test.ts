@@ -79,6 +79,10 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 			[
 				"companies",
 				"company_people",
+				"cv_items",
+				"cv_revision_items",
+				"cv_revisions",
+				"cv_versions",
 				"jobs",
 				"plugins",
 				"posting_classifications",
@@ -275,6 +279,24 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 					to: "submissions",
 					on_delete: "n",
 				},
+				{
+					name: "cv_versions_submission_id_submissions_id_fk",
+					from: "cv_versions",
+					to: "submissions",
+					on_delete: "n",
+				},
+				{
+					name: "submissions_cv_revision_id_cv_revisions_id_fk",
+					from: "submissions",
+					to: "cv_revisions",
+					on_delete: "r",
+				},
+				{
+					name: "cv_revision_items_item_id_cv_items_id_fk",
+					from: "cv_revision_items",
+					to: "cv_items",
+					on_delete: "n",
+				},
 			]),
 		);
 	});
@@ -415,6 +437,78 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		await expect(
 			readonly`SELECT profile_key FROM submission_fields`,
 		).rejects.toMatchObject({ code: "42501" });
+	});
+
+	it("refuse the read-only role the CV tables and a submission's CV revision", async () => {
+		for (const [table, column] of [
+			["cv_items", "text"],
+			["cv_versions", "name"],
+			["cv_revisions", "skills_title"],
+			["cv_revision_items", "override_text"],
+			["submissions", "cv_revision_id"],
+		] as const) {
+			await expect(
+				readonly.unsafe(`SELECT ${column} FROM ${table}`),
+				table,
+			).rejects.toMatchObject({ code: "42501" });
+		}
+	});
+
+	it("null the link of a CV version when its submission is deleted, and refuse to delete a revision a submission uses", async () => {
+		const submission = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submissions (title, company_name) VALUES ('Engineer', 'Acme')
+			RETURNING id`,
+		);
+		const version = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO cv_versions (name, submission_id) VALUES ('Acme CV', ${submission.id})
+			RETURNING id`,
+		);
+		const revision = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO cv_revisions (version_id, number) VALUES (${version.id}, 1)
+			RETURNING id`,
+		);
+		await owner`UPDATE submissions SET cv_revision_id = ${revision.id}
+			WHERE id = ${submission.id}`;
+		await expect(
+			owner`DELETE FROM cv_versions WHERE id = ${version.id}`,
+		).rejects.toMatchObject({ code: "23503" });
+		await expect(
+			owner`DELETE FROM cv_revisions WHERE id = ${revision.id}`,
+		).rejects.toMatchObject({ code: "23503" });
+		await owner`DELETE FROM submissions WHERE id = ${submission.id}`;
+		expect(
+			one(
+				await owner<{ submission_id: number | null }[]>`
+				SELECT submission_id FROM cv_versions WHERE id = ${version.id}`,
+			),
+		).toEqual({ submission_id: null });
+	});
+
+	it("refuse a CV bullet with no parent, a parent on anything else, and a blank or untrimmed version name", async () => {
+		await expect(
+			owner`INSERT INTO cv_items (kind, text, position) VALUES ('bullet', 'x', 0)`,
+		).rejects.toMatchObject({ code: "23514" });
+		const item = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO cv_items (kind, title, position) VALUES ('experience', 'A - B', 0)
+			RETURNING id`,
+		);
+		await expect(
+			owner`INSERT INTO cv_items (kind, title, parent_id, position)
+				VALUES ('project', 'P', ${item.id}, 0)`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`INSERT INTO cv_items (kind, text, position) VALUES ('poem', 'x', 0)`,
+		).rejects.toMatchObject({ code: "23514" });
+		for (const name of ["", "  ", " Acme"]) {
+			await expect(
+				owner`INSERT INTO cv_versions (name) VALUES (${name})`,
+				name,
+			).rejects.toMatchObject({ code: "23514" });
+		}
 	});
 
 	it("null the source submission of a profile entry when the submission is deleted", async () => {

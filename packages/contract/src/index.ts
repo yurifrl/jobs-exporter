@@ -3,6 +3,7 @@ import * as z from "zod";
 import type { OperationMeta } from "./effect.ts";
 import {
 	AddStageInput,
+	AttachCvInput,
 	Budget,
 	ById,
 	ClassifierStatus,
@@ -12,6 +13,22 @@ import {
 	CompanyCreateInput,
 	CompanyDetail,
 	CompanyUpdateInput,
+	CvCreateVersionInput,
+	CvHtmlInput,
+	CvImportInput,
+	CvImportOutput,
+	CvItemsOutput,
+	CvListItemsInput,
+	CvRefreshOutput,
+	CvRemoveVersionItemInput,
+	CvRenderInput,
+	CvSetItemsInput,
+	CvSetVersionItemsInput,
+	CvText,
+	CvUpdateVersionInput,
+	CvVersion,
+	CvVersionGetInput,
+	CvVersionsOutput,
 	DeleteFieldInput,
 	DeleteStageInput,
 	FeedSyncInput,
@@ -427,6 +444,15 @@ export const contract = {
 			})
 			.input(ById)
 			.output(SuggestionsOutput),
+		attachCv: write
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/cv",
+				summary:
+					"Attach a CV version to a submission, or detach it with versionId null: the version's newest revision is frozen (it never changes after) and its plain text is written to the submission's cvText. Attach only when Yuri says the version is ready; detaching leaves the text",
+			})
+			.input(AttachCvInput)
+			.output(Submission),
 	},
 
 	// Deletes are open to MCP and the chat here too (S3, S39).
@@ -571,6 +597,146 @@ export const contract = {
 			})
 			.input(ProfileYaml)
 			.output(ProfileSetOutput),
+	},
+
+	// The CV: a pool of items, named versions made of them, and the renders.
+	// The deletes are open to MCP and the chat as the others are (S39).
+	cv: {
+		listItems: read
+			.route({
+				method: "GET",
+				path: "/cv/items",
+				summary:
+					"List the pool of CV items (header lines, summaries, skills, experiences, projects, bullets, highlights), optionally one kind; archived items are hidden unless archived is yes or all",
+			})
+			.input(CvListItemsInput)
+			.output(CvItemsOutput),
+		setItems: write
+			.route({
+				method: "POST",
+				path: "/cv/items",
+				summary:
+					"Add or change up to 200 items of the CV pool: an item with id is changed, one without is created (kind required; a bullet needs parentId, an experience or project). Do not edit the pool unless Yuri asked; edit a version instead",
+			})
+			.input(CvSetItemsInput)
+			.output(CvItemsOutput),
+		deleteItem: write
+			.route({
+				method: "DELETE",
+				path: "/cv/items/{id}",
+				summary:
+					"Delete an item of the CV pool, and its bullets; versions keep their copies; cannot be undone",
+			})
+			.input(ById)
+			.output(NoOutput),
+		listVersions: read
+			.route({
+				method: "GET",
+				path: "/cv/versions",
+				summary:
+					"List the CV versions with their newest revision, whether it is frozen and the linked submission",
+			})
+			.input(NoInput)
+			.output(CvVersionsOutput),
+		getVersion: read
+			.route({
+				method: "GET",
+				path: "/cv/versions/{id}",
+				summary:
+					"Get a CV version with the items of its newest revision, or of the revision number asked for; each item has its effective values, the fields Yuri edited and the pool's base text",
+			})
+			.input(CvVersionGetInput)
+			.output(CvVersion),
+		createVersion: write
+			.route({
+				method: "POST",
+				path: "/cv/versions",
+				summary:
+					"Make a CV version by picking pool items (itemIds, in order; bullets of a picked experience or project come too unless withBullets is false), or as a copy of another version's newest revision (fromVersionId). To tailor a CV for a submission, copy a version with fromVersionId and submissionId, edit the copy with cv.setVersionItems and tell Yuri to review it on the page",
+			})
+			.input(CvCreateVersionInput)
+			.output(CvVersion),
+		updateVersion: write
+			.route({
+				method: "PATCH",
+				path: "/cv/versions/{id}",
+				summary:
+					"Rename a CV version, link it to a submission (null clears), or change the section titles and the minimum skill weight of its newest revision",
+			})
+			.input(CvUpdateVersionInput)
+			.output(CvVersion),
+		deleteVersion: write
+			.route({
+				method: "DELETE",
+				path: "/cv/versions/{id}",
+				summary:
+					"Delete a CV version with all its revisions; refused while a submission has one of them attached; cannot be undone",
+			})
+			.input(ById)
+			.output(NoOutput),
+		setVersionItems: write
+			.route({
+				method: "POST",
+				path: "/cv/versions/{id}/items",
+				summary:
+					"Change a CV version's newest revision (a frozen one is copied first): per entry, id edits an item (a value is an edit, null removes the edit), itemId adds a pool item, kind adds an item that exists only in this version. Up to 200 entries; exactly one of id, itemId, kind each",
+			})
+			.input(CvSetVersionItemsInput)
+			.output(CvVersion),
+		removeVersionItem: write
+			.route({
+				method: "DELETE",
+				path: "/cv/versions/{id}/items/{itemId}",
+				summary:
+					"Remove an item, and its bullets, from a CV version's newest revision (a frozen one is copied first); itemId is the item's ID in that revision; the pool keeps it",
+			})
+			.input(CvRemoveVersionItemInput)
+			.output(CvVersion),
+		refreshVersion: write
+			.route({
+				method: "POST",
+				path: "/cv/versions/{id}/refresh",
+				summary:
+					"Update a CV version from the pool: a new revision with the pool's current text under Yuri's edits; says which edited items had their pool text change; earlier revisions are kept",
+			})
+			.input(ById)
+			.output(CvRefreshOutput),
+		exportYaml: read
+			.route({
+				method: "GET",
+				path: "/cv/versions/{id}/yaml",
+				summary:
+					"Export a CV version's revision (the newest by default) as YAML in the shape of the site's cv.yml, with the effective values",
+			})
+			.input(CvRenderInput)
+			.output(CvText),
+		importYaml: write
+			.route({
+				method: "POST",
+				path: "/cv/yaml",
+				summary:
+					"Import YAML text into the CV pool. The shape of the site's cv.yml (needs name) adds its pieces to the pool and makes a version of them; the shape of cv_archive.yml only adds to the pool. A piece already in the pool is not added again; a file that does not parse refuses the whole import",
+			})
+			.input(CvImportInput)
+			.output(CvImportOutput),
+		html: read
+			.route({
+				method: "GET",
+				path: "/cv/versions/{id}/html",
+				summary:
+					"Render a CV version's revision (the newest by default) as one static HTML page",
+			})
+			.input(CvHtmlInput)
+			.output(CvText),
+		text: read
+			.route({
+				method: "GET",
+				path: "/cv/versions/{id}/text",
+				summary:
+					"Render a CV version's revision (the newest by default) as plain text",
+			})
+			.input(CvRenderInput)
+			.output(CvText),
 	},
 };
 

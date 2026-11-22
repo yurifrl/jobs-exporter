@@ -1289,3 +1289,96 @@ fieldset.sm-field-parts {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+
+/* CV ----------------------------------------------------------------------- */
+
+.cv-views {
+	display: flex;
+	gap: 16px;
+}
+
+.cv-views .tab {
+	color: var(--muted);
+	text-decoration: none;
+	font-weight: 600;
+	padding: 2px 2px 6px;
+	border-bottom: 2px solid transparent;
+}
+
+.cv-views .tab.active {
+	color: var(--text);
+	border-bottom-color: var(--accent);
+}
+
+.cv-item {
+	padding: 8px 0;
+	border-top: 1px solid var(--border);
+}
+
+.cv-item:first-child {
+	border-top: 0;
+}
+
+.cv-bullets {
+	list-style: none;
+	margin: 4px 0 0;
+	padding-left: 22px;
+}
+
+.cv-bullets > li {
+	padding: 3px 0;
+}
+
+.cv-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 10px;
+}
+
+.cv-text {
+	flex: 1 1 320px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.cv-pool-line,
+.cv-changed {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 10px;
+	margin-top: 2px;
+}
+
+.cv-changed {
+	color: var(--bad);
+	font-size: 13px;
+}
+
+.cv-picker {
+	max-height: 360px;
+	overflow-y: auto;
+	display: grid;
+	gap: 8px;
+}
+
+.cv-picker fieldset {
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	padding: 6px 12px;
+}
+
+.cv-picker-bullet {
+	display: block;
+	margin-left: 22px;
+}
+
+.cv-preview {
+	width: 100%;
+	height: 760px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: #fff;
+	margin-top: 8px;
+}

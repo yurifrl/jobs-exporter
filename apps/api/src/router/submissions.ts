@@ -14,6 +14,12 @@ import type {
 	Submission,
 	SubmissionSummary,
 } from "@exporter/contract";
+import {
+	freezeVersion,
+	renderText as renderCvText,
+	toCv,
+	versionOfRevision,
+} from "@exporter/cv";
 import { postings } from "@exporter/postings";
 import {
 	copyValue,
@@ -88,6 +94,7 @@ function toSummary(row: StoredSummary): SubmissionSummary {
 function toSubmission(
 	row: StoredSubmission,
 	company: { id: number; name: string } | null,
+	cvVersionName: string | null,
 ): Submission {
 	return {
 		id: row.id,
@@ -98,6 +105,8 @@ function toSubmission(
 		formUrl: row.formUrl,
 		applyAction: row.applyAction,
 		cvText: row.cvText,
+		cvRevisionId: row.cvRevisionId,
+		cvVersionName,
 		note: row.note,
 		company,
 		currentStage: row.currentStage,
@@ -127,9 +136,14 @@ export function submissionsRouter({ db, now, timeZone }: SubmissionsDeps) {
 		if (!stored) throw notFound("submission", id);
 		const company =
 			stored.companyId === null ? null : await getCompany(db, stored.companyId);
+		const cvVersion =
+			stored.cvRevisionId === null
+				? null
+				: await versionOfRevision(db, stored.cvRevisionId);
 		return toSubmission(
 			stored,
 			company ? { id: company.id, name: company.name } : null,
+			cvVersion?.name ?? null,
 		);
 	}
 
@@ -381,6 +395,39 @@ export function submissionsRouter({ db, now, timeZone }: SubmissionsDeps) {
 			const stored = await getSubmission(db, input.id);
 			if (!stored) throw notFound("submission", input.id);
 			return { text: renderText(stored) };
+		}),
+
+		attachCv: os.submissions.attachCv.handler(async ({ input }) => {
+			if (input.versionId === null) {
+				// Detaching leaves the text.
+				const updated = await updateSubmission(
+					db,
+					input.id,
+					{ cvRevisionId: null },
+					now(),
+				);
+				if (!updated) throw notFound("submission", input.id);
+				return present(input.id);
+			}
+			const { versionId } = input;
+			await db.transaction(async (tx) => {
+				if (!(await getSubmission(tx, input.id))) {
+					throw notFound("submission", input.id);
+				}
+				// The newest revision is frozen, so what Yuri attached stays.
+				const version = await freezeVersion(tx, versionId, now());
+				if (!version) throw notFound("CV version", versionId);
+				await updateSubmission(
+					tx,
+					input.id,
+					{
+						cvRevisionId: version.revision.id,
+						cvText: renderCvText(toCv(version)),
+					},
+					now(),
+				);
+			});
+			return present(input.id);
 		}),
 
 		suggestions: os.submissions.suggestions.handler(async ({ input }) => {

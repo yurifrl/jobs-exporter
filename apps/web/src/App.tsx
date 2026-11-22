@@ -4,6 +4,8 @@ import { Operations } from "./Operations.tsx";
 import { Classifier } from "./pages/Classifier.tsx";
 import { Companies } from "./pages/Companies.tsx";
 import { Company } from "./pages/Company.tsx";
+import { Cv } from "./pages/Cv.tsx";
+import { CvVersionDetail } from "./pages/CvVersionDetail.tsx";
 import { Insights } from "./pages/Insights.tsx";
 import { PostingDetail } from "./pages/PostingDetail.tsx";
 import { Postings } from "./pages/Postings.tsx";
@@ -24,6 +26,7 @@ const TABS: { view: View; label: string }[] = [
 	{ view: "submissions", label: "Submissions" },
 	{ view: "companies", label: "Companies" },
 	{ view: "profile", label: "Profile" },
+	{ view: "cv", label: "CV" },
 	{ view: "insights", label: "Insights" },
 	{ view: "classifier", label: "Classifier" },
 	{ view: "tools", label: "Tools" },
@@ -33,6 +36,7 @@ const DETAIL_TABS: Partial<Record<View, View>> = {
 	posting: "postings",
 	submission: "submissions",
 	company: "companies",
+	cvversion: "cv",
 };
 
 export function App() {
@@ -86,6 +90,10 @@ export function App() {
 				{route.view === "companies" && <Companies />}
 				{route.view === "company" && <Company key={route.id} id={route.id} />}
 				{route.view === "profile" && <Profile />}
+				{route.view === "cv" && <Cv params={route.params} />}
+				{route.view === "cvversion" && (
+					<CvVersionDetail key={route.id} id={route.id} params={route.params} />
+				)}
 				{(tab === "tools" || toolsOpened) && (
 					<div className="stack" hidden={tab !== "tools"}>
 						<Status />

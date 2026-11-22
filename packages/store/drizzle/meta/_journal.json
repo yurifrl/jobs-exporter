@@ -85,6 +85,20 @@
       "when": 1795384668119,
       "tag": "0011_profile_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795386069718,
+      "tag": "0012_cv",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795386070362,
+      "tag": "0013_cv_keys",
+      "breakpoints": true
     }
   ]
 }

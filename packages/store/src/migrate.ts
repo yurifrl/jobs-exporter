@@ -18,10 +18,11 @@ const MIGRATIONS_FOLDER = fileURLToPath(new URL("../drizzle", import.meta.url));
  *
  * Every column of every table, except `postings.description` and
  * `posting_origins.payload` (see `sql.query` in docs/designs/exporter-v1.md),
- * and the seven submission and company tables and the two profile tables,
- * which hold Yuri's answers on employers' forms, his contacts and his personal
- * data and are listed in `READONLY_EXCLUDED` with every column
- * (docs/designs/submission-manager-sm1.md and -sm2.md, S25).
+ * and the seven submission and company tables, the two profile tables and the
+ * four CV tables, which hold Yuri's answers on employers' forms, his contacts,
+ * his personal data and his CV and are listed in `READONLY_EXCLUDED` with
+ * every column (docs/designs/submission-manager-sm1.md, -sm2.md and -sm3.md,
+ * S25).
  * `migrate.test.ts` fails when a column in the database is neither listed
  * here nor in `READONLY_EXCLUDED`.
  */
@@ -181,6 +182,54 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"value_date",
 		"value_boolean",
 	],
+	// The CV pool, versions and revisions (SM3, S25): whole tables.
+	cv_items: [
+		"id",
+		"kind",
+		"parent_id",
+		"title",
+		"text",
+		"link",
+		"period",
+		"weight",
+		"position",
+		"note",
+		"archived",
+		"created_at",
+		"updated_at",
+	],
+	cv_versions: ["id", "name", "submission_id", "created_at", "updated_at"],
+	cv_revisions: [
+		"id",
+		"version_id",
+		"number",
+		"skills_title",
+		"skills_min_weight",
+		"projects_title",
+		"experience_title",
+		"frozen_at",
+		"note",
+		"created_at",
+	],
+	cv_revision_items: [
+		"id",
+		"revision_id",
+		"item_id",
+		"parent_id",
+		"kind",
+		"position",
+		"base_title",
+		"base_text",
+		"base_link",
+		"base_period",
+		"base_weight",
+		"override_title",
+		"override_text",
+		"override_link",
+		"override_period",
+		"override_weight",
+		"base_changed",
+	],
 	submission_field_options: ["id", "field_id", "label", "position"],
 	submission_field_values: [
 		"id",
@@ -224,6 +273,7 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"form_url",
 		"apply_action",
 		"cv_text",
+		"cv_revision_id",
 		"note",
 		"created_at",
 		"updated_at",

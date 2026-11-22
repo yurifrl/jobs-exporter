@@ -18,6 +18,7 @@ COPY apps/worker/package.json apps/worker/
 COPY packages/classify/package.json packages/classify/
 COPY packages/companies/package.json packages/companies/
 COPY packages/contract/package.json packages/contract/
+COPY packages/cv/package.json packages/cv/
 COPY packages/postings/package.json packages/postings/
 COPY packages/profile/package.json packages/profile/
 COPY packages/runs/package.json packages/runs/

@@ -252,6 +252,8 @@ describe("flags", () => {
 		const unsupported: Record<string, string> = {
 			"submissions.setFields": '"fields"',
 			"profile.set": '"entries"',
+			"cv.setItems": '"items"',
+			"cv.setVersionItems": '"items"',
 		};
 		for (const { name, procedure } of listProcedures(realContract)) {
 			const schema = procedure["~orpc"].inputSchema;
@@ -695,5 +697,102 @@ describe("profile", () => {
 			await jobs([...args], real);
 			expect(seen[0], args.join(" ")).toMatchObject({ method, path });
 		}
+	});
+});
+
+describe("cv", () => {
+	const real = { contract: realContract };
+
+	it("cannot set pool items or version items from the command line, but can read, refresh, import, export and render", async () => {
+		for (const name of ["setItems", "setVersionItems"]) {
+			const result = await jobs(["cv", name], real);
+			expect(result.code).toBe(1);
+			expect(result.err).toContain(
+				`jobs cv ${name} cannot be run from the command line`,
+			);
+			expect(result.err).toContain('"items"');
+		}
+		expect(seen).toHaveLength(0);
+
+		for (const [args, method, path] of [
+			[
+				["cv", "listItems", "--kind", "skill", "--archived", "all"],
+				"GET",
+				"/api/cv/items",
+			],
+			[["cv", "listVersions"], "GET", "/api/cv/versions"],
+			[
+				["cv", "getVersion", "--id", "3", "--revision", "2"],
+				"GET",
+				"/api/cv/versions/3",
+			],
+			[
+				[
+					"cv",
+					"createVersion",
+					"--name",
+					"Acme",
+					"--item-ids",
+					"1",
+					"--item-ids",
+					"2",
+				],
+				"POST",
+				"/api/cv/versions",
+			],
+			[
+				["cv", "refreshVersion", "--id", "3"],
+				"POST",
+				"/api/cv/versions/3/refresh",
+			],
+			[
+				["cv", "removeVersionItem", "--id", "3", "--item-id", "9"],
+				"DELETE",
+				"/api/cv/versions/3/items/9",
+			],
+			[["cv", "exportYaml", "--id", "3"], "GET", "/api/cv/versions/3/yaml"],
+			[
+				["cv", "importYaml", "--text", "title: x", "--name", "Sam"],
+				"POST",
+				"/api/cv/yaml",
+			],
+			[
+				["cv", "html", "--id", "3", "--template", "site"],
+				"GET",
+				"/api/cv/versions/3/html",
+			],
+			[["cv", "text", "--id", "3"], "GET", "/api/cv/versions/3/text"],
+			[
+				["submissions", "attachCv", "--id", "4", "--version-id", "3"],
+				"POST",
+				"/api/submissions/4/cv",
+			],
+		] as const) {
+			seen.length = 0;
+			await jobs([...args], real);
+			expect(seen[0], args.join(" ")).toMatchObject({ method, path });
+		}
+	});
+
+	it("sends the item IDs as a list and the version to attach in the body", async () => {
+		await jobs(
+			[
+				"cv",
+				"createVersion",
+				"--name",
+				"Acme",
+				"--item-ids",
+				"1",
+				"--item-ids",
+				"2",
+			],
+			real,
+		);
+		expect(seen[0]?.body).toEqual({ name: "Acme", itemIds: [1, 2] });
+		await jobs(
+			["submissions", "attachCv", "--id", "4", "--version-id", "3"],
+			real,
+		);
+		expect(seen[1]?.body).toEqual({ versionId: 3 });
 	});
 });

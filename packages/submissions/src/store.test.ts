@@ -218,6 +218,30 @@ describe.skipIf(!databaseUrl)(
 					await updateSubmission(db, 999, { title: "x" }, LATER),
 				).toBeNull();
 			});
+
+			it("sets and clears the attached CV revision with the text, as one change", async () => {
+				const id = await make();
+				const attached = await updateSubmission(
+					db,
+					id,
+					{ cvRevisionId: 12, cvText: "CV text" },
+					LATER,
+				);
+				expect(attached).toMatchObject({ cvRevisionId: 12, cvText: "CV text" });
+				const read = await getSubmission(db, id);
+				expect(read?.cvRevisionId).toBe(12);
+				// Detaching leaves the text.
+				const detached = await updateSubmission(
+					db,
+					id,
+					{ cvRevisionId: null },
+					LATER,
+				);
+				expect(detached).toMatchObject({
+					cvRevisionId: null,
+					cvText: "CV text",
+				});
+			});
 		});
 
 		describe("setFields", () => {

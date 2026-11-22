@@ -58,6 +58,7 @@ describe("the contract", () => {
 			"submissions.deleteStage",
 			"submissions.text",
 			"submissions.suggestions",
+			"submissions.attachCv",
 			"companies.create",
 			"companies.get",
 			"companies.list",
@@ -73,6 +74,21 @@ describe("the contract", () => {
 			"profile.review",
 			"profile.exportYaml",
 			"profile.importYaml",
+			"cv.listItems",
+			"cv.setItems",
+			"cv.deleteItem",
+			"cv.listVersions",
+			"cv.getVersion",
+			"cv.createVersion",
+			"cv.updateVersion",
+			"cv.deleteVersion",
+			"cv.setVersionItems",
+			"cv.removeVersionItem",
+			"cv.refreshVersion",
+			"cv.exportYaml",
+			"cv.importYaml",
+			"cv.html",
+			"cv.text",
 		]);
 		expect(procedures.find((p) => p.name === "searches.run")?.path).toEqual([
 			"searches",
@@ -512,6 +528,179 @@ describe("profile", () => {
 		expect(route("delete")).toBe("DELETE /profile/entries/{id}");
 		expect(route("exportYaml")).toBe("GET /profile/yaml");
 		expect(route("importYaml")).toBe("POST /profile/yaml");
+	});
+});
+
+describe("cv", () => {
+	const input = (name: keyof typeof contract.cv) =>
+		zodShape(contract.cv[name]["~orpc"].inputSchema);
+	const route = (name: keyof typeof contract.cv) =>
+		`${contract.cv[name]["~orpc"].route.method} ${contract.cv[name]["~orpc"].route.path}`;
+
+	it("routes as the design lists them", () => {
+		expect(
+			Object.keys(contract.cv).map((name) => [
+				name,
+				route(name as keyof typeof contract.cv),
+			]),
+		).toEqual([
+			["listItems", "GET /cv/items"],
+			["setItems", "POST /cv/items"],
+			["deleteItem", "DELETE /cv/items/{id}"],
+			["listVersions", "GET /cv/versions"],
+			["getVersion", "GET /cv/versions/{id}"],
+			["createVersion", "POST /cv/versions"],
+			["updateVersion", "PATCH /cv/versions/{id}"],
+			["deleteVersion", "DELETE /cv/versions/{id}"],
+			["setVersionItems", "POST /cv/versions/{id}/items"],
+			["removeVersionItem", "DELETE /cv/versions/{id}/items/{itemId}"],
+			["refreshVersion", "POST /cv/versions/{id}/refresh"],
+			["exportYaml", "GET /cv/versions/{id}/yaml"],
+			["importYaml", "POST /cv/yaml"],
+			["html", "GET /cv/versions/{id}/html"],
+			["text", "GET /cv/versions/{id}/text"],
+		]);
+		expect(route("deleteItem")).toBe("DELETE /cv/items/{id}");
+	});
+
+	it("reads are GET and read, the rest write, and every one is open to MCP and the chat", () => {
+		const reads = [
+			"listItems",
+			"listVersions",
+			"getVersion",
+			"exportYaml",
+			"html",
+			"text",
+		];
+		for (const name of Object.keys(contract.cv)) {
+			const procedure = contract.cv[name as keyof typeof contract.cv];
+			expect(effectOf(procedure), name).toBe(
+				reads.includes(name) ? "read" : "write",
+			);
+			expect(procedure["~orpc"].route.method === "GET", name).toBe(
+				reads.includes(name),
+			);
+			expect(procedure["~orpc"].meta.attendedOnly, name).toBeUndefined();
+		}
+		expect(effectOf(contract.submissions.attachCv)).toBe("write");
+	});
+
+	it("GET inputs coerce their numbers and take yes, no or all, never a boolean", () => {
+		expect(input("listItems").parse({})).toEqual({});
+		expect(
+			input("listItems").parse({ kind: "skill", archived: "all" }),
+		).toEqual({
+			kind: "skill",
+			archived: "all",
+		});
+		expect(input("listItems").safeParse({ archived: true }).success).toBe(
+			false,
+		);
+		expect(input("listItems").safeParse({ kind: "poem" }).success).toBe(false);
+		expect(input("getVersion").parse({ id: "3", revision: "2" })).toEqual({
+			id: 3,
+			revision: 2,
+		});
+		expect(input("getVersion").safeParse({ id: 3, revision: 0 }).success).toBe(
+			false,
+		);
+		expect(input("html").parse({ id: "1", template: "site" })).toEqual({
+			id: 1,
+			template: "site",
+		});
+		expect(input("html").safeParse({ id: 1, template: "fancy" }).success).toBe(
+			false,
+		);
+		expect(input("text").parse({ id: "5" })).toEqual({ id: 5 });
+	});
+
+	it("setItems takes 1 to 200 items and refuses unknown keys and kinds", () => {
+		const set = input("setItems");
+		const item = { kind: "skill", title: "Go", weight: 9 };
+		expect(set.safeParse({ items: [] }).success).toBe(false);
+		expect(set.safeParse({ items: Array(200).fill(item) }).success).toBe(true);
+		expect(set.safeParse({ items: Array(201).fill(item) }).success).toBe(false);
+		expect(set.safeParse({ items: [{ ...item, colour: "red" }] }).success).toBe(
+			false,
+		);
+		expect(set.safeParse({ items: [{ ...item, kind: "poem" }] }).success).toBe(
+			false,
+		);
+		expect(
+			set.safeParse({
+				items: [
+					{ id: 3, link: null, weight: null, archived: true, note: null },
+				],
+			}).success,
+		).toBe(true);
+	});
+
+	it("createVersion takes a name and either items or a version to copy", () => {
+		const create = input("createVersion");
+		expect(create.safeParse({}).success).toBe(false);
+		expect(create.safeParse({ name: "  " }).success).toBe(false);
+		expect(
+			create.parse({ name: " Acme ", itemIds: [1, 2], withBullets: false }),
+		).toEqual({ name: "Acme", itemIds: [1, 2], withBullets: false });
+		expect(
+			create.parse({ name: "Copy", fromVersionId: 4, submissionId: 9 }),
+		).toEqual({ name: "Copy", fromVersionId: 4, submissionId: 9 });
+	});
+
+	it("updateVersion clears the link with null and bounds the minimum weight", () => {
+		const update = input("updateVersion");
+		expect(update.parse({ id: "2", submissionId: null })).toEqual({
+			id: 2,
+			submissionId: null,
+		});
+		expect(update.safeParse({ id: 2, skillsMinWeight: 0 }).success).toBe(false);
+		expect(update.safeParse({ id: 2, skillsMinWeight: 11 }).success).toBe(
+			false,
+		);
+		expect(update.safeParse({ id: 2, skillsTitle: " " }).success).toBe(false);
+	});
+
+	it("setVersionItems takes entries that are an edit, a pool item or a new item", () => {
+		const set = input("setVersionItems");
+		expect(
+			set.safeParse({
+				id: 1,
+				items: [
+					{ id: 5, title: "x", weight: null },
+					{ itemId: 6, position: 0 },
+					{ kind: "bullet", parentId: 5, text: "y" },
+				],
+			}).success,
+		).toBe(true);
+		expect(set.safeParse({ id: 1, items: [] }).success).toBe(false);
+		expect(
+			set.safeParse({ id: 1, items: [{ id: 5, colour: "x" }] }).success,
+		).toBe(false);
+		expect(input("removeVersionItem").parse({ id: "1", itemId: "7" })).toEqual({
+			id: 1,
+			itemId: 7,
+		});
+	});
+
+	it("importYaml takes text and an optional name, attachCv takes a version ID or null", () => {
+		expect(input("importYaml").parse({ text: "title: x" })).toEqual({
+			text: "title: x",
+		});
+		expect(input("importYaml").safeParse({}).success).toBe(false);
+		const attach = zodShape(contract.submissions.attachCv["~orpc"].inputSchema);
+		expect(attach.parse({ id: "3", versionId: 5 })).toEqual({
+			id: 3,
+			versionId: 5,
+		});
+		expect(attach.parse({ id: 3, versionId: null })).toEqual({
+			id: 3,
+			versionId: null,
+		});
+		expect(attach.safeParse({ id: 3 }).success).toBe(false);
+		expect(contract.submissions.attachCv["~orpc"].route).toMatchObject({
+			method: "POST",
+			path: "/submissions/{id}/cv",
+		});
 	});
 });
 

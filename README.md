@@ -33,12 +33,26 @@ The whole stack in Compose instead: `task up` (and `task down`). It has not run 
 | Submissions | Job applications. A list by current stage; make one from a title and company, or from a posting's page. A submission opens its detail: the employer's form fields with a value each, a mark for who wrote each value (AI or Yuri), copy buttons, "Copy all", CV text, a note, the stage buttons with the history, the stored posting it came from and its company record. Above the fields, the profile entries that fit empty fields, with "Use" and "Use all"; a field with a value has "Save to profile", and a field filled from the profile shows its key. |
 | Companies | Company records and the people at each: role, LinkedIn link and a draft message. A company's page lists its submissions. Nothing is sent from here. |
 | Profile | Your personal data and saved answers, one entry per fact or answer ("Full name", "Notice period", "Why do you want to work in SRE?"), grouped by section. Each shows its key, value, where it came from and a "not reviewed" mark; an entry an AI wrote stays unreviewed, and fills no field, until you review it ("Review", "Review all"). Add, edit and delete entries; "Export YAML" and "Import YAML". `docs/profile-starter.yaml` lists the usual fields with no values. |
+| CV | Two views. **Pool**: every line of every CV you wrote (header lines, summaries, skills with a weight, experiences and projects with their bullets, highlights); add, edit, archive, delete; "Show archived"; "Import YAML". **Versions**: named CVs made by picking pool items or by copying another version. A version's page lists its items in CV order with inline editing (an edit is kept in the version and marked, with "Reset to pool"; "The pool text changed since your edit" shows after an update), "Add from pool", "Add item only here", "Update from pool" (a new revision with the pool's current text under your edits), a revision picker (older revisions are read-only), "Preview", "Download HTML", "Copy text" and "Export YAML". A submission's page attaches a version: the newest revision is frozen and its text is written to the CV text. |
 | Insights | For the same filters: pay by normalised title (count, coverage, median and 75th percentile in yearly USD) and the most mentioned skills. |
 | Tools | Every operation as a form, and the AI chat (needs `ANTHROPIC_API_KEY`). |
 
 ### Profile operations
 
 `profile.list`, `profile.get`, `profile.set` (up to 200 entries by key), `profile.delete`, `profile.review` (the page and the CLI only; not an MCP or chat tool), `profile.exportYaml` and `profile.importYaml`, and `submissions.suggestions`. `submissions.setFields` takes `fromProfile: "<key>"` on a field to copy a reviewed entry's value. All are API routes, MCP tools (`profile_list`, ...), chat tools and CLI commands (`jobs profile list`); `profile set` and `submissions setFields` take lists of objects, which flags cannot carry, so the CLI cannot run them. An entry written from the page or the CLI is reviewed at once; one written through MCP or the chat is not, and an AI cannot replace a reviewed entry without `overwrite`. The profile tables are not readable through `sql.query`.
+
+### CV operations
+
+`cv.listItems`, `cv.setItems` (up to 200 items), `cv.deleteItem`, `cv.listVersions`, `cv.getVersion`, `cv.createVersion` (pick pool items, or copy a version with `fromVersionId`), `cv.updateVersion`, `cv.deleteVersion` (refused while a submission has one of its revisions), `cv.setVersionItems`, `cv.removeVersionItem`, `cv.refreshVersion` ("Update from pool"), `cv.exportYaml`, `cv.importYaml`, `cv.html`, `cv.text`, and `submissions.attachCv` (freezes the version's newest revision and writes its text to the submission; `versionId: null` detaches and leaves the text). All are API routes, MCP tools (`cv_listVersions`, ...), chat tools and CLI commands (`jobs cv listVersions`); `cv setItems` and `cv setVersionItems` take lists of objects, which flags cannot carry, so the CLI cannot run them. The deletes carry `destructiveHint` in MCP. The CV tables are not readable through `sql.query`. The page `cv.html` returns is one standalone HTML file (no outside file); PDF is the browser's print button on it.
+
+Import the two data files of the site repository with the CLI (the API must be running; `--text` takes the file's text):
+
+```sh
+jobs cv importYaml --name "General" --text "$(cat _data/cv.yml)"
+jobs cv importYaml --text "$(cat _data/cv_archive.yml)"
+```
+
+The first adds the CV's pieces to the pool and makes the version `General`; the second only adds to the pool (the archive's bullets go under the experience with the same title, and declined drafts become archived bullets under an archived experience "Declined drafts"). Importing the same file again adds nothing to the pool. `jobs cv exportYaml --id <version>` writes a version back in the same shape.
 
 ## Sources
 

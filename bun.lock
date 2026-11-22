@@ -25,6 +25,7 @@
         "@exporter/classify": "workspace:*",
         "@exporter/companies": "workspace:*",
         "@exporter/contract": "workspace:*",
+        "@exporter/cv": "workspace:*",
         "@exporter/postings": "workspace:*",
         "@exporter/profile": "workspace:*",
         "@exporter/runs": "workspace:*",
@@ -157,6 +158,21 @@
       },
       "devDependencies": {
         "@types/node": "catalog:",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
+    "packages/cv": {
+      "name": "@exporter/cv",
+      "version": "0.0.0",
+      "dependencies": {
+        "drizzle-orm": "catalog:",
+        "yaml": "2.8.1",
+      },
+      "devDependencies": {
+        "@types/node": "catalog:",
+        "drizzle-kit": "0.31.11",
+        "postgres": "4.1.1",
         "typescript": "catalog:",
         "vitest": "catalog:",
       },
@@ -391,6 +407,8 @@
     "@exporter/companies": ["@exporter/companies@workspace:packages/companies"],
 
     "@exporter/contract": ["@exporter/contract@workspace:packages/contract"],
+
+    "@exporter/cv": ["@exporter/cv@workspace:packages/cv"],
 
     "@exporter/postings": ["@exporter/postings@workspace:packages/postings"],
 

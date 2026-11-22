@@ -94,6 +94,12 @@ export const submissions = pgTable(
 			.default("not_started"),
 		/** The CV as plain text (S30). */
 		cvText: text("cv_text"),
+		/**
+		 * Refers to `cv_revisions.id` in `@exporter/cv`: the frozen revision
+		 * attached to this submission. A plain integer, the key is in the
+		 * store's migrations.
+		 */
+		cvRevisionId: integer("cv_revision_id"),
 		note: text("note"),
 		/** Never changed. */
 		createdAt: at("created_at").notNull().defaultNow(),

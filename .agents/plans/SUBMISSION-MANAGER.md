@@ -112,7 +112,17 @@ SM2 is built in the same worktree and branch, `.worktrees/submission-manager` (`
 - 8 operations: 7 `profile.*` and `submissions.suggestions`, through the API, MCP, chat and CLI. `profile.review` is `attendedOnly`; `profile.delete` is open to MCP and chat with `destructiveHint` (S39). `submissions.setFields` takes `fromProfile` to copy a reviewed entry's value into a field (S29). An entry written through MCP or chat is unreviewed, and only reviewed entries fill fields.
 - The Profile tab (entries by section, review, edit, YAML export and import) and, in a submission's detail, suggestions with "Use" and "Use all", "Save to profile", and the key shown on a field filled from the profile. `docs/profile-starter.yaml` holds the fifteen modules of real forms as empty entries.
 
-SM3 and later are not started.
+## SM3 built on 2026-11-22
+
+SM3 is built in the same worktree and branch, `.worktrees/submission-manager` (`submission-manager`). It is not merged, it has not run against the real database, and Yuri's real `cv.yml` and `cv_archive.yml` are not imported yet (the CLI does it; see README.md). It follows `docs/designs/submission-manager-sm3.md`.
+
+- One package: `packages/cv` (S19, S26). One pool of CV items of seven kinds; named versions made of revisions; each revision item keeps the pool's text (`base_*`) and Yuri's edits (`override_*`). An edit changes the newest revision in place, unless it is frozen: then it is copied first. "Update from pool" (`cv.refreshVersion`) makes a new revision.
+- Migrations 0012 and 0013: the four tables and `submissions.cv_revision_id`, then the two keys between packages. All four tables and the column are left out of the read-only SQL role (S25).
+- 16 operations: 15 `cv.*` and `submissions.attachCv`, through the API, MCP, chat and CLI. The deletes are open to MCP and chat with `destructiveHint` (S39). Attaching freezes the newest revision and writes its plain text to `submissions.cv_text` (S30).
+- YAML in the shape of `_data/cv.yml` (a version) and `_data/cv_archive.yml` (the pool only), idempotent for the pool; the renders are one standalone HTML page (`packages/cv/src/templates/site.ts`, ported by hand from the site) and plain text.
+- The CV tab (Pool, Versions, a version's page with preview and downloads) and, in a submission's detail, "Attach a CV version".
+
+SM4 and later are not started.
 
 ## Review of 2026-11-22
 

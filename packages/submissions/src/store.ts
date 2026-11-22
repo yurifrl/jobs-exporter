@@ -315,6 +315,8 @@ export type SubmissionChanges = {
 	formUrl?: string | null;
 	companyId?: number | null;
 	cvText?: string | null;
+	/** The `@exporter/cv` revision attached; the router sets it, with `cvText`. */
+	cvRevisionId?: number | null;
 	note?: string | null;
 };
 
@@ -339,7 +341,13 @@ export async function updateSubmission(
 		const value = changes[key]?.trim();
 		if (value !== undefined && value !== current[key]) set[key] = value;
 	}
-	for (const key of ["formUrl", "companyId", "cvText", "note"] as const) {
+	for (const key of [
+		"formUrl",
+		"companyId",
+		"cvText",
+		"cvRevisionId",
+		"note",
+	] as const) {
 		const value = changes[key];
 		if (value !== undefined && value !== current[key]) {
 			Object.assign(set, { [key]: value });

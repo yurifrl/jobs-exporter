@@ -125,6 +125,7 @@ function Body({
 				<AddField submission={submission} onSaved={onSaved} />
 			</div>
 
+			<CvAttach submission={submission} onSaved={onSaved} />
 			<div className="sm-section">
 				<SavedText
 					label="CV text"
@@ -151,6 +152,114 @@ function Body({
 
 			<Stages submission={submission} onSaved={onSaved} />
 		</article>
+	);
+}
+
+// CV ----------------------------------------------------------------------
+
+/** The CV version attached to the submission, and a picker for another. */
+function CvAttach({
+	submission,
+	onSaved,
+}: {
+	submission: Submission;
+	onSaved: () => void;
+}) {
+	const [picked, setPicked] = useState("");
+	const versions = useLoad(useCallback(() => client.cv.listVersions({}), []));
+	const attached = useLoad(
+		useCallback(async () => {
+			if (
+				submission.cvRevisionId === null ||
+				submission.cvVersionName === null
+			) {
+				return null;
+			}
+			const { versions: all } = await client.cv.listVersions({});
+			const summary = all.find((v) => v.name === submission.cvVersionName);
+			if (!summary) {
+				return null;
+			}
+			const version = await client.cv.getVersion({ id: summary.id });
+			const revision = version.revisions.find(
+				(r) => r.id === submission.cvRevisionId,
+			);
+			return { versionId: summary.id, number: revision?.number ?? null };
+		}, [submission.cvRevisionId, submission.cvVersionName]),
+	);
+	const attach = useAction(onSaved);
+
+	return (
+		<div className="sm-section">
+			<h3>CV version</h3>
+			{submission.cvRevisionId !== null && (
+				<p>
+					Attached:{" "}
+					{attached.data === null ? (
+						<strong>{submission.cvVersionName}</strong>
+					) : (
+						<a href={`#cvversion/${attached.data.versionId}`}>
+							{submission.cvVersionName}
+						</a>
+					)}
+					{attached.data?.number != null && (
+						<> , revision {attached.data.number} (frozen)</>
+					)}
+					.{" "}
+					<button
+						type="button"
+						className="sm-small-button"
+						disabled={attach.busy}
+						onClick={() =>
+							void attach.run(() =>
+								client.submissions.attachCv({
+									id: submission.id,
+									versionId: null,
+								}),
+							)
+						}
+					>
+						Detach
+					</button>
+				</p>
+			)}
+			<div className="sm-form-row sm-edit">
+				<label>
+					Attach a CV version
+					<select value={picked} onChange={(e) => setPicked(e.target.value)}>
+						<option value="">Choose a version</option>
+						{(versions.data?.versions ?? []).map((version) => (
+							<option key={version.id} value={version.id}>
+								{version.name}
+							</option>
+						))}
+					</select>
+				</label>
+				<button
+					type="button"
+					disabled={attach.busy || picked === ""}
+					onClick={() =>
+						void attach
+							.run(() =>
+								client.submissions.attachCv({
+									id: submission.id,
+									versionId: Number(picked),
+								}),
+							)
+							.then((outcome) => outcome.ok && setPicked(""))
+					}
+				>
+					{attach.busy ? "Attaching…" : "Attach"}
+				</button>
+			</div>
+			<p className="muted small">
+				Attaching freezes the version's newest revision and writes its text
+				below; the text stays editable. Detaching leaves the text.
+			</p>
+			{attach.failure !== null && (
+				<ErrorNote failure={attach.failure} what="Could not attach the CV" />
+			)}
+		</div>
 	);
 }
 
