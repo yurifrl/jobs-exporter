@@ -1,0 +1,128 @@
+# Config for scripts/sync.py. Edit freely; nothing here is fixed.
+
+[storage]
+db = "data/jobs.duckdb"   # relative to the skill folder
+keep_raw = true           # also store each posting as the source gave it
+
+# ---------------------------------------------------------------------------
+# Roles: what to collect. A role is a name plus every title it goes by.
+# A title is matched as a whole phrase, case-insensitive. Start an entry with
+# "re:" to write a regular expression yourself. A job can match several roles.
+# These are starter guesses from the CV. Add, remove or rename them.
+# ---------------------------------------------------------------------------
+
+[roles.sre]
+titles = ["site reliability", "sre", "reliability engineer", "production engineer", "engenheiro de confiabilidade"]
+
+[roles.platform]
+titles = ["platform engineer", "developer platform", "platform software engineer", "engenheiro de plataforma"]
+
+[roles.devops]
+titles = ["devops", "dev ops", "devsecops"]
+
+[roles.infrastructure]
+titles = ["infrastructure engineer", "infra engineer", "cloud engineer", "cloud infrastructure", "systems engineer"]
+
+[roles.ai_infra]
+titles = ["ml platform", "ai platform", "ml infrastructure", "ai infrastructure", "mlops", "machine learning platform", "machine learning infrastructure", "agent platform", "agent infrastructure", "inference"]
+
+[roles.ai_engineer]
+titles = ["ai engineer", "applied ai", "llm", "agent engineer", "ai agent", "generative ai", "genai"]
+
+[roles.backend]
+titles = ["backend", "back-end", "back end", "golang", "elixir", "rust engineer", "distributed systems"]
+
+[roles.devex]
+titles = ["developer experience", "developer productivity", "engineering productivity", "build engineer", "release engineer", "developer tooling"]
+
+[roles.observability]
+titles = ["observability", "monitoring engineer"]
+
+[roles.kubernetes]
+titles = ["kubernetes", "k8s"]
+
+[roles.data_platform]
+titles = ["data platform", "data infrastructure", "data engineer"]
+
+[roles.security]
+titles = ["security engineer", "cloud security", "infrastructure security", "product security"]
+
+[roles.solutions]
+titles = ["solutions engineer", "solutions architect", "forward deployed", "sales engineer", "customer engineer", "field engineer"]
+
+[roles.eng_manager]
+titles = ["engineering manager", "head of infrastructure", "head of platform", "director of infrastructure", "director of platform"]
+
+[roles.database]
+titles = ["database engineer", "database reliability", "dbre"]
+
+[roles.reliability_other]
+titles = ["reliability engineer", "resilience engineer", "chaos engineer", "performance engineer", "capacity engineer", "capacity planning", "technical operations", "tech ops", "cloud operations", "platform reliability", "service reliability"]
+
+[roles.infra_software]
+titles = ["infrastructure software", "software engineer, infrastructure", "software engineer - infrastructure", "software engineer, platform", "software engineer - platform", "core infrastructure", "cloud native", "cloud-native", "member of technical staff", "gitops", "crossplane", "terraform"]
+
+[roles.staff_principal]
+titles = ["staff engineer", "principal engineer", "staff software engineer", "principal software engineer", "staff infrastructure", "principal infrastructure", "tech lead", "technical lead"]
+
+[roles.finops]
+titles = ["finops", "cloud cost", "cloud economics"]
+
+[roles.agentic]
+titles = ["agentic", "mcp", "ai agents", "agent runtime", "ai automation", "ai ops", "aiops", "llmops", "ai solutions", "ai enablement"]
+
+[roles.sre_pt]
+titles = ["engenheiro devops", "engenheiro de infraestrutura", "analista de infraestrutura", "especialista em infraestrutura", "especialista sre", "engenheiro cloud", "analista devops", "engenheiro de software sênior", "arquiteto cloud", "arquiteto de infraestrutura"]
+
+[roles.cloud_architect]
+titles = ["cloud architect", "infrastructure architect", "platform architect", "devops architect", "solutions architect"]
+
+# ---------------------------------------------------------------------------
+# Sources: where to read from. Three types:
+#   stapply     the hosted ats-scrapers dataset, one Parquet file per system
+#   file        any Parquet, CSV or JSON file, local path or URL
+#   brightdata  a Bright Data dataset run (billed per record)
+# A [sources.NAME.map] table maps the common columns to that source's own
+# column names. Each value is a SQL expression. Common columns:
+#   url title company location country_iso is_remote salary_min salary_max
+#   salary_currency salary_period employment_type department description
+#   posted_at apply_url
+# ---------------------------------------------------------------------------
+
+[sources.stapply]
+type = "stapply"
+enabled = true
+ats = ["greenhouse", "lever", "ashby", "workable", "wellfound", "ycombinator", "gupy"]
+
+[sources.linkedin]
+type = "brightdata"
+enabled = false                      # off until you turn it on: it costs money per record
+dataset_id = "gd_lpfll7v5hcqtkxl6l"
+discover_by = "keyword"
+keyword_field = "keyword"
+limit_per_input = 10                 # records per search; one search per role title
+roles = ["sre", "platform"]          # which roles to search for
+token_env = "BRIGHTDATA_API_TOKEN"   # name of the environment variable holding the token
+
+[sources.linkedin.input]
+location = "Brazil"
+remote = "Remote"
+time_range = "Past month"
+
+[sources.linkedin.map]
+title = "job_title"
+company = "company_name"
+location = "job_location"
+country_iso = "country_code"
+description = "job_summary"
+posted_at = "job_posted_date"
+employment_type = "job_employment_type"
+
+# Example of a plain file source:
+# [sources.my_export]
+# type = "file"
+# format = "csv"
+# location = "data/import/my-export.csv"
+# [sources.my_export.map]
+# title = "position"
+# company = "employer"
