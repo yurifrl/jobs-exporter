@@ -76,6 +76,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		expect(tables.map((t) => t.table_name)).toEqual([
 			"jobs",
 			"plugins",
+			"posting_classifications",
 			"posting_origins",
 			"postings",
 			"runs",
