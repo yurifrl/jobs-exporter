@@ -893,3 +893,391 @@ export const SqlQueryOutput = z.object({
 	note: z.string().optional(),
 });
 export type SqlQueryOutput = z.infer<typeof SqlQueryOutput>;
+
+// Submissions ------------------------------------------------------------
+//
+// The lists repeat the ones in `@exporter/submissions`, because packages never
+// import each other; `apps/api/src/submissions-lists.test.ts` keeps them equal.
+// See "Operations" and "Output shapes" in docs/designs/submission-manager-sm1.md.
+
+/** Where an application stands with the company. */
+export const STAGES = [
+	"saved",
+	"applied",
+	"screening",
+	"interviewing",
+	"offer",
+	"rejected",
+	"withdrawn",
+] as const;
+export type Stage = (typeof STAGES)[number];
+
+/** What a form field asks for. */
+export const FIELD_TYPES = [
+	"text",
+	"long_text",
+	"choice",
+	"multi_choice",
+	"yes_no",
+	"date",
+	"link",
+	"file",
+	"money",
+] as const;
+export type FieldType = (typeof FIELD_TYPES)[number];
+
+/** One allowed value in SM1. */
+export const APPLY_ACTIONS = ["not_started"] as const;
+export type ApplyAction = (typeof APPLY_ACTIONS)[number];
+
+/** Who wrote a value, or set a stage. */
+export const ORIGINS = ["yuri", "ai"] as const;
+export type Origin = (typeof ORIGINS)[number];
+
+export const MONEY_PERIODS = ["hour", "month", "year"] as const;
+export type MoneyPeriod = (typeof MONEY_PERIODS)[number];
+
+/** The most fields one `submissions.setFields` call takes. */
+export const MAX_FIELDS_PER_CALL = 100;
+/** The most submissions `companies.get` lists. */
+export const COMPANY_SUBMISSIONS_CAP = 50;
+
+/** An absolute `http` or `https` URL, trimmed. */
+const HttpUrl = z
+	.string()
+	.trim()
+	.refine(
+		(value) => {
+			try {
+				const { protocol } = new URL(value);
+				return protocol === "http:" || protocol === "https:";
+			} catch {
+				return false;
+			}
+		},
+		{ message: "expected an absolute http or https URL" },
+	);
+
+/** A text that is not blank, trimmed. */
+const NonBlank = z.string().trim().min(1);
+
+/**
+ * A field's value: every part optional; the field's type decides which count.
+ * Unknown keys are refused, because a misspelt key would silently drop data.
+ */
+export const FieldValue = z.strictObject({
+	/** text, long_text, link and choice. */
+	text: z.string().optional(),
+	/** multi_choice: the chosen option labels. */
+	choices: z.array(z.string()).max(100).optional(),
+	/** yes_no. */
+	yesNo: z.boolean().optional(),
+	/** date, `YYYY-MM-DD`. */
+	date: z.iso.date().optional(),
+	/** money: with `currency` and `period`. */
+	amount: z.number().optional(),
+	/** money: three letters, stored upper-case. */
+	currency: z
+		.string()
+		.regex(/^[A-Za-z]{3}$/)
+		.optional(),
+	period: z.enum(MONEY_PERIODS).optional(),
+	/** file: the file's name, and where it is on Yuri's machine. */
+	fileName: z.string().optional(),
+	fileLocation: z.string().optional(),
+});
+export type FieldValue = z.infer<typeof FieldValue>;
+
+/** One item of `submissions.setFields`. Unknown keys are refused. */
+export const FieldInput = z.strictObject({
+	/** The field to change; without it the item is found by label, or created. */
+	id: Id.optional(),
+	label: NonBlank.optional(),
+	/** Required to create a field; never changes after. */
+	type: z.enum(FIELD_TYPES).optional(),
+	required: z.boolean().optional(),
+	/** 0 or more; left out on a new field means last. */
+	position: z.number().int().min(0).optional(),
+	/** The form's own help text; null clears it. */
+	hint: NonBlank.nullable().optional(),
+	/** For choice and multi_choice; replaces the whole list. */
+	options: z
+		.array(NonBlank)
+		.max(100)
+		.refine((options) => new Set(options).size === options.length, {
+			message: "options must be distinct",
+		})
+		.optional(),
+	/** Null clears the value; left out leaves it. */
+	value: FieldValue.nullable().optional(),
+	/** For example "from the CV"; null clears it. */
+	originNote: z.string().nullable().optional(),
+	/** Replace a value Yuri typed. Without it that value is skipped. */
+	overwrite: z.boolean().optional(),
+});
+export type FieldInput = z.input<typeof FieldInput>;
+
+export const Field = z.object({
+	id: Id,
+	label: z.string(),
+	type: z.enum(FIELD_TYPES),
+	required: z.boolean(),
+	position: z.number().int(),
+	hint: z.string().nullable(),
+	/** Option labels in order; empty for types without options. */
+	options: z.array(z.string()),
+	value: FieldValue.nullable(),
+	valueOrigin: z.enum(ORIGINS).nullable(),
+	originNote: z.string().nullable(),
+	updatedAt: Timestamp,
+});
+export type Field = z.infer<typeof Field>;
+
+export const StageRow = z.object({
+	id: Id,
+	stage: z.enum(STAGES),
+	enteredAt: Timestamp,
+	outcome: z.string().nullable(),
+	note: z.string().nullable(),
+	personId: Id.nullable(),
+	setBy: z.enum(ORIGINS),
+});
+export type StageRow = z.infer<typeof StageRow>;
+
+/** A value `submissions.setFields` left alone because Yuri typed it. */
+export const Skipped = z.object({
+	id: Id,
+	label: z.string(),
+	reason: z.string(),
+});
+export type Skipped = z.infer<typeof Skipped>;
+
+export const CompanySummary = z.object({ id: Id, name: z.string() });
+export type CompanySummary = z.infer<typeof CompanySummary>;
+
+export const Submission = z.object({
+	id: Id,
+	postingId: Id.nullable(),
+	companyId: Id.nullable(),
+	title: z.string(),
+	companyName: z.string(),
+	formUrl: z.string().nullable(),
+	applyAction: z.enum(APPLY_ACTIONS),
+	cvText: z.string().nullable(),
+	note: z.string().nullable(),
+	/** Null when `companyId` is null. */
+	company: CompanySummary.nullable(),
+	currentStage: z.enum(STAGES),
+	/** By position, then ID. */
+	fields: z.array(Field),
+	/** Oldest first: by `enteredAt`, then ID. */
+	stages: z.array(StageRow),
+	createdAt: Timestamp,
+	updatedAt: Timestamp,
+});
+export type Submission = z.infer<typeof Submission>;
+
+export const SubmissionSummary = z.object({
+	id: Id,
+	postingId: Id.nullable(),
+	companyId: Id.nullable(),
+	title: z.string(),
+	companyName: z.string(),
+	formUrl: z.string().nullable(),
+	currentStage: z.enum(STAGES),
+	/** When the current stage was entered. */
+	stageEnteredAt: Timestamp,
+	createdAt: Timestamp,
+	updatedAt: Timestamp,
+});
+export type SubmissionSummary = z.infer<typeof SubmissionSummary>;
+
+export const SubmissionCreateInput = z.object({
+	/** The posting to copy title, company and form link from. */
+	postingId: Id.optional(),
+	/** Required without `postingId`. */
+	title: NonBlank.optional(),
+	/** Required without `postingId`. */
+	companyName: NonBlank.optional(),
+	formUrl: HttpUrl.optional(),
+	cvText: z.string().optional(),
+	note: z.string().optional(),
+});
+export type SubmissionCreateInput = z.input<typeof SubmissionCreateInput>;
+
+export const SubmissionsListInput = z.object({
+	/** Keeps submissions whose current stage is this one. */
+	stage: z.enum(STAGES).optional(),
+	companyId: IdInput.optional(),
+	postingId: IdInput.optional(),
+	/** The page to return, from 1. */
+	page: z.coerce.number().int().min(1).default(1),
+	limit: ListLimit,
+});
+export type SubmissionsListInput = z.input<typeof SubmissionsListInput>;
+
+export const SubmissionsListOutput = z.object({
+	/** The newest current stage first. */
+	submissions: z.array(SubmissionSummary),
+	page: z.number().int().min(1),
+	limit: z.number().int().min(1),
+	/** Submissions matching the filters, over all pages. */
+	total: z.number().int().nonnegative(),
+});
+export type SubmissionsListOutput = z.infer<typeof SubmissionsListOutput>;
+
+export const SubmissionUpdateInput = z.object({
+	id: IdInput,
+	title: NonBlank.optional(),
+	companyName: NonBlank.optional(),
+	/** Null clears it. */
+	formUrl: HttpUrl.nullable().optional(),
+	/** Null removes the link to the company record. */
+	companyId: Id.nullable().optional(),
+	cvText: z.string().nullable().optional(),
+	note: z.string().nullable().optional(),
+});
+export type SubmissionUpdateInput = z.input<typeof SubmissionUpdateInput>;
+
+export const SetFieldsInput = z.object({
+	id: IdInput,
+	fields: z.array(FieldInput).min(1).max(MAX_FIELDS_PER_CALL),
+});
+export type SetFieldsInput = z.input<typeof SetFieldsInput>;
+
+export const SetFieldsOutput = z.object({
+	/** The submission's whole field list after the call. */
+	fields: z.array(Field),
+	/** The fields whose value was skipped because Yuri typed it. */
+	skipped: z.array(Skipped),
+});
+export type SetFieldsOutput = z.infer<typeof SetFieldsOutput>;
+
+export const DeleteFieldInput = z.object({ id: IdInput, fieldId: IdInput });
+export type DeleteFieldInput = z.input<typeof DeleteFieldInput>;
+
+export const AddStageInput = z.object({
+	id: IdInput,
+	stage: z.enum(STAGES),
+	/** `YYYY-MM-DD`, not after today; without it the stage is entered now. */
+	date: z.iso.date().optional(),
+	outcome: z.string().optional(),
+	note: z.string().optional(),
+	/** The interviewer or contact, a person from a company record. */
+	personId: Id.optional(),
+});
+export type AddStageInput = z.input<typeof AddStageInput>;
+
+export const DeleteStageInput = z.object({ id: IdInput, stageId: IdInput });
+export type DeleteStageInput = z.input<typeof DeleteStageInput>;
+
+export const SubmissionText = z.object({ text: z.string() });
+export type SubmissionText = z.infer<typeof SubmissionText>;
+
+// Companies --------------------------------------------------------------
+//
+// See "Operations" and "Output shapes" in docs/designs/submission-manager-sm1.md.
+
+export const Company = z.object({
+	id: Id,
+	name: z.string(),
+	website: z.string().nullable(),
+	linkedinUrl: z.string().nullable(),
+	description: z.string().nullable(),
+	notes: z.string().nullable(),
+	createdAt: Timestamp,
+	updatedAt: Timestamp,
+});
+export type Company = z.infer<typeof Company>;
+
+export const Person = z.object({
+	id: Id,
+	companyId: Id,
+	name: z.string(),
+	role: z.string().nullable(),
+	linkedinUrl: z.string().nullable(),
+	/** The message Yuri may send himself; the app never sends it. */
+	message: z.string().nullable(),
+	notes: z.string().nullable(),
+	createdAt: Timestamp,
+	updatedAt: Timestamp,
+});
+export type Person = z.infer<typeof Person>;
+
+export const CompanyDetail = Company.extend({
+	/** By ID. */
+	people: z.array(Person),
+	/** The company's submissions as `submissions.list` orders them, at most 50. */
+	submissions: z.array(SubmissionSummary),
+	/** All of the company's submissions. */
+	submissionsTotal: z.number().int().nonnegative(),
+});
+export type CompanyDetail = z.infer<typeof CompanyDetail>;
+
+export const CompaniesListInput = z.object({
+	/** Keeps the company whose normalised name equals this name's. */
+	name: z.string().optional(),
+	/** The page to return, from 1. */
+	page: z.coerce.number().int().min(1).default(1),
+	limit: ListLimit,
+});
+export type CompaniesListInput = z.input<typeof CompaniesListInput>;
+
+export const CompaniesListOutput = z.object({
+	/** By normalised name. */
+	companies: z.array(Company),
+	page: z.number().int().min(1),
+	limit: z.number().int().min(1),
+	/** Companies matching the filter, over all pages. */
+	total: z.number().int().nonnegative(),
+});
+export type CompaniesListOutput = z.infer<typeof CompaniesListOutput>;
+
+export const CompanyCreateInput = z.object({
+	name: NonBlank,
+	website: HttpUrl.optional(),
+	linkedinUrl: HttpUrl.optional(),
+	/** What the company does. */
+	description: z.string().optional(),
+	notes: z.string().optional(),
+});
+export type CompanyCreateInput = z.input<typeof CompanyCreateInput>;
+
+export const CompanyUpdateInput = z.object({
+	id: IdInput,
+	name: NonBlank.optional(),
+	/** Null clears it. */
+	website: HttpUrl.nullable().optional(),
+	linkedinUrl: HttpUrl.nullable().optional(),
+	description: z.string().nullable().optional(),
+	notes: z.string().nullable().optional(),
+});
+export type CompanyUpdateInput = z.input<typeof CompanyUpdateInput>;
+
+export const PersonCreateInput = z.object({
+	/** The company's ID. */
+	id: IdInput,
+	name: NonBlank,
+	/** Recruiter, CTO, engineer on the team. */
+	role: z.string().optional(),
+	linkedinUrl: HttpUrl.optional(),
+	message: z.string().optional(),
+	notes: z.string().optional(),
+});
+export type PersonCreateInput = z.input<typeof PersonCreateInput>;
+
+export const PersonUpdateInput = z.object({
+	/** The company's ID. */
+	id: IdInput,
+	personId: IdInput,
+	name: NonBlank.optional(),
+	/** Null clears it. */
+	role: z.string().nullable().optional(),
+	linkedinUrl: HttpUrl.nullable().optional(),
+	message: z.string().nullable().optional(),
+	notes: z.string().nullable().optional(),
+});
+export type PersonUpdateInput = z.input<typeof PersonUpdateInput>;
+
+export const PersonRefInput = z.object({ id: IdInput, personId: IdInput });
+export type PersonRefInput = z.input<typeof PersonRefInput>;

@@ -460,19 +460,21 @@ A refused request gets 403. This stops a web page in the browser from calling th
 
 ### Repository layout (*proposed*)
 
-`AGENTS.md` asks for packages named by what they offer and grouped by feature, with imports going one way. It also says the mapping onto the workspace is not agreed. M1 built this layout except `apps/web` (milestone 3); `packages/searches`, `packages/postings` and `packages/runs` exist and are empty. For later milestones it is still proposed.
+`AGENTS.md` asks for packages named by what they offer and grouped by feature, with imports going one way. It also says the mapping onto the workspace is not agreed. M1 built this layout except `apps/web` (milestone 3); `packages/searches`, `packages/postings` and `packages/runs` exist and are empty. For later milestones it is still proposed. `packages/submissions` and `packages/companies` are agreed for the submission manager's first version (S32 in `.agents/plans/SUBMISSION-MANAGER.md`, design in `docs/designs/submission-manager-sm1.md`) and are built in the `submission-manager` worktree. They are linked by plain IDs, not by imports.
 
 ```text
-apps/api            Bun: implements the contract; chat route; MCP endpoint; static files
-apps/worker         Bun: Temporal worker, workflows, activities
-apps/web            React + Vite admin page
-apps/cli            the `jobs` command
-packages/contract   every operation's name, input, output and effect
-packages/searches   the searches table, the search shape, linking postings to searches
-packages/postings   postings, origins and jobs tables; the posting shape; readers; exact-link merging
-packages/runs       the runs table; admission against the ceiling
-packages/sources    the plugin contract, the outbound helper, provider helpers, one file per plugin
-packages/store      the database connection and the migrations
+apps/api              Bun: implements the contract; chat route; MCP endpoint; static files
+apps/worker           Bun: Temporal worker, workflows, activities
+apps/web              React + Vite admin page
+apps/cli              the `jobs` command
+packages/contract     every operation's name, input, output and effect
+packages/searches     the searches table, the search shape, linking postings to searches
+packages/postings     postings, origins and jobs tables; the posting shape; readers; exact-link merging
+packages/runs         the runs table; admission against the ceiling
+packages/sources      the plugin contract, the outbound helper, provider helpers, one file per plugin
+packages/submissions  the submission manager's submissions, fields, values and stage history; the text form (SM1, S32)
+packages/companies    companies and their people (SM1, S32)
+packages/store        the database connection and the migrations
 compose.yaml
 fixtures/           recorded provider payloads
 scripts/

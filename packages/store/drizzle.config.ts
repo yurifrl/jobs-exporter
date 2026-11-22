@@ -12,9 +12,11 @@ export default defineConfig({
 	dialect: "postgresql",
 	schema: [
 		"../classify/src/tables.ts",
+		"../companies/src/tables.ts",
 		"../postings/src/tables.ts",
 		"../runs/src/tables.ts",
 		"../searches/src/tables.ts",
+		"../submissions/src/tables.ts",
 	],
 	out: "./drizzle",
 	dbCredentials: { url: process.env.DATABASE_URL ?? "" },

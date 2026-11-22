@@ -7,9 +7,17 @@
  * Used by tests only.
  */
 import { postingClassifications } from "@exporter/classify";
+import { companies, companyPeople } from "@exporter/companies";
 import { jobs, postingOrigins, postings } from "@exporter/postings";
 import { plugins, runs } from "@exporter/runs";
 import { searches, searchPostings } from "@exporter/searches";
+import {
+	submissionFieldOptions,
+	submissionFields,
+	submissionFieldValues,
+	submissionStages,
+	submissions,
+} from "@exporter/submissions";
 import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
 import { sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -27,6 +35,13 @@ export const TABLES = {
 	postings,
 	postingOrigins,
 	postingClassifications,
+	companies,
+	companyPeople,
+	submissions,
+	submissionStages,
+	submissionFields,
+	submissionFieldOptions,
+	submissionFieldValues,
 };
 
 /** Creates the tables in an empty database. */
@@ -71,7 +86,7 @@ export async function createTestDatabase(
 		async reset() {
 			await db.execute(
 				sql.raw(
-					"truncate runs, plugins, searches, search_postings, jobs, postings, posting_origins, posting_classifications restart identity cascade",
+					"truncate runs, plugins, searches, search_postings, jobs, postings, posting_origins, posting_classifications, companies, company_people, submissions, submission_stages, submission_fields, submission_field_options, submission_field_values restart identity cascade",
 				),
 			);
 		},

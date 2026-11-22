@@ -274,6 +274,31 @@ describe("every contract procedure is reachable", () => {
 		await client.close();
 	});
 
+	test("as MCP tools: the companies deletes are destructive, nothing else is", async () => {
+		const client = await mcpClient(appWith(pong));
+		const { tools } = await client.listTools();
+		await client.close();
+		const hints = (name: string) =>
+			tools.find((tool) => tool.name === name)?.annotations;
+		for (const name of ["companies_delete", "companies_deletePerson"]) {
+			expect(hints(name)?.destructiveHint, name).toBe(true);
+		}
+		for (const name of [
+			"companies_create",
+			"companies_get",
+			"companies_list",
+			"companies_update",
+			"companies_addPerson",
+			"companies_updatePerson",
+			"ping",
+		]) {
+			expect(hints(name), name).toBeDefined();
+			expect(hints(name)?.destructiveHint, name).toBeUndefined();
+		}
+		expect(hints("companies_get")?.readOnlyHint).toBe(true);
+		expect(hints("companies_create")?.readOnlyHint).toBe(false);
+	});
+
 	test("as MCP tools: ping runs, and reports a failure as a tool error", async () => {
 		const client = await mcpClient(appWith(pong));
 		const result = await client.callTool({ name: "ping", arguments: {} });

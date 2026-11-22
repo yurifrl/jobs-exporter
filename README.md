@@ -30,6 +30,8 @@ The whole stack in Compose instead: `task up` (and `task down`). It has not run 
 | Searches | Saved searches: title, location, remote, sources, max age, record cap, schedule. Run one now; see its postings. |
 | Runs | Run history with counts and cap hits; unfinished runs refresh. The plugins table shows each source, its last success or error, and "Sync now" for feeds. |
 | Postings | Stored postings with filters: text, source, search, workplace, posted since, open to Brazil, remote scope, degree, has pay, minimum yearly USD; sort by date or pay. A posting opens its detail: description, pay, apply link, and other postings of the same job. |
+| Submissions | Job applications. A list by current stage; make one from a title and company, or from a posting's page. A submission opens its detail: the employer's form fields with a value each, a mark for who wrote each value (AI or Yuri), copy buttons, "Copy all", CV text, a note, the stage buttons with the history, the stored posting it came from and its company record. |
+| Companies | Company records and the people at each: role, LinkedIn link and a draft message. A company's page lists its submissions. Nothing is sent from here. |
 | Insights | For the same filters: pay by normalised title (count, coverage, median and 75th percentile in yearly USD) and the most mentioned skills. |
 | Tools | Every operation as a form, and the AI chat (needs `ANTHROPIC_API_KEY`). |
 

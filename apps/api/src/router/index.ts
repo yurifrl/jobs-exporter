@@ -18,6 +18,7 @@ import type {
 import { type Admit, effectGate, os } from "./base.ts";
 import { budgetGate } from "./budget.ts";
 import { classifierRouter } from "./classifier.ts";
+import { companiesRouter } from "./companies.ts";
 import { feedsRouter } from "./feeds.ts";
 import { ping } from "./ping.ts";
 import { pluginsRouter, postingsRouter } from "./postings.ts";
@@ -26,6 +27,7 @@ import { schedulesRouter } from "./schedules.ts";
 import { searchesRouter } from "./searches.ts";
 import { sqlRouter } from "./sql.ts";
 import { statsRouter } from "./stats.ts";
+import { submissionsRouter } from "./submissions.ts";
 
 export type { Admit, ApiContext } from "./base.ts";
 
@@ -103,6 +105,12 @@ export function createRouter(deps: RouterDeps) {
 			now,
 		}),
 		schedules: schedulesRouter(deps.schedules),
+		submissions: submissionsRouter({
+			db,
+			now,
+			timeZone: settings.timeZone,
+		}),
+		companies: companiesRouter({ db, now }),
 	});
 }
 

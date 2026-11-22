@@ -165,6 +165,53 @@ export function ExternalLink({
 	);
 }
 
+/**
+ * Copies a string to the clipboard and says "Copied" for 2 seconds, or "Copy
+ * failed" when the browser refuses. `text` may be a function that fetches the
+ * text when the button is clicked.
+ */
+export function CopyButton({
+	text,
+	label = "Copy",
+	disabled = false,
+}: {
+	text: string | (() => Promise<string>);
+	label?: string;
+	disabled?: boolean;
+}) {
+	const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+	const timer = useRef<number | undefined>(undefined);
+	useEffect(() => () => window.clearTimeout(timer.current), []);
+
+	async function copy() {
+		try {
+			await navigator.clipboard.writeText(
+				typeof text === "string" ? text : await text(),
+			);
+			setState("copied");
+		} catch {
+			setState("failed");
+		}
+		window.clearTimeout(timer.current);
+		timer.current = window.setTimeout(() => setState("idle"), 2000);
+	}
+
+	return (
+		<button
+			type="button"
+			className="copy-button"
+			disabled={disabled}
+			onClick={() => void copy()}
+		>
+			{state === "copied"
+				? "Copied"
+				: state === "failed"
+					? "Copy failed"
+					: label}
+		</button>
+	);
+}
+
 // Formatting --------------------------------------------------------------
 
 const number = new Intl.NumberFormat();

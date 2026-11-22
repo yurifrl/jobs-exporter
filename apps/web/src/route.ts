@@ -3,13 +3,18 @@ import { useSyncExternalStore } from "react";
 /**
  * The page's place, kept in the URL hash so a reload or a shared link opens
  * the same view: `#searches`, `#runs?search=3&status=running`,
- * `#postings?page=2`, `#posting/12`, `#tools`. No router library.
+ * `#postings?page=2`, `#posting/12`, `#submissions?stage=applied`,
+ * `#submission/12`, `#companies`, `#company/5`, `#tools`. No router library.
  */
 export const VIEWS = [
 	"searches",
 	"runs",
 	"postings",
 	"posting",
+	"submissions",
+	"submission",
+	"companies",
+	"company",
 	"insights",
 	"classifier",
 	"tools",

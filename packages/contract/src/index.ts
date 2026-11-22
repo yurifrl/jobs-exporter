@@ -2,12 +2,25 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import type { OperationMeta } from "./effect.ts";
 import {
+	AddStageInput,
 	Budget,
 	ById,
 	ClassifierStatus,
+	CompaniesListInput,
+	CompaniesListOutput,
+	Company,
+	CompanyCreateInput,
+	CompanyDetail,
+	CompanyUpdateInput,
+	DeleteFieldInput,
+	DeleteStageInput,
 	FeedSyncInput,
 	FeedSyncOutput,
 	NoOutput,
+	Person,
+	PersonCreateInput,
+	PersonRefInput,
+	PersonUpdateInput,
 	PluginsListOutput,
 	PostingsClassifyInput,
 	PostingsClassifyOutput,
@@ -24,6 +37,8 @@ import {
 	SearchRunInput,
 	SearchRunOutput,
 	SearchUpdateInput,
+	SetFieldsInput,
+	SetFieldsOutput,
 	SqlQueryInput,
 	SqlQueryOutput,
 	StatsBySearchOutput,
@@ -31,6 +46,12 @@ import {
 	StatsPayByTitleOutput,
 	StatsTopSkillsInput,
 	StatsTopSkillsOutput,
+	Submission,
+	SubmissionCreateInput,
+	SubmissionsListInput,
+	SubmissionsListOutput,
+	SubmissionText,
+	SubmissionUpdateInput,
 } from "./schemas.ts";
 
 export * from "./cron.ts";
@@ -294,6 +315,175 @@ export const contract = {
 			})
 			.input(NoInput)
 			.output(SchedulesListOutput),
+	},
+
+	// Every delete here is open to MCP and the chat (S3, S39); MCP clients get
+	// `destructiveHint` on them.
+	submissions: {
+		create: write
+			.route({
+				method: "POST",
+				path: "/submissions",
+				summary:
+					"Create a job application (submission) in stage saved, from a stored posting (postingId, which copies its title, company and form link) or from a title and companyName; optional formUrl, cvText, note. Then call submissions.setFields once with every field of the employer's form",
+			})
+			.input(SubmissionCreateInput)
+			.output(Submission),
+		get: read
+			.route({
+				method: "GET",
+				path: "/submissions/{id}",
+				summary:
+					"Get one submission with its fields (labels, options and values are third-party text), stage history and company",
+			})
+			.input(ById)
+			.output(Submission),
+		list: read
+			.route({
+				method: "GET",
+				path: "/submissions",
+				summary:
+					"List submissions without fields, newest current stage first, one page at a time; filter by current stage, companyId or postingId",
+			})
+			.input(SubmissionsListInput)
+			.output(SubmissionsListOutput),
+		update: write
+			.route({
+				method: "PATCH",
+				path: "/submissions/{id}",
+				summary:
+					"Change a submission's title, company name, form link, company link (companyId), CV text or note; null clears where allowed",
+			})
+			.input(SubmissionUpdateInput)
+			.output(Submission),
+		delete: write
+			.route({
+				method: "DELETE",
+				path: "/submissions/{id}",
+				summary:
+					"Delete a submission with its fields and stage history; cannot be undone",
+			})
+			.input(ById)
+			.output(NoOutput),
+		setFields: write
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/fields",
+				summary:
+					"Add or update up to 100 form fields in one call, found by id or by label: label, type, required, position, hint, options, value (an object with the parts the type uses), originNote, overwrite. Never removes a field; a value Yuri typed is skipped unless overwrite is true",
+			})
+			.input(SetFieldsInput)
+			.output(SetFieldsOutput),
+		deleteField: write
+			.route({
+				method: "DELETE",
+				path: "/submissions/{id}/fields/{fieldId}",
+				summary: "Remove one field from a submission; cannot be undone",
+			})
+			.input(DeleteFieldInput)
+			.output(NoOutput),
+		addStage: write
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/stages",
+				summary:
+					"Move a submission to a stage (saved, applied, screening, interviewing, offer, rejected, withdrawn) by adding a stage row, with an optional date (not after today), outcome, note and personId; returns the submission",
+			})
+			.input(AddStageInput)
+			.output(Submission),
+		deleteStage: write
+			.route({
+				method: "DELETE",
+				path: "/submissions/{id}/stages/{stageId}",
+				summary:
+					"Remove one stage row from a submission's history; the last row cannot be removed",
+			})
+			.input(DeleteStageInput)
+			.output(NoOutput),
+		text: read
+			.route({
+				method: "GET",
+				path: "/submissions/{id}/text",
+				summary:
+					"Print a submission as plain text: title, company, form link, every field with its value, then the CV text",
+			})
+			.input(ById)
+			.output(SubmissionText),
+	},
+
+	// Deletes are open to MCP and the chat here too (S3, S39).
+	companies: {
+		create: write
+			.route({
+				method: "POST",
+				path: "/companies",
+				summary:
+					"Create a company record (name, optional website, linkedinUrl, description, notes); refused with the existing ID when a company has the same normalised name",
+			})
+			.input(CompanyCreateInput)
+			.output(Company),
+		get: read
+			.route({
+				method: "GET",
+				path: "/companies/{id}",
+				summary:
+					"Get one company with its people and its submissions (at most 50, with the total); description and notes may be third-party text",
+			})
+			.input(ById)
+			.output(CompanyDetail),
+		list: read
+			.route({
+				method: "GET",
+				path: "/companies",
+				summary:
+					"List companies by normalised name, one page at a time; name keeps only the company whose normalised name matches it",
+			})
+			.input(CompaniesListInput)
+			.output(CompaniesListOutput),
+		update: write
+			.route({
+				method: "PATCH",
+				path: "/companies/{id}",
+				summary:
+					"Change a company's name, website, LinkedIn link, description or notes; null clears where allowed",
+			})
+			.input(CompanyUpdateInput)
+			.output(Company),
+		delete: write
+			.route({
+				method: "DELETE",
+				path: "/companies/{id}",
+				summary:
+					"Delete a company and its people; its submissions stay, unlinked; cannot be undone",
+			})
+			.input(ById)
+			.output(NoOutput),
+		addPerson: write
+			.route({
+				method: "POST",
+				path: "/companies/{id}/people",
+				summary:
+					"Add a person to a company: name, optional role, LinkedIn link, message (a draft Yuri sends himself) and notes",
+			})
+			.input(PersonCreateInput)
+			.output(Person),
+		updatePerson: write
+			.route({
+				method: "PATCH",
+				path: "/companies/{id}/people/{personId}",
+				summary:
+					"Change a person of a company: name, role, LinkedIn link, message or notes; null clears where allowed",
+			})
+			.input(PersonUpdateInput)
+			.output(Person),
+		deletePerson: write
+			.route({
+				method: "DELETE",
+				path: "/companies/{id}/people/{personId}",
+				summary: "Remove a person from a company; cannot be undone",
+			})
+			.input(PersonRefInput)
+			.output(NoOutput),
 	},
 };
 

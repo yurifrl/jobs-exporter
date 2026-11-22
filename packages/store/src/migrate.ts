@@ -17,7 +17,10 @@ const MIGRATIONS_FOLDER = fileURLToPath(new URL("../drizzle", import.meta.url));
  * Add each table here in the change that adds its migration.
  *
  * Every column of every table, except `postings.description` and
- * `posting_origins.payload` (see `sql.query` in docs/designs/exporter-v1.md).
+ * `posting_origins.payload` (see `sql.query` in docs/designs/exporter-v1.md),
+ * and the seven submission and company tables, which hold Yuri's answers on
+ * employers' forms and his contacts and are listed in `READONLY_EXCLUDED` with
+ * every column (docs/designs/submission-manager-sm1.md, S25).
  * `migrate.test.ts` fails when a column in the database is neither listed
  * here nor in `READONLY_EXCLUDED`.
  */
@@ -130,6 +133,75 @@ export const READONLY_GRANTS: Record<string, readonly string[]> = {
 export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 	postings: ["description"],
 	posting_origins: ["payload"],
+	// Submission manager (SM1, S25): whole tables, no column readable.
+	companies: [
+		"id",
+		"name",
+		"name_key",
+		"website",
+		"linkedin_url",
+		"description",
+		"notes",
+		"created_at",
+		"updated_at",
+	],
+	company_people: [
+		"id",
+		"company_id",
+		"name",
+		"role",
+		"linkedin_url",
+		"message",
+		"notes",
+		"created_at",
+		"updated_at",
+	],
+	submission_field_options: ["id", "field_id", "label", "position"],
+	submission_field_values: [
+		"id",
+		"field_id",
+		"part",
+		"position",
+		"value_text",
+		"value_number",
+		"value_date",
+		"value_boolean",
+	],
+	submission_fields: [
+		"id",
+		"submission_id",
+		"label",
+		"type",
+		"required",
+		"position",
+		"hint",
+		"value_origin",
+		"origin_note",
+		"updated_at",
+	],
+	submission_stages: [
+		"id",
+		"submission_id",
+		"stage",
+		"entered_at",
+		"outcome",
+		"note",
+		"person_id",
+		"set_by",
+	],
+	submissions: [
+		"id",
+		"posting_id",
+		"company_id",
+		"title",
+		"company_name",
+		"form_url",
+		"apply_action",
+		"cv_text",
+		"note",
+		"created_at",
+		"updated_at",
+	],
 };
 
 /**

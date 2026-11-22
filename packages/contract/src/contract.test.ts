@@ -23,7 +23,7 @@ function zodShape(schema: unknown): z.ZodType {
 }
 
 describe("the contract", () => {
-	it("lists every operation of milestones 1 to 4, groups joined with dots", () => {
+	it("lists every operation, groups joined with dots", () => {
 		expect(procedures.map((p) => p.name)).toEqual([
 			"ping",
 			"searches.list",
@@ -47,6 +47,24 @@ describe("the contract", () => {
 			"plugins.list",
 			"feeds.sync",
 			"schedules.list",
+			"submissions.create",
+			"submissions.get",
+			"submissions.list",
+			"submissions.update",
+			"submissions.delete",
+			"submissions.setFields",
+			"submissions.deleteField",
+			"submissions.addStage",
+			"submissions.deleteStage",
+			"submissions.text",
+			"companies.create",
+			"companies.get",
+			"companies.list",
+			"companies.update",
+			"companies.delete",
+			"companies.addPerson",
+			"companies.updatePerson",
+			"companies.deletePerson",
 		]);
 		expect(procedures.find((p) => p.name === "searches.run")?.path).toEqual([
 			"searches",
@@ -271,6 +289,135 @@ describe("feeds", () => {
 		});
 		expect(input.safeParse({ plugin: "himalayas" }).success).toBe(false);
 		expect(input.safeParse({}).success).toBe(false);
+	});
+});
+
+describe("submissions", () => {
+	const input = (name: keyof typeof contract.submissions) =>
+		zodShape(contract.submissions[name]["~orpc"].inputSchema);
+
+	it("setFields coerces the ID and takes a list of fields", () => {
+		expect(
+			input("setFields").parse({
+				id: "7",
+				fields: [{ label: "Name", type: "text", value: { text: "Alex" } }],
+			}),
+		).toEqual({
+			id: 7,
+			fields: [{ label: "Name", type: "text", value: { text: "Alex" } }],
+		});
+	});
+
+	it("setFields refuses no field, more than 100, unknown keys, types and parts", () => {
+		const setFields = input("setFields");
+		const item = { label: "x", type: "text" };
+		expect(setFields.safeParse({ id: 1, fields: [] }).success).toBe(false);
+		expect(
+			setFields.safeParse({ id: 1, fields: Array(100).fill(item) }).success,
+		).toBe(true);
+		expect(
+			setFields.safeParse({ id: 1, fields: Array(101).fill(item) }).success,
+		).toBe(false);
+		expect(
+			setFields.safeParse({ id: 1, fields: [{ ...item, values: {} }] }).success,
+		).toBe(false);
+		expect(
+			setFields.safeParse({ id: 1, fields: [{ ...item, type: "number" }] })
+				.success,
+		).toBe(false);
+		expect(
+			setFields.safeParse({
+				id: 1,
+				fields: [{ ...item, value: { currency: "USD " } }],
+			}).success,
+		).toBe(false);
+		expect(
+			setFields.safeParse({
+				id: 1,
+				fields: [{ ...item, value: { text: "x", colour: "red" } }],
+			}).success,
+		).toBe(false);
+	});
+
+	it("setFields accepts a null value and a money value in lower case", () => {
+		const setFields = input("setFields");
+		expect(
+			setFields.safeParse({
+				id: 1,
+				fields: [{ label: "x", value: null }],
+			}).success,
+		).toBe(true);
+		expect(
+			setFields.safeParse({
+				id: 1,
+				fields: [
+					{
+						label: "Pay",
+						type: "money",
+						value: { currency: "usd", amount: 5, period: "hour" },
+					},
+				],
+			}).success,
+		).toBe(true);
+	});
+
+	it("list defaults the page and the limit and refuses an unknown stage", () => {
+		const list = input("list");
+		expect(list.parse({})).toEqual({ page: 1, limit: 100 });
+		expect(list.parse({ stage: "applied", companyId: "3" })).toEqual({
+			stage: "applied",
+			companyId: 3,
+			page: 1,
+			limit: 100,
+		});
+		expect(list.safeParse({ stage: "hired" }).success).toBe(false);
+	});
+
+	it("create takes http and https links only, and no blank title", () => {
+		const create = input("create");
+		expect(create.safeParse({ postingId: 5 }).success).toBe(true);
+		expect(create.safeParse({ title: "  " }).success).toBe(false);
+		expect(create.safeParse({ formUrl: "javascript:alert(1)" }).success).toBe(
+			false,
+		);
+		expect(create.safeParse({ formUrl: "ftp://x.test" }).success).toBe(false);
+		expect(create.safeParse({ formUrl: "https://x.test/a" }).success).toBe(
+			true,
+		);
+	});
+
+	it("update keeps null as given", () => {
+		expect(
+			input("update").parse({ id: 1, companyId: null, formUrl: null }),
+		).toEqual({ id: 1, companyId: null, formUrl: null });
+	});
+});
+
+describe("companies", () => {
+	const input = (name: keyof typeof contract.companies) =>
+		zodShape(contract.companies[name]["~orpc"].inputSchema);
+
+	it("list defaults the page and the limit and keeps the name", () => {
+		expect(input("list").parse({ name: "Acme" })).toEqual({
+			name: "Acme",
+			page: 1,
+			limit: 100,
+		});
+	});
+
+	it("create takes a name and http and https links only", () => {
+		const create = input("create");
+		expect(create.safeParse({ name: "Acme" }).success).toBe(true);
+		expect(create.safeParse({ name: "  " }).success).toBe(false);
+		expect(
+			create.safeParse({ name: "X", website: "javascript:alert(1)" }).success,
+		).toBe(false);
+	});
+
+	it("update keeps null as given", () => {
+		expect(
+			input("update").parse({ id: "2", website: null, notes: null }),
+		).toEqual({ id: 2, website: null, notes: null });
 	});
 });
 

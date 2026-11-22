@@ -73,16 +73,27 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		const tables = await owner<{ table_name: string }[]>`
 			SELECT table_name FROM information_schema.tables
 			WHERE table_schema = 'public' ORDER BY table_name`;
-		expect(tables.map((t) => t.table_name)).toEqual([
-			"jobs",
-			"plugins",
-			"posting_classifications",
-			"posting_origins",
-			"postings",
-			"runs",
-			"search_postings",
-			"searches",
-		]);
+		// Sorted on both sides, so the test does not depend on the server's
+		// collation.
+		expect(tables.map((t) => t.table_name).sort()).toEqual(
+			[
+				"companies",
+				"company_people",
+				"jobs",
+				"plugins",
+				"posting_classifications",
+				"posting_origins",
+				"postings",
+				"runs",
+				"search_postings",
+				"searches",
+				"submission_field_options",
+				"submission_field_values",
+				"submission_fields",
+				"submission_stages",
+				"submissions",
+			].sort(),
+		);
 		const { count: applied } = one(
 			await owner<{ count: number }[]>`
 			SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations`,
@@ -238,6 +249,24 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 					to: "searches",
 					on_delete: "n",
 				},
+				{
+					name: "submissions_posting_id_postings_id_fk",
+					from: "submissions",
+					to: "postings",
+					on_delete: "n",
+				},
+				{
+					name: "submissions_company_id_companies_id_fk",
+					from: "submissions",
+					to: "companies",
+					on_delete: "n",
+				},
+				{
+					name: "submission_stages_person_id_company_people_id_fk",
+					from: "submission_stages",
+					to: "company_people",
+					on_delete: "n",
+				},
 			]),
 		);
 	});
@@ -300,5 +329,78 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 			owner`INSERT INTO search_postings (search_id, posting_id, first_run_id)
 				VALUES (${search.id}, -1, -1)`,
 		).rejects.toMatchObject({ code: "23503" });
+	});
+
+	it("null the link when a posting, company or person a submission points at is deleted", async () => {
+		const job = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO jobs DEFAULT VALUES RETURNING id`,
+		);
+		const posting = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO postings (source, source_posting_id, job_id, url, title,
+				company, workplace, description, first_seen_at, last_seen_at)
+			VALUES ('linkedin', 'sm1', ${job.id}, 'https://example.invalid/sm1',
+				'Engineer', 'Acme', 'remote', 'text', now(), now())
+			RETURNING id`,
+		);
+		const company = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO companies (name, name_key) VALUES ('Acme', 'acme') RETURNING id`,
+		);
+		const person = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO company_people (company_id, name) VALUES (${company.id}, 'Sam')
+			RETURNING id`,
+		);
+		const submission = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submissions (posting_id, company_id, title, company_name)
+			VALUES (${posting.id}, ${company.id}, 'Engineer', 'Acme') RETURNING id`,
+		);
+		const stage = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submission_stages (submission_id, stage, person_id, set_by)
+			VALUES (${submission.id}, 'saved', ${person.id}, 'yuri') RETURNING id`,
+		);
+
+		await owner`DELETE FROM company_people WHERE id = ${person.id}`;
+		await owner`DELETE FROM companies WHERE id = ${company.id}`;
+		await owner`DELETE FROM postings WHERE id = ${posting.id}`;
+
+		expect(
+			one(
+				await owner<{ posting_id: number | null; company_id: number | null }[]>`
+				SELECT posting_id, company_id FROM submissions WHERE id = ${submission.id}`,
+			),
+		).toEqual({ posting_id: null, company_id: null });
+		expect(
+			one(
+				await owner<{ person_id: number | null }[]>`
+				SELECT person_id FROM submission_stages WHERE id = ${stage.id}`,
+			),
+		).toEqual({ person_id: null });
+	});
+
+	it("refuse the read-only role the submission and company tables", async () => {
+		await expect(readonly`SELECT id FROM submissions`).rejects.toMatchObject({
+			code: "42501",
+		});
+		await expect(
+			readonly`SELECT value_text FROM submission_field_values`,
+		).rejects.toMatchObject({ code: "42501" });
+		await expect(
+			readonly`SELECT name FROM company_people`,
+		).rejects.toMatchObject({ code: "42501" });
+		await expect(readonly`SELECT * FROM companies`).rejects.toMatchObject({
+			code: "42501",
+		});
+	});
+
+	it("refuse a submission whose form_url is not an http or https link", async () => {
+		await expect(
+			owner`INSERT INTO submissions (title, company_name, form_url)
+				VALUES ('T', 'C', 'javascript:x')`,
+		).rejects.toMatchObject({ code: "23514" });
 	});
 });

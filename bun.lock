@@ -23,11 +23,13 @@
         "@a2ui/web_core": "0.15.0",
         "@ai-sdk/anthropic": "4.0.105",
         "@exporter/classify": "workspace:*",
+        "@exporter/companies": "workspace:*",
         "@exporter/contract": "workspace:*",
         "@exporter/postings": "workspace:*",
         "@exporter/runs": "workspace:*",
         "@exporter/searches": "workspace:*",
         "@exporter/store": "workspace:*",
+        "@exporter/submissions": "workspace:*",
         "@modelcontextprotocol/sdk": "1.32.2",
         "@orpc/ai-sdk": "catalog:",
         "@orpc/contract": "catalog:",
@@ -131,6 +133,20 @@
         "vitest": "catalog:",
       },
     },
+    "packages/companies": {
+      "name": "@exporter/companies",
+      "version": "0.0.0",
+      "dependencies": {
+        "drizzle-orm": "catalog:",
+      },
+      "devDependencies": {
+        "@types/node": "catalog:",
+        "drizzle-kit": "0.31.11",
+        "postgres": "4.1.1",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/contract": {
       "name": "@exporter/contract",
       "version": "0.0.0",
@@ -209,6 +225,20 @@
       "devDependencies": {
         "@types/node": "catalog:",
         "drizzle-kit": "0.31.11",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
+    "packages/submissions": {
+      "name": "@exporter/submissions",
+      "version": "0.0.0",
+      "dependencies": {
+        "drizzle-orm": "catalog:",
+      },
+      "devDependencies": {
+        "@types/node": "catalog:",
+        "drizzle-kit": "0.31.11",
+        "postgres": "4.1.1",
         "typescript": "catalog:",
         "vitest": "catalog:",
       },
@@ -342,6 +372,8 @@
 
     "@exporter/cli": ["@exporter/cli@workspace:apps/cli"],
 
+    "@exporter/companies": ["@exporter/companies@workspace:packages/companies"],
+
     "@exporter/contract": ["@exporter/contract@workspace:packages/contract"],
 
     "@exporter/postings": ["@exporter/postings@workspace:packages/postings"],
@@ -353,6 +385,8 @@
     "@exporter/sources": ["@exporter/sources@workspace:packages/sources"],
 
     "@exporter/store": ["@exporter/store@workspace:packages/store"],
+
+    "@exporter/submissions": ["@exporter/submissions@workspace:packages/submissions"],
 
     "@exporter/web": ["@exporter/web@workspace:apps/web"],
 
