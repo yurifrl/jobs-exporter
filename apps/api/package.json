@@ -1,0 +1,42 @@
+{
+	"name": "@exporter/api",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"typecheck": "tsc --noEmit -p .",
+		"test": "bun test",
+		"start": "bun src/server.ts",
+		"dev": "bun --watch src/server.ts"
+	},
+	"dependencies": {
+		"@a2ui/agent": "0.1.0",
+		"@a2ui/web_core": "0.15.0",
+		"@ai-sdk/anthropic": "4.0.105",
+		"@exporter/classify": "workspace:*",
+		"@exporter/contract": "workspace:*",
+		"@exporter/postings": "workspace:*",
+		"@exporter/runs": "workspace:*",
+		"@exporter/searches": "workspace:*",
+		"@exporter/store": "workspace:*",
+		"@modelcontextprotocol/sdk": "1.32.2",
+		"@orpc/ai-sdk": "catalog:",
+		"@orpc/contract": "catalog:",
+		"@orpc/openapi": "catalog:",
+		"@orpc/server": "catalog:",
+		"@orpc/zod": "catalog:",
+		"@temporalio/client": "1.25.0",
+		"ai": "7.0.173",
+		"drizzle-orm": "catalog:",
+		"postgres": "4.1.1",
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@orpc/client": "catalog:",
+		"@orpc/openapi-client": "catalog:",
+		"@temporalio/testing": "1.25.0",
+		"@types/bun": "catalog:",
+		"drizzle-kit": "0.31.11",
+		"typescript": "catalog:"
+	}
+}
