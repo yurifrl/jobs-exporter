@@ -1,0 +1,3 @@
+[install]
+# Public npm registry for this repository, so the lockfile carries no private hostname.
+registry = "https://registry.npmjs.org"

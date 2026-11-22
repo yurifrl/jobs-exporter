@@ -1,0 +1,21 @@
+node_modules/
+.env
+.env.*
+!.env.example
+!.env.op
+.DS_Store
+# raw data kept beside reference material, e.g. docs/legacy/job-searching-skill/data
+data/
+# local service data (Temporal's SQLite file)
+.tmp/
+
+# build output
+dist/
+build/
+*.tsbuildinfo
+.vite/
+coverage/
+
+# recorded provider payloads (real postings; never committed)
+fixtures/*
+!fixtures/README.md

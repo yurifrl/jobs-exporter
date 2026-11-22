@@ -1,0 +1,72 @@
+version: "3"
+
+tasks:
+  envs:op:
+    desc: Process .env.op with 1Password CLI and output to .env
+    generates:
+      - .env
+    cmds:
+      - op inject -f --account my.1password.com -i .env.op -o .env
+
+  up:
+    desc: Start the whole stack (Postgres, Temporal, migrate, API, worker)
+    dotenv: [".env"]
+    cmds:
+      - mkdir -p .tmp/temporal
+      - docker compose up -d --build
+
+  down:
+    desc: Stop the whole stack
+    cmds:
+      - docker compose down
+
+  db:up:
+    desc: Start Postgres only and apply migrations
+    dotenv: [".env"]
+    cmds:
+      - docker compose up -d --wait postgres
+      - bun run migrate
+
+  db:migrate:
+    desc: Apply pending migrations to the database in .env (Postgres must be running)
+    dotenv: [".env"]
+    cmds:
+      - bun run migrate
+
+  db:down:
+    desc: Stop Postgres
+    cmds:
+      - docker compose stop postgres
+
+  db:wipe:
+    desc: Delete Postgres and its data
+    prompt: This deletes all local job data. Continue?
+    cmds:
+      - docker compose rm -s -f postgres
+      - docker volume rm exporter-postgres-data
+
+  temporal:
+    desc: Start Temporal only (dev server in Compose, UI on 8233)
+    cmds:
+      - mkdir -p .tmp/temporal
+      - docker compose up -d --wait temporal
+
+  dev:
+    desc: Run the API and the worker on this machine, detached (needs Postgres and Temporal; reads .env)
+    cmds:
+      - scripts/dev.sh start
+
+  dev:restart:
+    desc: Restart the local API and worker (the worker drains first)
+    cmds:
+      - scripts/dev.sh restart
+
+  dev:stop:
+    desc: Stop the local API and worker
+    cmds:
+      - scripts/dev.sh stop
+
+  dev:status:
+    desc: Show whether the local API and worker run, and where their logs are
+    cmds:
+      - scripts/dev.sh status

@@ -1,0 +1,269 @@
+{
+	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+	"vcs": {
+		"enabled": true,
+		"clientKind": "git",
+		"useIgnoreFile": true
+	},
+	"files": {
+		"includes": [
+			"**",
+			"!docs",
+			"!.agents",
+			"!fixtures",
+			"!**/drizzle",
+			"!**/dist",
+			"!*.md",
+			"!skills-lock.json"
+		]
+	},
+	"formatter": {
+		"enabled": true,
+		"indentStyle": "tab",
+		"lineWidth": 80
+	},
+	"assist": {
+		"actions": {
+			"source": {
+				"organizeImports": "on"
+			}
+		}
+	},
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "recommended"
+		}
+	},
+	"overrides": [
+		{
+			"includes": ["packages/sources/src/http.ts"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"Bun": "Packages and the worker must still run on Node, the worker's fallback (D58). Do not use Bun-only features."
+								}
+							}
+						},
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"bun": "Packages and the worker must still run on Node, the worker's fallback (D58). Do not use Bun-only features.",
+									"node:http": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library.",
+									"http": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library.",
+									"node:https": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library.",
+									"https": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library.",
+									"node:http2": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library.",
+									"http2": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library.",
+									"node:net": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library.",
+									"net": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library.",
+									"node:tls": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library.",
+									"tls": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library.",
+									"node:dgram": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library.",
+									"dgram": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library.",
+									"undici": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library.",
+									"node:child_process": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library.",
+									"child_process": "http.ts uses the global fetch only (D57), on Bun and on Node; no Node network module or client library."
+								},
+								"patterns": [
+									{
+										"group": ["bun:*"],
+										"message": "Packages and the worker must still run on Node, the worker's fallback (D58). Do not use Bun-only features."
+									},
+									{
+										"group": [
+											"@exporter/worker",
+											"@exporter/api",
+											"@exporter/api/**",
+											"@exporter/worker/**",
+											"@exporter/cli",
+											"@exporter/cli/**",
+											"@exporter/web",
+											"@exporter/web/**",
+											"**/apps/**"
+										],
+										"message": "Packages and the worker never import an app. Imports go one way: apps import packages."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"packages/**",
+				"apps/worker/**",
+				"!packages/sources/src/http.ts"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"Bun": "Packages and the worker must still run on Node, the worker's fallback (D58). Do not use Bun-only features.",
+									"fetch": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"XMLHttpRequest": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"WebSocket": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"EventSource": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"Request": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it."
+								}
+							}
+						},
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"bun": "Packages and the worker must still run on Node, the worker's fallback (D58). Do not use Bun-only features.",
+									"node:http": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"http": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"node:https": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"https": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"node:http2": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"http2": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"node:net": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"net": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"node:tls": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"tls": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"node:dgram": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"dgram": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"undici": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"axios": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"got": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"node-fetch": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"cross-fetch": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"ky": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"ofetch": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"superagent": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"needle": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"request": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"apify-client": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"apify": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"ws": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"puppeteer": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"puppeteer-core": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"playwright": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"playwright-core": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it.",
+									"node:child_process": "Only packages/sources/src/http.ts may reach the network (the access rule); a child process, worker thread or module loader could get around it.",
+									"child_process": "Only packages/sources/src/http.ts may reach the network (the access rule); a child process, worker thread or module loader could get around it.",
+									"node:worker_threads": "Only packages/sources/src/http.ts may reach the network (the access rule); a child process, worker thread or module loader could get around it.",
+									"worker_threads": "Only packages/sources/src/http.ts may reach the network (the access rule); a child process, worker thread or module loader could get around it.",
+									"node:module": "Only packages/sources/src/http.ts may reach the network (the access rule); a child process, worker thread or module loader could get around it.",
+									"module": "Only packages/sources/src/http.ts may reach the network (the access rule); a child process, worker thread or module loader could get around it.",
+									"node:cluster": "Only packages/sources/src/http.ts may reach the network (the access rule); a child process, worker thread or module loader could get around it.",
+									"cluster": "Only packages/sources/src/http.ts may reach the network (the access rule); a child process, worker thread or module loader could get around it."
+								},
+								"patterns": [
+									{
+										"group": ["bun:*"],
+										"message": "Packages and the worker must still run on Node, the worker's fallback (D58). Do not use Bun-only features."
+									},
+									{
+										"group": [
+											"@exporter/worker",
+											"@exporter/api",
+											"@exporter/api/**",
+											"@exporter/worker/**",
+											"@exporter/cli",
+											"@exporter/cli/**",
+											"@exporter/web",
+											"@exporter/web/**",
+											"**/apps/**"
+										],
+										"message": "Packages and the worker never import an app. Imports go one way: apps import packages."
+									},
+									{
+										"group": [
+											"undici/**",
+											"axios/**",
+											"@brightdata/**",
+											"@apify/**",
+											"node-fetch/**"
+										],
+										"message": "Only packages/sources/src/http.ts may open an HTTP connection (the access rule). Use providerFetch or feedFetch from it."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["scripts/**", "apps/api/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"fetch": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"XMLHttpRequest": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"WebSocket": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"EventSource": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it."
+								}
+							}
+						},
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"undici": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"axios": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"got": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node-fetch": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"cross-fetch": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"ky": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"ofetch": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"superagent": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"needle": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"request": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"apify-client": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"apify": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"ws": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"puppeteer": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"puppeteer-core": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"playwright": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"playwright-core": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node:http": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"http": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node:https": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"https": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node:http2": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"http2": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node:net": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"net": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node:tls": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"tls": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node:dgram": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"dgram": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it."
+								},
+								"patterns": [
+									{
+										"group": [
+											"undici/**",
+											"axios/**",
+											"@brightdata/**",
+											"@apify/**",
+											"node-fetch/**"
+										],
+										"message": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		}
+	]
+}
