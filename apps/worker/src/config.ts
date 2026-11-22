@@ -15,7 +15,7 @@ export type Config = {
 	 */
 	feedFirstSyncDays: number;
 	/**
-	 * `TYPESAFE_API_KEY`: turns on Jev, the classifier's second tier (D68,
+	 * `TYPESAFE_API_KEY`: turns on Jev, the classifier's second tier (D69,
 	 * proposed). Null when unset: the classifier uses its rules only. Never
 	 * print it.
 	 */

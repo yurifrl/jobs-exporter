@@ -42,12 +42,12 @@ Worked out when a posting is stored (D64, proposed), recomputed on API start:
 
 - `remoteScope`: `worldwide`, `americas`, `latam`, `brazil-ok`, `us-only`, `eu-only`, `other`, `unknown`. From the location field first (a job board's location such as "USA" or "Europe Only" is its hiring region), then strong phrases in the text ("US only", "must reside in the United States"). `unknown` means the posting does not say.
 - **Open to Brazil** = `worldwide`, `americas`, `latam`, `brazil-ok` or `unknown`. Yuri's rule: exclude a role only when it plainly excludes Brazil.
-- `requiresDegree`: `yes`, `no` (optional or "or equivalent experience"), `unknown`.
+- Degree: read by the classifier (`classification.degree`, below).
 - `payYearlyUsd`: the middle of the stated yearly range in USD, from a fixed rate table (D65, proposed); null when there is no pay, the currency is unknown, or the figure is implausible. Always report coverage (how many postings state pay) next to any pay figure.
 
 The readers are heuristics. When advising on a specific role, open it (`postings get`) and confirm eligibility from the description; say "unverified" when it is unclear.
 
-## Classifier attributes (D68, proposed)
+## Classifier attributes (D69, proposed)
 
 `postings list` and `postings get` return each posting's `classification` (null until classified): `brazil` (`yes`, `no`, `unverified`) with `brazilReason`, `degree` (`strict` = required with no experience instead, `soft`, `none`, `unknown`), `hiringModel` (`employee`, `contractor`, `eor`), `seniority`, `roleFamily` (`sre`, `platform`, `ai-infra`, `devops`, `infrastructure`, ...), `yearsMin`, `tzMin`/`tzMax` (UTC offsets), `skills`, and per attribute the `evidence` sentence and `classifiedBy` (`rules` or `jev`). Rules run on every posting; Jev answers what they leave unknown when the worker has `TYPESAFE_API_KEY`. New postings are classified when stored; `jobs postings classify` classifies the rest (`--all` redoes everything after a rule change). Quote the evidence when reporting a role, and say `unverified` when the classifier did.
 
@@ -56,7 +56,6 @@ The readers are heuristics. When advising on a specific role, open it (`postings
 | Filter | CLI flag | Values |
 | --- | --- | --- |
 | openToBrazil | `--open-to-brazil` | `yes`, `no` |
-| degree | `--degree` | `not-required` (drops `yes`), `required` |
 | hasPay | `--has-pay` | `yes`, `no` |
 | minPayUsd | `--min-pay-usd` | yearly USD |
 | remoteScope | `--remote-scope` | one scope |
@@ -65,7 +64,7 @@ The readers are heuristics. When advising on a specific role, open it (`postings
 | searchId, source, postedSince | `--search-id`, `--source`, `--posted-since` | |
 | sort (list only) | `--sort` | `posted` (default), `pay` |
 | brazil | `--brazil` | `yes`, `no`, `unverified`, `open` (not `no`; the lenient default) |
-| degreeLevel | `--degree-level` | `strict`, `soft`, `none`, `unknown`, `not-strict` |
+| degree | `--degree` | `strict`, `soft`, `none`, `unknown`, or `not-strict` (no degree required: drops only strict requirements; unclassified postings stay) |
 | hiringModel | `--hiring-model` | `employee`, `contractor`, `eor`, `unknown` |
 | seniority | `--seniority` | `junior` ... `staff`, `principal`, `lead`, `manager`, `director`, `unknown` |
 | roleFamily | `--role-family` | `sre`, `platform`, `ai-infra`, `devops`, `infrastructure`, `backend`, ... |
@@ -73,20 +72,20 @@ The readers are heuristics. When advising on a specific role, open it (`postings
 | maxYears | `--max-years` | asks at most N years, or does not say |
 | nearBrazilTime | `--near-brazil-time` | `yes`: time zones within 3 hours of GMT-3, or not stated |
 
-The classifier's filters match only classified postings, except `--brazil open`, which keeps unclassified ones.
+The classifier's filters match only classified postings, except `--brazil open` and `--degree not-strict`, which keep unclassified ones. `stats topSkills` counts the classifier's skills (canonical names, e.g. `kubernetes`, the same ones `--skills` takes) and reports `unclassified`, the matching postings it left out.
 
 ## Workflow
 
 1. **Check what is stored.** `jobs stats bySearch` gives totals over all postings (by source, pay coverage) and per saved search (`atLeast: true` means a run hit its record cap, so the count is a lower bound). `jobs plugins list` shows sources and last syncs; `jobs runs list` shows recent runs.
 2. **Refresh, if asked.** Feeds: `jobs feeds sync --plugin <name>` (e.g. `remoteok.api`, `jobicy.api`, `weworkremotely.rss`, `himalayas.api`, `greenhouse.api`; see `plugins list` for feed plugins). Saved searches: `jobs searches list`, then `jobs searches run --id <id>` (LinkedIn runs bill records). Both return run IDs at once; follow with `jobs runs get --id <id>` until the status is `ok`.
 3. **Filter to roles Yuri can take.**
-   `jobs postings list --open-to-brazil yes --degree not-required --has-pay yes --sort pay --limit 30`
+   `jobs postings list --open-to-brazil yes --degree not-strict --has-pay yes --sort pay --limit 30`
    Add `--workplace remote` to drop on-site roles in Brazil, `--text "site reliability"` to focus, `--min-pay-usd 120000` for a floor.
-   With the classifier: `jobs postings list --brazil open --degree-level not-strict --role-family sre --seniority staff --skills kubernetes --sort pay`.
-4. **Analyse pay.** `jobs stats payByTitle --open-to-brazil yes --degree not-required --min-postings 3` gives median and 75th-percentile yearly USD per normalised title, with coverage and example posting IDs.
+   With the classifier: `jobs postings list --brazil open --degree not-strict --role-family sre --seniority staff --skills kubernetes --sort pay`.
+4. **Analyse pay.** `jobs stats payByTitle --open-to-brazil yes --degree not-strict --min-postings 3` gives median and 75th-percentile yearly USD per normalised title, with coverage and example posting IDs.
 5. **Analyse skills.** `jobs stats topSkills --open-to-brazil yes --text engineer --min-pay-usd 150000` shows what well-paid matching postings mention; compare with a broader filter to see which skills go with higher pay.
-6. **Anything else: SQL.** `jobs sql query --sql "select ..."` runs one read-only SELECT (5 s, 1,000 rows, no descriptions or payloads). Tables: `postings` (with `remote_scope`, `requires_degree`, `pay_yearly_usd`), `jobs`, `searches`, `search_postings`, `runs`, `plugins`, `posting_origins`. Example:
-   `select company, title, pay_yearly_usd, url from postings where remote_scope in ('worldwide','latam','brazil-ok','americas','unknown') and requires_degree <> 'yes' and title ilike '%reliability%' order by pay_yearly_usd desc nulls last limit 20`
+6. **Anything else: SQL.** `jobs sql query --sql "select ..."` runs one read-only SELECT (5 s, 1,000 rows, no descriptions or payloads). Tables: `postings` (with `remote_scope`, `pay_yearly_usd`), `posting_classifications` (`brazil`, `degree`, `seniority`, `role_family`, `skills`, ...), `jobs`, `searches`, `search_postings`, `runs`, `plugins`, `posting_origins`. Example:
+   `select company, title, pay_yearly_usd, url from postings where remote_scope in ('worldwide','latam','brazil-ok','americas','unknown') and not exists (select 1 from posting_classifications c where c.posting_id = postings.id and c.degree = 'strict') and title ilike '%reliability%' order by pay_yearly_usd desc nulls last limit 20`
 7. **Read the top roles.** `jobs postings get --id <id>` returns the description and the same job on other sources. Confirm remote, Brazil eligibility and the degree clause before recommending a role.
 8. **Report.** Per role: remote or not, where it hires (and whether Brazil is verified), degree requirement, pay in USD with the stated pay, link. List what you filtered out and why, in one line each, so Yuri can overrule it.
 

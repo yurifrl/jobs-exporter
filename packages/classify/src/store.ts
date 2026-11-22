@@ -1,4 +1,4 @@
-// Classifying postings and saving the result (D68, proposed). The caller
+// Classifying postings and saving the result (D69, proposed). The caller
 // hands over postings in the classifier's input format; this package never
 // reads the postings table.
 

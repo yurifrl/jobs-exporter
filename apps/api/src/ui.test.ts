@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { BASIC_CATALOG_ID, compileUi, uiInstructions } from "./ui.ts";
 
-describe("A2UI in the chat (D69, proposed)", () => {
+describe("A2UI in the chat (D70, proposed)", () => {
 	test("compiles an Express program into v0.9 messages for the basic catalog", () => {
 		const { messages } =
 			compileUi(`$/rows = [{title: "Staff SRE", pay: "$210k", id: 7}]

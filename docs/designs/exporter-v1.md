@@ -411,11 +411,11 @@ How repeats are handled:
 *   **Pay.** Numbers, or a range the reader can parse such as "$170k - $200k", become a yearly minimum and maximum with a currency. Hourly and monthly amounts are converted with fixed factors (2,080 hours; 12 months). Anything else leaves the numbers empty and keeps the text. No currency is converted; comparisons are per currency.
 *   **Description.** HTML entities are decoded and tags removed.
 
-### Classifier (*proposed*, D68)
+### Classifier (*proposed*, D69)
 
 `@exporter/classify` turns a stored posting into typed attributes the skill's report needs, so they can be filtered: degree (`strict`, `soft`, `none`), hiring model (`employee`, `contractor`, `eor`), seniority, role family, minimum years, time zones, skills, and a Brazil verdict (`yes`, `no`, `unverified`). Rules run first on every posting; Jev (TypeSafe AI's classification model) is asked only about what the rules left unknown, when `TYPESAFE_API_KEY` is set, and its answer counts only when confident (more so when it would drop a role). Every value keeps the sentence it came from and what produced it.
 
-The package takes postings in its own input format and never reads the postings table; the worker reads postings and saves the result in `posting_classifications`. A search run and a feed sync classify what they stored; the `classifyWorkflow` sweep, started by `postings.classify`, catches the rest (never classified, an older `CLASSIFIER_VERSION`, or left for Jev). The filters (`brazil`, `degreeLevel`, `hiringModel`, `seniority`, `roleFamily`, `skills`, `maxYears`, `nearBrazilTime`) are on `postings.list` and the stats.
+The package takes postings in its own input format and never reads the postings table; the worker reads postings and saves the result in `posting_classifications`. A search run and a feed sync classify what they stored; the `classifyWorkflow` sweep, started by `postings.classify`, catches the rest (never classified, an older `CLASSIFIER_VERSION`, or left for Jev). The filters (`brazil`, `degree`, `hiringModel`, `seniority`, `roleFamily`, `skills`, `maxYears`, `nearBrazilTime`) are on `postings.list` and the stats. The classifier's degree replaced D64's `requires_degree`, and `stats.topSkills` counts the classifier's skills, so there is one degree reading and one skill list.
 
 ### The spending limit
 
@@ -433,7 +433,7 @@ Default numbers for the cap and the ceiling are set after the milestone 1 fetch 
 *   The chat route uses the Vercel AI SDK with the Anthropic provider package (*proposed*). The model name and key come from the environment.
 *   Its tools are made from the contract with `@orpc/ai-sdk`.
 *   A question may take at most 8 tool-calling steps.
-*   **Generative UI (*proposed*, D69).** Besides the contract's tools the model has `render_ui`: it writes a small interface in A2UI Express, which the A2UI agent SDK (`@a2ui/agent`) compiles into A2UI protocol v0.9 messages and checks against the basic catalog in the API (`apps/api/src/ui.ts`). A program that fails comes back to the model as a tool error with what to fix. The page draws the messages with `@a2ui/react` and the basic catalog (`apps/web/src/A2ui.tsx`), one surface per answer; a button's event goes back to the chat as the next user message (`UI action "<name>": <context>`), e.g. `open_posting` with a posting ID.
+*   **Generative UI (*proposed*, D70).** Besides the contract's tools the model has `render_ui`: it writes a small interface in A2UI Express, which the A2UI agent SDK (`@a2ui/agent`) compiles into A2UI protocol v0.9 messages and checks against the basic catalog in the API (`apps/api/src/ui.ts`). A program that fails comes back to the model as a tool error with what to fix. The page draws the messages with `@a2ui/react` and the basic catalog (`apps/web/src/A2ui.tsx`), one surface per answer; a button's event goes back to the chat as the next user message (`UI action "<name>": <context>`), e.g. `open_posting` with a posting ID.
 *   Posting descriptions are text written by third parties and may contain instructions aimed at the model. List operations and `sql.query` leave them out. They reach the model only through `postings.get`.
 *   Tool calls are written to the API's log with their arguments and result size. There is no chat history in v1.
 *   Tests use the AI SDK's mock model, so no test calls a model. As of M1 the chat has not been run against a real model.
@@ -651,7 +651,7 @@ Status per milestone (2026-11-22, live on this machine, outside Compose):
 | `FEED_MAX_AGE_DAYS`, `FEED_SYNC_INTERVAL_HOURS` | worker, api | M4 | 5; 24 |
 | `FEED_FIRST_SYNC_DAYS` | worker | M4 | 30 (a plugin's first sync; D67, proposed) |
 | `APIFY_TOKEN` | worker | M5 | none |
-| `TYPESAFE_API_KEY` | worker | D68 (proposed) | none; without it the classifier uses its rules only |
+| `TYPESAFE_API_KEY` | worker | D69 (proposed) | none; without it the classifier uses its rules only |
 | `EXPORTER_API_URL` | cli | M1 | `http://127.0.0.1:4400` |
 
 Each process validates only the variables it reads. A missing required variable stops that process with a message naming it. A malformed database address is reported by variable name only, without its value.
@@ -836,9 +836,9 @@ Listed so the shape is visible. Their contents are specified in a follow-up plan
 | `apps/api/src/router/stats.ts`, `sql.ts` | Create | M7 | `stats.bySearch` and `sql.query`. |
 | `apps/web/src/components/Chat.tsx` | Create | M7 | The chat panel. |
 | `.agents/skills/job-search/SKILL.md` | Modify | M7 | How an agent uses the MCP tools and the CLI, with the access rule. |
-| `packages/classify/` | Create | D68 | The classifier: rules, Jev, `posting_classifications`, `classifyAndSave`. |
-| `apps/worker/src/activities/classify.ts`, `workflows/classify.ts` | Create | D68 | Classifying stored postings, and the sweep. |
-| `packages/store/drizzle/0005_classifications.sql`, `0006_classification_posting_key.sql` | Create | D68 | The table and its key to `postings`. |
+| `packages/classify/` | Create | D69 | The classifier: rules, Jev, `posting_classifications`, `classifyAndSave`. |
+| `apps/worker/src/activities/classify.ts`, `workflows/classify.ts` | Create | D69 | Classifying stored postings, and the sweep. |
+| `packages/store/drizzle/0005_classifications.sql`, `0006_classification_posting_key.sql` | Create | D69 | The table and its key to `postings`. |
 
 ### Verification Plan
 

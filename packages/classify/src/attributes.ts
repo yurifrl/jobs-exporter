@@ -1,4 +1,4 @@
-// What the classifier says about a posting (D68, proposed): the filterable
+// What the classifier says about a posting (D69, proposed): the filterable
 // facts the job-searching skill reads from every posting, one typed value
 // each, with the sentence it came from and what produced it.
 //
@@ -7,7 +7,7 @@
 // profile (v2) holds it. See `brazilVerdict` in rules.ts.
 
 /** Bump when a rule or a question changes, so `classifyPending` redoes old rows. */
-export const CLASSIFIER_VERSION = 1;
+export const CLASSIFIER_VERSION = 2;
 
 /**
  * The format the classifier ingests: a stored posting's text and the facts

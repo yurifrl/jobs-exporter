@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import * as classify from "@exporter/classify";
 import * as contract from "@exporter/contract";
 
-test("the contract's classifier values are the classifier's (D68, proposed)", () => {
+test("the contract's classifier values are the classifier's (D69, proposed)", () => {
 	expect(contract.BRAZIL_VERDICTS).toEqual(classify.BRAZIL_VERDICTS);
 	expect(contract.DEGREE_LEVELS).toEqual(classify.DEGREE_LEVELS);
 	expect(contract.HIRING_MODELS).toEqual(classify.HIRING_MODELS);

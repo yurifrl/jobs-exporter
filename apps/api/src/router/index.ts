@@ -43,7 +43,7 @@ export type RouterDeps = {
 	startSearchRun: StartSearchRun;
 	/** Starts the feed-sync workflow of an admitted sync run. */
 	startFeedSync: StartFeedSync;
-	/** Starts the classifier sweep (D68, proposed). */
+	/** Starts the classifier sweep (D69, proposed). */
 	startClassify: StartClassify;
 	/**
 	 * Admits `costly` calls. Default: the budget check (`budgetGate`), which

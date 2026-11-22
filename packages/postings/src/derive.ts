@@ -1,23 +1,18 @@
 // Fields worked out from a posting when it is stored (D64, proposed):
-// where it hires, whether it asks for a degree, and its yearly pay in USD.
+// where it hires and its yearly pay in USD. Whether it asks for a degree is
+// the classifier's (`@exporter/classify`, D69).
 // `storeRecords` writes them with the posting; `backfillDerived` recomputes
 // them for rows already stored, after a reader changes.
 
 import { asc, eq, gt } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import {
-	type DegreeRequirement,
-	type RemoteScope,
-	readDegree,
-	readRemoteScope,
-} from "./readers/eligibility.ts";
+import { type RemoteScope, readRemoteScope } from "./readers/eligibility.ts";
 import { yearlyUsd } from "./readers/usd.ts";
 import type { Posting } from "./shape.ts";
 import { postings } from "./tables.ts";
 
 export type Derived = {
 	remoteScope: RemoteScope;
-	requiresDegree: DegreeRequirement;
 	payYearlyUsd: number | null;
 };
 
@@ -35,7 +30,6 @@ type DeriveInput = Pick<
 export function derive(posting: DeriveInput): Derived {
 	return {
 		remoteScope: readRemoteScope(posting),
-		requiresDegree: readDegree(posting.description),
 		payYearlyUsd: yearlyUsd(posting),
 	};
 }
@@ -63,7 +57,6 @@ export async function backfillDerived(
 				payMax: postings.payMax,
 				payCurrency: postings.payCurrency,
 				remoteScope: postings.remoteScope,
-				requiresDegree: postings.requiresDegree,
 				payYearlyUsd: postings.payYearlyUsd,
 			})
 			.from(postings)
@@ -76,7 +69,6 @@ export async function backfillDerived(
 			const next = derive(row);
 			if (
 				next.remoteScope !== row.remoteScope ||
-				next.requiresDegree !== row.requiresDegree ||
 				next.payYearlyUsd !== row.payYearlyUsd
 			) {
 				await db.update(postings).set(next).where(eq(postings.id, row.id));

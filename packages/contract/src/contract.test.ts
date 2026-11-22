@@ -136,12 +136,12 @@ describe("GET inputs", () => {
 		},
 	);
 
-	it("reads the classifier's filters from a query string (D68, proposed)", () => {
+	it("reads the classifier's filters from a query string (D69, proposed)", () => {
 		const list = zodShape(contract.postings.list["~orpc"].inputSchema);
 		expect(
 			list.parse({
 				brazil: "open",
-				degreeLevel: "not-strict",
+				degree: "not-strict",
 				seniority: "staff",
 				roleFamily: "ai-infra",
 				skills: "kubernetes,terraform",
@@ -176,7 +176,7 @@ describe("GET inputs", () => {
 				limit: "500",
 				workplace: "remote",
 				openToBrazil: "yes",
-				degree: "not-required",
+				degree: "not-strict",
 				minPayUsd: "120000",
 				sort: "pay",
 			}),
@@ -186,7 +186,7 @@ describe("GET inputs", () => {
 			limit: 500,
 			workplace: "remote",
 			openToBrazil: "yes",
-			degree: "not-required",
+			degree: "not-strict",
 			minPayUsd: 120000,
 			sort: "pay",
 		});

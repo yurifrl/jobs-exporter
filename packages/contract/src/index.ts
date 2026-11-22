@@ -179,7 +179,7 @@ export const contract = {
 				method: "GET",
 				path: "/postings",
 				summary:
-					"List stored job postings without descriptions, one page at a time, with the classifier's attributes; filtered by search, source, text, workplace, posting date, openToBrazil (yes/no), remoteScope, degree (not-required/required), hasPay, minPayUsd, and the classifier's brazil (yes/no/unverified/open), degreeLevel, hiringModel, seniority, roleFamily, skills (comma-separated, all required), maxYears, nearBrazilTime; sort by posted date or pay",
+					"List stored job postings without descriptions, one page at a time, with the classifier's attributes; filtered by search, source, text, workplace, posting date, openToBrazil (yes/no), remoteScope, hasPay, minPayUsd, and the classifier's brazil (yes/no/unverified/open), degree (strict/soft/none/unknown, or not-strict for no degree required), hiringModel, seniority, roleFamily, skills (comma-separated, all required), maxYears, nearBrazilTime; sort by posted date or pay",
 			})
 			.input(PostingsListInput)
 			.output(PostingsListOutput),
@@ -218,7 +218,7 @@ export const contract = {
 				method: "GET",
 				path: "/stats/pay-by-title",
 				summary:
-					"Pay by normalised job title over postings matching the filters (same filters as postings.list, e.g. openToBrazil=yes, degree=not-required): count, pay coverage, median and 75th percentile yearly USD",
+					"Pay by normalised job title over postings matching the filters (same filters as postings.list, e.g. openToBrazil=yes, degree=not-strict): count, pay coverage, median and 75th percentile yearly USD",
 			})
 			.input(StatsPayByTitleInput)
 			.output(StatsPayByTitleOutput),
@@ -227,7 +227,7 @@ export const contract = {
 				method: "GET",
 				path: "/stats/top-skills",
 				summary:
-					"Most mentioned skills and tools in postings matching the filters (same filters as postings.list), with the share of postings and median yearly USD of each",
+					"Most mentioned skills and tools in postings matching the filters (same filters as postings.list), from the classifier's skills (canonical names usable in the skills filter), with the share of postings and median yearly USD of each, and how many matching postings are not classified yet",
 			})
 			.input(StatsTopSkillsInput)
 			.output(StatsTopSkillsOutput),

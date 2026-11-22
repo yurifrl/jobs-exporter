@@ -53,12 +53,8 @@ export const REMOTE_SCOPES = [
 ] as const;
 export type RemoteScope = (typeof REMOTE_SCOPES)[number];
 
-/** Whether a posting asks for a degree, from its description. */
-export const DEGREE_REQUIREMENTS = ["yes", "no", "unknown"] as const;
-export type DegreeRequirement = (typeof DEGREE_REQUIREMENTS)[number];
-
 /**
- * The classifier's values (D68, proposed). The same lists as in
+ * The classifier's values (D69, proposed). The same lists as in
  * `@exporter/classify`; `contract.test.ts` keeps them equal.
  *
  * `brazil`: `yes` open to Brazil, `no` the posting says plainly it is not,
@@ -339,7 +335,7 @@ export type Budget = z.infer<typeof Budget>;
 // Postings ---------------------------------------------------------------
 
 /**
- * What the classifier read from a posting (D68, proposed): rules first, then
+ * What the classifier read from a posting (D69, proposed): rules first, then
  * Jev for what they left unknown. Each value has the sentence it came from
  * in `evidence` and its producer in `classifiedBy`.
  */
@@ -405,8 +401,6 @@ export const PostingSummary = z.object({
 	jobPostings: z.number().int().min(1).optional(),
 	/** Where it hires; `unknown` when the posting does not say. */
 	remoteScope: z.enum(REMOTE_SCOPES),
-	/** Whether the description asks for a degree. */
-	requiresDegree: z.enum(DEGREE_REQUIREMENTS),
 	/** The middle of the yearly pay in US dollars, from a fixed rate table; null when unknown. */
 	payYearlyUsd: z.number().int().nullable(),
 	/**
@@ -444,21 +438,23 @@ const postingFilters = {
 	 */
 	openToBrazil: z.enum(["yes", "no"]).optional(),
 	remoteScope: z.enum(REMOTE_SCOPES).optional(),
-	/** `not-required`: leave out postings that ask for a degree. `required`: only those. */
-	degree: z.enum(["not-required", "required"]).optional(),
 	/** `yes`: only postings that state pay. `no`: only those that do not. */
 	hasPay: z.enum(["yes", "no"]).optional(),
 	/** Only postings whose yearly pay in USD (`payYearlyUsd`) is at least this. */
 	minPayUsd: z.coerce.number().int().min(0).optional(),
-	// The classifier's attributes (D68, proposed). A posting not classified
-	// yet matches only `brazil=open`.
+	// The classifier's attributes (D69, proposed). A posting not classified
+	// yet matches only the lenient ones, `brazil=open` and `degree=not-strict`.
 	/**
 	 * By the classifier's Brazil verdict. `open`: yes or unverified (the
 	 * skill's lenient default: drop only what says plainly it excludes Brazil).
 	 */
 	brazil: z.enum([...BRAZIL_VERDICTS, "open"]).optional(),
-	/** `not-strict`: every level but `strict`. */
-	degreeLevel: z.enum([...DEGREE_LEVELS, "not-strict"]).optional(),
+	/**
+	 * By the classifier's degree level. `not-strict`: leave out postings that
+	 * require a degree with no experience instead (the "no degree required"
+	 * filter); unclassified postings stay.
+	 */
+	degree: z.enum([...DEGREE_LEVELS, "not-strict"]).optional(),
 	hiringModel: z.enum(HIRING_MODELS).optional(),
 	seniority: z.enum(SENIORITIES).optional(),
 	roleFamily: z.enum(ROLE_FAMILIES).optional(),
@@ -680,10 +676,16 @@ export const StatsTopSkillsInput = z.object({
 export type StatsTopSkillsInput = z.input<typeof StatsTopSkillsInput>;
 
 export const StatsTopSkillsOutput = z.object({
-	/** Postings matching the filters whose descriptions were scanned. */
+	/** Classified postings matching the filters: the ones counted. */
 	postings: z.number().int().nonnegative(),
+	/**
+	 * Postings matching the filters that are not classified yet, left out of
+	 * the counts (run postings.classify).
+	 */
+	unclassified: z.number().int().nonnegative(),
 	skills: z.array(
 		z.object({
+			/** The classifier's canonical name, e.g. `kubernetes`; usable in the `skills` filter. */
 			skill: z.string(),
 			/** Postings whose title or description mentions it. */
 			postings: z.number().int().positive(),

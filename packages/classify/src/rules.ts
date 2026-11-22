@@ -1,4 +1,4 @@
-// The first tier of the classifier (D68, proposed): pattern readers over the
+// The first tier of the classifier (D69, proposed): pattern readers over the
 // title and description. Free, repeatable, and run on every posting. What
 // they leave `unknown` is what Jev is asked about (jev.ts).
 

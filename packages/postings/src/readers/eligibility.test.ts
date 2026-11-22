@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { derive } from "../derive.ts";
-import { locationScope, readDegree, readRemoteScope } from "./eligibility.ts";
+import { locationScope, readRemoteScope } from "./eligibility.ts";
 import { yearlyUsd } from "./usd.ts";
 
 const remote = (locationText: string | null, description = "") =>
@@ -92,19 +92,6 @@ describe("readRemoteScope", () => {
 	});
 });
 
-describe("readDegree", () => {
-	it.each([
-		["Bachelor’s degree in Computer Science required.", "yes"],
-		["BS in Computer Science.", "yes"],
-		["Bachelor's degree in CS or equivalent practical experience.", "no"],
-		["A degree is not required.", "no"],
-		["Master's degree preferred.", "no"],
-		["5+ years with Kubernetes.", "unknown"],
-	])("%s is %s", (text, expected) => {
-		expect(readDegree(text)).toBe(expected);
-	});
-});
-
 describe("yearlyUsd", () => {
 	it("takes the middle of the range in USD", () => {
 		expect(
@@ -173,7 +160,6 @@ describe("derive", () => {
 			}),
 		).toEqual({
 			remoteScope: "latam",
-			requiresDegree: "no",
 			payYearlyUsd: 70_000,
 		});
 	});

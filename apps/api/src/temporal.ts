@@ -34,7 +34,7 @@ export type StartSearchRun = (args: SearchRunWorkflowArgs) => Promise<void>;
 export type StartFeedSync = (args: FeedSyncWorkflowArgs) => Promise<void>;
 
 /**
- * Starts the classifier sweep (D68, proposed) under its fixed workflow ID,
+ * Starts the classifier sweep (D69, proposed) under its fixed workflow ID,
  * so only one runs at a time. Resolves with `alreadyRunning` true when one
  * was running, in which case nothing new started. Rejects with `StartFailed`.
  */

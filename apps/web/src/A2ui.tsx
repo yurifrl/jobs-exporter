@@ -1,4 +1,4 @@
-// Renders the UI the chat's model sends with the `render_ui` tool (D69,
+// Renders the UI the chat's model sends with the `render_ui` tool (D70,
 // proposed): A2UI v0.9 messages, already compiled and checked by the API,
 // drawn with A2UI's basic catalog. A button's event goes back to the chat.
 

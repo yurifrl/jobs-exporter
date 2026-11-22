@@ -89,7 +89,7 @@ export function Chat() {
 								);
 							}
 							if (isToolUIPart(part) && getToolName(part) === "render_ui") {
-								// Generative UI (D69, proposed). A failed program goes back
+								// Generative UI (D70, proposed). A failed program goes back
 								// to the model, which fixes it; only a note shows here.
 								if (part.state === "output-error") {
 									return (

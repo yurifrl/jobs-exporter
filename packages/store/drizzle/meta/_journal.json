@@ -50,6 +50,13 @@
       "when": 1795316621955,
       "tag": "0006_classification_posting_key",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795350613620,
+      "tag": "0007_drop_requires_degree",
+      "breakpoints": true
     }
   ]
 }

@@ -773,7 +773,7 @@ input.short {
 	color: var(--warn);
 	text-transform: none;
 }
-/* The classifier's Brazil verdict (D68, proposed). */
+/* The classifier's Brazil verdict (D69, proposed). */
 .brazil-yes {
 	color: var(--good);
 }

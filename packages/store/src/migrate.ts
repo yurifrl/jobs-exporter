@@ -43,7 +43,6 @@ export const READONLY_GRANTS: Record<string, readonly string[]> = {
 		"first_seen_at",
 		"last_seen_at",
 		"remote_scope",
-		"requires_degree",
 		"pay_yearly_usd",
 	],
 	posting_origins: [
@@ -101,7 +100,7 @@ export const READONLY_GRANTS: Record<string, readonly string[]> = {
 		"created_at",
 	],
 	search_postings: ["search_id", "posting_id", "first_run_id"],
-	// The classifier's answers (D68, proposed). `evidence` holds short
+	// The classifier's answers (D69, proposed). `evidence` holds short
 	// quotes from descriptions, cut to 240 characters each.
 	posting_classifications: [
 		"posting_id",

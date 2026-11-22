@@ -1,4 +1,4 @@
-// The UTC offsets a posting asks candidates to work in (D68, proposed). The
+// The UTC offsets a posting asks candidates to work in (D69, proposed). The
 // skill uses time zone only to rank roles (about ±3 hours of GMT-3), never
 // to drop one, so a missed mention costs little.
 

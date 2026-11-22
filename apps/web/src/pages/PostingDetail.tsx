@@ -163,7 +163,7 @@ function formatZone(min: number | null, max: number | null): string {
 	return min === max ? one(min) : `${one(min)} to ${one(max)}`;
 }
 
-/** What the classifier read, each value with its evidence (D68, proposed). */
+/** What the classifier read, each value with its evidence (D69, proposed). */
 function ClassificationTable({
 	classification: c,
 }: {

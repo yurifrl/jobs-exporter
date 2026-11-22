@@ -166,7 +166,7 @@ describe.skipIf(!DB_URL)("classifyWorkflow (Postgres)", () => {
 			version: CLASSIFIER_VERSION,
 			seniority: "senior",
 			roleFamily: "sre",
-			skills: ["kubernetes", "terraform"],
+			skills: ["kubernetes", "sre", "terraform"],
 			needsJev: true,
 		});
 		expect(rows[1]).toMatchObject({

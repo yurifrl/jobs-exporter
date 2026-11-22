@@ -1,4 +1,4 @@
-// The fewest years of experience a posting asks for (D68, proposed).
+// The fewest years of experience a posting asks for (D69, proposed).
 
 import { evidence, sentences } from "./text.ts";
 

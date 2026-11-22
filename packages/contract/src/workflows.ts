@@ -30,7 +30,7 @@ export const WORKFLOWS = {
 	 */
 	scheduledRun: "scheduledRunWorkflow",
 	/**
-	 * The classifier sweep (D68, proposed): classifies stored postings that
+	 * The classifier sweep (D69, proposed): classifies stored postings that
 	 * need it, or all of them. Started by `postings.classify`.
 	 */
 	classify: "classifyWorkflow",

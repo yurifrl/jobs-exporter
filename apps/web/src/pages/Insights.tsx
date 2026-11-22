@@ -150,9 +150,18 @@ export function Insights({ params }: { params: URLSearchParams }) {
 						{(data) => (
 							<>
 								<p className="muted small">
-									Share of {formatNumber(data.postings)} postings whose title or
-									description mentions each skill, and the median yearly USD of
-									those with pay.
+									Share of {formatNumber(data.postings)} classified postings
+									whose title or description mentions each skill (the
+									classifier's skills), and the median yearly USD of those with
+									pay. Click a skill to see its postings.
+									{data.unclassified > 0 && (
+										<>
+											{" "}
+											{formatNumber(data.unclassified)} matching postings are
+											not classified yet and are left out (run
+											postings.classify).
+										</>
+									)}
 								</p>
 								{data.skills.length === 0 ? (
 									<p className="empty">No postings match.</p>
@@ -170,7 +179,20 @@ export function Insights({ params }: { params: URLSearchParams }) {
 											<tbody>
 												{data.skills.map((row) => (
 													<tr key={row.skill}>
-														<td>{row.skill}</td>
+														<td>
+															<a
+																href={postingsFor({
+																	skills: [
+																		...(filters.skills?.split(",") ?? []),
+																		row.skill,
+																	]
+																		.filter((v, i, all) => all.indexOf(v) === i)
+																		.join(","),
+																})}
+															>
+																{row.skill}
+															</a>
+														</td>
 														<td className="num">{row.postings}</td>
 														<td className="nowrap">
 															<span

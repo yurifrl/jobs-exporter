@@ -1,4 +1,4 @@
-// The classifier sweep (D68, proposed): classifies every stored posting that
+// The classifier sweep (D69, proposed): classifies every stored posting that
 // needs it, in batches, or every posting when `all` (after a rule changes
 // without a version bump, or to redo Jev's answers). Started by
 // `postings.classify`. Search runs and feed syncs classify their own

@@ -178,6 +178,29 @@ describe("readSkills", () => {
 		).toEqual([]);
 	});
 
+	it("covers the wider market the stats compare (D69: the one skill list)", () => {
+		expect(
+			readSkills(
+				"React and Next.js frontend, Node.js APIs over GraphQL and gRPC, SQL, CI/CD, Agile, fluent English, mentoring.",
+			),
+		).toEqual([
+			"agile",
+			"ci-cd",
+			"english",
+			"graphql",
+			"grpc",
+			"mentoring",
+			"nextjs",
+			"nodejs",
+			"react",
+			"sql",
+		]);
+		expect(readSkills("Experience with GenAI and ML systems.")).toEqual([
+			"llm",
+			"machine-learning",
+		]);
+	});
+
 	it("does not read JavaScript as Java", () => {
 		expect(readSkills("JavaScript and TypeScript.")).toEqual([
 			"javascript",
@@ -254,6 +277,7 @@ describe("classifyByRules", () => {
 			"go",
 			"kubernetes",
 			"prometheus",
+			"sre",
 			"terraform",
 		]);
 		expect(c.evidence.degree).toBe(

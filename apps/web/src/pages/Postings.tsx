@@ -150,17 +150,6 @@ function PostingTable({ postings }: { postings: PostingSummary[] }) {
 								<td className="nowrap">
 									<WorkplaceBadge workplace={posting.workplace} />{" "}
 									<ScopeBadge scope={posting.remoteScope} />
-									{posting.requiresDegree === "yes" && (
-										<>
-											{" "}
-											<span
-												className="badge degree-yes"
-												title="The description asks for a degree"
-											>
-												degree
-											</span>
-										</>
-									)}
 								</td>
 								<td>
 									<RoleCell posting={posting} />
@@ -211,7 +200,7 @@ function PayCell({ posting }: { posting: PostingSummary }) {
 	);
 }
 
-/** The classifier's attributes, short (D68, proposed). */
+/** The classifier's attributes, short (D69, proposed). */
 function RoleCell({ posting }: { posting: PostingSummary }) {
 	const c = posting.classification;
 	if (!c) return <span className="muted small">not classified</span>;

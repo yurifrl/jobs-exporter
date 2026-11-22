@@ -67,7 +67,6 @@ export function toPostingSummary(
 		payCurrency: row.payCurrency,
 		payText: row.payText,
 		remoteScope: row.remoteScope,
-		requiresDegree: row.requiresDegree,
 		payYearlyUsd: row.payYearlyUsd,
 		firstSeenAt: row.firstSeenAt.toISOString(),
 		lastSeenAt: row.lastSeenAt.toISOString(),
@@ -143,11 +142,6 @@ export function postingsFilter(
 	if (input.remoteScope !== undefined) {
 		where.push(eq(postings.remoteScope, input.remoteScope));
 	}
-	if (input.degree === "not-required") {
-		where.push(ne(postings.requiresDegree, "yes"));
-	} else if (input.degree === "required") {
-		where.push(eq(postings.requiresDegree, "yes"));
-	}
 	if (input.hasPay === "yes") {
 		where.push(
 			or(isNotNull(postings.payMin), isNotNull(postings.payMax)) as SQL,
@@ -168,9 +162,9 @@ function classified(condition: SQL): SQL {
 }
 
 /**
- * The classifier's filters (D68, proposed). A posting not classified yet
- * matches none of them but `brazil=open`, which keeps what may hire from
- * Brazil.
+ * The classifier's filters (D69, proposed). A posting not classified yet
+ * matches none of them but the lenient two, `brazil=open` and
+ * `degree=not-strict`, which keep what is not plainly ruled out.
  */
 function classificationFilter(input: PostingsFilterValues): SQL[] {
 	const c = postingClassifications;
@@ -180,10 +174,11 @@ function classificationFilter(input: PostingsFilterValues): SQL[] {
 	} else if (input.brazil !== undefined) {
 		where.push(classified(eq(c.brazil, input.brazil)));
 	}
-	if (input.degreeLevel === "not-strict") {
-		where.push(classified(ne(c.degree, "strict")));
-	} else if (input.degreeLevel !== undefined) {
-		where.push(classified(eq(c.degree, input.degreeLevel)));
+	if (input.degree === "not-strict") {
+		// Lenient, like `brazil=open`: only a plain requirement drops a posting.
+		where.push(sql`not ${classified(eq(c.degree, "strict"))}`);
+	} else if (input.degree !== undefined) {
+		where.push(classified(eq(c.degree, input.degree)));
 	}
 	if (input.hiringModel !== undefined) {
 		where.push(classified(eq(c.hiringModel, input.hiringModel)));

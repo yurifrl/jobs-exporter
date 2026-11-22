@@ -1,5 +1,5 @@
 // How the company hires: as an employee, a contractor, or through an
-// employer of record (D68, proposed). Contractor and employer-of-record
+// employer of record (D69, proposed). Contractor and employer-of-record
 // wording usually means Brazil can be hired.
 
 import type { HiringModel } from "./attributes.ts";

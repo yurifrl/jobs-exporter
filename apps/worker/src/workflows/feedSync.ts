@@ -142,7 +142,7 @@ export async function feedSyncWorkflow({
 		return end("failed", `link: ${message(error)}`);
 	}
 
-	// 3. Classify the stored postings (D68, proposed). Not part of the run's
+	// 3. Classify the stored postings (D69, proposed). Not part of the run's
 	// outcome: on failure they wait for the next classifier sweep.
 	try {
 		await classify.classifyPostings({ postingIds });

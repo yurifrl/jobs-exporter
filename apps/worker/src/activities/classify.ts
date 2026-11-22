@@ -1,4 +1,4 @@
-// The activities of the classifier (D68, proposed). They read stored
+// The activities of the classifier (D69, proposed). They read stored
 // postings, hand them to @exporter/classify in its input format, and save
 // what it says. What they return crosses Temporal: counts only.
 

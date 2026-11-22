@@ -12,13 +12,10 @@ export {
 } from "./merge.ts";
 export { type ReadDate, readDate } from "./readers/date.ts";
 export {
-	DEGREE_REQUIREMENTS,
-	type DegreeRequirement,
 	locationScope,
 	OPEN_TO_BRAZIL,
 	REMOTE_SCOPES,
 	type RemoteScope,
-	readDegree,
 	readRemoteScope,
 } from "./readers/eligibility.ts";
 export {

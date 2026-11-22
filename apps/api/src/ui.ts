@@ -1,4 +1,4 @@
-// Generative UI in the chat (D69, proposed): the model answers with A2UI
+// Generative UI in the chat (D70, proposed): the model answers with A2UI
 // (a2ui.org) as well as text. It calls the `render_ui` tool with a program
 // in A2UI Express, a compact language the A2UI agent SDK compiles into
 // protocol v0.9 messages and checks against the basic component catalog. A

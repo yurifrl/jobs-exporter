@@ -1,6 +1,7 @@
-// Eligibility readers: where a posting hires (`readRemoteScope`) and whether
-// it asks for a degree (`readDegree`). Both are worked out when a posting is
-// stored (D64, proposed) so filters and SQL can use them.
+// Eligibility reader: where a posting hires (`readRemoteScope`), worked out
+// when a posting is stored (D64, proposed) so filters and SQL can use it.
+// Whether it asks for a degree is the classifier's (`@exporter/classify`,
+// D69), which tells a strict requirement from "or equivalent experience".
 //
 // The rule from Yuri: a role is only treated as closed to Brazil when the
 // posting says so plainly. A remote job board's location field ("USA",
@@ -31,9 +32,6 @@ export const OPEN_TO_BRAZIL: readonly RemoteScope[] = [
 	"brazil-ok",
 	"unknown",
 ];
-
-export const DEGREE_REQUIREMENTS = ["yes", "no", "unknown"] as const;
-export type DegreeRequirement = (typeof DEGREE_REQUIREMENTS)[number];
 
 export type ScopeInput = {
 	locationText: string | null;
@@ -453,43 +451,4 @@ export function readRemoteScope(input: ScopeInput): RemoteScope {
 		return scope === "eu-only" ? "eu-only" : "other";
 	}
 	return scope;
-}
-
-const DEGREE =
-	"(degree|bachelor'?s?|master'?s?|ph\\.?\\s?d|b\\.?\\s?s\\.?c?|b\\.?\\s?a\\.?|m\\.?\\s?s\\.?c?|bsc|msc|diploma|university|college)";
-/** A degree is optional or can be replaced by experience. */
-const DEGREE_OPTIONAL = [
-	/\bno (college |university )?degree (is )?(required|necessary|needed)\b/,
-	/\bdegrees? (is |are )?not (required|necessary|needed|mandatory)\b/,
-	/\b(without|don't need|do not need|no need for) a (college |university )?degree\b/,
-	new RegExp(
-		`\\b${DEGREE}[^.;\\n]{0,120}\\bor\\b[^.;\\n]{0,40}\\bequivalent\\b`,
-	),
-	new RegExp(
-		`\\b${DEGREE}[^.;\\n]{0,80}\\b(or|and/or) (relevant|related|comparable|practical|professional|work|industry) experience\\b`,
-	),
-	/\bequivalent (practical |work |professional |industry |relevant )?experience\b/,
-	new RegExp(
-		`\\b${DEGREE}[^.;\\n]{0,60}\\b(preferred|a plus|nice to have|is a bonus|bonus points|helpful|desirable)\\b`,
-	),
-	/\b(self[- ]taught|bootcamp grads?|non[- ]traditional backgrounds?)\b/,
-];
-const DEGREE_REQUIRED = [
-	/\b(bachelor'?s?|master'?s?|ph\.?\s?d\.?|undergraduate|graduate) degree\b/,
-	/\b(bs|ba|ms|bsc|msc|b\.s\.|m\.s\.) (degree )?in (computer science|engineering|cs|mathematics|math|information|a related|related|software|electrical|statistics|physics)\b/,
-	/\bdegree in (computer science|engineering|cs|mathematics|math|information|a related|related|software|electrical|statistics|physics|business|finance|economics)\b/,
-	/\b(university|college) degree\b/,
-	/\b(requires?|must have|required:?)\s+(a |an )?(bachelor|master|degree)/,
-];
-
-/**
- * Whether the description asks for a degree: `no` when it says a degree is
- * optional or experience can replace it, `yes` when it asks for one,
- * `unknown` otherwise.
- */
-export function readDegree(description: string): DegreeRequirement {
-	const text = description.toLowerCase().replaceAll(/[’‘`]/g, "'");
-	if (DEGREE_OPTIONAL.some((p) => p.test(text))) return "no";
-	if (DEGREE_REQUIRED.some((p) => p.test(text))) return "yes";
-	return "unknown";
 }

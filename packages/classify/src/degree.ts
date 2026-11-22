@@ -1,4 +1,4 @@
-// Whether a posting asks for a degree, and how firmly (D68, proposed).
+// Whether a posting asks for a degree, and how firmly (D69, proposed).
 //
 // The skill's rule: drop a role only for a strict requirement, a degree
 // "required" with no "or equivalent experience" clause. A degree mentioned

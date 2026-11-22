@@ -111,7 +111,7 @@ describe.skipIf(!databaseUrl)(
 				brazil: "unverified",
 				needsJev: true,
 				jevModel: null,
-				skills: ["kubernetes"],
+				skills: ["kubernetes", "sre"],
 			});
 			expect(saved?.evidence.degree).toBe("Bachelor's degree required.");
 			expect(saved?.classifiedAt.toISOString()).toBe(

@@ -3,7 +3,6 @@
 // "Open to Brazil" is on unless the hash says `brazil=any` (D64, proposed).
 
 import {
-	DEGREE_LEVELS,
 	HIRING_MODELS,
 	type HiringModel,
 	type PostingsFilter,
@@ -31,10 +30,6 @@ function oneOf<T extends string>(
 		: undefined;
 }
 
-/** The classifier's degree filter values (D68, proposed). */
-const DEGREE_FILTERS = [...DEGREE_LEVELS, "not-strict"] as const;
-type DegreeFilter = (typeof DEGREE_FILTERS)[number];
-
 export type Filters = {
 	search?: number;
 	source?: string;
@@ -43,17 +38,16 @@ export type Filters = {
 	since?: string;
 	/** "Open to Brazil" is off: show every scope. */
 	anyPlace?: boolean;
-	/** Leave out postings that ask for a degree. */
+	/** Leave out postings that require a degree with no experience instead (the classifier's `not-strict`). */
 	noDegree?: boolean;
 	/** Only postings that state pay. */
 	hasPay?: boolean;
 	/** Yearly USD. */
 	minPay?: number;
 	sort?: "pay";
-	// The classifier's attributes (D68, proposed).
+	// The classifier's attributes (D69, proposed).
 	role?: RoleFamily;
 	seniority?: Seniority;
-	degreeLevel?: DegreeFilter;
 	hiring?: HiringModel;
 	/** Comma-separated canonical names, all required. */
 	skills?: string;
@@ -88,7 +82,6 @@ export function filtersOf(params: URLSearchParams): Filters {
 		sort: params.get("sort") === "pay" ? "pay" : undefined,
 		role: oneOf(ROLE_FAMILIES, params.get("role")),
 		seniority: oneOf(SENIORITIES, params.get("seniority")),
-		degreeLevel: oneOf(DEGREE_FILTERS, params.get("degreelevel")),
 		hiring: oneOf(HIRING_MODELS, params.get("hiring")),
 		skills: cleanSkills(params.get("skills")),
 		maxYears: intParam(params, "maxyears"),
@@ -113,7 +106,6 @@ export function hashParams(
 		sort: filters.sort,
 		role: filters.role,
 		seniority: filters.seniority,
-		degreelevel: filters.degreeLevel,
 		hiring: filters.hiring,
 		skills: filters.skills,
 		maxyears: filters.maxYears,
@@ -130,12 +122,11 @@ export function apiFilters(filters: Filters): PostingsFilter {
 		workplace: filters.workplace,
 		postedSince: filters.since,
 		openToBrazil: filters.anyPlace ? undefined : "yes",
-		degree: filters.noDegree ? "not-required" : undefined,
+		degree: filters.noDegree ? "not-strict" : undefined,
 		hasPay: filters.hasPay ? "yes" : undefined,
 		minPayUsd: filters.minPay,
 		roleFamily: filters.role,
 		seniority: filters.seniority,
-		degreeLevel: filters.degreeLevel,
 		hiringModel: filters.hiring,
 		skills: filters.skills,
 		maxYears: filters.maxYears,
@@ -175,7 +166,6 @@ export function FilterForm({
 		sort: filters.sort ?? "posted",
 		role: filters.role ?? "",
 		seniority: filters.seniority ?? "",
-		degreeLevel: filters.degreeLevel ?? "",
 		hiring: filters.hiring ?? "",
 		skills: filters.skills?.replaceAll(",", ", ") ?? "",
 		maxYears: filters.maxYears === undefined ? "" : String(filters.maxYears),
@@ -200,7 +190,6 @@ export function FilterForm({
 			sort: draft.sort === "pay" ? "pay" : undefined,
 			role: oneOf(ROLE_FAMILIES, draft.role),
 			seniority: oneOf(SENIORITIES, draft.seniority),
-			degreeLevel: oneOf(DEGREE_FILTERS, draft.degreeLevel),
 			hiring: oneOf(HIRING_MODELS, draft.hiring),
 			skills: cleanSkills(draft.skills),
 			maxYears: /^\d+$/.test(draft.maxYears.trim())
@@ -311,7 +300,7 @@ export function FilterForm({
 			</label>
 			<label
 				className="check"
-				title="Leaves out postings whose description asks for a degree"
+				title="From the classifier: leaves out postings that require a degree with no experience instead; postings not classified yet stay"
 			>
 				<input
 					type="checkbox"
@@ -331,13 +320,6 @@ export function FilterForm({
 				value={draft.seniority}
 				values={SENIORITIES}
 				onChange={(seniority) => set({ seniority })}
-			/>
-			<Choice
-				label="Degree"
-				value={draft.degreeLevel}
-				values={DEGREE_FILTERS}
-				onChange={(degreeLevel) => set({ degreeLevel })}
-				title="From the classifier: strict means required with no experience instead"
 			/>
 			<Choice
 				label="Hiring"

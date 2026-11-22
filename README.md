@@ -48,7 +48,7 @@ Feeds sync every `FEED_SYNC_INTERVAL_HOURS` (24), spread over the interval. A sy
 
 ```sh
 bun apps/cli/src/main.ts --help
-bun apps/cli/src/main.ts postings list --open-to-brazil yes --degree not-required --min-pay-usd 80000 --sort pay
+bun apps/cli/src/main.ts postings list --open-to-brazil yes --degree not-strict --min-pay-usd 80000 --sort pay
 bun apps/cli/src/main.ts feeds sync --plugin remotive.api
 ```
 

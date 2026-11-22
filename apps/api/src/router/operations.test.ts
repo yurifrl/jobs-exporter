@@ -861,7 +861,7 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			).toBe("NOT_FOUND");
 		});
 
-		test("list shows and filters by the classifier's attributes (D68, proposed)", async () => {
+		test("list shows and filters by the classifier's attributes (D69, proposed)", async () => {
 			const [sre, onsite, contractor, unclassified] = await addPostings([
 				{ title: "Staff Site Reliability Engineer" },
 				{ title: "Senior Data Engineer", workplace: "onsite" },
@@ -918,7 +918,7 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				degree: "soft",
 				yearsMin: 8,
 				brazil: "unverified",
-				skills: ["kubernetes", "terraform"],
+				skills: ["kubernetes", "sre", "terraform"],
 			});
 			expect(first?.classification?.evidence.degree).toContain("equivalent");
 			expect(
@@ -932,10 +932,12 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				unclassified as number,
 			]);
 			expect(await ids({ brazil: "no" })).toEqual([onsite as number]);
-			expect(await ids({ degreeLevel: "strict" })).toEqual([onsite as number]);
-			expect(await ids({ degreeLevel: "not-strict" })).toEqual([
+			expect(await ids({ degree: "strict" })).toEqual([onsite as number]);
+			// Lenient: unclassified postings stay.
+			expect(await ids({ degree: "not-strict" })).toEqual([
 				sre as number,
 				contractor as number,
+				unclassified as number,
 			]);
 			expect(await ids({ hiringModel: "contractor" })).toEqual([
 				contractor as number,

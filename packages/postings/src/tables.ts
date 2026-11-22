@@ -11,7 +11,7 @@ import {
 	timestamp,
 	unique,
 } from "drizzle-orm/pg-core";
-import type { DegreeRequirement, RemoteScope } from "./readers/eligibility.ts";
+import type { RemoteScope } from "./readers/eligibility.ts";
 import type { DatePrecision, Workplace } from "./shape.ts";
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
@@ -52,10 +52,6 @@ export const postings = pgTable(
 			.$type<RemoteScope>()
 			.notNull()
 			.default("unknown"),
-		requiresDegree: text("requires_degree")
-			.$type<DegreeRequirement>()
-			.notNull()
-			.default("unknown"),
 		/** The middle of the yearly pay in USD (readers/usd.ts); null when unknown. */
 		payYearlyUsd: integer("pay_yearly_usd"),
 	},
@@ -72,10 +68,6 @@ export const postings = pgTable(
 		check(
 			"postings_remote_scope_check",
 			sql`${t.remoteScope} in ('worldwide', 'americas', 'latam', 'brazil-ok', 'us-only', 'eu-only', 'other', 'unknown')`,
-		),
-		check(
-			"postings_requires_degree_check",
-			sql`${t.requiresDegree} in ('yes', 'no', 'unknown')`,
 		),
 	],
 );
