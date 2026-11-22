@@ -1,0 +1,92 @@
+{
+	"0-legal-notice": "SYNTHETIC. Made up by hand for tests; not fetched from Remotive or any job site. Shaped like the answer in Remotive's API docs (github.com/remotive-com/remote-jobs-api): { \"0-legal-notice\", \"job-count\", jobs }. The order is not documented, so an old job sits between newer ones.",
+	"job-count": 6,
+	"jobs": [
+		{
+			"_case": "full record: worldwide, salary text in USD, HTML with a script",
+			"id": 2001,
+			"url": "https://remotive.com/remote-jobs/software-dev/staff-engineer-2001",
+			"title": "Staff Engineer",
+			"company_name": "Remote First Inc",
+			"company_logo": "https://remotive.com/job/2001/logo",
+			"category": "Software Development",
+			"tags": ["typescript", "postgres"],
+			"job_type": "full_time",
+			"publication_date": "2026-11-20T10:23:26",
+			"candidate_required_location": "Worldwide",
+			"salary": "$40,000 - $50,000",
+			"description": "<p>Lead the <b>platform</b> team.</p><script>document.cookie</script><p>Bye</p>"
+		},
+		{
+			"_case": "no salary, region restriction, description escaped once more",
+			"id": 2002,
+			"url": "https://remotive.com/remote-jobs/devops/sre-2002",
+			"title": "Site Reliability Engineer",
+			"company_name": "Ops Co",
+			"company_logo": "https://remotive.com/job/2002/logo",
+			"category": "DevOps / Sysadmin",
+			"tags": [],
+			"job_type": "",
+			"publication_date": "2026-11-19T08:00:00",
+			"candidate_required_location": "USA Only",
+			"salary": "",
+			"description": "&lt;p&gt;On call &amp;amp; automation.&lt;/p&gt;"
+		},
+		{
+			"_case": "salary text with no amount, two regions",
+			"id": 2003,
+			"url": "https://remotive.com/remote-jobs/software-dev/backend-2003",
+			"title": "Backend Developer",
+			"company_name": "Euro Devs",
+			"company_logo": "https://remotive.com/job/2003/logo",
+			"category": "Software Development",
+			"tags": ["go"],
+			"job_type": "contract",
+			"publication_date": "2026-11-18T23:59:59",
+			"candidate_required_location": "Europe, UK",
+			"salary": "Competitive",
+			"description": "<p>Go services.</p>"
+		},
+		{
+			"_case": "older than the tests' since: left out, but the sync reads on",
+			"id": 2004,
+			"url": "https://remotive.com/remote-jobs/software-dev/old-2004",
+			"title": "Old Role",
+			"company_name": "Old Co",
+			"company_logo": "https://remotive.com/job/2004/logo",
+			"category": "Software Development",
+			"tags": [],
+			"job_type": "full_time",
+			"publication_date": "2026-11-01T10:00:00",
+			"candidate_required_location": "Worldwide",
+			"salary": "",
+			"description": "<p>Old.</p>"
+		},
+		{
+			"_case": "a hybrid location in the record: not remote; salary in EUR with a period",
+			"id": 2005,
+			"url": "https://remotive.com/remote-jobs/product/pm-2005",
+			"title": "Product Manager",
+			"company_name": "London Hybrid Ltd",
+			"company_logo": "https://remotive.com/job/2005/logo",
+			"category": "Product",
+			"tags": [],
+			"job_type": "full_time",
+			"publication_date": "2026-11-17T12:00:00",
+			"candidate_required_location": "Hybrid - London, UK",
+			"salary": "€60k–€80k per year",
+			"description": "<p>Own the roadmap.</p>"
+		},
+		{
+			"_case": "no url: the address is built from the id",
+			"id": 2006,
+			"title": "Frontend Engineer",
+			"company_name": "No Link Co",
+			"category": "Software Development",
+			"job_type": "full_time",
+			"publication_date": "2026-11-21T07:00:00",
+			"candidate_required_location": "Brazil",
+			"description": "<p>React.</p>"
+		}
+	]
+}

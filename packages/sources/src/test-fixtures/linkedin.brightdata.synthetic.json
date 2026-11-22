@@ -1,0 +1,124 @@
+{
+	"_comment": "SYNTHETIC records, made up by hand for tests. Not fetched from Bright Data, LinkedIn or any job site. Shaped after the output fields in Bright Data's docs for dataset gd_lpfll7v5hcqtkxl6l; `timestamp` and the inner shape of `base_salary` are assumptions the first real fixture must check. Real recorded fixtures stay in the git-ignored fixtures/ folder.",
+	"records": [
+		{
+			"_case": "full record, hybrid, structured pay",
+			"job_posting_id": "4100000001",
+			"url": "https://www.linkedin.com/jobs/view/staff-engineer-at-example-corp-4100000001",
+			"apply_link": "https://careers.example.com/jobs/123?source=linkedin",
+			"job_title": "Staff Engineer",
+			"company_name": "Example Corp",
+			"job_location": "New York, NY (Hybrid)",
+			"job_posted_date": "2026-11-19T14:30:00.000Z",
+			"job_posted_time": "2 days ago",
+			"job_num_applicants": 87,
+			"job_employment_type": "Full-time",
+			"job_seniority_level": "Mid-Senior level",
+			"job_summary": "Lead the platform team.",
+			"job_description_formatted": "<div><p>Lead the <strong>platform</strong> team.</p><ul><li>TypeScript</li><li>Postgres</li></ul></div>",
+			"job_base_pay_range": "$170,000.00/yr - $200,000.00/yr",
+			"base_salary": {
+				"min_amount": 170000,
+				"max_amount": 200000,
+				"currency": "USD",
+				"payment_period": "yr"
+			},
+			"company_logo": "https://media.example-cdn.test/logo.png?e=1795132800&t=sig1",
+			"discovery_input": {
+				"keyword": "staff engineer",
+				"location": "Worldwide"
+			},
+			"timestamp": "2026-11-21T12:00:00.000Z"
+		},
+		{
+			"_case": "no job_posting_id, ID in the URL slug, remote",
+			"url": "https://www.linkedin.com/jobs/view/senior-backend-engineer-at-acme-4100000002?trk=public_jobs",
+			"apply_link": "https://www.linkedin.com/jobs/view/4100000002/apply",
+			"job_title": "Senior Backend Engineer",
+			"company_name": "Acme",
+			"job_location": "United States (Remote)",
+			"job_posted_date": "2026-11-20",
+			"job_summary": "Build APIs.",
+			"job_description_formatted": null,
+			"job_base_pay_range": null,
+			"base_salary": null,
+			"timestamp": "2026-11-21T12:00:00.000Z"
+		},
+		{
+			"_case": "no job_posting_id and no ID in the URL: invalid",
+			"url": "https://www.linkedin.com/jobs/search/?keywords=engineer",
+			"job_title": "Engineer",
+			"company_name": "Nameless",
+			"job_location": "Worldwide",
+			"job_posted_date": "2026-11-20T10:00:00.000Z",
+			"timestamp": "2026-11-21T12:00:00.000Z"
+		},
+		{
+			"_case": "relative posted time only, ID in currentJobId, on-site",
+			"url": "https://www.linkedin.com/jobs/search/?currentJobId=4100000004&keywords=engineer",
+			"apply_link": null,
+			"job_title": "Platform Engineer",
+			"company_name": "Berlin GmbH",
+			"job_location": "Berlin, Germany (On-site)",
+			"job_posted_time": "3 hours ago",
+			"job_summary": "Run Kubernetes.",
+			"timestamp": "2026-11-21T12:00:00.000Z"
+		},
+		{
+			"_case": "pay as a range string only, São Paulo with no workplace word",
+			"job_posting_id": "4100000005",
+			"url": "https://www.linkedin.com/jobs/view/4100000005/",
+			"job_title": "Contract Developer",
+			"company_name": "Paulista Ltda",
+			"job_location": "São Paulo, São Paulo, Brazil",
+			"job_posted_date": "2026-11-18T08:00:00.000Z",
+			"job_employment_type": "Contract",
+			"job_summary": "Short contract.",
+			"job_base_pay_range": "$45.00/hr - $55.00/hr",
+			"base_salary": null,
+			"timestamp": "2026-11-21T12:00:00.000Z"
+		},
+		{
+			"_case": "pay missing, summary only",
+			"job_posting_id": "4100000006",
+			"url": "https://www.linkedin.com/jobs/view/frontend-engineer-at-lisbon-co-4100000006",
+			"job_title": "Frontend Engineer",
+			"company_name": "Lisbon Co",
+			"job_location": "Lisbon, Portugal",
+			"job_posted_date": "2026-11-17T09:00:00.000Z",
+			"job_summary": "React &amp; TypeScript.",
+			"timestamp": "2026-11-21T12:00:00.000Z"
+		},
+		{
+			"_case": "HTML description with a script and an image, Remoto",
+			"job_posting_id": "4100000007",
+			"url": "https://www.linkedin.com/jobs/view/engenheiro-de-software-at-empresa-4100000007",
+			"apply_link": "https://empresa.example.com.br/vagas/7",
+			"job_title": "Engenheiro de Software",
+			"company_name": "Empresa Exemplo",
+			"job_location": "Brasil (Remoto)",
+			"job_posted_date": "2026-11-20T11:00:00.000Z",
+			"job_summary": "Trabalho remoto.",
+			"job_description_formatted": "<p>Sobre a vaga</p><script>alert('x')</script><img src=\"https://tracker.example.test/p.gif\" alt=\"tracker\"><p>S&atilde;o Paulo &amp; Recife</p>",
+			"job_base_pay_range": "R$ 8.000 - R$ 10.000 / mês",
+			"base_salary": null,
+			"timestamp": "2026-11-21T12:00:00.000Z"
+		},
+		{
+			"_case": "numeric job_posting_id, Híbrido, no apply link, no posted date",
+			"job_posting_id": 4100000008,
+			"url": "https://www.linkedin.com/jobs/view/4100000008",
+			"apply_link": "",
+			"job_title": "Tech Lead",
+			"company_name": "Sampa Tech",
+			"job_location": "São Paulo, SP (Híbrido)",
+			"job_summary": "Liderar o time.",
+			"base_salary": {
+				"min_amount": 15000,
+				"max_amount": 20000,
+				"currency": "BRL",
+				"payment_period": "mo"
+			}
+		}
+	]
+}

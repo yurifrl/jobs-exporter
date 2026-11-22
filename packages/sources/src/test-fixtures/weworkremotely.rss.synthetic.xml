@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC. Made up by hand for tests; not fetched from We Work Remotely or any job site. Shaped like We Work Remotely's public RSS feeds as described in the research (one RSS 2.0 document per category, with a <region> element). The order is not documented, so an old item sits between newer ones. -->
+<!DOCTYPE rss [ <!ENTITY boom "this entity must never be expanded"> ]>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>We Work Remotely: SYNTHETIC</title>
+    <link>https://weworkremotely.com/</link>
+    <description>SYNTHETIC test feed</description>
+    <item>
+      <title>Example Co: Senior Backend Engineer</title>
+      <region>Anywhere in the World</region>
+      <country></country>
+      <state></state>
+      <skills>Go, Postgres</skills>
+      <category>Back-End Programming</category>
+      <type>Full-Time</type>
+      <description>&lt;p&gt;Build &lt;strong&gt;APIs&lt;/strong&gt; &amp;amp; services.&lt;/p&gt;&lt;script&gt;alert('x')&lt;/script&gt;&lt;img src="https://track.example.test/p.gif"&gt;</description>
+      <pubDate>Fri, 20 Nov 2026 10:00:00 +0000</pubDate>
+      <expires_at>Sun, 20 Dec 2026 10:00:00 +0000</expires_at>
+      <guid>https://weworkremotely.com/remote-jobs/example-co-senior-backend-engineer</guid>
+      <link>https://weworkremotely.com/remote-jobs/example-co-senior-backend-engineer</link>
+      <media:content url="https://wwr.example.test/logo.png?a=1&amp;b=2" type="image/png"/>
+    </item>
+    <item>
+      <title>Ops &amp; Co: DevOps Engineer</title>
+      <region>USA Only</region>
+      <country>United States</country>
+      <state>California</state>
+      <skills>Terraform</skills>
+      <category>DevOps and Sysadmin</category>
+      <type>Contract</type>
+      <description><![CDATA[<p>Run <em>Terraform</em> &amp; AWS.</p><script>document.cookie</script>]]></description>
+      <pubDate>Thu, 19 Nov 2026 08:00:00 +0000</pubDate>
+      <guid>https://weworkremotely.com/remote-jobs/ops-co-devops-engineer</guid>
+      <link>https://weworkremotely.com/remote-jobs/ops-co-devops-engineer</link>
+    </item>
+    <item>
+      <title>Old Co: Old Role</title>
+      <region>Anywhere in the World</region>
+      <description>&lt;p&gt;Old.&lt;/p&gt;</description>
+      <pubDate>Mon, 02 Nov 2026 10:00:00 +0000</pubDate>
+      <guid>https://weworkremotely.com/remote-jobs/old-co-old-role</guid>
+      <link>https://weworkremotely.com/remote-jobs/old-co-old-role</link>
+    </item>
+    <item>
+      <title>Euro Devs: Full-Stack Developer: TypeScript</title>
+      <region>Europe Only</region>
+      <country>Germany</country>
+      <type>Full-Time</type>
+      <description>&lt;p&gt;Salary &amp;euro;70k&amp;nbsp;&amp;ndash; &amp;euro;90k. &amp;boom;&lt;/p&gt;</description>
+      <pubDate>Wed, 18 Nov 2026 12:00:00 +0000</pubDate>
+      <guid>https://weworkremotely.com/remote-jobs/euro-devs-full-stack-developer</guid>
+      <link>https://weworkremotely.com/remote-jobs/euro-devs-full-stack-developer</link>
+    </item>
+    <item>
+      <title>No Date Inc: Product Manager</title>
+      <region>North America Only</region>
+      <state>New York</state>
+      <type>Full-Time</type>
+      <description></description>
+      <guid>https://weworkremotely.com/remote-jobs/no-date-inc-product-manager</guid>
+      <link>https://weworkremotely.com/remote-jobs/no-date-inc-product-manager</link>
+    </item>
+  </channel>
+</rss>

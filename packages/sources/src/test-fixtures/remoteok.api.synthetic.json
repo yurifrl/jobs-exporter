@@ -1,0 +1,82 @@
+[
+	{
+		"last_updated": 1795251600,
+		"legal": "SYNTHETIC. Made up by hand for tests; not fetched from RemoteOK or any job site. Shaped like RemoteOK's public API answer as read in the research: one array whose first element is a legal notice, then jobs. The order is not documented, so an old job sits between newer ones."
+	},
+	{
+		"_case": "full record: epoch and date, yearly USD pay, HTML with a script and an image",
+		"slug": "remote-senior-golang-engineer-example-co-300001",
+		"id": "300001",
+		"epoch": 1795251600,
+		"date": "2026-11-21T09:00:00+00:00",
+		"company": "Example Co",
+		"company_logo": "https://remoteok.com/assets/img/jobs/300001.png",
+		"position": "Senior Golang Engineer",
+		"tags": ["golang", "backend"],
+		"logo": "https://remoteok.com/assets/img/jobs/300001.png",
+		"description": "<p>Write <em>Go</em>.</p><script>steal()</script><img src=\"https://track.example.test/p.gif\">",
+		"location": "Worldwide",
+		"salary_min": 120000,
+		"salary_max": 150000,
+		"apply_url": "https://remoteok.com/remote-jobs/300001/apply",
+		"url": "https://remoteok.com/remote-jobs/remote-senior-golang-engineer-example-co-300001"
+	},
+	{
+		"_case": "no pay (zeros), empty location, numeric id, epoch only",
+		"slug": "remote-devops-engineer-ops-300002",
+		"id": 300002,
+		"epoch": 1795188600,
+		"company": "Ops Ltd",
+		"position": "DevOps Engineer",
+		"tags": ["devops"],
+		"description": "Plain text description.",
+		"location": "",
+		"salary_min": 0,
+		"salary_max": 0,
+		"apply_url": "https://ops.example.test/apply",
+		"url": "https://remoteok.com/remote-jobs/remote-devops-engineer-ops-300002"
+	},
+	{
+		"_case": "older than the tests' since: left out, but the sync reads on",
+		"slug": "old-300003",
+		"id": "300003",
+		"epoch": 1794225600,
+		"date": "2026-11-09T12:00:00+00:00",
+		"company": "Old Co",
+		"position": "Old Role",
+		"description": "<p>Old.</p>",
+		"location": "Worldwide",
+		"salary_min": 0,
+		"salary_max": 0,
+		"apply_url": "",
+		"url": "https://remoteok.com/remote-jobs/old-300003"
+	},
+	{
+		"_case": "a region restriction and only a minimum salary; date only (no epoch)",
+		"slug": "remote-staff-sre-300004",
+		"id": "300004",
+		"date": "2026-11-19T08:00:00+00:00",
+		"company": "Reliable Inc",
+		"position": "Staff SRE",
+		"tags": ["sre"],
+		"description": "<div><h2>About</h2><p>Keep it up &amp; fast.</p></div>",
+		"location": "Europe Only",
+		"salary_min": 90000,
+		"salary_max": 0,
+		"apply_url": "https://reliable.example.test/jobs/4",
+		"url": "https://remoteok.com/remote-jobs/remote-staff-sre-300004"
+	},
+	{
+		"_case": "an on-site location in the record: not remote; no url field",
+		"slug": "frontend-300005",
+		"id": "300005",
+		"epoch": "1795003200",
+		"company": "Office Co",
+		"position": "Frontend Developer",
+		"description": "<p>React.</p>",
+		"location": "On-site, Berlin",
+		"salary_min": 70000,
+		"salary_max": 90000,
+		"apply_url": "not a link"
+	}
+]
