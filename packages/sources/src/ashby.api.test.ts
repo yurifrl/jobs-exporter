@@ -58,6 +58,39 @@ describe("ashby.api", () => {
 		});
 	});
 
+	it("keeps the salary's currency code over the symbol in its summary", () => {
+		// Sardine, Support Engineer (live database, 2026-11-22), trimmed: the
+		// summary "MX$826K - MX$1M" was read as US dollars.
+		const posting = normalize({
+			...remote,
+			compensation: {
+				summaryComponents: [
+					{
+						interval: "NONE",
+						minValue: null,
+						maxValue: null,
+						currencyCode: null,
+						compensationType: "EquityPercentage",
+					},
+					{
+						interval: "1 YEAR",
+						minValue: 826000,
+						maxValue: 1000000,
+						currencyCode: "MXN",
+						compensationType: "Salary",
+					},
+				],
+				scrapeableCompensationSalarySummary: "MX$826K - MX$1M",
+			},
+		});
+		expect(posting).toMatchObject({
+			payMin: 826_000,
+			payMax: 1_000_000,
+			payCurrency: "MXN",
+			payText: "MX$826K - MX$1M",
+		});
+	});
+
 	it("reads a remote job", () => {
 		expect(normalize(remote)).toMatchObject({
 			workplace: "remote",

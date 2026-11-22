@@ -31,6 +31,7 @@ import {
 } from "@exporter/postings";
 import type { FeedPlugin, PluginContext, RawRecord } from "./contract.ts";
 import {
+	type BoardCursor,
 	checkMaxRequests,
 	feedJson,
 	httpUrl,
@@ -38,6 +39,7 @@ import {
 	pause,
 	payInText,
 	record,
+	resumeBoards,
 	text,
 } from "./feeds.ts";
 import { GREENHOUSE_BOARDS } from "./greenhouse.api.boards.ts";
@@ -123,9 +125,13 @@ async function* sync(
 ): AsyncIterable<RawRecord> {
 	checkMaxRequests(NAME, maxRequests);
 	const boards = GREENHOUSE_BOARDS.slice(0, maxRequests);
-	const failed: string[] = [];
-	for (const [index, token] of boards.entries()) {
-		if (index > 0) await pause(ctx, BOARD_PAUSE_MS);
+	const resumed = resumeBoards(ctx);
+	const failed = resumed.failed;
+	for (let index = resumed.next; index < boards.length; index += 1) {
+		const token = boards[index] as (typeof boards)[number];
+		// Every record of the boards before this one has been yielded.
+		ctx.checkpoint?.({ next: index, failed } satisfies BoardCursor);
+		if (index > resumed.next) await pause(ctx, BOARD_PAUSE_MS);
 		let body: Record<string, unknown> | null;
 		try {
 			body = record(await feedJson(NAME, boardUrl(token), ctx));

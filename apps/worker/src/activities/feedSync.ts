@@ -5,7 +5,12 @@
 // return crosses Temporal, so it is plain JSON and never holds posting
 // records.
 
-import { postings, type StorePlugin, storeRecords } from "@exporter/postings";
+import {
+	postings,
+	type StorePlugin,
+	type StoreResult,
+	storeRecords,
+} from "@exporter/postings";
 import {
 	finishRun,
 	plugins as pluginsTable,
@@ -15,6 +20,7 @@ import {
 } from "@exporter/runs";
 import { postingsToLink, searches, writeLinks } from "@exporter/searches";
 import type { FeedPlugin, Plugin, PluginContext } from "@exporter/sources";
+import { Context } from "@temporalio/activity";
 import { ApplicationFailure } from "@temporalio/common";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -50,7 +56,128 @@ export type FeedSyncDeps = {
 	sleep?: PluginContext["sleep"];
 	/** The clock. Default: the real one. */
 	now?: () => Date;
+	/**
+	 * The running activity's heartbeat, its last heartbeat's details and its
+	 * cancellation. Default: Temporal's activity context, or none outside an
+	 * activity. Tests pass a fake one.
+	 */
+	activity?: () => ActivityHandle | null;
 };
+
+/** The part of Temporal's activity `Context` the sync uses. */
+export type ActivityHandle = {
+	/** The details of the last heartbeat of an earlier attempt, if any. */
+	heartbeatDetails: unknown;
+	heartbeat(details: FeedSyncProgress): void;
+	cancellationSignal: AbortSignal;
+};
+
+/**
+ * A sync's progress, sent with each heartbeat. A retried attempt (after a
+ * worker restart or a lost worker) resumes from it: the feed from `cursor`,
+ * and the counts from `atCursor` plus the live posting counts.
+ */
+export type FeedSyncProgress = {
+	/** The feed's last checkpoint (`PluginContext.checkpoint`), or null. */
+	cursor: unknown;
+	/** Records read, invalid and stored before `cursor`. */
+	atCursor: { fetched: number; invalid: number; stored: number };
+	/** Postings and origins created so far, and the postings seen, each once. */
+	newPostings: number;
+	newOrigins: number;
+	postingIds: number[];
+};
+
+/** How often the sync heartbeats while a feed is quiet (a slow board, a 429 wait). */
+const HEARTBEAT_EVERY_MS = 20_000;
+/** The least time between two heartbeats sent as records arrive. */
+const BEAT_MIN_MS = 2_000;
+
+function temporalActivity(): ActivityHandle | null {
+	try {
+		const context = Context.current();
+		return {
+			heartbeatDetails: context.info.heartbeatDetails,
+			heartbeat: (details) => context.heartbeat(details),
+			cancellationSignal: context.cancellationSignal,
+		};
+	} catch {
+		return null; // Not inside an activity (a direct call in tests).
+	}
+}
+
+/** The counts a resumed attempt starts from. */
+export function resumeCounts(progress: FeedSyncProgress | null): {
+	cursor: unknown;
+	start: StoreResult;
+} {
+	if (progress === null) {
+		return {
+			cursor: undefined,
+			start: {
+				fetched: 0,
+				invalid: 0,
+				stored: 0,
+				newPostings: 0,
+				newOrigins: 0,
+				postingIds: [],
+			},
+		};
+	}
+	// Without a cursor the feed reads everything again, so it counts again
+	// what it reads; only what it created before is kept, since a second
+	// store of it creates nothing.
+	const read =
+		progress.cursor == null
+			? { fetched: 0, invalid: 0, stored: 0 }
+			: progress.atCursor;
+	return {
+		cursor: progress.cursor ?? undefined,
+		start: {
+			...read,
+			newPostings: progress.newPostings,
+			newOrigins: progress.newOrigins,
+			postingIds: progress.postingIds,
+		},
+	};
+}
+
+function readProgress(details: unknown): FeedSyncProgress | null {
+	if (typeof details !== "object" || details === null) return null;
+	const p = details as Partial<FeedSyncProgress>;
+	const count = (n: unknown) =>
+		typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+	if (
+		!p.atCursor ||
+		!count(p.atCursor.fetched) ||
+		!count(p.atCursor.invalid) ||
+		!count(p.atCursor.stored) ||
+		!count(p.newPostings) ||
+		!count(p.newOrigins) ||
+		!Array.isArray(p.postingIds) ||
+		!p.postingIds.every(count)
+	) {
+		return null;
+	}
+	return p as FeedSyncProgress;
+}
+
+/** A `sleep` that ends early, throwing, when the activity is cancelled. */
+function abortableSleep(signal: AbortSignal) {
+	return (ms: number) =>
+		new Promise<void>((resolve, reject) => {
+			if (signal.aborted) return reject(signal.reason);
+			const timer = setTimeout(() => {
+				signal.removeEventListener("abort", onAbort);
+				resolve();
+			}, ms);
+			function onAbort() {
+				clearTimeout(timer);
+				reject(signal.reason);
+			}
+			signal.addEventListener("abort", onAbort, { once: true });
+		});
+}
 
 /** What the workflow needs to drive one sync. */
 export type LoadedFeedSync = {
@@ -172,6 +299,13 @@ export function createFeedSyncActivities(deps: FeedSyncDeps) {
 		 * stores the records as they arrive. A feed error stops the sync but
 		 * keeps what was stored; it comes back in `error`. A database error
 		 * throws. Returns counts and posting IDs, never records.
+		 *
+		 * Heartbeats its progress (`FeedSyncProgress`). A retried attempt
+		 * resumes from the last heartbeat: the feed from its last checkpoint,
+		 * the counts from where they were. Records stored again are safe:
+		 * `storeRecords` upserts by key and adds nothing for a repeat. On a
+		 * worker shutdown it stops at the next record, checkpoint or pause
+		 * and fails the attempt, so Temporal retries it on the next worker.
 		 */
 		async syncFeed(input: {
 			runId: number;
@@ -179,33 +313,101 @@ export function createFeedSyncActivities(deps: FeedSyncDeps) {
 			since: string;
 		}): Promise<FeedSyncCounts> {
 			const plugin = feedPlugin(input.plugin);
+			const activity = (deps.activity ?? temporalActivity)();
+			const signal = activity?.cancellationSignal;
+			const resumed = resumeCounts(readProgress(activity?.heartbeatDetails));
+			let soFar: Readonly<StoreResult> = resumed.start;
+			const progress: Pick<FeedSyncProgress, "cursor" | "atCursor"> = {
+				cursor: resumed.cursor ?? null,
+				atCursor: {
+					fetched: soFar.fetched,
+					invalid: soFar.invalid,
+					stored: soFar.stored,
+				},
+			};
+			// At most one heartbeat every BEAT_MIN_MS from records (Temporal
+			// throttles too, but each call is encoded), always at a checkpoint.
+			let lastBeat = 0;
+			const beat = (force = false) => {
+				if (!activity) return;
+				const at = Date.now();
+				if (!force && at - lastBeat < BEAT_MIN_MS) return;
+				lastBeat = at;
+				activity.heartbeat({
+					cursor: progress.cursor,
+					atCursor: { ...progress.atCursor },
+					newPostings: soFar.newPostings,
+					newOrigins: soFar.newOrigins,
+					postingIds: [...soFar.postingIds],
+				});
+			};
+			const stopIfCancelled = () => {
+				if (!signal?.aborted) return;
+				// The last progress, flushed before the attempt fails.
+				beat(true);
+				throw signal.reason;
+			};
+
 			const ctx: PluginContext = {
 				env: env(),
 				...(deps.fetch ? { fetch: deps.fetch } : {}),
-				...(deps.sleep ? { sleep: deps.sleep } : {}),
+				...(deps.sleep
+					? { sleep: deps.sleep }
+					: signal
+						? { sleep: abortableSleep(signal) }
+						: {}),
 				now,
+				checkpoint: (cursor) => {
+					stopIfCancelled();
+					progress.cursor = cursor;
+					progress.atCursor = {
+						fetched: soFar.fetched,
+						invalid: soFar.invalid,
+						stored: soFar.stored,
+					};
+					beat(true);
+				},
+				...(resumed.cursor !== undefined ? { resumeFrom: resumed.cursor } : {}),
 			};
 			let error: string | null = null;
 			async function* records() {
 				try {
 					yield* plugin.sync(new Date(input.since), plugin.maxRequests, ctx);
 				} catch (e) {
+					// A cancellation is not a feed error: it ends the attempt.
+					if (signal?.aborted) {
+						beat(true);
+						throw e;
+					}
 					error = describe(e);
 				}
 			}
-			const result = await storeRecords(db, {
-				plugin,
-				runId: input.runId,
-				records: records(),
-			});
-			return {
-				fetched: result.fetched,
-				invalid: result.invalid,
-				stored: result.stored,
-				newPostings: result.newPostings,
-				postingIds: result.postingIds,
-				error,
-			};
+			const quiet = activity
+				? setInterval(() => beat(true), HEARTBEAT_EVERY_MS)
+				: null;
+			try {
+				const result = await storeRecords(db, {
+					plugin,
+					runId: input.runId,
+					records: records(),
+					start: resumed.start,
+					onRecord: (counts) => {
+						soFar = counts;
+						beat();
+						stopIfCancelled();
+					},
+				});
+				return {
+					fetched: result.fetched,
+					invalid: result.invalid,
+					stored: result.stored,
+					newPostings: result.newPostings,
+					postingIds: result.postingIds,
+					error,
+				};
+			} finally {
+				if (quiet) clearInterval(quiet);
+			}
 		},
 
 		/**
@@ -281,7 +483,9 @@ export function createFeedSyncActivities(deps: FeedSyncDeps) {
 					.update(pluginsTable)
 					.set(
 						input.status === "ok"
-							? { lastSuccessAt: sql`now()` }
+							? // A success clears an earlier error, so the plugins table
+								// does not keep showing a failure that has passed.
+								{ lastSuccessAt: sql`now()`, lastError: null }
 							: { lastError: input.error ?? input.status },
 					)
 					.where(inArray(pluginsTable.name, plugin));

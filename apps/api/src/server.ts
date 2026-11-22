@@ -18,7 +18,7 @@ import {
 import { sql } from "drizzle-orm";
 import { createApp } from "./app.ts";
 import { ConfigError, readRunSettings, readServerConfig } from "./config.ts";
-import { allowedHosts } from "./origin.ts";
+import { allowedHosts, serverHosts } from "./origin.ts";
 import { createSchedules, readFeedSyncIntervalHours } from "./schedules.ts";
 import { staticDirFromEnv } from "./static.ts";
 import { createTemporal } from "./temporal.ts";
@@ -88,6 +88,7 @@ const app = createApp({
 	readonlyDb: readonly?.db,
 	settings,
 	allowedHosts: allowedHosts(config.port),
+	serverHosts: serverHosts(config.port),
 	staticDir: staticDirFromEnv(),
 });
 

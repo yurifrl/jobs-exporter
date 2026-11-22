@@ -51,6 +51,8 @@ const COUNTRY = "BR";
 const PAGE_PAUSE_MS = 2_500;
 /** 320 pages of 20: every job open to Brazil (about 5,900 in November 2026). */
 const MAX_REQUESTS = 320;
+/** Above this many countries the list is shortened (`shortList`). */
+const MANY_COUNTRIES = 8;
 /** Above this many offsets a timezone list says "anywhere" and is left out. */
 const MANY_TIMEZONES = 12;
 
@@ -61,6 +63,17 @@ export function pageUrl(page: number): string {
 function posted(job: Record<string, unknown>) {
 	const read = readDate(job.pubDate, new Date(0));
 	return read !== null && read.precision !== "relative" ? read : null;
+}
+
+/**
+ * A long country list (the Americas, Europe, ...) as its first countries,
+ * Brazil first when it is on it, and how many more.
+ */
+function shortList(countries: string[]): string {
+	const brazil = countries.filter((c) => /^bra[sz]il$/i.test(c));
+	const others = countries.filter((c) => !/^bra[sz]il$/i.test(c));
+	const shown = [...brazil, ...others].slice(0, MANY_COUNTRIES);
+	return `${shown.join(", ")} and ${countries.length - shown.length} more countries`;
 }
 
 /** Countries, else "Worldwide", and a short timezone list when there is one. */
@@ -76,7 +89,12 @@ function location(job: Record<string, unknown>): string {
 	)
 		.map(utcOffset)
 		.filter((zone): zone is string => zone !== null);
-	const where = countries.length > 0 ? countries.join(", ") : "Worldwide";
+	const where =
+		countries.length === 0
+			? "Worldwide"
+			: countries.length <= MANY_COUNTRIES
+				? countries.join(", ")
+				: shortList(countries);
 	return zones.length > 0 && zones.length <= MANY_TIMEZONES
 		? `${where} (${zones.join(", ")})`
 		: where;
@@ -92,6 +110,33 @@ function pageAddress(job: Record<string, unknown>): string {
 	return httpUrl(job.applicationLink) ?? "https://himalayas.app/jobs";
 }
 
+/** Currencies in which a yearly salary is always more than 10,000 units. */
+const STRONG_CURRENCIES = new Set(["USD", "EUR", "GBP", "CAD", "AUD", "CHF"]);
+/** Below this, an "annual" amount in a strong currency is a monthly one. */
+const MONTHLY_AS_ANNUAL_BELOW = 10_000;
+
+/**
+ * The salary period, corrected where Himalayas is known to be wrong: some
+ * jobs give a monthly salary marked "annual", such as a Senior DevOps
+ * Engineer at 5,000 to 7,000 USD "annual" (live data, 2026-11-22). Such an
+ * amount is read as monthly.
+ */
+export function salaryPeriod(
+	period: string | null,
+	top: number | null,
+	currency: string | null,
+): string | null {
+	if (
+		period?.toLowerCase() === "annual" &&
+		top !== null &&
+		top < MONTHLY_AS_ANNUAL_BELOW &&
+		STRONG_CURRENCIES.has(currency?.toUpperCase() ?? "")
+	) {
+		return "monthly";
+	}
+	return period;
+}
+
 /**
  * Maps one Himalayas job to a posting. Pure. Throws when the job has no
  * `guid` or the result is not a valid posting.
@@ -103,11 +148,14 @@ export function normalize(raw: RawRecord): Posting {
 	if (id === null) throw new Error(`${NAME}: the record has no guid`);
 	const locationText = location(job);
 	const date = posted(job);
+	const min = positiveAmount(job.minSalary);
+	const max = positiveAmount(job.maxSalary);
+	const currency = text(job.currency);
 	const pay = structuredPay({
-		min: positiveAmount(job.minSalary),
-		max: positiveAmount(job.maxSalary),
-		currency: text(job.currency),
-		period: text(job.salaryPeriod),
+		min,
+		max,
+		currency,
+		period: salaryPeriod(text(job.salaryPeriod), max ?? min, currency),
 	});
 	return Posting.parse({
 		source: "himalayas",
@@ -141,8 +189,16 @@ async function* sync(
 ): AsyncIterable<RawRecord> {
 	checkMaxRequests(NAME, maxRequests);
 	const seen = new Set<string>();
-	for (let page = 1; page <= maxRequests; page += 1) {
-		if (page > 1) await pause(ctx, PAGE_PAUSE_MS);
+	// A resumed sync starts at the page it had reached (`ctx.checkpoint`).
+	const resumed = record(ctx.resumeFrom)?.page;
+	const first =
+		typeof resumed === "number" && Number.isSafeInteger(resumed) && resumed > 1
+			? resumed
+			: 1;
+	for (let page = first; page <= maxRequests; page += 1) {
+		// Every record of the pages before this one has been yielded.
+		ctx.checkpoint?.({ page });
+		if (page > first) await pause(ctx, PAGE_PAUSE_MS);
 		const body = record(await feedJson(NAME, pageUrl(page), ctx));
 		const jobs = Array.isArray(body?.jobs) ? body.jobs : null;
 		if (jobs === null) throw new Error(`${NAME}: the answer has no jobs list`);

@@ -1,14 +1,15 @@
 // Writes the worker's plugin list to the `plugins` table at start.
 
-import { plugins as pluginsTable } from "@exporter/runs";
+import { plugins as pluginsTable, runs } from "@exporter/runs";
 import type { LoadedPlugins } from "@exporter/sources";
 import { eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 
 /**
  * Upserts one row per plugin by name: a loaded plugin clears its load error,
- * a plugin that failed to load gets the error, and a switched-off one that has a
- * row is marked not loaded. Other rows of plugins no longer in
+ * a plugin that failed to load gets the error, and the row of a switched-off
+ * or renamed one is deleted when no run used it, and else marked not loaded
+ * (its runs stay readable). Other rows of plugins no longer in
  * the list are left as they are; their run history stays readable.
  */
 export async function recordPlugins(
@@ -41,11 +42,20 @@ export async function recordPlugins(
 			});
 	}
 	for (const off of loaded.off ?? []) {
-		// Only an existing row is marked: a plugin never switched on gets none.
-		await db
-			.update(pluginsTable)
-			.set({ loadError: off.error })
-			.where(eq(pluginsTable.name, off.name));
+		// Only an existing row is touched: a plugin never switched on gets none.
+		const used = await db
+			.select({ id: runs.id })
+			.from(runs)
+			.where(eq(runs.plugin, off.name))
+			.limit(1);
+		if (used.length === 0) {
+			await db.delete(pluginsTable).where(eq(pluginsTable.name, off.name));
+		} else {
+			await db
+				.update(pluginsTable)
+				.set({ loadError: off.error })
+				.where(eq(pluginsTable.name, off.name));
+		}
 	}
 	for (const failure of loaded.loadErrors) {
 		// A plugin that never loaded has not said what it is; its name is

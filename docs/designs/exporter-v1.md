@@ -3,7 +3,7 @@
 *   **Author:** Yuri
 *   **Status:** Proposed (revised 2026-11-21 after an independent review)
 *   **Date:** 2026-11-21
-*   **Implementation status:** M1 built and reviewed; the first fixture is not yet recorded; the full `docker compose up` has not been verified on this machine. This document was corrected after M1 to match the code; `docs/notes/m1-library-notes.md` has the details.
+*   **Implementation status (2026-11-22):** M1 to M7 built and run live outside Compose (see the status lines under Milestones). Pending: `APIFY_TOKEN` (the Apify plugins), `ANTHROPIC_API_KEY` (the chat against a real model), and `docker compose up` end to end on this machine. `docs/notes/m1-library-notes.md` has library notes from M1.
 
 ## Overview
 
@@ -245,7 +245,8 @@ Each plugin declares:
 | `linkedin.brightdata` | search | Primary. Built in M1 from Bright Data's public documentation; its HTTP API has not been called. Bright Data's MCP tool returned LinkedIn postings in the research. Trigger, poll and download are written; `normalize` throws until M2. Declares `enforcesRecordLimit: "unknown"`. The milestone 1 fetch checks the endpoints, the record limit, the job ID and the apply link. |
 | `linkedin.apify` | search | Second provider, built in M5 over actor `curious_coder/linkedin-jobs-scraper` (D62). Not called yet: no Apify account; without `APIFY_TOKEN` it is a load error. Same source posting ID as `linkedin.brightdata`. Declares `enforcesRecordLimit: "unknown"`. |
 | `wellfound.apify` | search | Through an Apify actor (D56). Wellfound has no public API and its pages are behind a Cloudflare bot check, so it cannot be fetched directly (D57). Built in M5 over actor `blackfalcondata/wellfound-scraper` (D62); not called yet, a load error without `APIFY_TOKEN`; `enforcesRecordLimit: "unknown"`. Also present in the published ats-scrapers dataset (about 5,000 rows in the research), which is a possible backfill. |
-| `greenhouse.<provider>` | feed | Provider chosen in milestone 4 by trying three routes (D30): a list of company boards fetched directly from the boards API (D57); an Apify actor; the published ats-scrapers dataset. In the research, the dataset's Greenhouse file was read successfully, and Bright Data's page fetch refused the Greenhouse API with "Customer is not active". |
+| `greenhouse.api` | feed | Built in milestone 4 (D67, proposed): the public Job Board API (`boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true`), fetched directly (D57), over 211 company boards listed in `greenhouse.api.boards.ts`. The other two routes of D30 (an Apify actor, the ats-scrapers dataset) were not needed. |
+| `lever.api`, `ashby.api` | feed | Built in milestone 4 (D67, proposed): Lever's postings API (`api.lever.co/v0/postings/<site>?mode=json`, 31 sites) and Ashby's job-board API (`api.ashbyhq.com/posting-api/job-board/<board>?includeCompensation=true`, 124 boards), fetched directly, each over a list kept next to the plugin. |
 | `himalayas.api`, `remotive.api`, `remoteok.api`, `weworkremotely.rss`, `jobicy.api` | feed | Free public feeds, fetched directly with `feedFetch` (D57). Each answered a direct request in the research; the plugins have not yet made a real call. We Work Remotely is an RSS feed. They declare `enforcesRecordLimit: "free"` (*proposed*, after D57). Renamed from `*.proxy`; a `plugins` row under an old name is marked not loaded at start. |
 
 **Bright Data, from its documentation (no call made).** Auth is a Bearer token. The plugin triggers with `POST /datasets/v3/trigger` and `type=discover_new&discover_by=keyword`, polls `GET /datasets/v3/progress/{id}`, and downloads `GET /datasets/v3/snapshot/{id}?format=json`; each request has a 60-second timeout. The LinkedIn dataset, `gd_lpfll7v5hcqtkxl6l`, **requires `location`**; the plugin sends `Worldwide` when a search has none. Its documented output includes `job_posting_id`, `url`, `apply_link` and `job_posted_date`. It has **no real date filter**, only a coarse `time_range` input (the only documented value is "Past month"; "Past week" and "Past 24 hours" are inferred). So the age window is enforced locally after download (rule 1 in "Linking postings to searches"), and records older than asked are still billed. The documented price is $1.50 per 1,000 records, pay as you go (September 2026; not checked against a bill). No page says whether the record limit caps billing.
@@ -615,7 +616,15 @@ Tooling is the author's agent's choice and is *proposed*: Bun workspaces; Biome 
 | M6 | Schedules | Search and feed schedules run. With a low test ceiling, the next scheduled run is refused and the page shows why. Changing a schedule while Temporal is stopped is repaired when the API starts. |
 | M7 | AI | In the chat and through MCP, "which of my searches has more postings or pays better" returns counts per search and source, "at least N" for capped runs, and pay per currency with coverage. |
 
-M1 status: outside containers, a local Temporal development server, the worker on Node and the API on Bun answered `ping` over HTTP, from the CLI and over MCP (2026-11-21). The chat tool is tested only with the AI SDK's mock model. `docker compose up` has not been run end to end, and the fixture has not been recorded.
+Status per milestone (2026-11-22, live on this machine, outside Compose):
+
+*   **M1:** built. `ping` answers over HTTP, the CLI and MCP; a Bright Data fixture is recorded under `fixtures/`. `docker compose up` not run end to end here (Apple's container tool).
+*   **M2:** built and live. LinkedIn runs through `linkedin.brightdata` billed exactly their cap (50 of 50); a repeat run of the same search created no new postings. Bright Data's undocumented in-between status `closing` is read as still running.
+*   **M3:** built; every tab checked in a browser. The LinkedIn comparison of D35 is not measured.
+*   **M4:** built and live: Himalayas, Remotive, RemoteOK, We Work Remotely, Jobicy, Greenhouse (211 boards), Lever (31) and Ashby (124) synced. A sync cut short by a worker restart resumes from its last heartbeat.
+*   **M5:** exact-link merging built; `linkedin.apify` and `wellfound.apify` built but not loaded (no `APIFY_TOKEN`). The link rate is 0% on Bright Data data, which has no apply links (PLAN.md).
+*   **M6:** search and feed schedules are created in Temporal; feed schedules are spread over the interval. No monthly ceiling is set (Yuri's call), so the refusal check is covered by tests only.
+*   **M7:** the stats operations and the read-only SQL tool answer over the API and the CLI, and MCP offers the same operations; the chat is tested only with the AI SDK's mock model (no `ANTHROPIC_API_KEY`).
 
 ### Environment variables
 
@@ -633,6 +642,7 @@ M1 status: outside containers, a local Temporal development server, the worker o
 | `APP_TIMEZONE` | api | M2 | `America/Sao_Paulo` |
 | `LINKEDIN_PRIMARY` | api | M2 | `linkedin.brightdata` |
 | `FEED_MAX_AGE_DAYS`, `FEED_SYNC_INTERVAL_HOURS` | worker, api | M4 | 5; 24 |
+| `FEED_FIRST_SYNC_DAYS` | worker | M4 | 30 (a plugin's first sync; D67, proposed) |
 | `APIFY_TOKEN` | worker | M5 | none |
 | `EXPORTER_API_URL` | cli | M1 | `http://127.0.0.1:4400` |
 
@@ -807,7 +817,7 @@ Listed so the shape is visible. Their contents are specified in a follow-up plan
 | File | Action | M | What it is |
 | --- | --- | --- | --- |
 | `packages/sources/src/himalayas.api.ts`, `remotive.api.ts`, `remoteok.api.ts`, `weworkremotely.rss.ts`, `jobicy.api.ts` | Create | M4 | The five feed plugins, each with its test over a recorded fixture. We Work Remotely needs an XML parser and an XML fixture. |
-| `packages/sources/src/greenhouse.<provider>.ts` | Create | M4 | The Greenhouse feed plugin. |
+| `packages/sources/src/{greenhouse,lever,ashby}.api.ts` | Create | M4 | The Greenhouse, Lever and Ashby feed plugins, each with its `*.api.boards.ts` list. |
 | `apps/worker/src/workflows/feedSync.ts` | Create | M4 | The feed sync workflow. |
 | `apps/api/src/router/feeds.ts` | Create | M4 | `feeds.sync`, and the local linking that `searches.run` does for feed sources. |
 | `packages/sources/src/providers/apify.ts`, `linkedin.apify.ts` | Create | M5 | Apify's HTTP API through `providerFetch`, and the second LinkedIn plugin. |

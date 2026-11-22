@@ -6,7 +6,7 @@ Guidance for coding agents working in this repository.
 
 The exporter app: job search, a local jobs database that AI can query, a profile, an apply page and an application tracker. Read `.agents/plans/PLAN.md` before doing anything; it is the single plan. Background is in `.agents/plans/RESEARCH.md`.
 
-Status: the milestone 1 (M1) skeleton is built and reviewed: the API, the worker, the `jobs` CLI, the contract with one operation (`ping`), the `linkedin.brightdata` plugin and the fixture script. The first provider fixture has not been recorded. The full `docker compose up` has not been run end to end on this machine. The design is `docs/designs/exporter-v1.md`; notes on the libraries as built are in `docs/notes/m1-library-notes.md`.
+Status: milestones M1 to M7 are built: the API, the worker, the `jobs` CLI, the MCP endpoint and chat, the web page (Searches, Runs, Postings, Insights, Tools), schedules, and the plugins `linkedin.brightdata`, `himalayas.api`, `remotive.api`, `remoteok.api`, `weworkremotely.rss`, `jobicy.api`, `greenhouse.api`, `lever.api`, `ashby.api`, `linkedin.apify` and `wellfound.apify`. Verified live on this machine (outside Compose, `task dev` or the same by hand): LinkedIn runs through Bright Data, every feed synced, a feed sync resuming after a worker restart, Temporal schedules, and the page. Pending: `APIFY_TOKEN` (the two Apify plugins are built but not loaded), `ANTHROPIC_API_KEY` (the chat is tested only with a mock model), and `docker compose up` end to end on this machine. Run it locally with `task dev` (see README.md). The design is `docs/designs/exporter-v1.md`.
 
 ## Rules
 

@@ -22,7 +22,11 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createFeedSyncActivities } from "../activities/feedSync.ts";
+import {
+	type ActivityHandle,
+	createFeedSyncActivities,
+	type FeedSyncProgress,
+} from "../activities/feedSync.ts";
 import { recordPlugins } from "../plugins.ts";
 import type { FeedSyncResult } from "./feedSync.ts";
 
@@ -425,6 +429,108 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 		});
 		expect((await pluginRow())?.lastError).toContain("HTTP 502");
 		expect(await db.select().from(postings)).toHaveLength(2);
+	});
+
+	it("clears the plugin's last error when a later sync succeeds", async () => {
+		fake.records = [record("1")];
+		fake.failAfter = "board.fake: board.example answered HTTP 429";
+		expect((await execute(await newRun())).status).toBe("failed");
+		expect((await pluginRow())?.lastError).toContain("HTTP 429");
+
+		fake.reset();
+		fake.records = [record("2")];
+		expect((await execute(await newRun())).status).toBe("ok");
+		const row = await pluginRow();
+		expect(row?.lastError).toBeNull();
+		expect(row?.lastSuccessAt).toBeInstanceOf(Date);
+	});
+
+	it("resumes a sync cut short from its last heartbeat, without counting twice", async () => {
+		// Three boards of two jobs each; the feed checkpoints between boards.
+		const boards = [
+			[record("a1"), record("a2")],
+			[record("b1"), record("b2")],
+			[record("c1"), record("c2")],
+		];
+		const asked: number[] = [];
+		const paged: FeedPlugin = {
+			...fakeFeed,
+			async *sync(_since, _max, ctx) {
+				const from =
+					(ctx.resumeFrom as { next?: number } | undefined)?.next ?? 0;
+				for (let board = from; board < boards.length; board += 1) {
+					ctx.checkpoint?.({ next: board });
+					asked.push(board);
+					yield* boards[board] ?? [];
+				}
+			},
+		};
+		const runId = await newRun();
+		const input = { runId, plugin: PLUGIN, since: NOW.toISOString() };
+
+		// Attempt 1: the worker shuts down once both jobs of board 1 are
+		// stored, before the next checkpoint.
+		const beats: FeedSyncProgress[] = [];
+		const abort = new AbortController();
+		let stored = 0;
+		const first: ActivityHandle = {
+			heartbeatDetails: undefined,
+			heartbeat: (details) => beats.push(details),
+			cancellationSignal: abort.signal,
+		};
+		const attempt1 = createFeedSyncActivities({
+			db,
+			plugins: [
+				{
+					...paged,
+					normalize(raw) {
+						stored += 1;
+						if (stored === 4) abort.abort(new Error("WORKER_SHUTDOWN"));
+						return fakeFeed.normalize(raw);
+					},
+				},
+			],
+			env: {},
+			feedMaxAgeDays: 5,
+			now: () => NOW,
+			activity: () => first,
+		});
+		await expect(attempt1.syncFeed(input)).rejects.toThrow("WORKER_SHUTDOWN");
+		const last = beats.at(-1);
+		expect(last).toMatchObject({
+			cursor: { next: 1 },
+			atCursor: { fetched: 2, invalid: 0, stored: 2 },
+			newPostings: 4,
+		});
+		expect(last?.postingIds).toHaveLength(4);
+
+		// Attempt 2 resumes at board 1: board 0 is not asked again, and the
+		// jobs of board 1 stored before the shutdown are not counted new twice.
+		asked.length = 0;
+		const attempt2 = createFeedSyncActivities({
+			db,
+			plugins: [paged],
+			env: {},
+			feedMaxAgeDays: 5,
+			now: () => NOW,
+			activity: () => ({
+				heartbeatDetails: last,
+				heartbeat: () => {},
+				cancellationSignal: new AbortController().signal,
+			}),
+		});
+		const result = await attempt2.syncFeed(input);
+		expect(asked).toEqual([1, 2]);
+		expect(result).toMatchObject({
+			fetched: 6,
+			invalid: 0,
+			stored: 6,
+			newPostings: 6,
+			error: null,
+		});
+		expect(result.postingIds).toHaveLength(6);
+		expect(await db.select().from(postings)).toHaveLength(6);
+		expect(await db.select().from(postingOrigins)).toHaveLength(6);
 	});
 
 	it("does nothing for a run that is not running", async () => {

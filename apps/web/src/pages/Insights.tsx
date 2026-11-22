@@ -80,10 +80,13 @@ export function Insights({ params }: { params: URLSearchParams }) {
 										data.postings === 0 ? 0 : data.withPay / data.postings,
 									)}
 									). Yearly USD, middle of the stated range, fixed rates. Titles
-									with at least 2 postings, best median first.
+									with at least 5 postings stating pay, best median first; pay
+									far above a title's own range is left out.
 								</p>
 								{data.titles.length === 0 ? (
-									<p className="empty">No title has enough postings.</p>
+									<p className="empty">
+										No title has enough postings with pay.
+									</p>
 								) : (
 									<div className="table-wrap">
 										<table>
@@ -116,6 +119,15 @@ export function Insights({ params }: { params: URLSearchParams }) {
 															<span className="muted">
 																({percent(row.coverage)})
 															</span>
+															{row.outliers > 0 && (
+																<span
+																	className="muted"
+																	title="Left out as far above this title's range"
+																>
+																	{" "}
+																	+{row.outliers} left out
+																</span>
+															)}
 														</td>
 														<td className="num">
 															<strong>{usd(row.medianUsd)}</strong>

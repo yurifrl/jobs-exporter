@@ -22,6 +22,7 @@ export {
 	readRemoteScope,
 } from "./readers/eligibility.ts";
 export {
+	CURRENCY_CODES,
 	type Pay,
 	type PayInput,
 	type PayPeriod,

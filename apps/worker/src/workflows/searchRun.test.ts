@@ -349,17 +349,40 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 		]);
 	});
 
-	it("marks an existing row of a switched-off plugin, and adds none", async () => {
+	it("deletes an unused switched-off plugin's row, marks a used one, adds none", async () => {
+		const off = { error: "switched off" };
 		await recordPlugins(db, {
 			plugins: [],
 			loadErrors: [],
 			off: [
-				{ name: PLUGIN, error: "switched off" },
-				{ name: "never.listed", error: "switched off" },
+				{ name: PLUGIN, ...off },
+				{ name: "never.listed", ...off },
 			],
 		});
-		const rows = await db.select().from(plugins).orderBy(plugins.name);
-		expect(rows.map((r) => [r.name, r.loadError])).toEqual([
+		expect(
+			(await db.select().from(plugins).orderBy(plugins.name)).map((r) => [
+				r.name,
+				r.loadError,
+			]),
+		).toEqual([["linkedin.broken", "boom"]]);
+
+		// A plugin with runs keeps its row, so the runs stay readable.
+		await recordPlugins(db, {
+			plugins: [fakePlugin],
+			loadErrors: [],
+		});
+		await newRun(await newSearch("only"), 10);
+		await recordPlugins(db, {
+			plugins: [],
+			loadErrors: [],
+			off: [{ name: PLUGIN, ...off }],
+		});
+		expect(
+			(await db.select().from(plugins).orderBy(plugins.name)).map((r) => [
+				r.name,
+				r.loadError,
+			]),
+		).toEqual([
 			["linkedin.broken", "boom"],
 			[PLUGIN, "switched off"],
 		]);

@@ -23,6 +23,7 @@ import {
 	readFeedSyncIntervalHours,
 	reconcile,
 	type ScheduleStore,
+	staggered,
 	targetOf,
 } from "./schedules.ts";
 import {
@@ -126,6 +127,24 @@ describe("reconcile", () => {
 		);
 		expect(other.fingerprint).not.toBe(daily.fingerprint);
 		expect(other.id).toBe(daily.id);
+	});
+});
+
+describe("feed schedules", () => {
+	test("are spread evenly over the interval", () => {
+		const made = staggered(["a.api", "b.api", "c.api", "d.api"], {
+			feedSyncIntervalHours: 24,
+			timeZone: TZ,
+		});
+		expect(made.map((s) => s.spec)).toEqual([
+			"every 24h",
+			"every 24h +360m",
+			"every 24h +720m",
+			"every 24h +1080m",
+		]);
+		expect(made[1]?.options.spec).toEqual({
+			intervals: [{ every: "24h", offset: "360m" }],
+		});
 	});
 });
 

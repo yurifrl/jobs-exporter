@@ -127,6 +127,36 @@ describe("yearlyUsd", () => {
 			yearlyUsd({ payMin: null, payMax: null, payCurrency: null }),
 		).toBeNull();
 	});
+
+	// Real records from the live database, 2026-11-22.
+	it("gives null for a million or more, and keeps a real $850,000 top", () => {
+		// Himalayas, "Member of Technical Staff, Realm Lab": stated so, annual USD.
+		expect(
+			yearlyUsd({ payMin: 600_000, payMax: 2_000_000, payCurrency: "USD" }),
+		).toBeNull();
+		// Ashby, a Mexico City tier marked USD.
+		expect(
+			yearlyUsd({ payMin: 1_167_000, payMax: 1_400_000, payCurrency: "USD" }),
+		).toBeNull();
+		// Greenhouse, Anthropic, "$500,000—$850,000 USD".
+		expect(
+			yearlyUsd({ payMin: 500_000, payMax: 850_000, payCurrency: "USD" }),
+		).toBe(675_000);
+	});
+
+	it("gives null for a range too wide to rank by", () => {
+		// Greenhouse "$50-$500K"; Jobicy 600 to 12,000 USD.
+		expect(
+			yearlyUsd({ payMin: 50_000, payMax: 500_000, payCurrency: "USD" }),
+		).toBeNull();
+		expect(
+			yearlyUsd({ payMin: 600, payMax: 12_000, payCurrency: "USD" }),
+		).toBeNull();
+		// A wide but real range is kept: "$122,800—$405,600 USD".
+		expect(
+			yearlyUsd({ payMin: 122_800, payMax: 405_600, payCurrency: "USD" }),
+		).toBe(264_200);
+	});
 });
 
 describe("derive", () => {

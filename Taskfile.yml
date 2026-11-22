@@ -38,3 +38,29 @@ tasks:
     cmds:
       - docker compose rm -s -f postgres
       - docker volume rm exporter-postgres-data
+
+  temporal:
+    desc: Start Temporal only (dev server in Compose, UI on 8233)
+    cmds:
+      - mkdir -p .tmp/temporal
+      - docker compose up -d --wait temporal
+
+  dev:
+    desc: Run the API and the worker on this machine, detached (needs Postgres and Temporal; reads .env)
+    cmds:
+      - scripts/dev.sh start
+
+  dev:restart:
+    desc: Restart the local API and worker (the worker drains first)
+    cmds:
+      - scripts/dev.sh restart
+
+  dev:stop:
+    desc: Stop the local API and worker
+    cmds:
+      - scripts/dev.sh stop
+
+  dev:status:
+    desc: Show whether the local API and worker run, and where their logs are
+    cmds:
+      - scripts/dev.sh status

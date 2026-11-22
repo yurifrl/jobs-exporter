@@ -111,6 +111,32 @@ describe("readWorkplace", () => {
 });
 
 describe("readPay", () => {
+	it("reads MX$ and a trailing code as pesos, not dollars", () => {
+		expect(readPay({ text: "MX$826K - MX$1M" })).toMatchObject({
+			min: 826_000,
+			max: 1_000_000,
+			currency: "MXN",
+		});
+		expect(
+			readPay({ text: "$912,000 - $1,254,000 MXN annually" }),
+		).toMatchObject({ min: 912_000, max: 1_254_000, currency: "MXN" });
+	});
+
+	it("keeps a structured currency over a symbol in the text", () => {
+		expect(
+			readPay({
+				min: 826_000,
+				max: 1_000_000,
+				currency: "MXN",
+				text: "$826K - $1M",
+			}),
+		).toMatchObject({ currency: "MXN" });
+	});
+
+	it("does not take a lower-case word as a rare currency code", () => {
+		expect(readPay({ text: "$90k - $120k, cop shop" }).currency).toBe("USD");
+	});
+
 	it("reads a yearly range with k", () => {
 		expect(readPay({ text: "$170k - $200k" })).toEqual({
 			min: 170_000,

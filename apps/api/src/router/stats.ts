@@ -24,6 +24,37 @@ export function quantile(sorted: readonly number[], q: number): number | null {
 }
 
 const ascending = (values: number[]) => values.sort((a, b) => a - b);
+
+/** Fewer values than this are too few to tell an outlier. */
+const OUTLIER_MIN_VALUES = 5;
+
+/**
+ * Splits sorted values into those kept and those far above the rest: more
+ * than three interquartile ranges above the third quartile (Tukey's outer
+ * fence), and never nearer than half the median, so a group of many equal
+ * values does not cast out every other one. Only the high side: a low local
+ * salary in a title group is real (an account executive in Latin America),
+ * while the misread figures found were all too high. With fewer than five
+ * values all are kept.
+ */
+export function withoutOutliers(sorted: readonly number[]): {
+	kept: number[];
+	outliers: number[];
+} {
+	if (sorted.length < OUTLIER_MIN_VALUES) {
+		return { kept: [...sorted], outliers: [] };
+	}
+	const q1 = quantile(sorted, 0.25) as number;
+	const q3 = quantile(sorted, 0.75) as number;
+	const median = quantile(sorted, 0.5) as number;
+	const spread = Math.max(3 * (q3 - q1), median / 2);
+	const kept: number[] = [];
+	const outliers: number[] = [];
+	for (const value of sorted) {
+		(value > q3 + spread ? outliers : kept).push(value);
+	}
+	return { kept, outliers };
+}
 const ratio = (part: number, whole: number) =>
 	whole === 0 ? 0 : Math.round((part / whole) * 1000) / 1000;
 
@@ -341,21 +372,28 @@ export function statsRouter(deps: {
 			const titles = [...groups.entries()]
 				.filter(([, group]) => group.postings >= input.minPostings)
 				.map(([title, group]) => {
-					const sorted = ascending(group.pay.map((p) => p.usd));
+					const { kept: sorted, outliers } = withoutOutliers(
+						ascending(group.pay.map((p) => p.usd)),
+					);
+					const low = sorted[0] ?? 0;
+					const high = sorted.at(-1) ?? 0;
 					return {
 						title,
 						postings: group.postings,
 						withPay: sorted.length,
+						outliers: outliers.length,
 						coverage: ratio(sorted.length, group.postings),
 						medianUsd: quantile(sorted, 0.5),
 						p75Usd: quantile(sorted, 0.75),
-						maxUsd: sorted.length > 0 ? (sorted.at(-1) as number) : null,
-						examples: [...group.pay]
+						maxUsd: sorted.length > 0 ? high : null,
+						examples: group.pay
+							.filter((p) => p.usd >= low && p.usd <= high)
 							.sort((a, b) => b.usd - a.usd)
 							.slice(0, 3)
 							.map((p) => p.id),
 					};
 				})
+				.filter((group) => group.withPay >= input.minWithPay)
 				.sort(
 					(a, b) =>
 						(b.medianUsd ?? -1) - (a.medianUsd ?? -1) ||

@@ -83,14 +83,29 @@ export function scheduleId(target: ScheduledRunWorkflowArgs): string {
 /** The Schedule for `target`, firing on a cron expression or an interval. */
 export function desiredSchedule(
 	target: ScheduledRunWorkflowArgs,
-	when: { cron: string } | { everyHours: number },
+	when:
+		| { cron: string }
+		| {
+				everyHours: number;
+				/** Minutes into each interval it fires at, to spread feeds out. */
+				offsetMinutes?: number;
+		  },
 	timeZone: string,
 ): DesiredSchedule {
 	const id = scheduleId(target);
+	const offset =
+		"everyHours" in when && when.offsetMinutes ? when.offsetMinutes : 0;
 	const spec =
 		"cron" in when
 			? { cronExpressions: [when.cron], timezone: timeZone }
-			: { intervals: [{ every: `${when.everyHours}h` as const }] };
+			: {
+					intervals: [
+						{
+							every: `${when.everyHours}h` as const,
+							...(offset > 0 ? { offset: `${offset}m` as const } : {}),
+						},
+					],
+				};
 	const fingerprint = JSON.stringify({
 		v: 1,
 		spec,
@@ -101,7 +116,10 @@ export function desiredSchedule(
 	return {
 		id,
 		target,
-		spec: "cron" in when ? when.cron : `every ${when.everyHours}h`,
+		spec:
+			"cron" in when
+				? when.cron
+				: `every ${when.everyHours}h${offset > 0 ? ` +${offset}m` : ""}`,
 		fingerprint,
 		options: {
 			scheduleId: id,
@@ -149,16 +167,35 @@ export async function desiredSchedules(
 				settings.timeZone,
 			),
 		),
-		...feeds
-			.filter((f) => !settings.blockedPlugins.includes(f.name))
-			.map((f) =>
-				desiredSchedule(
-					{ kind: "feed", plugin: f.name },
-					{ everyHours: settings.feedSyncIntervalHours },
-					settings.timeZone,
-				),
-			),
+		...staggered(
+			feeds
+				.map((f) => f.name)
+				.filter((name) => !settings.blockedPlugins.includes(name)),
+			settings,
+		),
 	];
+}
+
+/**
+ * One interval Schedule per feed, spread evenly over the interval by the
+ * feed's place in the (name-ordered) list, so the feeds do not all sync at
+ * once: with 9 feeds and 24 hours, one every 160 minutes.
+ */
+export function staggered(
+	names: readonly string[],
+	settings: Pick<ScheduleSettings, "feedSyncIntervalHours" | "timeZone">,
+): DesiredSchedule[] {
+	const minutes = settings.feedSyncIntervalHours * 60;
+	return names.map((plugin, index) =>
+		desiredSchedule(
+			{ kind: "feed", plugin },
+			{
+				everyHours: settings.feedSyncIntervalHours,
+				offsetMinutes: Math.floor((index * minutes) / names.length),
+			},
+			settings.timeZone,
+		),
+	);
 }
 
 /** A Schedule Temporal holds, as `reconcile` sees it. */
@@ -414,12 +451,17 @@ export function targetOf(id: string): ScheduledRunWorkflowArgs | undefined {
 function specOf(fingerprint: string | undefined): string {
 	try {
 		const { spec } = JSON.parse(fingerprint ?? "") as {
-			spec?: { cronExpressions?: string[]; intervals?: { every: string }[] };
+			spec?: {
+				cronExpressions?: string[];
+				intervals?: { every: string; offset?: string }[];
+			};
 		};
 		const cron = spec?.cronExpressions?.[0];
 		if (cron !== undefined) return cron;
-		const every = spec?.intervals?.[0]?.every;
-		if (every !== undefined) return `every ${every}`;
+		const interval = spec?.intervals?.[0];
+		if (interval !== undefined) {
+			return `every ${interval.every}${interval.offset ? ` +${interval.offset}` : ""}`;
+		}
 	} catch {
 		// Not one of ours, or made by an older version.
 	}

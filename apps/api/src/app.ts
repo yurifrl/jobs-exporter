@@ -31,6 +31,8 @@ export const MCP_PATH = "/mcp";
 export type AppOptions = RouterDeps & {
 	/** The `host:port` values that are the app itself. See origin.ts. */
 	allowedHosts: ReadonlySet<string>;
+	/** The `host:port` values accepted from programs only. See origin.ts. */
+	serverHosts?: ReadonlySet<string>;
 	/** The chat's model. Default: Anthropic, from the environment. */
 	chatModel?: () => LanguageModel;
 	/** Where chat tool calls are logged. Default: the console. */
@@ -91,7 +93,11 @@ export function createApp(options: AppOptions): App {
 
 	async function route(request: Request): Promise<Response> {
 		// First, for every route: is this request from the app itself?
-		const check = checkOrigin(request.headers, options.allowedHosts);
+		const check = checkOrigin(
+			request.headers,
+			options.allowedHosts,
+			options.serverHosts,
+		);
 		if (!check.ok) {
 			return errorResponse("FORBIDDEN", `Refused: ${check.reason}`);
 		}

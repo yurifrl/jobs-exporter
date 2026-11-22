@@ -30,12 +30,14 @@ import { ASHBY_BOARDS } from "./ashby.api.boards.ts";
 import type { FeedPlugin, PluginContext, RawRecord } from "./contract.ts";
 import {
 	amount,
+	type BoardCursor,
 	checkMaxRequests,
 	feedJson,
 	httpUrl,
 	olderThan,
 	pause,
 	record,
+	resumeBoards,
 	structuredPay,
 	text,
 	withPayInText,
@@ -149,9 +151,13 @@ async function* sync(
 ): AsyncIterable<RawRecord> {
 	checkMaxRequests(NAME, maxRequests);
 	const boards = ASHBY_BOARDS.slice(0, maxRequests);
-	const failed: string[] = [];
-	for (const [index, board] of boards.entries()) {
-		if (index > 0) await pause(ctx, BOARD_PAUSE_MS);
+	const resumed = resumeBoards(ctx);
+	const failed = resumed.failed;
+	for (let index = resumed.next; index < boards.length; index += 1) {
+		const board = boards[index] as (typeof boards)[number];
+		// Every record of the boards before this one has been yielded.
+		ctx.checkpoint?.({ next: index, failed } satisfies BoardCursor);
+		if (index > resumed.next) await pause(ctx, BOARD_PAUSE_MS);
 		let body: Record<string, unknown> | null;
 		try {
 			body = record(await feedJson(NAME, boardUrl(board.token), ctx));

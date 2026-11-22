@@ -33,6 +33,12 @@
 // Progress [P]: GET https://api.brightdata.com/datasets/v3/progress/{snapshot_id}
 //   200:   { snapshot_id, dataset_id, status }, status one of
 //          starting | running | ready | failed | canceled [P][A][F].
+//          Seen live (2026-11-22) but not in the schema: "closing", between
+//          running and ready. Other in-between states Bright Data uses in its
+//          UI ("collecting", "digesting", "building") are treated the same:
+//          still running. Any other unknown status is logged once and also
+//          treated as running, so the poll loop keeps going until its
+//          deadline instead of failing the run.
 //          On `failed` the page mentions an `error_message` value (for example
 //          "No data found in discovery", "Snapshot is empty"), though the field
 //          is not in the response schema.
@@ -278,6 +284,10 @@ export async function poll(
 	switch (status) {
 		case "starting":
 		case "running":
+		case "closing":
+		case "collecting":
+		case "digesting":
+		case "building":
 			return { status: "running" };
 		case "ready":
 			return { status: "ready" };
@@ -293,13 +303,21 @@ export async function poll(
 		}
 		case "canceled":
 			return { status: "failed", reason: "the snapshot was canceled" };
-		default:
-			throw new BrightDataError(
-				`Bright Data progress: unknown status ${JSON.stringify(status)}`,
-				response.status,
-			);
+		default: {
+			const shown = JSON.stringify(status);
+			if (!warnedStatuses.has(shown)) {
+				warnedStatuses.add(shown);
+				console.warn(
+					`Bright Data progress: unknown status ${shown}; treating it as still running`,
+				);
+			}
+			return { status: "running" };
+		}
 	}
 }
+
+/** Unknown progress statuses already logged, so each is logged once. */
+const warnedStatuses = new Set<string>();
 
 /**
  * Yields the records of a ready snapshot. Not billed again; safe to repeat.

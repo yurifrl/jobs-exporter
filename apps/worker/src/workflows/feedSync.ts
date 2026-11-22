@@ -21,17 +21,26 @@ const db = proxyActivities<FeedSyncActivities>({
 });
 
 /**
- * The feed's requests. One attempt, never retried: the plugin's
- * `maxRequests` bounds one sync's requests to the board, and a retry would
- * send them again. A failed sync is started again by hand (or by the
- * schedule from milestone 6).
+ * The feed's requests. The activity heartbeats its progress (the feed's
+ * board or page cursor and the counts so far); when an attempt dies (a
+ * worker restart, a lost worker: no heartbeat for `heartbeatTimeout`) the
+ * retry resumes from the last heartbeat, so the boards already read are not
+ * asked again. Storing a record twice adds nothing (storeRecords upserts by
+ * key). A feed error is not thrown, so it is never retried.
  */
 const sync = proxyActivities<FeedSyncActivities>({
 	// Himalayas makes up to 320 requests 2.5 seconds apart (about 13
 	// minutes, more when it answers 429), and Greenhouse one per board for
 	// about 210 boards, each request with its own time limit.
 	startToCloseTimeout: "50 minutes",
-	retry: { maximumAttempts: 1 },
+	// The activity beats every 20 seconds even while a feed is quiet.
+	heartbeatTimeout: "2 minutes",
+	retry: {
+		initialInterval: "5 seconds",
+		backoffCoefficient: 2,
+		maximumInterval: "1 minute",
+		maximumAttempts: 5,
+	},
 });
 
 export type FeedSyncResult = {

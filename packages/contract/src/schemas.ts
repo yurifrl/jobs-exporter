@@ -499,6 +499,11 @@ export const StatsPayByTitleInput = z.object({
 	...postingFilters,
 	/** Leave out title groups with fewer postings than this. Default 3. */
 	minPostings: z.coerce.number().int().min(1).default(3),
+	/**
+	 * Leave out title groups with fewer postings that state pay than this, so
+	 * one or two postings do not make a median. Default 5; 0 keeps them all.
+	 */
+	minWithPay: z.coerce.number().int().min(0).default(5),
 	/** How many groups to return, best median pay first. Default 30. */
 	limit: z.coerce.number().int().min(1).max(200).default(30),
 });
@@ -514,7 +519,14 @@ export const StatsPayByTitleOutput = z.object({
 			/** The normalised title: lower case, seniority and team words left out. */
 			title: z.string(),
 			postings: z.number().int().positive(),
+			/** Postings with pay that count, outliers left out. */
 			withPay: z.number().int().nonnegative(),
+			/**
+			 * Postings with pay left out as far above the group's own range
+			 * (more than three interquartile ranges above the third quartile,
+			 * and at least half the median above it).
+			 */
+			outliers: z.number().int().nonnegative(),
 			/** `withPay` over `postings`, 0 to 1. */
 			coverage: z.number().min(0).max(1),
 			/** Null when no posting in the group has pay. */

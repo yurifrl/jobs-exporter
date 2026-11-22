@@ -52,6 +52,16 @@ export type PluginContext = {
 	now?: () => Date;
 	/** Waits between a feed's pages; replaced in tests so they do not wait. */
 	sleep?: (ms: number) => Promise<void>;
+	/**
+	 * A feed's progress, so a sync cut short (a worker restart) can resume.
+	 * A feed calls it between boards or pages, once every record before that
+	 * point has been yielded, with a plain-JSON cursor of its own. Optional:
+	 * a feed that never calls it starts again from the beginning, which is
+	 * safe because storing the same records twice adds nothing.
+	 */
+	checkpoint?: (cursor: unknown) => void;
+	/** The last cursor the feed gave `checkpoint`, when a sync resumes. */
+	resumeFrom?: unknown;
 };
 
 /** What `trigger` would send, without secrets. Makes no request. */

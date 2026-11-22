@@ -30,6 +30,13 @@ export type StoreInput = {
 	records: Iterable<unknown> | AsyncIterable<unknown>;
 	/** The fetch time: `fetched_at`, and first and last seen. Defaults to now. */
 	now?: Date;
+	/**
+	 * Counts to continue from, when a run resumes after an interruption.
+	 * Default: zeros.
+	 */
+	start?: StoreResult;
+	/** Called after each record with the counts so far (read, do not keep). */
+	onRecord?: (soFar: Readonly<StoreResult>) => void;
 };
 
 export type StoreResult = {
@@ -66,15 +73,17 @@ export async function storeRecords(
 ): Promise<StoreResult> {
 	const { plugin, runId } = input;
 	const now = input.now ?? new Date();
-	const result: StoreResult = {
-		fetched: 0,
-		invalid: 0,
-		stored: 0,
-		newPostings: 0,
-		newOrigins: 0,
-		postingIds: [],
-	};
-	const seen = new Set<number>();
+	const result: StoreResult = input.start
+		? { ...input.start, postingIds: [...input.start.postingIds] }
+		: {
+				fetched: 0,
+				invalid: 0,
+				stored: 0,
+				newPostings: 0,
+				newOrigins: 0,
+				postingIds: [],
+			};
+	const seen = new Set<number>(result.postingIds);
 
 	for await (const received of input.records) {
 		result.fetched += 1;
@@ -150,6 +159,7 @@ export async function storeRecords(
 				result.postingIds.push(written.postingId);
 			}
 		}
+		input.onRecord?.(result);
 	}
 	// Exact-link repeats (D34, D51): a posting that is or points at a stored
 	// Greenhouse, Lever or Ashby job joins that job. Never fails the step.

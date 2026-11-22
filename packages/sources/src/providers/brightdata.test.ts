@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { FetchLike } from "../http.ts";
 import { BrightDataError, download, poll, trigger } from "./brightdata.ts";
 
@@ -193,11 +193,28 @@ describe("poll", () => {
 		expect(result.status).toBe("failed");
 	});
 
-	it("throws on a status the docs do not list", async () => {
-		const { auth } = fake(jsonResponse({ status: "building" }));
-		expect((await caught(poll("s_1", auth))).message).toMatch(
-			/unknown status "building"/,
-		);
+	it.each(["closing", "collecting", "digesting", "building"])(
+		"treats the in-between status %s as running",
+		async (status) => {
+			const { auth } = fake(jsonResponse({ status }));
+			expect(await poll("s_1", auth)).toEqual({ status: "running" });
+		},
+	);
+
+	it("treats an unknown status as running and logs it once", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			for (let i = 0; i < 3; i++) {
+				const { auth } = fake(jsonResponse({ status: "mystery" }));
+				expect(await poll("s_1", auth)).toEqual({ status: "running" });
+			}
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(String(warn.mock.calls[0]?.[0])).toMatch(
+				/unknown status "mystery"/,
+			);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	it("gives a clear error for a missing snapshot", async () => {

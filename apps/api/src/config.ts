@@ -8,7 +8,7 @@
  *   `@exporter/store`.
  * - the runs' (`readRunSettings`): the spending limit and the defaults of a
  *   new search, also checked once at start. All are optional; a missing
- *   `MONTHLY_RECORD_CEILING` refuses every paid run.
+ *   `MONTHLY_RECORD_CEILING` means no monthly limit.
  * - the chat's (`readChatConfig`), checked only when the chat route is
  *   called, so the server starts and serves `ping` without a model key.
  */
@@ -78,7 +78,7 @@ export function readServerConfig(env: Env = process.env): ServerConfig {
 }
 
 export type RunSettings = {
-	/** `MONTHLY_RECORD_CEILING`. Undefined refuses every paid run. */
+	/** `MONTHLY_RECORD_CEILING`. Undefined means no monthly limit. */
 	ceiling: number | undefined;
 	/** `APP_TIMEZONE`, the zone the month is counted in. */
 	timeZone: string;

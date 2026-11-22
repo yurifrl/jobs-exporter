@@ -23,7 +23,12 @@ import {
 import { testDeps } from "../test-deps.ts";
 import { createRouter } from "./index.ts";
 import { checkSelect } from "./sql.ts";
-import { normalizeTitle, quantile, skillsIn } from "./stats.ts";
+import {
+	normalizeTitle,
+	quantile,
+	skillsIn,
+	withoutOutliers,
+} from "./stats.ts";
 
 const pong = async () => ({ reply: "pong" as const, worker: "test" });
 const cli = { context: { startedBy: "cli" as StartedBy } };
@@ -62,6 +67,25 @@ describe("quantile", () => {
 		expect(quantile([1, 2, 3, 4], 0.5)).toBe(3);
 		expect(quantile([100, 200], 0.75)).toBe(175);
 		expect(quantile([], 0.5)).toBeNull();
+	});
+});
+
+describe("withoutOutliers", () => {
+	test("leaves out a value far above the rest, keeps all of a small group", () => {
+		expect(
+			withoutOutliers([150_000, 160_000, 170_000, 180_000, 1_300_000]),
+		).toEqual({
+			kept: [150_000, 160_000, 170_000, 180_000],
+			outliers: [1_300_000],
+		});
+		expect(withoutOutliers([150_000, 1_300_000]).outliers).toEqual([]);
+		// Many equal values: a near one is kept, a far one is not.
+		expect(
+			withoutOutliers([171_000, 171_000, 171_000, 171_000, 200_000, 400_000]),
+		).toEqual({
+			kept: [171_000, 171_000, 171_000, 171_000, 200_000],
+			outliers: [400_000],
+		});
 	});
 });
 
@@ -244,7 +268,7 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 		await add(SEEDS);
 		const result = await call(
 			router().stats.payByTitle,
-			{ minPostings: 1 },
+			{ minPostings: 1, minWithPay: 0 },
 			cli,
 		);
 		expect(result).toMatchObject({ postings: 5, withPay: 4 });
@@ -259,10 +283,34 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 		});
 		const open = await call(
 			router().stats.payByTitle,
-			{ minPostings: 1, openToBrazil: "yes" },
+			{ minPostings: 1, minWithPay: 0, openToBrazil: "yes" },
 			cli,
 		);
 		expect(open.titles[0]).toMatchObject({ postings: 2, medianUsd: 130_000 });
+		// By default a group needs five postings with pay.
+		const byDefault = await call(router().stats.payByTitle, {}, cli);
+		expect(byDefault.titles).toEqual([]);
+	});
+
+	test("stats.payByTitle leaves out a far outlier from the median", async () => {
+		const pay = [150_000, 160_000, 170_000, 180_000, 190_000, 900_000];
+		await add(
+			pay.map((usd) => ({
+				title: "Platform Engineer",
+				payMin: usd,
+				payMax: usd,
+				payCurrency: "USD",
+			})),
+		);
+		const result = await call(router().stats.payByTitle, {}, cli);
+		expect(result.titles[0]).toMatchObject({
+			title: "platform engineer",
+			postings: 6,
+			withPay: 5,
+			outliers: 1,
+			medianUsd: 170_000,
+			maxUsd: 190_000,
+		});
 	});
 
 	test("stats.topSkills counts postings per skill", async () => {

@@ -3,7 +3,7 @@
 
 import { Posting } from "@exporter/postings";
 import { describe, expect, it } from "vitest";
-import { normalize, pageUrl, plugin } from "./himalayas.api.ts";
+import { normalize, pageUrl, plugin, salaryPeriod } from "./himalayas.api.ts";
 import {
 	caseOf,
 	collect,
@@ -107,6 +107,35 @@ describe("himalayas.api", () => {
 		});
 	});
 
+	// Real records from the live database (2026-11-22), trimmed.
+	it("reads a monthly salary marked annual as monthly", () => {
+		const devops = {
+			guid: "https://himalayas.app/companies/nextlink-labs/jobs/senior-devops-engineer",
+			title: "Senior DevOps Engineer",
+			companyName: "NextLink Labs",
+			minSalary: 5000,
+			maxSalary: 7000,
+			currency: "USD",
+			salaryPeriod: "annual",
+		};
+		expect(normalize(devops)).toMatchObject({
+			payMin: 60_000,
+			payMax: 84_000,
+			payCurrency: "USD",
+		});
+		// A real annual amount is kept as stated, even a very high one.
+		expect(
+			normalize({
+				...devops,
+				minSalary: 600_000,
+				maxSalary: 2_000_000,
+			}),
+		).toMatchObject({ payMin: 600_000, payMax: 2_000_000 });
+		// Not in a weak currency: 7,000 PLN a year is not corrected.
+		expect(salaryPeriod("annual", 7000, "PLN")).toBe("annual");
+		expect(salaryPeriod("monthly", 7000, "USD")).toBe("monthly");
+	});
+
 	it("throws for a record with no guid", () => {
 		expect(() => normalize({ title: "x", companyName: "y" })).toThrow(/guid/);
 		expect(() => normalize(null)).toThrow(/not an object/);
@@ -188,5 +217,32 @@ describe("himalayas.api", () => {
 				plugin.sync(new Date("2026-11-01T00:00:00Z"), 5, feedContext(fake)),
 			),
 		).rejects.toThrow(/HTTP 429/);
+	});
+});
+
+describe("himalayas.api locations", () => {
+	it("shortens a long country list, Brazil first", () => {
+		const countries = [
+			"Argentina",
+			"Aruba",
+			"Belize",
+			"Bolivia",
+			"Canada",
+			"Chile",
+			"Colombia",
+			"Cuba",
+			"Brazil",
+			"Peru",
+		];
+		const posting = normalize({
+			guid: "https://himalayas.app/companies/x/jobs/y",
+			title: "Engineer",
+			companyName: "X",
+			locationRestrictions: countries,
+			timezoneRestrictions: [-5, -3],
+		});
+		expect(posting.locationText).toBe(
+			"Brazil, Argentina, Aruba, Belize, Bolivia, Canada, Chile, Colombia and 2 more countries (UTC-5, UTC-3)",
+		);
 	});
 });

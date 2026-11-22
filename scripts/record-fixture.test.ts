@@ -309,14 +309,19 @@ test("a trigger answer without a run ID is kept in the sidecar and the error", a
 	expect(t.calls.length, "no polling after a failed trigger").toBe(1);
 });
 
-test("an unknown status keeps polling until ready", async () => {
+test("an in-between or unknown status keeps polling until ready", async () => {
 	const t = await setup({
 		trigger: [json({ snapshot_id: "s_1" })],
-		progress: [json({ status: "building" }), json({ status: "ready" })],
+		progress: [
+			json({ status: "closing" }),
+			json({ status: "mystery" }),
+			json({ status: "ready" }),
+		],
 		snapshot: [json(RECORDS)],
 	});
 	expect(await record(full, t.deps), t.err()).toBe(0);
-	expect(t.out()).toMatch(/asking again: .*unknown status "building"/);
+	// Both read as still running: not a failed poll.
+	expect(t.out()).not.toMatch(/Poll failed/);
 	expect((await t.meta()).status).toBe("ok");
 });
 

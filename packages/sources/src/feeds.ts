@@ -3,10 +3,12 @@
 // every request goes through `feedFetch` in `http.ts`.
 
 import {
+	CURRENCY_CODES,
 	type Pay,
 	type PayPeriod,
 	readPay,
 	readWorkplace,
+	USD_PER_UNIT,
 	type Workplace,
 } from "@exporter/postings";
 import type { PluginContext } from "./contract.ts";
@@ -211,25 +213,69 @@ export function structuredPay(input: {
 	};
 }
 
-const MONEY_SIGN = String.raw`(?:US\$|CA\$|C\$|A\$|R\$|\$|€|£|(?:USD|CAD|EUR|GBP|AUD|BRL)\s?\$?)`;
+const MONEY_SIGN = String.raw`(?:MX\$|NZ\$|HK\$|US\$|CA\$|C\$|A\$|S\$|R\$|\$|€|£|(?:USD|CAD|EUR|GBP|AUD|BRL|MXN)\s?\$?)`;
 const MONEY_NUMBER = String.raw`(?:\d{1,3}(?:[,.]\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d+)?\s?[kK]\b|\d{2,3}(?:\.\d{1,2})?)`;
 const MONEY_RANGE = new RegExp(
-	`${MONEY_SIGN}\\s?${MONEY_NUMBER}(?:\\s?(?:USD|CAD|EUR|GBP|AUD|BRL))?\\s*(?:-|–|—|to)\\s*${MONEY_SIGN}?\\s?${MONEY_NUMBER}`,
+	`${MONEY_SIGN}\\s?${MONEY_NUMBER}(?:\\s?(?:${CURRENCY_CODES})\\b)?\\s*(?:-|–|—|to)\\s*${MONEY_SIGN}?\\s?${MONEY_NUMBER}`,
 	"g",
+);
+// What may follow a range and belongs to it: a currency code ("... MXN"),
+// then a period ("/yr", "per hour", "annually").
+const MONEY_TAIL = new RegExp(
+	String.raw`^\s*(?:(?:${CURRENCY_CODES})\b)?\s*(?:\/\s*\p{L}+|per\s+\p{L}+|an?\s+(?:hour|year|month)|annually|hourly|yearly|monthly)?`,
+	"iu",
 );
 const PAY_WORDS =
 	/\b(salary|salaries|compensation|pay|paid|range|base|ote|wage|rate|remuneration|earn|annual|hourly|usd|cad|eur|gbp)\b/i;
-/** Yearly bounds outside which a range found in prose is not taken as pay. */
-const PROSE_PAY_MIN = 10_000;
-const PROSE_PAY_MAX = 2_000_000;
+// A period named in the heading just before a range, as in "Mexico Monthly
+// Pay Range\n\n$147,000—$183,000 MXN".
+const HEADING_PERIOD: readonly [PayPeriod, RegExp][] = [
+	["hour", /\b(hourly|per hour)\b/i],
+	["month", /\b(monthly|per month)\b/i],
+];
+/**
+ * Yearly bounds, in US dollars, outside which a range found in prose is not
+ * taken as pay. Amounts are converted with `USD_PER_UNIT` (a currency with no
+ * rate is taken at par), so a Mexican salary in the millions of pesos is
+ * taken while "$20,000,000 - $30,000,000 in funding" is not.
+ */
+const PROSE_PAY_MIN_USD = 10_000;
+const PROSE_PAY_MAX_USD = 2_000_000;
+
+function plausibleProsePay(pay: Pay): boolean {
+	if (pay.min === null || pay.max === null) return false;
+	const rate = USD_PER_UNIT[pay.currency ?? ""] ?? 1;
+	return (
+		pay.min * rate >= PROSE_PAY_MIN_USD && pay.max * rate <= PROSE_PAY_MAX_USD
+	);
+}
+
+/**
+ * The period named in the last non-empty line before `index` (the line the
+ * range is on, or the heading above it), if any.
+ */
+function headingPeriod(description: string, index: number): PayPeriod | null {
+	const lines = description
+		.slice(Math.max(0, index - 120), index)
+		.split("\n")
+		.filter((line) => line.trim() !== "");
+	const heading = lines.at(-1) ?? "";
+	for (const [period, pattern] of HEADING_PERIOD) {
+		if (pattern.test(heading)) return period;
+	}
+	return null;
+}
 
 /**
  * Pay written in a description, such as "The base salary range is $145,000 -
  * $175,000" or "CAD $146,250 - CAD $195,000" or "$45 – $60 per hour". Only a
  * range with a currency, with a pay word in the 200 characters before it,
- * whose yearly amounts fall from 10,000 to 2,000,000, is taken. Returns null
- * otherwise, so a figure such as "$5M ARR" is not read as pay. `text` is the
- * matched wording.
+ * whose yearly amounts fall from 10,000 to 2,000,000 US dollars, is
+ * taken. Returns null
+ * otherwise, so a figure such as "$5M ARR" is not read as pay. A currency
+ * code after the range wins over its symbol ("$912,000 - $1,254,000 MXN"),
+ * and a period in the heading just before it applies when the range names
+ * none ("Mexico Monthly Pay Range"). `text` is the matched wording.
  */
 export function payInText(description: string | null): Pay | null {
 	if (description === null) return null;
@@ -240,20 +286,13 @@ export function payInText(description: string | null): Pay | null {
 		);
 		if (!PAY_WORDS.test(before) && !PAY_WORDS.test(match[0])) continue;
 		const end = match.index + match[0].length;
-		const after = description.slice(end, end + 30);
-		const tail =
-			/^\s*(?:USD|CAD|EUR|GBP|AUD|BRL)?\s*(?:\/\s*\p{L}+|per\s+\p{L}+|an?\s+(?:hour|year|month)|annually|hourly|yearly|monthly)?/iu.exec(
-				after,
-			)?.[0] ?? "";
+		const tail = MONEY_TAIL.exec(description.slice(end, end + 30))?.[0] ?? "";
 		const wording = `${match[0]}${tail}`.replace(/\s+/g, " ").trim();
-		const pay = readPay({ text: wording });
-		if (
-			pay.min !== null &&
-			pay.max !== null &&
-			pay.min >= PROSE_PAY_MIN &&
-			pay.max <= PROSE_PAY_MAX
-		) {
-			return pay;
+		const heading = headingPeriod(description, match.index);
+		// With the heading's period first; without it if that is implausible.
+		for (const period of heading ? [heading, null] : [null]) {
+			const pay = readPay({ text: wording, period });
+			if (plausibleProsePay(pay)) return pay;
 		}
 	}
 	return null;
@@ -280,4 +319,28 @@ export function checkMaxRequests(plugin: string, maxRequests: number): void {
 	if (!Number.isSafeInteger(maxRequests) || maxRequests < 1) {
 		throw new Error(`${plugin}: maxRequests must be a positive whole number`);
 	}
+}
+
+/** Where a sync over a list of boards resumes: see `PluginContext.checkpoint`. */
+export type BoardCursor = {
+	/** The index of the next board to read. */
+	next: number;
+	/** The boards that failed before it, each with its error. */
+	failed: string[];
+};
+
+/** The board cursor to resume from, or the start when there is none (or it is not one). */
+export function resumeBoards(ctx: PluginContext): BoardCursor {
+	const cursor = record(ctx.resumeFrom);
+	const next = cursor?.next;
+	if (
+		cursor === null ||
+		typeof next !== "number" ||
+		!Number.isSafeInteger(next) ||
+		next < 0 ||
+		!Array.isArray(cursor.failed)
+	) {
+		return { next: 0, failed: [] };
+	}
+	return { next, failed: cursor.failed.map(String) };
 }

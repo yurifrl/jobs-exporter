@@ -35,15 +35,25 @@ export const USD_PER_UNIT: Readonly<Record<string, number>> = {
 
 /**
  * Yearly amounts outside this range are taken as misread (an hourly rate read
- * as yearly, a typo) and give no USD figure.
+ * as yearly, a typo, pesos labelled dollars) and give no USD figure. The top
+ * is below a million: the best paid real ranges seen are about $850,000
+ * (frontier AI labs), while every figure seen at a million or more was wrong
+ * or not a salary (live data, 2026-11-22: "$600,000 - $2,000,000",
+ * "$1,167,000 - $1,400,000" for a Mexico City role marked USD).
  */
 export const MIN_YEARLY_USD = 5_000;
-export const MAX_YEARLY_USD = 1_500_000;
+export const MAX_YEARLY_USD = 999_999;
+/**
+ * A range whose top is more than this many times its bottom ("$50 - $500K",
+ * "$600 - $12,000") says too little to rank by, and gives no USD figure.
+ */
+export const MAX_RANGE_RATIO = 4;
 
 /**
  * The middle of the yearly range in USD, rounded: the midpoint when both ends
  * are known, else the one that is. Null when there is no amount, the currency
- * is not in the table, or the result is outside the plausible range.
+ * is not in the table, the range is wider than `MAX_RANGE_RATIO`, or the
+ * result is outside the plausible range.
  */
 export function yearlyUsd(pay: {
 	payMin: number | null;
@@ -58,6 +68,14 @@ export function yearlyUsd(pay: {
 			? (payMin + payMax) / 2
 			: (payMin ?? payMax);
 	if (middle === null || middle <= 0) return null;
+	if (
+		payMin !== null &&
+		payMax !== null &&
+		payMin > 0 &&
+		Math.max(payMin, payMax) > MAX_RANGE_RATIO * Math.min(payMin, payMax)
+	) {
+		return null;
+	}
 	const usd = Math.round(middle * rate);
 	return usd >= MIN_YEARLY_USD && usd <= MAX_YEARLY_USD ? usd : null;
 }

@@ -24,6 +24,33 @@ describe("payInText", () => {
 		["Compensation: $170k - $200k", 170_000, 200_000, "USD"],
 		["Pay rate: $45 – $60 per hour", 93_600, 124_800, "USD"],
 		["Annual salary €60.000 - €75.000", 60_000, 75_000, "EUR"],
+		// Real descriptions (Greenhouse, 2026-11-22): a code after the range
+		// wins over "$", and a heading's period applies.
+		[
+			"The typical base salary range for this position is $912,000 - $1,254,000 MXN annually.",
+			912_000,
+			1_254_000,
+			"MXN",
+		],
+		[
+			"This role may also be eligible for bonus.\n\nMexico Monthly Pay Range\n\n$147,000—$183,000 MXN\n\nReasonable Accommodations",
+			1_764_000,
+			2_196_000,
+			"MXN",
+		],
+		[
+			"The salary range is SGD $120,000 - $150,000 SGD per year",
+			120_000,
+			150_000,
+			"SGD",
+		],
+		// A period in an earlier paragraph does not apply.
+		[
+			"We offer a monthly stipend.\n\nSalary range\n\n$100,000 - $120,000",
+			100_000,
+			120_000,
+			"USD",
+		],
 	])("reads %s", (text, min, max, currency) => {
 		expect(payInText(text)).toMatchObject({ min, max, currency });
 	});

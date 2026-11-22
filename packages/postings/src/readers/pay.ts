@@ -26,18 +26,29 @@ export type Pay = {
 /** Fixed factors to a year: 2,080 working hours; 12 months. */
 const PER_YEAR: Record<PayPeriod, number> = { hour: 2080, month: 12, year: 1 };
 
-// Longest first, so "R$" wins over "$".
+// Longest first, so "R$" and "MX$" win over "$".
 const SYMBOLS: readonly [string, string][] = [
+	["MX$", "MXN"],
+	["NZ$", "NZD"],
+	["HK$", "HKD"],
 	["R$", "BRL"],
 	["US$", "USD"],
 	["CA$", "CAD"],
 	["C$", "CAD"],
 	["A$", "AUD"],
+	["S$", "SGD"],
 	["$", "USD"],
 	["€", "EUR"],
 	["£", "GBP"],
+	["₹", "INR"],
 ];
-const CODES = /\b(USD|BRL|EUR|GBP|CAD|AUD)\b/i;
+// A code named in the text wins over a symbol: "$912,000 - $1,254,000 MXN"
+// is in pesos. The codes are those with a rate in `USD_PER_UNIT`.
+export const CURRENCY_CODES =
+	"USD|BRL|EUR|GBP|CAD|AUD|MXN|SGD|INR|PLN|CHF|JPY|NZD|HKD|COP|CLP|ARS|SEK|NOK|DKK|ZAR|ILS|AED|PHP|CZK|HUF|RON";
+// Upper case only, so a word such as "ars" or "cop" is not a code; the
+// common ones are also taken in lower case.
+const CODES = new RegExp(`\\b(?:${CURRENCY_CODES}|usd|brl|eur|gbp|cad|aud)\\b`);
 
 const PERIODS: readonly [PayPeriod, RegExp][] = [
 	[
@@ -58,7 +69,7 @@ const PERIODS: readonly [PayPeriod, RegExp][] = [
 // The suffix must not start a word ("8.000 mês" is not 8 million).
 const AMOUNT = /(\d[\d.,]*)\s*([km](?!\p{L}))?/giu;
 const RANGE_GAP =
-	/^\s*(-|–|—|to|a|até)\s*([A-Z]{3}\s*)?(R\$|US\$|CA\$|C\$|A\$|\$|€|£)?\s*$/i;
+	/^\s*(-|–|—|to|a|até)\s*([A-Z]{3}\s*)?(MX\$|NZ\$|HK\$|R\$|US\$|CA\$|C\$|A\$|S\$|\$|€|£|₹)?\s*$/i;
 // A period written after the first amount of a range, as in "$170K/yr -
 // $200K/yr" or "R$ 8.000/mês - R$ 10.000/mês". Skipped before the gap is read.
 const PERIOD_AFTER_AMOUNT = /^\s*(?:\/\s*\p{L}+\.?|per\s+\p{L}+)/iu;
@@ -72,14 +83,19 @@ const PERIOD_AFTER_AMOUNT = /^\s*(?:\/\s*\p{L}+\.?|per\s+\p{L}+)/iu;
  */
 export function readPay(input: PayInput): Pay {
 	const text = input.text?.trim() || null;
-	const currency = (text ? currencyIn(text) : null) ?? input.currency ?? null;
+	const structured = input.min != null || input.max != null;
+	// With structured amounts, the source's own currency code wins over a
+	// symbol in its summary text ("MX$826K" holds a "$" but is MXN).
+	const currency = structured
+		? (input.currency ?? (text ? currencyIn(text) : null) ?? null)
+		: ((text ? currencyIn(text) : null) ?? input.currency ?? null);
 	const period: PayPeriod =
 		(text ? periodIn(text) : null) ?? input.period ?? "year";
 	const empty: Pay = { min: null, max: null, currency, text };
 
 	let low: number | null;
 	let high: number | null;
-	if (input.min != null || input.max != null) {
+	if (structured) {
 		low = input.min ?? input.max ?? null;
 		high = input.max ?? input.min ?? null;
 	} else {

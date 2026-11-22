@@ -99,6 +99,41 @@ describe("greenhouse.api", () => {
 		expect(out).toEqual([{ ...board.jobs[1], board_token: first }]);
 	});
 
+	it("checkpoints before each board and resumes from a checkpoint", async () => {
+		const [first, second, third] = GREENHOUSE_BOARDS as [
+			string,
+			string,
+			string,
+		];
+		const { calls, network } = fakeNetwork({
+			[boardUrl(second)]: () => json({ message: "not found" }, 404),
+			[boardUrl(third)]: () => json(board),
+		});
+		const cursors: unknown[] = [];
+		const ctx = {
+			...feedContext(network),
+			// Board 0 was read before the restart.
+			resumeFrom: { next: 1, failed: [] },
+			checkpoint: (cursor: unknown) => cursors.push(structuredClone(cursor)),
+		};
+		const out = await collect(plugin.sync(new Date(0), 3, ctx));
+		expect(calls.map(String)).toEqual([boardUrl(second), boardUrl(third)]);
+		expect(cursors).toEqual([
+			{ next: 1, failed: [] },
+			{ next: 2, failed: [expect.stringContaining(second)] },
+		]);
+		expect(out).toHaveLength(2);
+
+		// Boards that failed before the restart still count.
+		const resumed = {
+			...feedContext(network),
+			resumeFrom: { next: 1, failed: [`${first} (HTTP 500)`] },
+		};
+		await expect(collect(plugin.sync(new Date(0), 3, resumed))).rejects.toThrow(
+			/2 of 3 boards failed/,
+		);
+	});
+
 	it("fails when more than half the boards fail", async () => {
 		const [first] = GREENHOUSE_BOARDS as [string];
 		const { network } = fakeNetwork({

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { allowedHosts, checkOrigin } from "./origin.ts";
+import { allowedHosts, checkOrigin, serverHosts } from "./origin.ts";
 
 const allowed = allowedHosts(4400);
 
@@ -8,6 +8,28 @@ function check(headers: Record<string, string>) {
 }
 
 describe("the Host and Origin check", () => {
+	test("accepts api:4400 from a program (the worker in Compose) only", () => {
+		const servers = serverHosts(4400);
+		const of = (headers: Record<string, string>) =>
+			checkOrigin(new Headers(headers), allowed, servers);
+		expect(of({ host: "api:4400" })).toEqual({ ok: true });
+		const extras: Record<string, string>[] = [
+			{ origin: "http://api:4400" },
+			{ origin: "https://evil.example" },
+			{ "sec-fetch-site": "none" },
+			{ "sec-fetch-site": "same-origin" },
+			{ "sec-fetch-mode": "navigate" },
+			{ "sec-fetch-dest": "document" },
+		];
+		for (const extra of extras) {
+			expect(of({ host: "api:4400", ...extra }).ok).toBe(false);
+		}
+		// Only with the server hosts passed in, and only on the API's port.
+		expect(check({ host: "api:4400" }).ok).toBe(false);
+		expect(of({ host: "api:3000" }).ok).toBe(false);
+		expect(of({ host: "api" }).ok).toBe(false);
+	});
+
 	test("accepts a request with no Origin", () => {
 		expect(check({ host: "127.0.0.1:4400" })).toEqual({ ok: true });
 		expect(check({ host: "localhost:4400" })).toEqual({ ok: true });

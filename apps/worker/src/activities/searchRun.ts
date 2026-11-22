@@ -346,7 +346,9 @@ export function createSearchRunActivities(deps: SearchRunDeps) {
 					.update(pluginsTable)
 					.set(
 						input.status === "ok"
-							? { lastSuccessAt: sql`now()` }
+							? // A success clears an earlier error, so the plugins table
+								// does not keep showing a failure that has passed.
+								{ lastSuccessAt: sql`now()`, lastError: null }
 							: { lastError: input.error ?? input.status },
 					)
 					.where(eq(pluginsTable.name, input.plugin));

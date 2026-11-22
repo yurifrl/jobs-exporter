@@ -48,6 +48,15 @@ async function run(config: Config): Promise<void> {
 			const worker = await Worker.create({
 				connection,
 				taskQueue: TASK_QUEUE,
+				// On SIGINT or SIGTERM (the default `shutdownSignals`) the worker
+				// stops polling and gives running activities this long to finish.
+				// Then it cancels them: a feed sync stops at its next record,
+				// checkpoint or pause, fails the attempt, and Temporal retries it
+				// on the next worker from its last heartbeat. A search run's poll
+				// is a short activity on a workflow timer and just finishes.
+				shutdownGraceTime: "10 seconds",
+				// A hung activity must not keep the process alive for ever.
+				shutdownForceTime: "30 seconds",
 				workflowsPath: fileURLToPath(
 					new URL("./workflows/index.ts", import.meta.url),
 				),
@@ -74,9 +83,8 @@ async function run(config: Config): Promise<void> {
 					loaded.plugins.map((p) => p.name).join(", ") || "none"
 				}`,
 			);
-			// Temporal's runtime listens for SIGINT and SIGTERM (the worker's
-			// default `shutdownSignals`): it stops polling, lets running tasks
-			// finish, and then `run()` resolves.
+			// Temporal's runtime listens for SIGINT and SIGTERM: it drains (see
+			// `shutdownGraceTime` above), and then `run()` resolves.
 			await worker.run();
 			console.log("Worker stopped.");
 		} finally {

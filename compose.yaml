@@ -120,7 +120,11 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/exporter
       TEMPORAL_ADDRESS: temporal:7233
+      # Scheduled runs ask the API to start a run; the API accepts the Host
+      # api:4400 from programs only (apps/api/src/origin.ts).
+      API_URL: http://api:4400
       BRIGHTDATA_API_TOKEN:
+      APIFY_TOKEN:
     depends_on:
       migrate:
         condition: service_completed_successfully
