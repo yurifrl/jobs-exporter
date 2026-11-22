@@ -8,7 +8,12 @@ import { type AnyProcedure, isProcedure } from "@orpc/server";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { RunSettings } from "../config.ts";
 import type { Schedules } from "../schedules.ts";
-import type { RunPing, StartFeedSync, StartSearchRun } from "../temporal.ts";
+import type {
+	RunPing,
+	StartClassify,
+	StartFeedSync,
+	StartSearchRun,
+} from "../temporal.ts";
 import { type Admit, effectGate, os } from "./base.ts";
 import { budgetGate } from "./budget.ts";
 import { feedsRouter } from "./feeds.ts";
@@ -38,6 +43,8 @@ export type RouterDeps = {
 	startSearchRun: StartSearchRun;
 	/** Starts the feed-sync workflow of an admitted sync run. */
 	startFeedSync: StartFeedSync;
+	/** Starts the classifier sweep (D68, proposed). */
+	startClassify: StartClassify;
 	/**
 	 * Admits `costly` calls. Default: the budget check (`budgetGate`), which
 	 * refuses when no ceiling is set or the month has reached it.
@@ -72,7 +79,11 @@ export function createRouter(deps: RouterDeps) {
 		}),
 		runs: runsRouter(db),
 		budget: budgetRouter({ db, settings, now }),
-		postings: postingsRouter({ db, timeZone: settings.timeZone }),
+		postings: postingsRouter({
+			db,
+			timeZone: settings.timeZone,
+			startClassify: deps.startClassify,
+		}),
 		stats: statsRouter({ db, timeZone: settings.timeZone }),
 		sql: sqlRouter({ readonlyDb: deps.readonlyDb }),
 		plugins: pluginsRouter(db),

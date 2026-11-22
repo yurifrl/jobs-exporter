@@ -411,6 +411,12 @@ How repeats are handled:
 *   **Pay.** Numbers, or a range the reader can parse such as "$170k - $200k", become a yearly minimum and maximum with a currency. Hourly and monthly amounts are converted with fixed factors (2,080 hours; 12 months). Anything else leaves the numbers empty and keeps the text. No currency is converted; comparisons are per currency.
 *   **Description.** HTML entities are decoded and tags removed.
 
+### Classifier (*proposed*, D68)
+
+`@exporter/classify` turns a stored posting into typed attributes the skill's report needs, so they can be filtered: degree (`strict`, `soft`, `none`), hiring model (`employee`, `contractor`, `eor`), seniority, role family, minimum years, time zones, skills, and a Brazil verdict (`yes`, `no`, `unverified`). Rules run first on every posting; Jev (TypeSafe AI's classification model) is asked only about what the rules left unknown, when `TYPESAFE_API_KEY` is set, and its answer counts only when confident (more so when it would drop a role). Every value keeps the sentence it came from and what produced it.
+
+The package takes postings in its own input format and never reads the postings table; the worker reads postings and saves the result in `posting_classifications`. A search run and a feed sync classify what they stored; the `classifyWorkflow` sweep, started by `postings.classify`, catches the rest (never classified, an older `CLASSIFIER_VERSION`, or left for Jev). The filters (`brazil`, `degreeLevel`, `hiringModel`, `seniority`, `roleFamily`, `skills`, `maxYears`, `nearBrazilTime`) are on `postings.list` and the stats.
+
 ### The spending limit
 
 *   **Unit.** Billed records. A record's price is an optional environment value per plugin, used only to show an amount of money beside the count.
@@ -644,6 +650,7 @@ Status per milestone (2026-11-22, live on this machine, outside Compose):
 | `FEED_MAX_AGE_DAYS`, `FEED_SYNC_INTERVAL_HOURS` | worker, api | M4 | 5; 24 |
 | `FEED_FIRST_SYNC_DAYS` | worker | M4 | 30 (a plugin's first sync; D67, proposed) |
 | `APIFY_TOKEN` | worker | M5 | none |
+| `TYPESAFE_API_KEY` | worker | D68 (proposed) | none; without it the classifier uses its rules only |
 | `EXPORTER_API_URL` | cli | M1 | `http://127.0.0.1:4400` |
 
 Each process validates only the variables it reads. A missing required variable stops that process with a message naming it. A malformed database address is reported by variable name only, without its value.
@@ -828,6 +835,9 @@ Listed so the shape is visible. Their contents are specified in a follow-up plan
 | `apps/api/src/router/stats.ts`, `sql.ts` | Create | M7 | `stats.bySearch` and `sql.query`. |
 | `apps/web/src/components/Chat.tsx` | Create | M7 | The chat panel. |
 | `.agents/skills/job-search/SKILL.md` | Modify | M7 | How an agent uses the MCP tools and the CLI, with the access rule. |
+| `packages/classify/` | Create | D68 | The classifier: rules, Jev, `posting_classifications`, `classifyAndSave`. |
+| `apps/worker/src/activities/classify.ts`, `workflows/classify.ts` | Create | D68 | Classifying stored postings, and the sweep. |
+| `packages/store/drizzle/0005_classifications.sql`, `0006_classification_posting_key.sql` | Create | D68 | The table and its key to `postings`. |
 
 ### Verification Plan
 

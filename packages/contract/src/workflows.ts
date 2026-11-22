@@ -29,7 +29,15 @@ export const WORKFLOWS = {
 	 * the same admit step as one started from the page.
 	 */
 	scheduledRun: "scheduledRunWorkflow",
+	/**
+	 * The classifier sweep (D68, proposed): classifies stored postings that
+	 * need it, or all of them. Started by `postings.classify`.
+	 */
+	classify: "classifyWorkflow",
 } as const;
+
+/** The fixed workflow ID of the classifier sweep: one at a time. */
+export const CLASSIFY_WORKFLOW_ID = "exporter-classify";
 
 /** What the ping workflow returns. */
 export type PingWorkflowResult = { reply: "pong"; worker: string };
@@ -62,4 +70,27 @@ export type ScheduledRunResult = {
 	runIds: number[];
 	/** The API's message when it refused. */
 	message?: string;
+};
+
+/** What the classifier counts; the sweep returns the totals. */
+export type ClassifyWorkflowResult = {
+	classified: number;
+	/** Postings Jev was asked about. */
+	jevAsked: number;
+	/** Attributes Jev answered with enough confidence. */
+	jevAnswered: number;
+	/** Postings whose Jev request failed; they are asked again by the next sweep. */
+	jevFailed: number;
+	inputTokens: number;
+	jevError: string | null;
+};
+
+/**
+ * The classifier sweep's argument. `all`: every posting, not only those
+ * that need it. `afterId` and `carried` are set when it continues as new.
+ */
+export type ClassifyWorkflowArgs = {
+	all: boolean;
+	afterId?: number;
+	carried?: ClassifyWorkflowResult;
 };

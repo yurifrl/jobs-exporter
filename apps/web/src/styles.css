@@ -481,6 +481,10 @@ input.medium {
 	width: 140px;
 }
 
+input.short {
+	width: 60px;
+}
+
 /* Forms and filters ------------------------------------------------------- */
 
 .inline-form,
@@ -768,6 +772,16 @@ input.medium {
 .degree-yes {
 	color: var(--warn);
 	text-transform: none;
+}
+/* The classifier's Brazil verdict (D68, proposed). */
+.brazil-yes {
+	color: var(--good);
+}
+.brazil-no {
+	color: var(--bad);
+}
+.brazil-unverified {
+	color: var(--muted);
 }
 
 /* Insights: pay by title and top skills. */

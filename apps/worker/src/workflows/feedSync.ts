@@ -8,11 +8,21 @@
 
 import type { FeedSyncWorkflowArgs } from "@exporter/contract/workflows";
 import { ActivityFailure, proxyActivities } from "@temporalio/workflow";
+import type { ClassifyActivities } from "../activities/classify.ts";
 import type {
 	FeedSyncActivities,
 	FeedSyncFinish,
 	LoadedFeedSync,
 } from "../activities/feedSync.ts";
+
+/**
+ * Classifying the stored postings. A few attempts only: a posting it misses
+ * is classified by the next sweep.
+ */
+const classify = proxyActivities<ClassifyActivities>({
+	startToCloseTimeout: "10 minutes",
+	retry: { initialInterval: "5 seconds", maximumAttempts: 3 },
+});
 
 /** Reads and writes in Postgres: retried with backoff. */
 const db = proxyActivities<FeedSyncActivities>({
@@ -132,7 +142,15 @@ export async function feedSyncWorkflow({
 		return end("failed", `link: ${message(error)}`);
 	}
 
-	// 3. Finish. A sync that stopped on a feed error is `failed`, so the next
+	// 3. Classify the stored postings (D68, proposed). Not part of the run's
+	// outcome: on failure they wait for the next classifier sweep.
+	try {
+		await classify.classifyPostings({ postingIds });
+	} catch {
+		// `postings.classify` picks them up.
+	}
+
+	// 4. Finish. A sync that stopped on a feed error is `failed`, so the next
 	// one asks from the last successful sync again.
 	return syncError === null
 		? end("ok", null)

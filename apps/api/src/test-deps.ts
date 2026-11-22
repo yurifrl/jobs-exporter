@@ -55,6 +55,10 @@ export function testDeps(
 		settings: testSettings,
 		startSearchRun: recordingStarter(),
 		startFeedSync: recordingStarter(),
+		startClassify: async () => ({
+			workflowId: "exporter-classify",
+			alreadyRunning: false,
+		}),
 		...over,
 	};
 }

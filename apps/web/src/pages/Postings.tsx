@@ -123,6 +123,9 @@ function PostingTable({ postings }: { postings: PostingSummary[] }) {
 						<th>Company</th>
 						<th>Location</th>
 						<th>Hires</th>
+						<th title="From the classifier: role family, seniority, Brazil, skills">
+							Role
+						</th>
 						<th>Posted</th>
 						<th>Source</th>
 						<th />
@@ -158,6 +161,9 @@ function PostingTable({ postings }: { postings: PostingSummary[] }) {
 											</span>
 										</>
 									)}
+								</td>
+								<td>
+									<RoleCell posting={posting} />
 								</td>
 								<td className="nowrap">{formatPosted(posting)}</td>
 								<td>{posting.source}</td>
@@ -200,6 +206,49 @@ function PayCell({ posting }: { posting: PostingSummary }) {
 			<strong className="pay-usd">{formatUsd(posting.payYearlyUsd)}</strong>
 			{posting.payCurrency !== "USD" && stated !== "" && (
 				<div className="muted small">{stated}</div>
+			)}
+		</>
+	);
+}
+
+/** The classifier's attributes, short (D68, proposed). */
+function RoleCell({ posting }: { posting: PostingSummary }) {
+	const c = posting.classification;
+	if (!c) return <span className="muted small">not classified</span>;
+	const seniority = c.seniority === "unknown" ? "" : `${c.seniority} `;
+	return (
+		<>
+			<span className="nowrap">
+				{seniority}
+				{c.roleFamily}
+			</span>{" "}
+			<span className={`badge brazil-${c.brazil}`} title={c.brazilReason}>
+				{c.brazil === "yes" ? "BR ok" : c.brazil === "no" ? "no BR" : "BR ?"}
+			</span>
+			{c.degree === "strict" && (
+				<>
+					{" "}
+					<span
+						className="badge degree-yes"
+						title={c.evidence.degree ?? "A degree is required"}
+					>
+						degree required
+					</span>
+				</>
+			)}
+			{c.hiringModel === "eor" || c.hiringModel === "contractor" ? (
+				<>
+					{" "}
+					<span className="badge" title={c.evidence.hiringModel}>
+						{c.hiringModel}
+					</span>
+				</>
+			) : null}
+			{c.skills.length > 0 && (
+				<div className="muted small" title={c.skills.join(", ")}>
+					{c.skills.slice(0, 5).join(", ")}
+					{c.skills.length > 5 ? ` +${c.skills.length - 5}` : ""}
+				</div>
 			)}
 		</>
 	);

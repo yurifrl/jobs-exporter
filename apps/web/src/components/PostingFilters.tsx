@@ -3,7 +3,14 @@
 // "Open to Brazil" is on unless the hash says `brazil=any` (D64, proposed).
 
 import {
+	DEGREE_LEVELS,
+	HIRING_MODELS,
+	type HiringModel,
 	type PostingsFilter,
+	ROLE_FAMILIES,
+	type RoleFamily,
+	SENIORITIES,
+	type Seniority,
 	WORKPLACES,
 	type Workplace,
 } from "@exporter/contract";
@@ -13,6 +20,20 @@ import { intParam } from "../route.ts";
 function isWorkplace(value: string | null): value is Workplace {
 	return (WORKPLACES as readonly (string | null)[]).includes(value);
 }
+
+/** `value` when it is one of `list`, else undefined. */
+function oneOf<T extends string>(
+	list: readonly T[],
+	value: string | null,
+): T | undefined {
+	return (list as readonly (string | null)[]).includes(value)
+		? (value as T)
+		: undefined;
+}
+
+/** The classifier's degree filter values (D68, proposed). */
+const DEGREE_FILTERS = [...DEGREE_LEVELS, "not-strict"] as const;
+type DegreeFilter = (typeof DEGREE_FILTERS)[number];
 
 export type Filters = {
 	search?: number;
@@ -29,7 +50,26 @@ export type Filters = {
 	/** Yearly USD. */
 	minPay?: number;
 	sort?: "pay";
+	// The classifier's attributes (D68, proposed).
+	role?: RoleFamily;
+	seniority?: Seniority;
+	degreeLevel?: DegreeFilter;
+	hiring?: HiringModel;
+	/** Comma-separated canonical names, all required. */
+	skills?: string;
+	maxYears?: number;
+	/** Time zones within 3 hours of Brazil, or not stated. */
+	nearTime?: boolean;
 };
+
+/** Lower case, commas, no spaces: "Kubernetes, Terraform" is "kubernetes,terraform". */
+function cleanSkills(text: string | null | undefined): string | undefined {
+	const skills = (text ?? "")
+		.toLowerCase()
+		.split(/[,\s]+/)
+		.filter((s) => /^[a-z0-9+.-]+$/.test(s));
+	return skills.length > 0 ? skills.join(",") : undefined;
+}
 
 export function filtersOf(params: URLSearchParams): Filters {
 	const workplace = params.get("workplace");
@@ -46,6 +86,13 @@ export function filtersOf(params: URLSearchParams): Filters {
 		hasPay: params.get("haspay") === "1" || undefined,
 		minPay: intParam(params, "minpay"),
 		sort: params.get("sort") === "pay" ? "pay" : undefined,
+		role: oneOf(ROLE_FAMILIES, params.get("role")),
+		seniority: oneOf(SENIORITIES, params.get("seniority")),
+		degreeLevel: oneOf(DEGREE_FILTERS, params.get("degreelevel")),
+		hiring: oneOf(HIRING_MODELS, params.get("hiring")),
+		skills: cleanSkills(params.get("skills")),
+		maxYears: intParam(params, "maxyears"),
+		nearTime: params.get("neartime") === "1" || undefined,
 	};
 }
 
@@ -64,6 +111,13 @@ export function hashParams(
 		haspay: filters.hasPay ? "1" : undefined,
 		minpay: filters.minPay,
 		sort: filters.sort,
+		role: filters.role,
+		seniority: filters.seniority,
+		degreelevel: filters.degreeLevel,
+		hiring: filters.hiring,
+		skills: filters.skills,
+		maxyears: filters.maxYears,
+		neartime: filters.nearTime ? "1" : undefined,
 	};
 }
 
@@ -79,6 +133,13 @@ export function apiFilters(filters: Filters): PostingsFilter {
 		degree: filters.noDegree ? "not-required" : undefined,
 		hasPay: filters.hasPay ? "yes" : undefined,
 		minPayUsd: filters.minPay,
+		roleFamily: filters.role,
+		seniority: filters.seniority,
+		degreeLevel: filters.degreeLevel,
+		hiringModel: filters.hiring,
+		skills: filters.skills,
+		maxYears: filters.maxYears,
+		nearBrazilTime: filters.nearTime ? "yes" : undefined,
 	};
 }
 
@@ -112,6 +173,13 @@ export function FilterForm({
 		hasPay: filters.hasPay ?? false,
 		minPay: filters.minPay === undefined ? "" : String(filters.minPay),
 		sort: filters.sort ?? "posted",
+		role: filters.role ?? "",
+		seniority: filters.seniority ?? "",
+		degreeLevel: filters.degreeLevel ?? "",
+		hiring: filters.hiring ?? "",
+		skills: filters.skills?.replaceAll(",", ", ") ?? "",
+		maxYears: filters.maxYears === undefined ? "" : String(filters.maxYears),
+		nearTime: filters.nearTime ?? false,
 	});
 	const set = (change: Partial<typeof draft>) =>
 		setDraft((previous) => ({ ...previous, ...change }));
@@ -130,6 +198,15 @@ export function FilterForm({
 			hasPay: draft.hasPay || undefined,
 			minPay: Number.isInteger(minPay) && minPay > 0 ? minPay : undefined,
 			sort: draft.sort === "pay" ? "pay" : undefined,
+			role: oneOf(ROLE_FAMILIES, draft.role),
+			seniority: oneOf(SENIORITIES, draft.seniority),
+			degreeLevel: oneOf(DEGREE_FILTERS, draft.degreeLevel),
+			hiring: oneOf(HIRING_MODELS, draft.hiring),
+			skills: cleanSkills(draft.skills),
+			maxYears: /^\d+$/.test(draft.maxYears.trim())
+				? Number(draft.maxYears.trim())
+				: undefined,
+			nearTime: draft.nearTime || undefined,
 		});
 	}
 
@@ -243,6 +320,61 @@ export function FilterForm({
 				/>
 				No degree required
 			</label>
+			<Choice
+				label="Role"
+				value={draft.role}
+				values={ROLE_FAMILIES}
+				onChange={(role) => set({ role })}
+			/>
+			<Choice
+				label="Seniority"
+				value={draft.seniority}
+				values={SENIORITIES}
+				onChange={(seniority) => set({ seniority })}
+			/>
+			<Choice
+				label="Degree"
+				value={draft.degreeLevel}
+				values={DEGREE_FILTERS}
+				onChange={(degreeLevel) => set({ degreeLevel })}
+				title="From the classifier: strict means required with no experience instead"
+			/>
+			<Choice
+				label="Hiring"
+				value={draft.hiring}
+				values={HIRING_MODELS}
+				onChange={(hiring) => set({ hiring })}
+				title="eor: through an employer of record such as Deel, which usually allows Brazil"
+			/>
+			<label>
+				Skills
+				<input
+					className="medium"
+					value={draft.skills}
+					onChange={(e) => set({ skills: e.target.value })}
+					placeholder="kubernetes, terraform"
+				/>
+			</label>
+			<label>
+				Max years asked
+				<input
+					className="short"
+					inputMode="numeric"
+					value={draft.maxYears}
+					onChange={(e) => set({ maxYears: e.target.value })}
+				/>
+			</label>
+			<label
+				className="check"
+				title="Time zones within 3 hours of Brazil (GMT-3), or not stated"
+			>
+				<input
+					type="checkbox"
+					checked={draft.nearTime}
+					onChange={(e) => set({ nearTime: e.target.checked })}
+				/>
+				Near Brazil time
+			</label>
 			<label className="check">
 				<input
 					type="checkbox"
@@ -256,5 +388,34 @@ export function FilterForm({
 				Clear
 			</button>
 		</form>
+	);
+}
+
+/** A select over a list of values, with "any" first. */
+function Choice({
+	label,
+	value,
+	values,
+	onChange,
+	title,
+}: {
+	label: string;
+	value: string;
+	values: readonly string[];
+	onChange: (value: string) => void;
+	title?: string;
+}) {
+	return (
+		<label title={title}>
+			{label}
+			<select value={value} onChange={(e) => onChange(e.target.value)}>
+				<option value="">any</option>
+				{values.map((v) => (
+					<option key={v} value={v}>
+						{v}
+					</option>
+				))}
+			</select>
+		</label>
 	);
 }

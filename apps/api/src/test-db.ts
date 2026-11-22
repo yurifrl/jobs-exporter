@@ -6,6 +6,7 @@
  * packages' Drizzle tables (no migration files), and drops it afterwards.
  * Used by tests only.
  */
+import { postingClassifications } from "@exporter/classify";
 import { jobs, postingOrigins, postings } from "@exporter/postings";
 import { plugins, runs } from "@exporter/runs";
 import { searches, searchPostings } from "@exporter/searches";
@@ -25,6 +26,7 @@ export const TABLES = {
 	jobs,
 	postings,
 	postingOrigins,
+	postingClassifications,
 };
 
 /** Creates the tables in an empty database. */
@@ -69,7 +71,7 @@ export async function createTestDatabase(
 		async reset() {
 			await db.execute(
 				sql.raw(
-					"truncate runs, plugins, searches, search_postings, jobs, postings, posting_origins restart identity cascade",
+					"truncate runs, plugins, searches, search_postings, jobs, postings, posting_origins, posting_classifications restart identity cascade",
 				),
 			);
 		},

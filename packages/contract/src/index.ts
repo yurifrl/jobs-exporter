@@ -8,6 +8,8 @@ import {
 	FeedSyncOutput,
 	NoOutput,
 	PluginsListOutput,
+	PostingsClassifyInput,
+	PostingsClassifyOutput,
 	PostingsGetOutput,
 	PostingsListInput,
 	PostingsListOutput,
@@ -177,7 +179,7 @@ export const contract = {
 				method: "GET",
 				path: "/postings",
 				summary:
-					"List stored job postings without descriptions, one page at a time, filtered by search, source, text, workplace, posting date, openToBrazil (yes/no), remoteScope, degree (not-required/required), hasPay, minPayUsd; sort by posted date or pay",
+					"List stored job postings without descriptions, one page at a time, with the classifier's attributes; filtered by search, source, text, workplace, posting date, openToBrazil (yes/no), remoteScope, degree (not-required/required), hasPay, minPayUsd, and the classifier's brazil (yes/no/unverified/open), degreeLevel, hiringModel, seniority, roleFamily, skills (comma-separated, all required), maxYears, nearBrazilTime; sort by posted date or pay",
 			})
 			.input(PostingsListInput)
 			.output(PostingsListOutput),
@@ -190,6 +192,15 @@ export const contract = {
 			})
 			.input(ById)
 			.output(PostingsGetOutput),
+		classify: write
+			.route({
+				method: "POST",
+				path: "/postings/classify",
+				summary:
+					"Start the classifier sweep: classify stored postings not classified yet (or all, with all=true) by rules, and by Jev for what the rules leave unknown when TYPESAFE_API_KEY is set; returns at once",
+			})
+			.input(PostingsClassifyInput)
+			.output(PostingsClassifyOutput),
 	},
 
 	stats: {
@@ -228,7 +239,7 @@ export const contract = {
 				method: "POST",
 				path: "/sql",
 				summary:
-					"Run one read-only SELECT over the jobs database (tables postings, jobs, searches, search_postings, runs, plugins, posting_origins; no descriptions or payloads); 5-second limit, at most 1,000 rows",
+					"Run one read-only SELECT over the jobs database (tables postings, jobs, searches, search_postings, runs, plugins, posting_origins, posting_classifications; no descriptions or payloads); 5-second limit, at most 1,000 rows",
 			})
 			.input(SqlQueryInput)
 			.output(SqlQueryOutput),

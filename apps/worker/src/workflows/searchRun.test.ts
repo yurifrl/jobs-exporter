@@ -8,6 +8,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { postingClassifications } from "@exporter/classify";
 import { TASK_QUEUE, WORKFLOWS } from "@exporter/contract/workflows";
 import {
 	jobs,
@@ -26,6 +27,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createClassifyActivities } from "../activities/classify.ts";
 import { describeWorker } from "../activities/index.ts";
 import { createSearchRunActivities } from "../activities/searchRun.ts";
 import { recordPlugins } from "../plugins.ts";
@@ -222,6 +224,7 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 				jobs,
 				postings,
 				postingOrigins,
+				postingClassifications,
 			}),
 		);
 		for (const statement of statements) await db.execute(sql.raw(statement));
@@ -251,7 +254,7 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 	beforeEach(async () => {
 		fake.reset();
 		await db.execute(
-			sql`truncate runs, plugins, searches, search_postings, jobs, postings, posting_origins restart identity cascade`,
+			sql`truncate runs, plugins, searches, search_postings, jobs, postings, posting_origins, posting_classifications restart identity cascade`,
 		);
 		await recordPlugins(db, {
 			plugins: [fakePlugin],
@@ -308,6 +311,7 @@ describe.skipIf(!DB_URL)("searchRunWorkflow (Postgres)", () => {
 					plugins: [fakePlugin],
 					env: {},
 				}),
+				...createClassifyActivities({ db, jev: null }),
 			},
 		});
 		// Started by the contract's name, as the API starts it.

@@ -14,6 +14,12 @@ export type Config = {
 	 * when it has no successful sync yet. Default 30 (proposed, PLAN.md).
 	 */
 	feedFirstSyncDays: number;
+	/**
+	 * `TYPESAFE_API_KEY`: turns on Jev, the classifier's second tier (D68,
+	 * proposed). Null when unset: the classifier uses its rules only. Never
+	 * print it.
+	 */
+	typesafeApiKey: string | null;
 };
 
 export const DEFAULT_API_URL = "http://127.0.0.1:4400";
@@ -45,6 +51,7 @@ export function loadConfig(
 			DEFAULT_FEED_FIRST_SYNC_DAYS,
 		),
 		apiUrl: url(env, "API_URL", DEFAULT_API_URL),
+		typesafeApiKey: env.TYPESAFE_API_KEY?.trim() || null,
 	};
 }
 

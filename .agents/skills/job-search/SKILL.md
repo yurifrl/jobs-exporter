@@ -47,6 +47,10 @@ Worked out when a posting is stored (D64, proposed), recomputed on API start:
 
 The readers are heuristics. When advising on a specific role, open it (`postings get`) and confirm eligibility from the description; say "unverified" when it is unclear.
 
+## Classifier attributes (D68, proposed)
+
+`postings list` and `postings get` return each posting's `classification` (null until classified): `brazil` (`yes`, `no`, `unverified`) with `brazilReason`, `degree` (`strict` = required with no experience instead, `soft`, `none`, `unknown`), `hiringModel` (`employee`, `contractor`, `eor`), `seniority`, `roleFamily` (`sre`, `platform`, `ai-infra`, `devops`, `infrastructure`, ...), `yearsMin`, `tzMin`/`tzMax` (UTC offsets), `skills`, and per attribute the `evidence` sentence and `classifiedBy` (`rules` or `jev`). Rules run on every posting; Jev answers what they leave unknown when the worker has `TYPESAFE_API_KEY`. New postings are classified when stored; `jobs postings classify` classifies the rest (`--all` redoes everything after a rule change). Quote the evidence when reporting a role, and say `unverified` when the classifier did.
+
 ## Filters (postings.list, stats.payByTitle, stats.topSkills)
 
 | Filter | CLI flag | Values |
@@ -60,6 +64,16 @@ The readers are heuristics. When advising on a specific role, open it (`postings
 | text | `--text` | words in title or company |
 | searchId, source, postedSince | `--search-id`, `--source`, `--posted-since` | |
 | sort (list only) | `--sort` | `posted` (default), `pay` |
+| brazil | `--brazil` | `yes`, `no`, `unverified`, `open` (not `no`; the lenient default) |
+| degreeLevel | `--degree-level` | `strict`, `soft`, `none`, `unknown`, `not-strict` |
+| hiringModel | `--hiring-model` | `employee`, `contractor`, `eor`, `unknown` |
+| seniority | `--seniority` | `junior` ... `staff`, `principal`, `lead`, `manager`, `director`, `unknown` |
+| roleFamily | `--role-family` | `sre`, `platform`, `ai-infra`, `devops`, `infrastructure`, `backend`, ... |
+| skills | `--skills` | comma-separated canonical names, all required: `kubernetes,terraform` |
+| maxYears | `--max-years` | asks at most N years, or does not say |
+| nearBrazilTime | `--near-brazil-time` | `yes`: time zones within 3 hours of GMT-3, or not stated |
+
+The classifier's filters match only classified postings, except `--brazil open`, which keeps unclassified ones.
 
 ## Workflow
 
@@ -68,6 +82,7 @@ The readers are heuristics. When advising on a specific role, open it (`postings
 3. **Filter to roles Yuri can take.**
    `jobs postings list --open-to-brazil yes --degree not-required --has-pay yes --sort pay --limit 30`
    Add `--workplace remote` to drop on-site roles in Brazil, `--text "site reliability"` to focus, `--min-pay-usd 120000` for a floor.
+   With the classifier: `jobs postings list --brazil open --degree-level not-strict --role-family sre --seniority staff --skills kubernetes --sort pay`.
 4. **Analyse pay.** `jobs stats payByTitle --open-to-brazil yes --degree not-required --min-postings 3` gives median and 75th-percentile yearly USD per normalised title, with coverage and example posting IDs.
 5. **Analyse skills.** `jobs stats topSkills --open-to-brazil yes --text engineer --min-pay-usd 150000` shows what well-paid matching postings mention; compare with a broader filter to see which skills go with higher pay.
 6. **Anything else: SQL.** `jobs sql query --sql "select ..."` runs one read-only SELECT (5 s, 1,000 rows, no descriptions or payloads). Tables: `postings` (with `remote_scope`, `requires_degree`, `pay_yearly_usd`), `jobs`, `searches`, `search_postings`, `runs`, `plugins`, `posting_origins`. Example:

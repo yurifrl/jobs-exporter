@@ -1,8 +1,10 @@
 import { fileURLToPath } from "node:url";
+import { createJev } from "@exporter/classify";
 import { TASK_QUEUE } from "@exporter/contract/workflows";
 import { loadPlugins } from "@exporter/sources";
 import { type Connection, openReadWrite } from "@exporter/store";
 import { NativeConnection, Worker } from "@temporalio/worker";
+import { createClassifyActivities } from "./activities/classify.ts";
 import { createFeedSyncActivities } from "./activities/feedSync.ts";
 import { describeWorker } from "./activities/index.ts";
 import { createScheduledRunActivities } from "./activities/scheduledRun.ts";
@@ -75,11 +77,17 @@ async function run(config: Config): Promise<void> {
 						feedFirstSyncDays: config.feedFirstSyncDays,
 					}),
 					...createScheduledRunActivities({ apiUrl: config.apiUrl }),
+					...createClassifyActivities({
+						db: database.db,
+						jev: config.typesafeApiKey
+							? createJev({ apiKey: config.typesafeApiKey })
+							: null,
+					}),
 				},
 			});
 
 			console.log(
-				`Worker started: task queue "${TASK_QUEUE}", Temporal at ${config.temporalAddress}, ${await describeWorker()}, plugins: ${
+				`Worker started: task queue "${TASK_QUEUE}", Temporal at ${config.temporalAddress}, ${await describeWorker()}, classifier: ${config.typesafeApiKey ? "rules and Jev" : "rules only (TYPESAFE_API_KEY unset)"}, plugins: ${
 					loaded.plugins.map((p) => p.name).join(", ") || "none"
 				}`,
 			);

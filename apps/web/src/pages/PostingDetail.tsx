@@ -1,3 +1,4 @@
+import type { PostingClassification } from "@exporter/contract";
 import { useCallback } from "react";
 import { client } from "../client.ts";
 import {
@@ -91,6 +92,15 @@ export function PostingDetail({ id }: { id: number | null }) {
 							<dd>{formatDateTime(posting.lastSeenAt)}</dd>
 						</dl>
 
+						<h3>Classifier</h3>
+						{posting.classification ? (
+							<ClassificationTable classification={posting.classification} />
+						) : (
+							<p className="empty">
+								Not classified yet. Run "postings.classify" in Operations.
+							</p>
+						)}
+
 						<h3>Description</h3>
 						<p className="muted small">
 							Third-party text, shown as plain text.
@@ -143,5 +153,70 @@ export function PostingDetail({ id }: { id: number | null }) {
 				)}
 			</LoadGate>
 		</section>
+	);
+}
+
+/** Offsets as "UTC-3 to UTC+0". */
+function formatZone(min: number | null, max: number | null): string {
+	if (min === null || max === null) return "not stated";
+	const one = (o: number) => `UTC${o < 0 ? "" : "+"}${o}`;
+	return min === max ? one(min) : `${one(min)} to ${one(max)}`;
+}
+
+/** What the classifier read, each value with its evidence (D68, proposed). */
+function ClassificationTable({
+	classification: c,
+}: {
+	classification: PostingClassification;
+}) {
+	const rows: [string, string, string | undefined][] = [
+		["Brazil", `${c.brazil}: ${c.brazilReason}`, undefined],
+		["Workplace", c.workplace, "workplace"],
+		["Hires from", c.remoteScope, "remoteScope"],
+		["Degree", c.degree, "degree"],
+		["Hiring", c.hiringModel, "hiringModel"],
+		["Seniority", c.seniority, "seniority"],
+		["Role", c.roleFamily, "roleFamily"],
+		[
+			"Years asked",
+			c.yearsMin === null ? "not stated" : `${c.yearsMin}+`,
+			"yearsMin",
+		],
+		["Time zones", formatZone(c.tzMin, c.tzMax), "timezone"],
+		["Skills", c.skills.join(", ") || "none found", undefined],
+	];
+	return (
+		<>
+			<div className="table-wrap">
+				<table>
+					<thead>
+						<tr>
+							<th>Attribute</th>
+							<th>Value</th>
+							<th>By</th>
+							<th>Evidence</th>
+						</tr>
+					</thead>
+					<tbody>
+						{rows.map(([label, value, key]) => (
+							<tr key={label}>
+								<td className="nowrap">{label}</td>
+								<td>{value}</td>
+								<td className="muted small">
+									{key ? (c.classifiedBy[key] ?? "") : ""}
+								</td>
+								<td className="muted small">
+									{key ? (c.evidence[key] ?? "") : ""}
+								</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+			<p className="muted small">
+				Classified {formatDateTime(c.classifiedAt)}
+				{c.jevModel !== null ? ` with ${c.jevModel}` : " by rules only"}.
+			</p>
+		</>
 	);
 }

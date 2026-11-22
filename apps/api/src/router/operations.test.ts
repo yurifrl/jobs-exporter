@@ -9,6 +9,7 @@ import {
 	expect,
 	test,
 } from "bun:test";
+import { classifyAndSave } from "@exporter/classify";
 import type { StartedBy } from "@exporter/contract";
 import { jobs, postings } from "@exporter/postings";
 import { plugins, runs } from "@exporter/runs";
@@ -858,6 +859,141 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			expect(
 				(await failure(call(router().postings.get, { id: 999 }, cli))).code,
 			).toBe("NOT_FOUND");
+		});
+
+		test("list shows and filters by the classifier's attributes (D68, proposed)", async () => {
+			const [sre, onsite, contractor, unclassified] = await addPostings([
+				{ title: "Staff Site Reliability Engineer" },
+				{ title: "Senior Data Engineer", workplace: "onsite" },
+				{ title: "Platform Engineer" },
+				{ title: "Designer" },
+			]);
+			const input = (
+				title: string,
+				description: string,
+				workplace = "remote",
+			) => ({
+				title,
+				company: "Acme",
+				locationText: null,
+				workplace: workplace as "remote" | "onsite",
+				remoteScope: "unknown" as const,
+				description,
+			});
+			await classifyAndSave(db, [
+				{
+					postingId: sre as number,
+					input: input(
+						"Staff Site Reliability Engineer",
+						"8+ years of experience with Kubernetes and Terraform. Bachelor's degree or equivalent experience. Work in UTC-3 to UTC+0 hours.",
+					),
+				},
+				{
+					postingId: onsite as number,
+					input: input(
+						"Senior Data Engineer",
+						"Bachelor's degree required. 3+ years of experience with Kafka.",
+						"onsite",
+					),
+				},
+				{
+					postingId: contractor as number,
+					input: input(
+						"Platform Engineer",
+						"Independent contractor role. Kubernetes. Must work PST business hours.",
+					),
+				},
+			]);
+			const r = router();
+			const ids = async (filters: Record<string, unknown>) =>
+				(await call(r.postings.list, filters, cli)).postings
+					.map((p) => p.id)
+					.sort((x, y) => x - y);
+
+			const listed = await call(r.postings.list, { limit: 10 }, cli);
+			const first = listed.postings.find((p) => p.id === sre);
+			expect(first?.classification).toMatchObject({
+				seniority: "staff",
+				roleFamily: "sre",
+				degree: "soft",
+				yearsMin: 8,
+				brazil: "unverified",
+				skills: ["kubernetes", "terraform"],
+			});
+			expect(first?.classification?.evidence.degree).toContain("equivalent");
+			expect(
+				listed.postings.find((p) => p.id === unclassified)?.classification,
+			).toBe(null);
+
+			// `open` keeps what is not plainly closed to Brazil, unclassified included.
+			expect(await ids({ brazil: "open" })).toEqual([
+				sre as number,
+				contractor as number,
+				unclassified as number,
+			]);
+			expect(await ids({ brazil: "no" })).toEqual([onsite as number]);
+			expect(await ids({ degreeLevel: "strict" })).toEqual([onsite as number]);
+			expect(await ids({ degreeLevel: "not-strict" })).toEqual([
+				sre as number,
+				contractor as number,
+			]);
+			expect(await ids({ hiringModel: "contractor" })).toEqual([
+				contractor as number,
+			]);
+			expect(await ids({ seniority: "staff" })).toEqual([sre as number]);
+			expect(await ids({ roleFamily: "platform" })).toEqual([
+				contractor as number,
+			]);
+			expect(await ids({ skills: "kubernetes" })).toEqual([
+				sre as number,
+				contractor as number,
+			]);
+			expect(await ids({ skills: "kubernetes,terraform" })).toEqual([
+				sre as number,
+			]);
+			expect(await ids({ maxYears: 5 })).toEqual([
+				onsite as number,
+				contractor as number,
+			]);
+			// PST (UTC-8) is 5 hours from Brazil; UTC-3..0 meets it.
+			expect(await ids({ nearBrazilTime: "yes" })).toEqual([
+				sre as number,
+				onsite as number,
+			]);
+
+			const detail = await call(r.postings.get, { id: sre as number }, cli);
+			expect(detail.posting.classification?.roleFamily).toBe("sre");
+		});
+
+		test("classify starts the sweep, and says when Temporal is unreachable", async () => {
+			const started: { all: boolean }[] = [];
+			const r = router(
+				{},
+				{
+					startClassify: async (args) => {
+						started.push(args);
+						return { workflowId: "exporter-classify", alreadyRunning: false };
+					},
+				},
+			);
+			expect(await call(r.postings.classify, {}, cli)).toEqual({
+				workflowId: "exporter-classify",
+				alreadyRunning: false,
+			});
+			await call(r.postings.classify, { all: true }, cli);
+			expect(started).toEqual([{ all: false }, { all: true }]);
+
+			const down = router(
+				{},
+				{
+					startClassify: async () => {
+						throw new StartFailed("no connection", false, null);
+					},
+				},
+			);
+			const error = await failure(call(down.postings.classify, {}, cli));
+			expect(error.code).toBe("SERVICE_UNAVAILABLE");
+			expect(error.message).toContain("Temporal is unreachable");
 		});
 	});
 

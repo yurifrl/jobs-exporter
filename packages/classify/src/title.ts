@@ -1,4 +1,4 @@
-// Seniority and role family, read from the title (D61, proposed). Role
+// Seniority and role family, read from the title (D68, proposed). Role
 // family groups titles the way the skill's "Roles wanted" does: SRE,
 // platform, AI agent infrastructure, and the rest.
 

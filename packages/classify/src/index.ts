@@ -1,4 +1,4 @@
-// The posting classifier (D61, proposed): typed, filterable attributes read
+// The posting classifier (D68, proposed): typed, filterable attributes read
 // from a posting, by rules first and Jev for what the rules leave unknown.
 // See "Classifier" in docs/designs/exporter-v1.md.
 

@@ -1,5 +1,7 @@
+import { postingClassifications } from "@exporter/classify";
 import type {
 	Plugin,
+	PostingClassification,
 	PostingSummary,
 	PostingsFilter,
 } from "@exporter/contract";
@@ -16,6 +18,7 @@ import {
 	getTableColumns,
 	gte,
 	ilike,
+	inArray,
 	isNotNull,
 	isNull,
 	ne,
@@ -25,6 +28,7 @@ import {
 } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type * as z from "zod";
+import { type StartClassify, StartFailed } from "../temporal.ts";
 import { os } from "./base.ts";
 
 type PostingRow = typeof postings.$inferSelect;
@@ -154,7 +158,110 @@ export function postingsFilter(
 	if (input.minPayUsd !== undefined) {
 		where.push(gte(postings.payYearlyUsd, input.minPayUsd));
 	}
+	where.push(...classificationFilter(input));
 	return and(...where);
+}
+
+/** The classification of the row's posting matches `condition`. */
+function classified(condition: SQL): SQL {
+	return sql`exists (select 1 from ${postingClassifications} where ${postingClassifications.postingId} = ${postings.id} and ${condition})`;
+}
+
+/**
+ * The classifier's filters (D68, proposed). A posting not classified yet
+ * matches none of them but `brazil=open`, which keeps what may hire from
+ * Brazil.
+ */
+function classificationFilter(input: PostingsFilterValues): SQL[] {
+	const c = postingClassifications;
+	const where: SQL[] = [];
+	if (input.brazil === "open") {
+		where.push(sql`not ${classified(eq(c.brazil, "no"))}`);
+	} else if (input.brazil !== undefined) {
+		where.push(classified(eq(c.brazil, input.brazil)));
+	}
+	if (input.degreeLevel === "not-strict") {
+		where.push(classified(ne(c.degree, "strict")));
+	} else if (input.degreeLevel !== undefined) {
+		where.push(classified(eq(c.degree, input.degreeLevel)));
+	}
+	if (input.hiringModel !== undefined) {
+		where.push(classified(eq(c.hiringModel, input.hiringModel)));
+	}
+	if (input.seniority !== undefined) {
+		where.push(classified(eq(c.seniority, input.seniority)));
+	}
+	if (input.roleFamily !== undefined) {
+		where.push(classified(eq(c.roleFamily, input.roleFamily)));
+	}
+	if (input.skills !== undefined) {
+		const wanted = input.skills.split(",");
+		where.push(classified(sql`${c.skills} @> ${toTextArray(wanted)}`));
+	}
+	if (input.maxYears !== undefined) {
+		where.push(
+			classified(
+				or(isNull(c.yearsMin), sql`${c.yearsMin} <= ${input.maxYears}`) as SQL,
+			),
+		);
+	}
+	if (input.nearBrazilTime === "yes") {
+		// GMT-3, give or take 3 hours: the range [-6, 0] meets the posting's.
+		where.push(
+			classified(
+				or(isNull(c.tzMin), sql`(${c.tzMin} <= 0 and ${c.tzMax} >= -6)`) as SQL,
+			),
+		);
+	}
+	return where;
+}
+
+/** A Postgres text array parameter. */
+function toTextArray(values: string[]): SQL {
+	return sql`array[${sql.join(
+		values.map((v) => sql`${v}`),
+		sql`, `,
+	)}]::text[]`;
+}
+
+type ClassificationRow = typeof postingClassifications.$inferSelect;
+
+export function toPostingClassification(
+	row: ClassificationRow,
+): PostingClassification {
+	return {
+		workplace: row.workplace,
+		remoteScope: row.remoteScope,
+		brazil: row.brazil,
+		brazilReason: row.brazilReason,
+		degree: row.degree,
+		hiringModel: row.hiringModel,
+		seniority: row.seniority,
+		roleFamily: row.roleFamily,
+		yearsMin: row.yearsMin,
+		tzMin: row.tzMin,
+		tzMax: row.tzMax,
+		skills: row.skills,
+		evidence: row.evidence as Record<string, string>,
+		classifiedBy: row.classifiedBy as Record<string, "rules" | "jev">,
+		jevModel: row.jevModel,
+		classifiedAt: row.classifiedAt.toISOString(),
+	};
+}
+
+/** The classifications of these postings, by posting ID. */
+async function classificationsOf(
+	db: PostgresJsDatabase,
+	postingIds: number[],
+): Promise<Map<number, PostingClassification>> {
+	if (postingIds.length === 0) return new Map();
+	const rows = await db
+		.select()
+		.from(postingClassifications)
+		.where(inArray(postingClassifications.postingId, postingIds));
+	return new Map(
+		rows.map((row) => [row.postingId, toPostingClassification(row)]),
+	);
 }
 
 /**
@@ -205,6 +312,7 @@ export async function linkFeedPostings(
 export function postingsRouter(deps: {
 	db: PostgresJsDatabase;
 	timeZone: string;
+	startClassify: StartClassify;
 }) {
 	const { db } = deps;
 	return {
@@ -227,10 +335,15 @@ export function postingsRouter(deps: {
 					.offset((input.page - 1) * input.limit),
 				db.select({ total: count() }).from(postings).where(filter),
 			]);
+			const classifications = await classificationsOf(
+				db,
+				rows.map((row) => row.id),
+			);
 			return {
 				postings: rows.map((row) => ({
 					...toPostingSummary(row),
 					jobPostings: row.jobPostings,
+					classification: classifications.get(row.id) ?? null,
 				})),
 				page: input.page,
 				limit: input.limit,
@@ -253,10 +366,36 @@ export function postingsRouter(deps: {
 				.from(postings)
 				.where(and(eq(postings.jobId, row.jobId), ne(postings.id, row.id)))
 				.orderBy(asc(postings.id));
+			const classifications = await classificationsOf(db, [
+				row.id,
+				...sameJob.map((p) => p.id),
+			]);
 			return {
-				posting: { ...toPostingSummary(row), description: row.description },
-				sameJob: sameJob.map(toPostingSummary),
+				posting: {
+					...toPostingSummary(row),
+					classification: classifications.get(row.id) ?? null,
+					description: row.description,
+				},
+				sameJob: sameJob.map((p) => ({
+					...toPostingSummary(p),
+					classification: classifications.get(p.id) ?? null,
+				})),
 			};
+		}),
+
+		classify: os.postings.classify.handler(async ({ input }) => {
+			try {
+				return await deps.startClassify({ all: input.all });
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				throw new ORPCError("SERVICE_UNAVAILABLE", {
+					message: `The classifier did not start${
+						error instanceof StartFailed && !error.sent
+							? " (Temporal is unreachable)"
+							: ""
+					}: ${message}`,
+				});
+			}
 		}),
 	};
 }

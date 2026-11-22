@@ -1,4 +1,4 @@
-// The skills and tools a posting mentions, by canonical name (D61,
+// The skills and tools a posting mentions, by canonical name (D68,
 // proposed). The list leans on Yuri's field (SRE, platform, AI agent
 // infrastructure) and the profile's core skills; add a line to track more.
 //

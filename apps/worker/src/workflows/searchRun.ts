@@ -14,6 +14,7 @@ import {
 	proxyActivities,
 	sleep,
 } from "@temporalio/workflow";
+import type { ClassifyActivities } from "../activities/classify.ts";
 import type {
 	FinishOutcome,
 	SearchRunActivities,
@@ -23,6 +24,15 @@ import type {
 export const POLL_INTERVAL_MS = 15_000;
 /** How long to wait for the provider's run before giving up. */
 export const POLL_DEADLINE_MS = 30 * 60_000;
+
+/**
+ * Classifying the stored postings. A few attempts only: a posting it misses
+ * is classified by the next sweep.
+ */
+const classify = proxyActivities<ClassifyActivities>({
+	startToCloseTimeout: "10 minutes",
+	retry: { initialInterval: "5 seconds", maximumAttempts: 3 },
+});
 
 /** Reads and writes in Postgres: retried with backoff. */
 const db = proxyActivities<SearchRunActivities>({
@@ -247,7 +257,15 @@ export async function searchRunWorkflow({
 		return failed(`link: ${message(error)}`, result.fetched);
 	}
 
-	// 5. Finish: records billed are the records returned.
+	// 5. Classify the stored postings (D68, proposed). Not part of the run's
+	// outcome: on failure they wait for the next classifier sweep.
+	try {
+		await classify.classifyPostings({ postingIds });
+	} catch {
+		// `postings.classify` picks them up.
+	}
+
+	// 6. Finish: records billed are the records returned.
 	return end({
 		status: "ok",
 		recordsBilled: result.fetched,

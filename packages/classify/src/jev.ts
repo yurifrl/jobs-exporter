@@ -1,4 +1,4 @@
-// The second tier of the classifier (D61, proposed): Jev, TypeSafe AI's
+// The second tier of the classifier (D68, proposed): Jev, TypeSafe AI's
 // classification model, answers typed choice questions about a posting with
 // a probability for each choice. It is asked only about the attributes the
 // rules left unknown, in one request per posting, and its answer is taken

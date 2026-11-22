@@ -20,6 +20,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@ai-sdk/anthropic": "4.0.105",
+        "@exporter/classify": "workspace:*",
         "@exporter/contract": "workspace:*",
         "@exporter/postings": "workspace:*",
         "@exporter/runs": "workspace:*",
@@ -89,6 +90,7 @@
       "name": "@exporter/worker",
       "version": "0.0.0",
       "dependencies": {
+        "@exporter/classify": "workspace:*",
         "@exporter/contract": "workspace:*",
         "@exporter/postings": "workspace:*",
         "@exporter/runs": "workspace:*",
@@ -114,7 +116,7 @@
       "name": "@exporter/classify",
       "version": "0.0.0",
       "dependencies": {
-        "@typesafe-ai/sdk": "^0.7.0",
+        "@typesafe-ai/sdk": "0.7.0",
         "drizzle-orm": "catalog:",
       },
       "devDependencies": {

@@ -1,4 +1,4 @@
-// What the classifier says about a posting (D61, proposed): the filterable
+// What the classifier says about a posting (D68, proposed): the filterable
 // facts the job-searching skill reads from every posting, one typed value
 // each, with the sentence it came from and what produced it.
 //

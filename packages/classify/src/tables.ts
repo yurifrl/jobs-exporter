@@ -1,4 +1,4 @@
-// The `posting_classifications` table (D61, proposed). One row per posting,
+// The `posting_classifications` table (D68, proposed). One row per posting,
 // replaced each time it is classified. `posting_id` points at
 // `postings.id`; the key is in a hand-written migration, because the
 // packages never import each other.
