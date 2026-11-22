@@ -297,14 +297,16 @@ searches.run ──► admit (API, one transaction) ──► SearchRunWorkflow(
 
 ### Linking postings to searches
 
-A posting is linked to a search by a row in `search_postings`. Linking happens at three moments: at the end of a search run, for that run's postings; at the end of a feed sync, for the new postings against every enabled search; and when `searches.run` is called for a feed source.
+A posting is linked to a search by a row in `search_postings`. Linking happens at four moments: at the end of a search run, for that run's postings; at the end of a feed sync, for the new postings against every enabled search; when `searches.run` is called for a feed source; and when a search is created or a field the rules read changes (title, sources, remote, location, maximum age, enabled), for the stored postings of every feed source it covers, with no fetch (a `local_link` run per source). On that last moment, local links (made by a feed sync or a `local_link` run) that the rules no longer give are removed; links from a provider run are never removed (*proposed*, D69).
+
+By default `postings.list`, `stats.payByTitle` and `stats.topSkills` cover only postings linked to at least one enabled search (`scope=searches`); `scope=all` covers every stored posting, whole feed boards included (*proposed*, D69).
 
 The rules, in order:
 
 1.  **Age.** A posting older than the search's maximum age is not linked. A posting with no date is linked.
 2.  **Remote.** With remote set to `only`, a posting labelled on-site or hybrid is not linked. A posting labelled remote or unknown is linked. With `any`, nothing is dropped.
 3.  **Location.** Never used to drop a posting. The location text is passed to providers that take one, and shown in the list.
-4.  **Title, for feed postings only.** Every word of the search's title must appear in the posting's title, in any order, ignoring case. LinkedIn postings keep the provider's own match.
+4.  **Title, for feed postings only.** Every word of the search's title must appear as a whole word in the posting's title, in any order, ignoring case. Small words of the search's title ("of", "and", "the", ...) are not required, a plural counts as its singular, and a few abbreviations count as what they stand for: SRE and Site Reliability Engineer (or Engineering), SWE and Software Engineer, Sr and Senior, Jr and Junior, VP, ML, AI, QA, Mgr, and the joined spellings of front end, back end, full stack and dev ops (*proposed*, D69). LinkedIn postings keep the provider's own match.
 
 Every valid record gets a `postings` row whether or not it is linked, so a later search can find it without a new fetch.
 
@@ -387,7 +389,7 @@ Drizzle schema in the `exporter` database (*proposed*; names may change). `id` c
 | `payload` | jsonb | the record as received |
 | `fetched_at` | timestamp with time zone | |
 
-**`search_postings`**: primary key (`search_id`, `posting_id`); also `first_run_id`.
+**`search_postings`**: primary key (`search_id`, `posting_id`); also `first_run_id`. Many to many: one posting can match several searches, and the run kind of `first_run_id` tells how it matched (a provider run of the search, or a local title match). This is separate from dedupe: dedupe stores one `postings` row for the same posting seen across runs and providers, and a job groups the postings of the same job across sources.
 
 **`jobs`**: `id`, `created_at`. A job is the group of postings that share it.
 

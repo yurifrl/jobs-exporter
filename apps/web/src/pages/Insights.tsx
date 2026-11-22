@@ -1,7 +1,7 @@
 // The Insights tab: pay by normalised title and the most mentioned skills,
 // for the same filters as the Postings tab (shared through the hash).
 
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { client } from "../client.ts";
 import {
 	apiFilters,
@@ -16,6 +16,33 @@ import { formatUsd } from "./Postings.tsx";
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const usd = (value: number | null) => (value === null ? "—" : formatUsd(value));
+
+type SkillSort = "skill" | "postings" | "pay";
+type SkillRow = {
+	skill: string;
+	postings: number;
+	share: number;
+	medianUsd: number | null;
+};
+
+/** Names A to Z, numbers highest first; skills without pay last either way. */
+function sortedSkills(
+	rows: SkillRow[],
+	sort: { by: SkillSort; reversed: boolean },
+): SkillRow[] {
+	const way = sort.reversed ? -1 : 1;
+	return [...rows].sort((a, b) => {
+		if (sort.by === "skill") return way * a.skill.localeCompare(b.skill);
+		if (sort.by === "postings") return way * (b.postings - a.postings);
+		if (a.medianUsd === null || b.medianUsd === null) {
+			return (
+				Number(a.medianUsd === null) - Number(b.medianUsd === null) ||
+				b.postings - a.postings
+			);
+		}
+		return way * (b.medianUsd - a.medianUsd) || b.postings - a.postings;
+	});
+}
 
 export function Insights({ params }: { params: URLSearchParams }) {
 	const filters = filtersOf(params);
@@ -33,7 +60,8 @@ export function Insights({ params }: { params: URLSearchParams }) {
 	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `query` stands for `filters`.
 	const loadSkills = useCallback(
-		() => client.stats.topSkills({ ...apiFilters(filters), limit: 40 }),
+		// Every skill, so sorting by pay ranks them all, not the 40 most mentioned.
+		() => client.stats.topSkills({ ...apiFilters(filters), limit: 200 }),
 		[query],
 	);
 	const titles = useLoad(loadTitles);
@@ -46,6 +74,31 @@ export function Insights({ params }: { params: URLSearchParams }) {
 		...new Set((plugins.data?.plugins ?? []).map((plugin) => plugin.source)),
 	].sort();
 
+	const [skillSort, setSkillSort] = useState<{
+		by: SkillSort;
+		reversed: boolean;
+	}>({ by: "postings", reversed: false });
+	// A column's first click sorts by it (names A to Z, numbers highest
+	// first); a second click reverses.
+	const sortSkills = (by: SkillSort) =>
+		setSkillSort((now) => ({
+			by,
+			reversed: now.by === by ? !now.reversed : false,
+		}));
+	const skillHeader = (by: SkillSort, label: string) => (
+		<button
+			type="button"
+			className="sort-header"
+			aria-pressed={skillSort.by === by}
+			title={`Sort by ${label.toLowerCase()}`}
+			onClick={() => sortSkills(by)}
+		>
+			{label}
+			{skillSort.by === by &&
+				((by === "skill") === skillSort.reversed ? " ↓" : " ↑")}
+		</button>
+	);
+
 	const go = (next: Filters) => navigate(hashOf("insights", hashParams(next)));
 	const postingsFor = (extra: Partial<Filters>) =>
 		hashOf("postings", hashParams({ ...filters, ...extra }));
@@ -55,6 +108,10 @@ export function Insights({ params }: { params: URLSearchParams }) {
 			<div className="panel-head">
 				<h2>Insights</h2>
 				<span className="muted">
+					{filters.search === undefined &&
+						(filters.everything
+							? "Every stored posting. "
+							: "Postings my searches matched. ")}
 					{!filters.anyPlace && "Roles open to Brazil. "}
 					<a href={postingsFor({})}>See these postings</a>
 				</span>
@@ -152,7 +209,8 @@ export function Insights({ params }: { params: URLSearchParams }) {
 								<p className="muted small">
 									Share of {formatNumber(data.postings)} postings whose title or
 									description mentions each skill, and the median yearly USD of
-									those with pay.
+									those with pay. Click a skill for its postings, a column to
+									sort by it.
 								</p>
 								{data.skills.length === 0 ? (
 									<p className="empty">No postings match.</p>
@@ -161,16 +219,27 @@ export function Insights({ params }: { params: URLSearchParams }) {
 										<table>
 											<thead>
 												<tr>
-													<th>Skill</th>
-													<th className="num">Postings</th>
+													<th>{skillHeader("skill", "Skill")}</th>
+													<th className="num">
+														{skillHeader("postings", "Postings")}
+													</th>
 													<th>Share</th>
-													<th className="num">Median pay</th>
+													<th className="num">
+														{skillHeader("pay", "Median pay")}
+													</th>
 												</tr>
 											</thead>
 											<tbody>
-												{data.skills.map((row) => (
+												{sortedSkills(data.skills, skillSort).map((row) => (
 													<tr key={row.skill}>
-														<td>{row.skill}</td>
+														<td>
+															<a
+																href={postingsFor({ skill: row.skill })}
+																title={`Postings that mention ${row.skill}`}
+															>
+																{row.skill}
+															</a>
+														</td>
 														<td className="num">{row.postings}</td>
 														<td className="nowrap">
 															<span

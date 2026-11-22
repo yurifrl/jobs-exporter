@@ -9,6 +9,7 @@ import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { os } from "./base.ts";
 import { postingsFilter } from "./postings.ts";
+import { skillsIn } from "./skills.ts";
 
 // Figures ---------------------------------------------------------------
 
@@ -180,107 +181,6 @@ export function normalizeTitle(title: string): string {
 		.trim();
 }
 
-// Skills ----------------------------------------------------------------
-
-/** Skill name and the pattern that finds it in lower-case text. */
-export const SKILLS: readonly [string, RegExp][] = [
-	["TypeScript", /\btypescript\b/],
-	["JavaScript", /\bjavascript\b/],
-	["Node.js", /\bnode(\.?js)?\b/],
-	["React", /\breact(\.?js)?\b/],
-	["Next.js", /\bnext\.?js\b/],
-	["Vue", /\bvue(\.?js)?\b/],
-	["Angular", /\bangular\b/],
-	["Python", /\bpython\b/],
-	// "go" is an English word: only in lists, "in Go", or before a role word.
-	[
-		"Go",
-		/\bgolang\b|[,(/]\s*go\b(?!-)|\bgo\s*[,)/]|\b(in|with) go\b(?!-)|\bgo (developer|engineer|programming|language|services|microservices|backend)\b/,
-	],
-	["Rust", /\brust\b/],
-	["Java", /\bjava\b(?!script)/],
-	["Kotlin", /\bkotlin\b/],
-	["Scala", /\bscala\b/],
-	["C#", /\bc#|\.net\b/],
-	["C++", /\bc\+\+/],
-	["Ruby", /\bruby\b|\brails\b/],
-	["PHP", /\bphp\b/],
-	["Elixir", /\belixir\b/],
-	["Swift", /\bswift\b/],
-	["SQL", /\bsql\b/],
-	["PostgreSQL", /\bpostgres(ql)?\b/],
-	["MySQL", /\bmysql\b/],
-	["MongoDB", /\bmongo(db)?\b/],
-	["Redis", /\bredis\b/],
-	["Elasticsearch", /\belastic(search)?\b|\bopensearch\b/],
-	["Kafka", /\bkafka\b/],
-	["RabbitMQ", /\brabbitmq\b/],
-	["GraphQL", /\bgraphql\b/],
-	["gRPC", /\bgrpc\b/],
-	["REST APIs", /\brest(ful)?\b(\s+apis?)?/],
-	["Microservices", /\bmicro-?services?\b/],
-	["AWS", /\baws\b|\bamazon web services\b/],
-	["GCP", /\bgcp\b|\bgoogle cloud\b/],
-	["Azure", /\bazure\b/],
-	["Kubernetes", /\bkubernetes\b|\bk8s\b|\beks\b|\bgke\b|\baks\b/],
-	["Docker", /\bdocker\b|\bcontainers?\b/],
-	["Terraform", /\bterraform\b|\bopentofu\b/],
-	["Pulumi", /\bpulumi\b/],
-	["Ansible", /\bansible\b/],
-	["Helm", /\bhelm\b/],
-	["Argo CD", /\bargo ?cd\b|\bargo\b/],
-	["CI/CD", /\bci\/cd\b|\bcontinuous (integration|delivery|deployment)\b/],
-	["GitHub Actions", /\bgithub actions\b/],
-	["Jenkins", /\bjenkins\b/],
-	["GitOps", /\bgitops\b/],
-	["Linux", /\blinux\b/],
-	["Prometheus", /\bprometheus\b/],
-	["Grafana", /\bgrafana\b/],
-	["Datadog", /\bdatadog\b/],
-	["OpenTelemetry", /\bopentelemetry\b|\botel\b/],
-	["Observability", /\bobservability\b/],
-	["SRE", /\bsre\b|\bsite reliability\b/],
-	["DevOps", /\bdevops\b/],
-	["Platform engineering", /\bplatform engineer(ing)?\b/],
-	["Incident response", /\bincident (response|management)\b|\bon-?call\b/],
-	["Serverless", /\bserverless\b|\blambda\b/],
-	["Security", /\bsecurity\b|\bsecops\b|\bdevsecops\b/],
-	["Networking", /\bnetworking\b|\btcp\/ip\b|\bdns\b/],
-	["Distributed systems", /\bdistributed systems?\b/],
-	["Machine learning", /\bmachine learning\b|\bml\b/],
-	[
-		"LLMs / GenAI",
-		/\bllms?\b|\bgenerative ai\b|\bgenai\b|\blarge language models?\b/,
-	],
-	["AI agents", /\bai agents?\b|\bagentic\b/],
-	["Data engineering", /\bdata engineer(ing)?\b|\betl\b|\bdata pipelines?\b/],
-	["Spark", /\bspark\b/],
-	["Airflow", /\bairflow\b/],
-	["Snowflake", /\bsnowflake\b/],
-	["dbt", /\bdbt\b/],
-	["Temporal", /\btemporal\.io\b|\btemporal workflows?\b/],
-	["Bash", /\bbash\b|\bshell scripting\b/],
-	["Git", /\bgit\b/],
-	["Agile", /\bagile\b|\bscrum\b/],
-	["SaaS", /\bsaas\b/],
-	["Fintech", /\bfintech\b|\bpayments?\b/],
-	["Startup", /\bstart-?ups?\b/],
-	["English", /\benglish\b/],
-	["Mentoring", /\bmentor(ing|ship)?\b/],
-	["Leadership", /\bleadership\b|\bpeople management\b/],
-	["Customer-facing", /\bcustomer[- ]facing\b|\bclient[- ]facing\b/],
-	["Sales", /\bsales\b/],
-	["Figma", /\bfigma\b/],
-];
-
-/** The skills a text mentions. */
-export function skillsIn(text: string): string[] {
-	const lower = text.toLowerCase();
-	return SKILLS.filter(([, pattern]) => pattern.test(lower)).map(
-		([name]) => name,
-	);
-}
-
 // Router ----------------------------------------------------------------
 
 export function statsRouter(deps: {
@@ -311,6 +211,7 @@ export function statsRouter(deps: {
 						id: searches.id,
 						identifier: searches.identifier,
 						title: searches.title,
+						enabled: searches.enabled,
 					})
 					.from(searches)
 					.orderBy(asc(searches.id)),
@@ -335,14 +236,22 @@ export function statsRouter(deps: {
 				list.push(row);
 				linkedBySearch.set(row.searchId, list);
 			}
+			const enabled = new Set(
+				searchRows.filter((s) => s.enabled).map((s) => s.id),
+			);
+			const matched = new Map<number, CountRow>();
+			for (const row of linked) {
+				if (enabled.has(row.searchId)) matched.set(row.id, row);
+			}
 			return {
-				searches: searchRows.map((search) => ({
+				searches: searchRows.map(({ enabled: _enabled, ...search }) => ({
 					...search,
 					...groupCount(
 						linkedBySearch.get(search.id) ?? [],
 						cappedBySearch.get(search.id) ?? new Set(),
 					),
 				})),
+				matched: groupCount([...matched.values()], new Set()),
 				all: groupCount(allRows, new Set()),
 			};
 		}),

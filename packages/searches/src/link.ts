@@ -7,8 +7,12 @@
 //    linked; `remote` and `unknown` are. With `any`, nothing is dropped.
 // 3. Location: never used to drop a posting.
 // 4. Title, for feed postings only: every word of the search's title appears
-//    in the posting's title, in any order, ignoring case. Postings from a
-//    search plugin keep the provider's own match.
+//    as a whole word in the posting's title, in any order, ignoring case
+//    (`titleMatches`). Small words ("of", "and") in the search's title are
+//    not required; a plural role noun counts as its singular; a few common
+//    abbreviations count as what they stand for (SRE and Site Reliability
+//    Engineer, Sr and Senior, ...). Postings from a search plugin keep the
+//    provider's own match.
 
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { type Remote, searchPostings } from "./tables.ts";
@@ -21,7 +25,7 @@ export type LinkSearch = {
 	remote: Remote;
 	maxAgeDays: number;
 	/** Never read: location never drops a posting (rule 3). */
-	location?: string | null;
+	locations?: readonly string[];
 };
 
 /**
@@ -46,7 +50,7 @@ export function postingsToLink<P extends LinkPosting>(
 	now: Date,
 ): P[] {
 	const oldest = now.getTime() - search.maxAgeDays * DAY_MS;
-	const titleWords = words(search.title);
+	const titleWords = searchWords(search.title);
 	return postings.filter((posting) => {
 		if (posting.postedAt && posting.postedAt.getTime() < oldest) return false;
 		if (
@@ -56,16 +60,128 @@ export function postingsToLink<P extends LinkPosting>(
 			return false;
 		}
 		if (posting.fromFeed) {
-			const have = new Set(words(posting.title));
+			const have = titleWordSet(posting.title);
 			if (!titleWords.every((word) => have.has(word))) return false;
 		}
 		return true;
 	});
 }
 
+/** Words of a search's title a posting's title need not contain. */
+const SMALL_WORDS = new Set([
+	"a",
+	"an",
+	"and",
+	"at",
+	"for",
+	"in",
+	"of",
+	"on",
+	"or",
+	"the",
+	"to",
+	"with",
+]);
+
+/**
+ * Abbreviations and what they stand for, as lower-case words. A posting's
+ * title holding either side holds the other too, so the search "SRE" finds
+ * "Site Reliability Engineer" and the search "Site Reliability Engineer"
+ * finds "Sr. SRE".
+ */
+const SAME_AS: readonly (readonly [string, readonly string[]])[] = [
+	["sre", ["site", "reliability", "engineer"]],
+	["sre", ["site", "reliability", "engineering"]],
+	["swe", ["software", "engineer"]],
+	// "snr" first, so that "Snr" gives "senior" and then "sr".
+	["snr", ["senior"]],
+	["sr", ["senior"]],
+	["jr", ["junior"]],
+	["mgr", ["manager"]],
+	["vp", ["vice", "president"]],
+	["ml", ["machine", "learning"]],
+	["ai", ["artificial", "intelligence"]],
+	["qa", ["quality", "assurance"]],
+	["devops", ["dev", "ops"]],
+	["frontend", ["front", "end"]],
+	["backend", ["back", "end"]],
+	["fullstack", ["full", "stack"]],
+];
+
+/**
+ * Role nouns whose plural counts as the singular ("Kotlin Engineers"). Only
+ * these: "Platforms" in "Engineer, Compute Platforms" is not a platform role.
+ */
+const ROLE_NOUNS = new Set([
+	"engineer",
+	"developer",
+	"architect",
+	"manager",
+	"designer",
+	"analyst",
+	"scientist",
+	"administrator",
+	"specialist",
+	"consultant",
+	"lead",
+	"director",
+	"recruiter",
+	"sre",
+]);
+
 /** Lower-cased runs of letters and digits. */
 function words(text: string): string[] {
 	return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+/** The words of a search's title a posting's title must hold. */
+function searchWords(title: string): string[] {
+	const all = words(title);
+	const kept = all.filter((word) => !SMALL_WORDS.has(word));
+	return kept.length > 0 ? kept : all;
+}
+
+/**
+ * The words a posting's title holds: its own, the singular of each plural,
+ * and each side of an abbreviation (`SAME_AS`) whose other side it holds.
+ */
+function titleWordSet(title: string): Set<string> {
+	const list = words(title);
+	const singular = list.map((word) =>
+		word.endsWith("s") && ROLE_NOUNS.has(word.slice(0, -1))
+			? word.slice(0, -1)
+			: word,
+	);
+	const have = new Set([...list, ...singular]);
+	const own = new Set(singular);
+	for (const [short, long] of SAME_AS) {
+		// Only an abbreviation the title itself holds is spelled out, so
+		// "Site Reliability Engineering" gives "sre" but not "engineer".
+		if (own.has(short)) {
+			for (const word of long) have.add(word);
+		} else if (
+			long.length === 1
+				? have.has(long[0] as string)
+				: holdsPhrase(singular, long)
+		) {
+			have.add(short);
+		}
+	}
+	return have;
+}
+
+/** Whether `phrase` appears in `list` as consecutive words. */
+function holdsPhrase(list: readonly string[], phrase: readonly string[]) {
+	for (let i = 0; i + phrase.length <= list.length; i++) {
+		if (phrase.every((word, j) => list[i + j] === word)) return true;
+	}
+	return false;
+}
+
+/** Rule 4: whether a posting's title matches a search's title. Pure. */
+export function titleMatches(searchTitle: string, postingTitle: string) {
+	const have = titleWordSet(postingTitle);
+	return searchWords(searchTitle).every((word) => have.has(word));
 }
 
 /**

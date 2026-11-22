@@ -22,13 +22,9 @@ import {
 } from "../test-db.ts";
 import { testDeps } from "../test-deps.ts";
 import { createRouter } from "./index.ts";
+import { skillsIn } from "./skills.ts";
 import { checkSelect } from "./sql.ts";
-import {
-	normalizeTitle,
-	quantile,
-	skillsIn,
-	withoutOutliers,
-} from "./stats.ts";
+import { normalizeTitle, quantile, withoutOutliers } from "./stats.ts";
 
 const pong = async () => ({ reply: "pong" as const, worker: "test" });
 const cli = { context: { startedBy: "cli" as StartedBy } };
@@ -232,7 +228,11 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 	test("postings.list filters by Brazil, degree and pay, and sorts by pay", async () => {
 		await add(SEEDS);
 		const r = router();
-		const open = await call(r.postings.list, { openToBrazil: "yes" }, cli);
+		const open = await call(
+			r.postings.list,
+			{ scope: "all", openToBrazil: "yes" },
+			cli,
+		);
 		expect(open.postings.map((p) => p.title).sort()).toEqual([
 			"Backend Engineer",
 			"Platform Engineer",
@@ -241,14 +241,23 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 		]);
 		const noDegree = await call(
 			r.postings.list,
-			{ openToBrazil: "yes", degree: "not-required", hasPay: "yes" },
+			{
+				scope: "all",
+				openToBrazil: "yes",
+				degree: "not-required",
+				hasPay: "yes",
+			},
 			cli,
 		);
 		expect(noDegree.postings.map((p) => p.title).sort()).toEqual([
 			"Platform Engineer",
 			"Senior SRE",
 		]);
-		const byPay = await call(r.postings.list, { sort: "pay" }, cli);
+		const byPay = await call(
+			r.postings.list,
+			{ scope: "all", sort: "pay" },
+			cli,
+		);
 		expect(byPay.postings.map((p) => p.payYearlyUsd)).toEqual([
 			210_000,
 			160_000,
@@ -256,7 +265,11 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 			54_000,
 			null,
 		]);
-		const rich = await call(r.postings.list, { minPayUsd: 150_000 }, cli);
+		const rich = await call(
+			r.postings.list,
+			{ scope: "all", minPayUsd: 150_000 },
+			cli,
+		);
 		expect(rich.total).toBe(2);
 		expect(byPay.postings[0]).toMatchObject({
 			remoteScope: "us-only",
@@ -264,11 +277,37 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 		});
 	});
 
+	test("the skill filter finds the postings stats.topSkills counts", async () => {
+		await add([
+			...SEEDS,
+			// Word boundaries as JavaScript sees them: "vue" ends a word after "é",
+			// "go" counts in a list, and C++ and C# end in symbols.
+			{ title: "Développeur", description: "Une réunion est prévue." },
+			{ title: "Engineer", description: "Python, Go, C++ or C#/.NET; CI/CD" },
+		]);
+		const r = router();
+		const top = await call(r.stats.topSkills, { scope: "all" }, cli);
+		expect(top.skills.map((s) => s.skill)).toEqual(
+			expect.arrayContaining(["Vue", "Go", "C++", "C#", "CI/CD"]),
+		);
+		for (const { skill, postings: counted } of top.skills) {
+			const listed = await call(
+				r.postings.list,
+				{ scope: "all", skill: skill.toLowerCase() },
+				cli,
+			);
+			expect([skill, listed.total]).toEqual([skill, counted]);
+		}
+		await expect(
+			call(r.postings.list, { scope: "all", skill: "Juggling" }, cli),
+		).rejects.toThrow(/Unknown skill/);
+	});
+
 	test("stats.payByTitle groups normalised titles with medians", async () => {
 		await add(SEEDS);
 		const result = await call(
 			router().stats.payByTitle,
-			{ minPostings: 1, minWithPay: 0 },
+			{ scope: "all", minPostings: 1, minWithPay: 0 },
 			cli,
 		);
 		expect(result).toMatchObject({ postings: 5, withPay: 4 });
@@ -283,12 +322,16 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 		});
 		const open = await call(
 			router().stats.payByTitle,
-			{ minPostings: 1, minWithPay: 0, openToBrazil: "yes" },
+			{ scope: "all", minPostings: 1, minWithPay: 0, openToBrazil: "yes" },
 			cli,
 		);
 		expect(open.titles[0]).toMatchObject({ postings: 2, medianUsd: 130_000 });
 		// By default a group needs five postings with pay.
-		const byDefault = await call(router().stats.payByTitle, {}, cli);
+		const byDefault = await call(
+			router().stats.payByTitle,
+			{ scope: "all" },
+			cli,
+		);
 		expect(byDefault.titles).toEqual([]);
 	});
 
@@ -302,7 +345,7 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 				payCurrency: "USD",
 			})),
 		);
-		const result = await call(router().stats.payByTitle, {}, cli);
+		const result = await call(router().stats.payByTitle, { scope: "all" }, cli);
 		expect(result.titles[0]).toMatchObject({
 			title: "platform engineer",
 			postings: 6,
@@ -315,7 +358,7 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 
 	test("stats.topSkills counts postings per skill", async () => {
 		await add(SEEDS);
-		const result = await call(router().stats.topSkills, {}, cli);
+		const result = await call(router().stats.topSkills, { scope: "all" }, cli);
 		expect(result.postings).toBe(5);
 		expect(result.skills[0]).toEqual({
 			skill: "Kubernetes",
@@ -359,6 +402,7 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 			})),
 		);
 		const result = await call(router().stats.bySearch, {}, cli);
+		expect(result.matched).toMatchObject({ jobs: 2, postings: 2 });
 		expect(result.all).toMatchObject({ jobs: 5, postings: 5, atLeast: false });
 		expect(result.all.pay).toMatchObject({ withPay: 4, coverage: 0.8 });
 		expect(result.all.pay.byCurrency).toEqual([
@@ -393,6 +437,55 @@ describe.skipIf(!TEST_DATABASE_URL)("stats and sql (Postgres)", () => {
 				],
 			}),
 		]);
+	});
+
+	test("by default the stats and the list cover only postings an enabled search matched", async () => {
+		const ids = await add(SEEDS);
+		const [search] = await db
+			.insert(searches)
+			.values({
+				identifier: "sre",
+				title: "sre",
+				remote: "any",
+				sources: [],
+				maxAgeDays: 5,
+				recordCap: 2,
+			})
+			.returning();
+		const [run] = await db
+			.insert(runs)
+			.values({
+				plugin: "jobicy.api",
+				kind: "feed_sync",
+				startedBy: "cli",
+				status: "ok",
+				recordCap: 0,
+			})
+			.returning();
+		await db.insert(searchPostings).values(
+			ids.slice(0, 3).map((postingId) => ({
+				searchId: search?.id as number,
+				postingId,
+				firstRunId: run?.id as number,
+			})),
+		);
+		const r = router();
+		const titles = await call(
+			r.stats.payByTitle,
+			{ minPostings: 1, minWithPay: 0 },
+			cli,
+		);
+		expect(titles.postings).toBe(3);
+		expect(titles.titles.map((t) => t.title)).toEqual([
+			"site reliability engineer",
+		]);
+		expect((await call(r.stats.topSkills, {}, cli)).postings).toBe(3);
+		expect((await call(r.postings.list, {}, cli)).total).toBe(3);
+		expect((await call(r.postings.list, { scope: "all" }, cli)).total).toBe(5);
+
+		await db.update(searches).set({ enabled: false });
+		expect((await call(r.stats.topSkills, {}, cli)).postings).toBe(0);
+		expect((await call(r.stats.bySearch, {}, cli)).matched.postings).toBe(0);
 	});
 
 	test("sql.query returns rows, limits them, and refuses writes", async () => {

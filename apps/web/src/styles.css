@@ -744,6 +744,39 @@ input.medium {
 .small {
 	font-size: 12px;
 }
+/* "My searches / Everything": one pressed button of two. */
+.scope-toggle {
+	display: grid;
+	gap: 2px;
+	border: none;
+	margin: 0;
+	padding: 0;
+	min-inline-size: 0;
+	font-size: 12px;
+	color: var(--muted);
+}
+.scope-toggle > div {
+	display: flex;
+}
+.scope-toggle button {
+	border-radius: 0;
+}
+.scope-toggle button:first-of-type {
+	border-radius: 6px 0 0 6px;
+}
+.scope-toggle button:last-of-type {
+	border-radius: 0 6px 6px 0;
+	margin-left: -1px;
+}
+.scope-toggle button[aria-pressed="true"] {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--bg);
+}
+.matched-searches {
+	margin: 0;
+	padding-left: 18px;
+}
 .filters-form .check {
 	display: inline-flex;
 	align-items: center;
@@ -797,4 +830,21 @@ input.medium {
 .table-wrap td .schedule-field input.cron {
 	width: 7.5rem;
 	min-width: 0;
+}
+/* A column header that sorts its table. */
+.sort-header {
+	padding: 0;
+	border: none;
+	background: none;
+	color: inherit;
+	font-weight: inherit;
+}
+.sort-header:hover,
+.sort-header[aria-pressed="true"] {
+	color: var(--text);
+}
+/* A filter set from elsewhere (a skill picked on Insights); a click removes it. */
+.filter-chip {
+	border-radius: 999px;
+	border-color: var(--accent);
 }

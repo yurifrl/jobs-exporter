@@ -335,13 +335,27 @@ export const PostingDetail = PostingSummary.extend({
 });
 export type PostingDetail = z.infer<typeof PostingDetail>;
 
+export const POSTING_SCOPES = ["searches", "all"] as const;
+export type PostingScope = (typeof POSTING_SCOPES)[number];
+
 /** The filters `postings.list` and the stats over postings share. */
 const postingFilters = {
+	/**
+	 * `searches` (default): only postings linked to at least one enabled
+	 * search, the postings the searches matched. `all`: every stored posting,
+	 * whole feed boards included. Ignored when `searchId` is given.
+	 */
+	scope: z.enum(POSTING_SCOPES).default("searches"),
 	/** Only postings linked to this search. */
 	searchId: IdInput.optional(),
 	source: SourceName.optional(),
 	/** Words to find in the title or company. */
 	text: z.string().trim().min(1).optional(),
+	/**
+	 * Only postings whose title or description mentions this skill, by a name
+	 * `stats.topSkills` returns (e.g. `Kubernetes`), ignoring case.
+	 */
+	skill: z.string().trim().min(1).optional(),
 	workplace: z.enum(WORKPLACES).optional(),
 	/** Only postings posted on or after this day or time. */
 	postedSince: DayOrTimestamp.optional(),
@@ -383,8 +397,30 @@ export const PostingsListOutput = z.object({
 });
 export type PostingsListOutput = z.infer<typeof PostingsListOutput>;
 
+/**
+ * A search a posting is linked to, and how the link was made: `provider`,
+ * a run of the search on a search plugin (the provider's own search, e.g.
+ * LinkedIn); `local`, the search's title rule against a stored feed posting
+ * (at a feed sync, or when the search was run, created or changed).
+ */
+export const MatchedSearch = z.object({
+	id: Id,
+	identifier: z.string(),
+	title: z.string(),
+	enabled: z.boolean(),
+	how: z.enum(["provider", "local"]),
+	/** The run that made the link. */
+	runId: Id,
+	/** That run's plugin, e.g. `linkedin.brightdata` or `greenhouse.api`. */
+	plugin: z.string(),
+	linkedAt: Timestamp,
+});
+export type MatchedSearch = z.infer<typeof MatchedSearch>;
+
 export const PostingsGetOutput = z.object({
 	posting: PostingDetail,
+	/** The searches the posting is linked to (many-to-many), oldest link first. */
+	matchedSearches: z.array(MatchedSearch),
 	/** The other postings of the same job, without descriptions. */
 	sameJob: z.array(PostingSummary),
 });
@@ -490,6 +526,8 @@ export const StatsBySearchOutput = z.object({
 			title: z.string(),
 		}),
 	),
+	/** Postings linked to at least one enabled search. */
+	matched: GroupCount,
 	/** Every stored posting, linked to a search or not. */
 	all: GroupCount,
 });

@@ -4,15 +4,15 @@ Guidance for coding agents working in this repository.
 
 ## What this is
 
-The exporter app: job search, a local jobs database that AI can query, a profile, an apply page and an application tracker. Read `.agents/plans/PLAN.md` before doing anything; it is the single plan. Background is in `.agents/plans/RESEARCH.md`.
+The exporter app: job search, a local jobs database that AI can query, a profile, an apply page and an application tracker. Read `.agents/plans/PLAN.md` before doing anything; it is the plan for job search. Applying (profile, apply page, CV versions, tracker, email) is the submission manager, planned in `.agents/plans/SUBMISSION-MANAGER.md` with its own versions; nothing of it is built. Background is in `.agents/plans/RESEARCH.md`.
 
 Status: milestones M1 to M7 are built: the API, the worker, the `jobs` CLI, the MCP endpoint and chat, the web page (Searches, Runs, Postings, Insights, Tools), schedules, and the plugins `linkedin.brightdata`, `himalayas.api`, `remotive.api`, `remoteok.api`, `weworkremotely.rss`, `jobicy.api`, `greenhouse.api`, `lever.api`, `ashby.api`, `linkedin.apify` and `wellfound.apify`. Verified live on this machine (outside Compose, `task dev` or the same by hand): LinkedIn runs through Bright Data, every feed synced, a feed sync resuming after a worker restart, Temporal schedules, and the page. Pending: `APIFY_TOKEN` (the two Apify plugins are built but not loaded), `ANTHROPIC_API_KEY` (the chat is tested only with a mock model), and `docker compose up` end to end on this machine. Run it locally with `task dev` (see README.md). The design is `docs/designs/exporter-v1.md`.
 
 ## Rules
 
-- **No LinkedIn access from this machine or this IP address.** LinkedIn is reached only through an outside provider that fetches on its own infrastructure: Bright Data or Apify. This covers every agent tool: browsers, browser automation, the dev Chrome, the LinkedIn MCP and plain HTTP requests. There is no exception for "light" or "one-off" use.
+- **No LinkedIn access from this machine or this IP address.** LinkedIn is reached only through an outside provider that fetches on its own infrastructure: Bright Data or Apify. This covers every agent tool: browsers, browser automation, the dev Chrome, the LinkedIn MCP and plain HTTP requests. There is no exception for "light" or "one-off" use. **One exception (Yuri, 2026-11-22):** for a submission Yuri started, an agent may open that job's LinkedIn apply page in the browser to read which fields it asks for. It never fills or submits there; Yuri applies himself. One page at a time, never in a batch, never for search or scraping. (Narrowed by Yuri the same day.) Everything else in this rule stands.
 - **Other job sites may be fetched from this machine.** Public job boards and ATS APIs (Himalayas, Remotive, RemoteOK, We Work Remotely, Jobicy, Greenhouse, ...) are fetched directly by the app, no proxy needed. Only fetch what is needed, respect each site's rate limits, and keep the LinkedIn rule above absolute. (Changed by Yuri on 2026-11-21, D57.)
-- The app drafts; Yuri approves. Never submit an application or send a message on his behalf.
+- The app drafts; Yuri approves. Never submit an application or send a message on his behalf outside the workflows built to do this (the submission manager's submit and send steps, each started by Yuri's confirmation). (Changed by Yuri on 2026-11-22.)
 - Do not fetch job data unless asked. Building or changing the tool is not a request to fetch.
 - Secrets come from 1Password: `.env.op` holds `op://` references only; `task envs:op` writes the git-ignored `.env`. Never put a secret value in a tracked file, and never print `.env`.
 - Use `bun`, not npm. Dependencies are installed with Bun, and everything runs on Bun, the Temporal worker (`apps/worker`, `bun src/worker.ts`) included (D58). Node is the worker's fallback, so packages and the worker use no Bun-only features; run the worker on Node (`node src/worker.ts`) only to get a stuck workflow's stack trace. There is no build step.
@@ -46,3 +46,14 @@ Installed in `.agents/skills/` (locked in `skills-lock.json`). Use them when wri
 - `typescript-best-practices`, `typescript-advanced-types`: TypeScript style and type design.
 - `codebase-design`, `software-design-philosophy`: module boundaries, deep modules, complexity.
 - `tdd`: test-first workflow.
+
+# Plannotator
+Use Plannotator
+
+# Claude
+
+Use the expensive models to plan and the cheaper ones to write code.
+
+- **On Fable: do not write code.** Plan, review and coordinate, and hand every implementation task to a subagent on a cheaper, more efficient model (Sonnet or Haiku).
+- **On Opus: the same, but less strict.** You may implement small changes yourself. Anything larger goes to a cheaper subagent, and planning stays your main job.
+

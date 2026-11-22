@@ -65,7 +65,11 @@ export function Postings({ params }: { params: URLSearchParams }) {
 				{postings.data !== null && (
 					<span className="muted">
 						{formatNumber(postings.data.total)} found
-						{!filters.anyPlace && " open to Brazil"} ·{" "}
+						{filters.search === undefined &&
+							(filters.everything
+								? " in everything stored"
+								: " in my searches")}
+						{!filters.anyPlace && ", open to Brazil"} ·{" "}
 						<a href={hashOf("insights", hashParams(filters))}>
 							pay and skills for these filters
 						</a>
@@ -85,7 +89,9 @@ export function Postings({ params }: { params: URLSearchParams }) {
 						<p className="empty">
 							{filtered
 								? "No postings match these filters. Loosen or clear them."
-								: "No postings stored yet. Run a saved search from the Searches tab."}
+								: filters.everything
+									? "No postings stored yet. Run a saved search from the Searches tab."
+									: "None of your enabled searches matched a stored posting yet. Run a search from the Searches tab, or show Everything."}
 						</p>
 					) : (
 						<>

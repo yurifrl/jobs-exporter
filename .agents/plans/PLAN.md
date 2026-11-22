@@ -2,7 +2,9 @@
 
 One app for the whole job search: find fresh job postings from many places, store them locally where both a person and an AI can search them, and apply from one page with a profile that pre-fills each form.
 
-This is the single plan. It merges the first job-exporter design with the decisions from the brainstorm of 2026-11-21. Background (sources tested, projects reviewed, field names per source) is in `RESEARCH.md` next to this file.
+This is the plan for job search. Applying (the profile, the apply page, CV and cover letters, the tracker, email and the calendar) moved on 2026-11-22 to its own plan with its own versions, `SUBMISSION-MANAGER.md` next to this file.
+
+This plan It merges the first job-exporter design with the decisions from the brainstorm of 2026-11-21. Background (sources tested, projects reviewed, field names per source) is in `RESEARCH.md` next to this file.
 
 Status: plan only. Nothing here is built. A stopgap fetcher exists today, `docs/legacy/job-searching-skill/scripts/sync.py` (Python, DuckDB); it is not v1 and the app replaces it.
 
@@ -14,10 +16,10 @@ Yuri wants to see which of the many roles his skills fit are the most available 
 
 ## Rules
 
-- **No LinkedIn access from this machine or this IP address.** LinkedIn is reached only through an outside provider that fetches on its own infrastructure: Bright Data or Apify. This covers every agent tool: browsers, browser automation, the dev Chrome, the LinkedIn MCP and plain HTTP requests. There is no exception for "light" or "one-off" use.
+- **No LinkedIn access from this machine or this IP address.** LinkedIn is reached only through an outside provider that fetches on its own infrastructure: Bright Data or Apify. This covers every agent tool: browsers, browser automation, the dev Chrome, the LinkedIn MCP and plain HTTP requests. There is no exception for "light" or "one-off" use. **One exception (Yuri, 2026-11-22):** for a submission Yuri started, an agent may open that job's LinkedIn apply page in the browser to read which fields it asks for. It never fills or submits there; Yuri applies himself. One page at a time, never in a batch, never for search or scraping. (Narrowed by Yuri the same day.) Everything else in this rule stands.
 - **Other job sites may be fetched from this machine.** Public job boards and ATS APIs (Himalayas, Remotive, RemoteOK, We Work Remotely, Jobicy, Greenhouse, ...) are fetched directly by the app, no proxy needed. Only fetch what is needed, respect each site's rate limits, and keep the LinkedIn rule above absolute. (Changed by Yuri on 2026-11-21, D57.)
 - The app enforces this in code, not only by convention: all outbound requests go through one module (`packages/sources/src/http.ts`). `providerFetch` sends only to provider hosts; `feedFetch` sends GETs only to listed feed hosts and refuses every LinkedIn host.
-- The app drafts; Yuri approves. Nothing is submitted or sent on his behalf without an explicit step by him.
+- The app drafts; Yuri approves. Nothing is submitted or sent on his behalf outside the workflows built to do this (the submission manager's submit and send steps), and each of those starts with his confirmation. (Changed by Yuri on 2026-11-22.)
 - Secrets (provider tokens, Google access) come from the environment, never from a file in the vault.
 
 ## Versions
@@ -25,16 +27,11 @@ Yuri wants to see which of the many roles his skills fit are the most available 
 - **D18.** The app is built in small versions, each usable on its own.
 - **D19.** v1 is job search: pass a role, find job offers, save them locally.
 
-The ladder after v1 is *proposed*; a milestone session will settle each version's exact scope.
-
 | Version | Usable result | Decisions it covers |
 | --- | --- | --- |
 | v1 | Saved searches that fetch fresh postings from plugins into a local database. An admin page with a filterable list and an AI chat. Same operations through MCP, API and CLI. | D1, D2, D19 to D56 |
-| v2 | Profile: a YAML of modules with defaults, editable in an admin page as overrides. | D3, D8 to D15 |
-| v3 | Apply page: the posting beside the form's fields as modules, pre-filled from the profile. | D6 |
-| v4 | CV adapter and cover-letter generator, with a Generate button and version history. | D5, D7 |
-| v5 | Application tracker. | D4 |
-| Later | Email threads attached to applications, and a calendar. | D16, D17 |
+
+The former v2 to v5 and "Later" rows (profile, apply page, CV and cover letters, tracker, email, calendar: D3 to D17) are no longer versions of this plan. They belong to the submission manager, which has its own ladder in `SUBMISSION-MANAGER.md`.
 
 ### v1 decisions (2026-11-21)
 
@@ -121,7 +118,7 @@ Decided during the design draft and its review (2026-11-21). The v1 design is `d
   - **Yuri's rule:** a role is closed to Brazil only when the posting says so plainly. A job board's location field ("USA", "Europe Only", "Canada, USA", a US city) counts as plain, because on remote boards it is the hiring region; free text counts only for strong phrases ("US only", "must reside in the United States", "must be authorized to work in the US", "right to work in the UK"). Text that opens a role ("open to candidates in Brazil", "hiring across LATAM") decides only when the location says nothing or worldwide; company boilerplate ("teammates across Brazil") is ignored. Nothing said is `unknown`, which the "open to Brazil" filter keeps (with `worldwide`, `americas`, `latam`, `brazil-ok`). A non-remote posting outside Brazil is `other` (or `eu-only`, `us-only`).
   - `requires_degree`: `no` when a degree is optional or experience can replace it ("or equivalent experience", "preferred", "not required"), `yes` when the text asks for one (bachelor's/master's degree, "BS in Computer Science"), else `unknown`. The "no degree required" filter drops `yes` only.
   - **Backfill:** the API recomputes the three fields for every stored posting at start (in the background, only changed rows written), so a changed reader applies to old rows after a restart. On 2026-11-22 the first run updated 1,433 of 1,442 postings.
-  - `postings.list` filters: `openToBrazil` (yes/no), `remoteScope`, `degree` (`not-required`/`required`), `hasPay`, `minPayUsd`, `sort` (`posted`/`pay`). They are strings, not booleans, because GET inputs are query strings. The web Postings page has "Open to Brazil" on by default, "No degree required", "Has pay", min pay and sort, and shows USD pay as the second column.
+  - `postings.list` filters: `openToBrazil` (yes/no), `remoteScope`, `degree` (`not-required`/`required`), `hasPay`, `minPayUsd`, `sort` (`posted`/`pay`). They are strings, not booleans, because GET inputs are query strings. `skill` keeps postings whose title or description mentions a skill, by a name `stats.topSkills` returns; on the Insights page each skill links to the Postings list with it set, and the Top skills table sorts by skill, postings or median pay. The web Postings page has "Open to Brazil" on by default, "No degree required", "Has pay", min pay and sort, and shows USD pay as the second column.
 - **D65 (proposed, not agreed).** `pay_yearly_usd` is the middle of the stated yearly range (or the one end stated) converted with a small fixed rate table (`packages/postings/src/readers/usd.ts`, approximate USD per unit, November 2026; 27 currencies). Figures under 5,000 or over 1,500,000 USD a year are treated as misreads and stored as null. Good enough to rank roles; not live rates.
 - **D66 (proposed, not agreed).** M7, built on 2026-11-22:
   - `stats.bySearch` (per search and per source: jobs, postings, `atLeast` when any run of that search on that source hit its cap, pay coverage, median USD and pay per currency with median/min/max) plus `all`, the same over every stored posting, since most postings come from feeds not linked to a search.
@@ -146,6 +143,12 @@ Decided during the design draft and its review (2026-11-21). The v1 design is `d
   - **Recompute.** `bun scripts/renormalize-pay.ts` reads pay again from each posting's newest raw record with the current plugins, then runs `backfillDerived`. Run once on the live database: 295 postings got new pay; the highest yearly USD is now 675,000 (Anthropic's real $500,000 to $850,000).
   - **Insights.** `stats.payByTitle` leaves out title groups with fewer than `minWithPay` postings stating pay (default 5) and, per group, values above Tukey's upper outer fence (three interquartile ranges above the third quartile, at least half the median); low values are kept, as low local salaries are real; the count left out is returned as `outliers`.
   - **Plugin errors.** A successful run now clears the plugin's `lastError` (feed syncs and searches).
+- **D69 (proposed, not agreed).** Postings and Insights show what the searches matched, 2026-11-22, after Yuri saw account and accounting managers there. Feeds sync whole boards (D29), and the pages showed the whole database (28,830 postings).
+  - **Scope.** `postings.list`, `stats.payByTitle` and `stats.topSkills` take `scope`: `searches` (default) keeps postings linked to at least one enabled search; `all` keeps every stored posting. `searchId` overrides it. `stats.bySearch` adds a `matched` group next to `all`. The page has a "My searches / Everything" toggle (hash `scope=all`), shared by Postings and Insights.
+  - **Linking on save.** Creating a search, or changing its title, sources, remote, location, maximum age or enabled, links the stored postings of every feed source it covers at once (a `local_link` run per source, no fetch), and removes local links (from a `feed_sync` or `local_link` run) that its rules no longer give. Links from provider runs (LinkedIn, Wellfound) are never removed.
+  - **Title rule (rule 4).** Still every word, whole, in any order. Added: small words of the search ("of", "and", ...) are not required; a plural role noun counts as its singular; SRE, SWE, Sr/Snr, Jr, Mgr, VP, ML, AI, QA, frontend/backend/fullstack/devops count as what they stand for. Only an abbreviation in the posting itself is spelled out ("Site Reliability Engineering" gives "SRE", not "Engineer").
+  - **Posting detail.** `postings.get` returns `matchedSearches`: each search, and whether the link came from a provider run or a local title match, with the run.
+  - **Live.** Search 6 ("Engineer", every source, made by an agent as a test) deleted with its 3,328 links. All enabled searches linked again: links 3,511 to 183, linked postings 3,486 to 158 (all from LinkedIn and Wellfound runs). Only "Head of SRE" covers feeds, and no feed posting from its 5 days says Head and SRE.
 
 ### v1 milestones (superseded: see the milestones in `docs/designs/exporter-v1.md`)
 
@@ -423,7 +426,7 @@ CREATE TABLE job_state (
 -- Full-text search: a generated tsvector column on jobs (title, description) with a GIN index.
 ```
 
-Added in later versions, not designed yet: profile overrides (v2), per-application answers (v3), generated documents with versions (v4), applications and their stages (v5), linked email threads and events (later).
+Not designed here: profile overrides, per-application answers, generated documents with versions, applications and their stages, linked email threads and events. They belong to the submission manager (`SUBMISSION-MANAGER.md`).
 
 ## How outputs get normalized
 
@@ -443,107 +446,23 @@ Rules:
 1. **One common shape, checked.** A plugin's `normalize()` must return the `NormalizedJob` type. A Zod schema checks it at run time. A field the source does not give is `null`. Nothing is guessed in a plugin.
 2. **Plugins only map; shared helpers do the parsing.** A plugin says "the location text is in this field". `normalize/location.ts` turns "USA only", "Anywhere in the World", "Remote - LATAM" or `["United States"]` into `workplace`, `remote_scope`, `countries_allowed` and `restriction_explicit`. One parser, so a fix helps every source. Same for dates (epoch, ISO, RFC 822 to ISO UTC), pay (numbers or text to a yearly min/max and currency) and descriptions (decode entities, strip HTML to text).
 3. **Structured data beats text.** When a source gives structure (Himalayas restrictions, Ashby `isRemote`), use it. Fall back to reading the description only when it does not.
-4. **The job stores facts; fit is computed against a profile.** The database records what the posting says: countries allowed, whether the restriction is explicit, a degree listed as `required` or `preferred`, time zones accepted. The candidate profile (country Brazil, GMT-3, no formal degree, skills) lives in the profile (v2; before that, in `settings`). A view, `jobs_for_me`, compares the two with the lenient rule from the earlier skill (`docs/legacy/job-searching-skill/SKILL.md`): a job is excluded only when a location restriction is explicit and leaves Brazil out, or a degree is `required` with no "or equivalent" wording. Vague or missing location stays in. Time zone only ranks. Every verdict shows the sentence behind it. A different profile gives a different view of the same data.
+4. **The job stores facts; fit is computed against a profile.** The database records what the posting says: countries allowed, whether the restriction is explicit, a degree listed as `required` or `preferred`, time zones accepted. The candidate profile (country Brazil, GMT-3, no formal degree, skills) lives in the profile (submission manager; before that, in `settings`). A view, `jobs_for_me`, compares the two with the lenient rule from the earlier skill (`docs/legacy/job-searching-skill/SKILL.md`): a job is excluded only when a location restriction is explicit and leaves Brazil out, or a degree is `required` with no "or equivalent" wording. Vague or missing location stays in. Time zone only ranks. Every verdict shows the sentence behind it. A different profile gives a different view of the same data.
 5. **Identity for dedupe.** If any URL of a posting points at a Greenhouse, Lever or Ashby job, the identity is `ats:<system>:<slug>:<job id>`. That is exact and it links a LinkedIn or Himalayas listing to the company's own posting. Otherwise the identity is a hash of company key and title key.
 6. **When plugins disagree, trust by tier.** ATS over job board over scraper. The company's own posting wins on title, location and description. Pay and posted date fill in from whichever source has them.
 7. **Versioned.** `normalizer_version` and `extractor_version` are stored per job. `renormalize` re-runs the rows whose version is old, from the dump.
 
 Requirement extraction uses both. Rules (phrase tables and patterns, kept in a config file) run on every job: they are free, repeatable and good at location, degree, years and known skills. A language-model enricher then runs, as a Temporal activity, on jobs that matched a role, and fills in the free-form requirements. Each requirement row records which of the two produced it.
 
-## Profile (v2)
+## Profile, apply page, documents, tracker, email and calendar
 
-- **D3.** A profile store holds Yuri's data, split into modules, because each application form asks for a different mix.
-- **D8.** A YAML file declares every module and its default values. The admin page renders an edit form from it.
-- **D9.** Values edited in the interface are stored as overrides on top of the YAML defaults. The app never rewrites the YAML file.
-- **D10.** *Proposed:* a third layer, a one-off change for a single application, on top of the admin override.
-- **D11.** *Proposed naming:* `profile:` with sections and fields as maps keyed by name, so an override can point at `identity.preferredName`. Names are not final.
-
-### Field types
-
-- **D12.** Base types: `text`, `longtext`, `email`, `url`, `phone`, `number`, `boolean`, `choice`, `multichoice`, `date`, `file`, `generated`.
-- **D13.** `money` holds a range (minimum and target) with a currency, a period (month or year) and an employment model (CLT, B2B, contractor, full-time).
-- **D14.** A field can hold several variants, each tagged with when it applies (region, currency, model). The page picks the variant that fits the form.
-- **D15.** *Proposed extra types:* `level` (English A1 to C2, mapped to each form's scale), `years` (per skill, mapped to each form's buckets), `skillset` (a checklist of tools), `country`, `consent` (a legal box confirmed per job).
-
-```yaml
-# profile.yaml
-profile:
-  identity:
-    label: Identity
-    fields:
-      fullName:      { type: text,  default: Yuri ... }
-      preferredName: { type: text,  default: Yuri }
-      email:         { type: email, default: ... }
-  pay:
-    label: Compensation
-    fields:
-      expected:
-        type: money
-        variants:
-          - when: { region: EU, model: b2b }
-            currency: EUR
-            period: month
-            min: 7000
-            target: 8500
-          - when: { region: US, model: contractor }
-            currency: USD
-            period: year
-            min: 120000
-            target: 150000
-          - when: { region: BR, model: clt }
-            currency: BRL
-            period: month
-            min: 30000
-            target: 38000
-  essays:
-    fields:
-      whyUs: { type: generated, prompt: prompts/why-us.md, versions: true }
-```
-
-The money figures above are placeholders, not Yuri's numbers.
-
-### Modules found in real forms
-
-From 14 application forms read on 2026-11-20 (raw data: `docs/legacy/job-searching-skill/data/application-forms-2026-11-20.jsonl`, git-ignored):
-
-1. Identity: name, preferred name, email, phone with country code, pronouns.
-2. Location: country, city, based in Brazil or LATAM, on-site availability.
-3. Links: LinkedIn (almost always required), GitHub, portfolio, a live personal project.
-4. Documents: resume file, cover letter.
-5. Work authorization: right to work, sponsorship now or later, sanctioned-country check.
-6. Pay: EUR monthly B2B, USD monthly, BRL under CLT (current and expected base, bonus, total), R$ as a plain number.
-7. Employment model: CLT, B2B contract, full-time, part-time.
-8. Availability: notice period, upcoming vacations.
-9. Languages: English level on several scales, Portuguese, Spanish.
-10. Experience: years per skill (SRE, AWS, Node.js, backend, Python 1 to 5), tools checklist, current company and benefits.
-11. Education: school, degree, discipline, years. Only VTEX required it.
-12. Compliance and consent: relatives at the company or in public office, conflicts of interest, data-processing consent, rules on AI in interviews.
-13. Diversity, optional: gender, race, disability, veteran status.
-14. Essays, generated: why this company, AI-tools usage, a product owned end to end, LLM agents, AWS cost work, mentoring.
-15. Source: how you heard about the job.
-
-## Apply page, documents and tracker (v3 to v5)
-
-- **D6.** One page per job: the posting on one side, and on the other the form's fields as modules, pre-filled when the profile has an answer. The goal is to apply directly from that page.
-- **D5.** A CV adapter tailors the CV per job, and a cover-letter generator writes letters per job. The CV source is `~/Workdir/Yuri/yurifrl.github.io/_data/cv.yml`.
-- **D7.** Modules that need writing (CV, cover letter, essay answers) are generated by an LLM, with a Generate button and a history of versions.
-- **D4.** An application tracker is built on top of the job database.
-
-## Later
-
-- **D16.** Email: connect Yuri's Gmail through the Google Workspace CLI (`gws`), watch for messages, and have the AI attach each relevant thread to its application in the tracker. Read-only on mail.
-- **D17.** Schedule: a calendar view of interviews and deadlines, also through `gws` (Google Calendar).
+Moved to `SUBMISSION-MANAGER.md` on 2026-11-22 with their text unchanged: D3 to D17. Do not build them from this plan.
 
 ## Open
 
-- Milestones for v2 onward. The ladder and the v1 milestones above are proposals.
+- The v1 milestones above are proposals.
 - Which Apify actors to use once the account exists, and which proxy fetches public APIs.
 - Which remote job boards are in v1.
 - How to match the same job across sources (D34) without wrongly merging the same title in different cities.
-- Final names for `profile`, sections and fields.
-- How a form's fields get mapped to profile modules: by hand per form, by rules, or by an LLM.
-- How "apply directly from the page" submits: Lever forms showed a captcha, and the browser rule limits automation.
-- Whether feature parity with Hust (hust.so) is a goal. An analysis was started and paused; its roadmap lists fit scoring, a ghost-job radar, funnel analytics, follow-up reminders, interview prep, negotiation and outreach drafts.
 
 ## Risks
 

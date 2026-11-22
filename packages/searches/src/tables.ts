@@ -12,11 +12,12 @@ export type Remote = "only" | "any";
 /** A saved search. The source of truth for search schedules. */
 export const searches = pgTable("searches", {
 	id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-	/** A label; unique. Filled from title and location when left empty. */
-	identifier: text("identifier").notNull().unique(),
 	title: text("title").notNull(),
-	/** A hint for providers that take one; never used to drop a posting. */
-	location: text("location"),
+	/**
+	 * Hints for providers that take a location; never used to drop a posting.
+	 * Empty means anywhere ("Worldwide").
+	 */
+	locations: text("locations").array().notNull().default([]),
 	remote: text("remote").$type<Remote>().notNull(),
 	/** Which sources a scheduled run covers; empty means all. */
 	sources: text("sources").array().notNull().default([]),

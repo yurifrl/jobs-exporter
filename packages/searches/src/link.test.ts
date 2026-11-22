@@ -14,6 +14,7 @@ import {
 	type LinkPosting,
 	type LinkSearch,
 	postingsToLink,
+	titleMatches,
 	writeLinks,
 } from "./link.ts";
 import { searches, searchPostings } from "./tables.ts";
@@ -105,6 +106,96 @@ describe("postingsToLink", () => {
 			title: "Seniority Backend Engineers",
 		});
 		expect(linked(search, [feed])).toEqual([]);
+	});
+});
+
+describe("titleMatches", () => {
+	const matches = (searchTitle: string, postingTitles: string[]) =>
+		postingTitles.filter((title) => titleMatches(searchTitle, title));
+
+	it("needs every word of the search, whole, in any order", () => {
+		expect(
+			matches("Platform Engineer", [
+				"Senior Platform Engineer",
+				"Engineer, Data Platform",
+				"Platform Engineering Manager",
+				"Platform Product Manager",
+				"Software Engineer",
+			]),
+		).toEqual(["Senior Platform Engineer", "Engineer, Data Platform"]);
+	});
+
+	it("does not match a word inside a longer word", () => {
+		expect(
+			matches("Engineer", ["Engineering Manager", "Reengineer", "Engineer"]),
+		).toEqual(["Engineer"]);
+		expect(matches("Head SRE", ["Head of Sales", "Spreadsheet Head"])).toEqual(
+			[],
+		);
+	});
+
+	it("reads SRE and Site Reliability Engineer as the same", () => {
+		expect(
+			matches("SRE", [
+				"Site Reliability Engineer",
+				"Senior Site Reliability Engineers",
+				"Director, Site Reliability Engineering",
+				"Site Reliability Lead",
+				"Reliability Engineer",
+			]),
+		).toEqual([
+			"Site Reliability Engineer",
+			"Senior Site Reliability Engineers",
+			"Director, Site Reliability Engineering",
+		]);
+		expect(
+			matches("Site Reliability Engineer", [
+				"Sr. SRE (Kubernetes)",
+				"SRE Manager",
+				"Site Reliability Engineer II",
+				"Reliability Engineer",
+			]),
+		).toEqual([
+			"Sr. SRE (Kubernetes)",
+			"SRE Manager",
+			"Site Reliability Engineer II",
+		]);
+	});
+
+	it("leaves small words of the search out and joins other abbreviations", () => {
+		expect(
+			matches("Head of SRE", [
+				"Head SRE",
+				"Head of Site Reliability Engineering",
+				"Head of Platform",
+			]),
+		).toEqual(["Head SRE", "Head of Site Reliability Engineering"]);
+		expect(
+			matches("Senior Backend Engineer", [
+				"Sr. Back-End Engineer",
+				"Back End Engineer",
+				"Senior Back-end Engineers",
+			]),
+		).toEqual(["Sr. Back-End Engineer", "Senior Back-end Engineers"]);
+		expect(
+			matches("Sr Platform Engineer", [
+				"Snr. Platform Engineer",
+				"Engineer, Compute Platforms",
+			]),
+		).toEqual(["Snr. Platform Engineer"]);
+		expect(matches("ML Engineer", ["Machine Learning Engineer"])).toEqual([
+			"Machine Learning Engineer",
+		]);
+	});
+
+	it("never matches unrelated roles", () => {
+		expect(
+			matches("Site Reliability Engineer", [
+				"Accounting Manager",
+				"Account Manager",
+				"Data Engineer",
+			]),
+		).toEqual([]);
 	});
 });
 

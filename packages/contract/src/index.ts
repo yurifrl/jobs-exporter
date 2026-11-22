@@ -177,7 +177,7 @@ export const contract = {
 				method: "GET",
 				path: "/postings",
 				summary:
-					"List stored job postings without descriptions, one page at a time, filtered by search, source, text, workplace, posting date, openToBrazil (yes/no), remoteScope, degree (not-required/required), hasPay, minPayUsd; sort by posted date or pay",
+					"List stored job postings without descriptions, one page at a time. By default only postings matched by an enabled saved search (scope=searches); scope=all includes every stored posting (whole job boards). Filter by search, source, text, skill (a name stats.topSkills returns), workplace, posting date, openToBrazil (yes/no), remoteScope, degree (not-required/required), hasPay, minPayUsd; sort by posted date or pay",
 			})
 			.input(PostingsListInput)
 			.output(PostingsListOutput),
@@ -186,7 +186,7 @@ export const contract = {
 				method: "GET",
 				path: "/postings/{id}",
 				summary:
-					"Get one job posting with its description (third-party text) and the other postings of the same job",
+					"Get one job posting with its description (third-party text), the saved searches it matched and how (provider run or local title match), and the other postings of the same job",
 			})
 			.input(ById)
 			.output(PostingsGetOutput),
@@ -198,7 +198,7 @@ export const contract = {
 				method: "GET",
 				path: "/stats/by-search",
 				summary:
-					'Compare saved searches: jobs and postings per search and source ("at least" when a run hit its cap), and pay per currency with coverage; also totals over all stored postings',
+					'Compare saved searches: jobs and postings per search and source ("at least" when a run hit its cap), and pay per currency with coverage; also totals over postings matched by an enabled search and over all stored postings',
 			})
 			.input(NoInput)
 			.output(StatsBySearchOutput),
@@ -207,7 +207,7 @@ export const contract = {
 				method: "GET",
 				path: "/stats/pay-by-title",
 				summary:
-					"Pay by normalised job title over postings matching the filters (same filters as postings.list, e.g. openToBrazil=yes, degree=not-required): count, pay coverage, median and 75th percentile yearly USD",
+					"Pay by normalised job title over postings matching the filters (same filters as postings.list, e.g. scope=searches by default, openToBrazil=yes, degree=not-required): count, pay coverage, median and 75th percentile yearly USD",
 			})
 			.input(StatsPayByTitleInput)
 			.output(StatsPayByTitleOutput),
@@ -216,7 +216,7 @@ export const contract = {
 				method: "GET",
 				path: "/stats/top-skills",
 				summary:
-					"Most mentioned skills and tools in postings matching the filters (same filters as postings.list), with the share of postings and median yearly USD of each",
+					"Most mentioned skills and tools in postings matching the filters (same filters as postings.list, scope=searches by default), with the share of postings and median yearly USD of each",
 			})
 			.input(StatsTopSkillsInput)
 			.output(StatsTopSkillsOutput),

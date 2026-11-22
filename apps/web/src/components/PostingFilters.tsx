@@ -1,6 +1,8 @@
 // The posting filters the Postings and Insights tabs share: read from and
 // written to the URL hash, turned into the API's filter input, and the form.
 // "Open to Brazil" is on unless the hash says `brazil=any` (D64, proposed).
+// The scope is "My searches" (postings an enabled search matched) unless the
+// hash says `scope=all` ("Everything": whole job boards included).
 
 import {
 	type PostingsFilter,
@@ -15,9 +17,13 @@ function isWorkplace(value: string | null): value is Workplace {
 }
 
 export type Filters = {
+	/** Every stored posting, not only those an enabled search matched. */
+	everything?: boolean;
 	search?: number;
 	source?: string;
 	text?: string;
+	/** A skill's name, as Insights lists them: the title or description mentions it. */
+	skill?: string;
 	workplace?: Workplace;
 	since?: string;
 	/** "Open to Brazil" is off: show every scope. */
@@ -35,9 +41,11 @@ export function filtersOf(params: URLSearchParams): Filters {
 	const workplace = params.get("workplace");
 	const since = params.get("since");
 	return {
+		everything: params.get("scope") === "all" || undefined,
 		search: intParam(params, "search"),
 		source: params.get("source")?.trim() || undefined,
 		text: params.get("text")?.trim() || undefined,
+		skill: params.get("skill")?.trim() || undefined,
 		workplace: isWorkplace(workplace) ? workplace : undefined,
 		since:
 			since !== null && /^\d{4}-\d{2}-\d{2}$/.test(since) ? since : undefined,
@@ -54,9 +62,11 @@ export function hashParams(
 	filters: Filters,
 ): Record<string, string | number | undefined> {
 	return {
+		scope: filters.everything ? "all" : undefined,
 		search: filters.search,
 		source: filters.source,
 		text: filters.text,
+		skill: filters.skill,
 		workplace: filters.workplace,
 		since: filters.since,
 		brazil: filters.anyPlace ? "any" : undefined,
@@ -70,9 +80,11 @@ export function hashParams(
 /** The filters as the API's input (postings.list, stats.payByTitle, stats.topSkills). */
 export function apiFilters(filters: Filters): PostingsFilter {
 	return {
+		scope: filters.everything ? "all" : "searches",
 		searchId: filters.search,
 		source: filters.source,
 		text: filters.text,
+		skill: filters.skill,
 		workplace: filters.workplace,
 		postedSince: filters.since,
 		openToBrazil: filters.anyPlace ? undefined : "yes",
@@ -84,7 +96,12 @@ export function apiFilters(filters: Filters): PostingsFilter {
 
 /** Whether anything beyond the defaults narrows the list. */
 export function isFiltered(filters: Filters): boolean {
-	const { anyPlace: _anyPlace, sort: _sort, ...rest } = filters;
+	const {
+		anyPlace: _anyPlace,
+		sort: _sort,
+		everything: _everything,
+		...rest
+	} = filters;
 	return Object.values(rest).some((value) => value !== undefined);
 }
 
@@ -120,9 +137,11 @@ export function FilterForm({
 		event.preventDefault();
 		const minPay = Number(draft.minPay.replaceAll(/[,_\s]/g, ""));
 		onApply({
+			everything: filters.everything,
 			search: draft.search === "" ? undefined : Number(draft.search),
 			source: draft.source.trim() || undefined,
 			text: draft.text.trim() || undefined,
+			skill: filters.skill,
 			workplace: isWorkplace(draft.workplace) ? draft.workplace : undefined,
 			since: draft.since || undefined,
 			anyPlace: draft.openToBrazil ? undefined : true,
@@ -135,6 +154,32 @@ export function FilterForm({
 
 	return (
 		<form className="inline-form filters-form" onSubmit={submit}>
+			<fieldset
+				className="scope-toggle"
+				aria-label="Show"
+				title="My searches: postings your enabled saved searches matched. Everything: every stored posting, whole job boards included."
+			>
+				<span>Show</span>
+				<div>
+					{(
+						[
+							[false, "My searches"],
+							[true, "Everything"],
+						] as const
+					).map(([everything, label]) => (
+						<button
+							key={label}
+							type="button"
+							aria-pressed={(filters.everything ?? false) === everything}
+							onClick={() =>
+								onApply({ ...filters, everything: everything || undefined })
+							}
+						>
+							{label}
+						</button>
+					))}
+				</div>
+			</fieldset>
 			<label>
 				Text
 				<input
@@ -144,13 +189,25 @@ export function FilterForm({
 					placeholder="title or company"
 				/>
 			</label>
+			{filters.skill !== undefined && (
+				<button
+					type="button"
+					className="filter-chip"
+					title="Postings whose title or description mentions this skill. Click to remove."
+					onClick={() => onApply({ ...filters, skill: undefined })}
+				>
+					Skill: {filters.skill} ×
+				</button>
+			)}
 			<label>
 				Search
 				<select
 					value={draft.search}
 					onChange={(e) => set({ search: e.target.value })}
 				>
-					<option value="">all</option>
+					<option value="">
+						{filters.everything ? "any or none" : "any of mine"}
+					</option>
 					{filters.search !== undefined &&
 						!searches.some((s) => s.id === filters.search) && (
 							<option value={filters.search}>search {filters.search}</option>
@@ -252,7 +309,10 @@ export function FilterForm({
 				Has pay
 			</label>
 			<button type="submit">Filter</button>
-			<button type="button" onClick={() => onApply({})}>
+			<button
+				type="button"
+				onClick={() => onApply({ everything: filters.everything })}
+			>
 				Clear
 			</button>
 		</form>

@@ -1,11 +1,17 @@
 import type {
+	MatchedSearch,
 	Plugin,
 	PostingSummary,
 	PostingsFilter,
 } from "@exporter/contract";
 import { OPEN_TO_BRAZIL, postings } from "@exporter/postings";
-import { plugins } from "@exporter/runs";
-import { postingsToLink, searchPostings, writeLinks } from "@exporter/searches";
+import { plugins, runs } from "@exporter/runs";
+import {
+	postingsToLink,
+	searches,
+	searchPostings,
+	writeLinks,
+} from "@exporter/searches";
 import { ORPCError } from "@orpc/server";
 import {
 	and,
@@ -16,6 +22,7 @@ import {
 	getTableColumns,
 	gte,
 	ilike,
+	inArray,
 	isNotNull,
 	isNull,
 	ne,
@@ -26,6 +33,7 @@ import {
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type * as z from "zod";
 import { os } from "./base.ts";
+import { skillFilter } from "./skills.ts";
 
 type PostingRow = typeof postings.$inferSelect;
 
@@ -118,12 +126,25 @@ export function postingsFilter(
 		where.push(
 			sql`exists (select 1 from ${searchPostings} where ${searchPostings.postingId} = ${postings.id} and ${searchPostings.searchId} = ${input.searchId})`,
 		);
+	} else if (input.scope !== "all") {
+		where.push(
+			sql`exists (select 1 from ${searchPostings} join ${searches} on ${searches.id} = ${searchPostings.searchId} where ${searchPostings.postingId} = ${postings.id} and ${searches.enabled})`,
+		);
 	}
 	if (input.source !== undefined) {
 		where.push(eq(postings.source, input.source));
 	}
 	if (input.text !== undefined) {
 		where.push(...textFilter(input.text));
+	}
+	if (input.skill !== undefined) {
+		const mentions = skillFilter(input.skill);
+		if (mentions === undefined) {
+			throw new ORPCError("BAD_REQUEST", {
+				message: `Unknown skill "${input.skill}": use a name stats.topSkills returns`,
+			});
+		}
+		where.push(mentions);
 	}
 	if (input.workplace !== undefined) {
 		where.push(eq(postings.workplace, input.workplace));
@@ -202,6 +223,93 @@ export async function linkFeedPostings(
 	});
 }
 
+/**
+ * Removes the links of `search` made by local linking (a feed sync or a
+ * `local_link` run) that its rules no longer give: the posting's title or
+ * workplace does not pass (rules 2 and 4), or the search no longer covers the
+ * posting's source. Age is not checked: a posting that grew old stays linked.
+ * Links from a provider run (`search` runs) are never removed: they are the
+ * provider's own match. Returns how many links were removed.
+ */
+export async function pruneLocalLinks(
+	db: PostgresJsDatabase,
+	search: {
+		id: number;
+		title: string;
+		remote: "only" | "any";
+		sources: readonly string[];
+	},
+): Promise<number> {
+	const rows = await db
+		.select({
+			id: postings.id,
+			title: postings.title,
+			workplace: postings.workplace,
+			postedAt: postings.postedAt,
+			source: postings.source,
+		})
+		.from(searchPostings)
+		.innerJoin(runs, eq(runs.id, searchPostings.firstRunId))
+		.innerJoin(postings, eq(postings.id, searchPostings.postingId))
+		.where(
+			and(
+				eq(searchPostings.searchId, search.id),
+				inArray(runs.kind, ["feed_sync", "local_link"]),
+			),
+		);
+	const covered = rows.filter(
+		(row) => search.sources.length === 0 || search.sources.includes(row.source),
+	);
+	const keep = new Set(
+		postingsToLink(
+			// Age is left out: maxAgeDays is effectively unlimited here.
+			{ title: search.title, remote: search.remote, maxAgeDays: 1e6 },
+			covered.map((row) => ({ ...row, postedAt: null, fromFeed: true })),
+			new Date(),
+		).map((row) => row.id),
+	);
+	const drop = rows.filter((row) => !keep.has(row.id)).map((row) => row.id);
+	if (drop.length === 0) return 0;
+	const deleted = await db
+		.delete(searchPostings)
+		.where(
+			and(
+				eq(searchPostings.searchId, search.id),
+				inArray(searchPostings.postingId, drop),
+			),
+		)
+		.returning({ postingId: searchPostings.postingId });
+	return deleted.length;
+}
+
+/** The searches a posting is linked to, and how each link was made. */
+async function matchedSearches(
+	db: PostgresJsDatabase,
+	postingId: number,
+): Promise<MatchedSearch[]> {
+	const rows = await db
+		.select({
+			id: searches.id,
+			identifier: searches.identifier,
+			title: searches.title,
+			enabled: searches.enabled,
+			kind: runs.kind,
+			runId: runs.id,
+			plugin: runs.plugin,
+			linkedAt: runs.startedAt,
+		})
+		.from(searchPostings)
+		.innerJoin(searches, eq(searches.id, searchPostings.searchId))
+		.innerJoin(runs, eq(runs.id, searchPostings.firstRunId))
+		.where(eq(searchPostings.postingId, postingId))
+		.orderBy(asc(runs.startedAt), asc(searches.id));
+	return rows.map(({ kind, linkedAt, ...row }) => ({
+		...row,
+		how: kind === "search" ? "provider" : "local",
+		linkedAt: linkedAt.toISOString(),
+	}));
+}
+
 export function postingsRouter(deps: {
 	db: PostgresJsDatabase;
 	timeZone: string;
@@ -255,6 +363,7 @@ export function postingsRouter(deps: {
 				.orderBy(asc(postings.id));
 			return {
 				posting: { ...toPostingSummary(row), description: row.description },
+				matchedSearches: await matchedSearches(db, row.id),
 				sameJob: sameJob.map(toPostingSummary),
 			};
 		}),

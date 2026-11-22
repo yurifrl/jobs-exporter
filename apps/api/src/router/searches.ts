@@ -1,4 +1,4 @@
-import type { Search } from "@exporter/contract";
+import type { Search, StartedBy } from "@exporter/contract";
 import {
 	type AdmitResult,
 	admit,
@@ -15,7 +15,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { RunSettings } from "../config.ts";
 import { StartFailed, type StartSearchRun } from "../temporal.ts";
 import { os } from "./base.ts";
-import { linkFeedPostings } from "./postings.ts";
+import { linkFeedPostings, pruneLocalLinks } from "./postings.ts";
 
 export type SearchesDeps = {
 	db: PostgresJsDatabase;
@@ -171,6 +171,16 @@ export function pluginsForRun(
 	return chosen;
 }
 
+/** The search fields the linking rules read; changing one links again. */
+const LINK_FIELDS = [
+	"title",
+	"sources",
+	"remote",
+	"location",
+	"maxAgeDays",
+	"enabled",
+] as const;
+
 type RunAttempt =
 	| { ok: true; runId: number }
 	| { ok: false; plugin: string; reason: string; message: string };
@@ -277,6 +287,57 @@ export function searchesRouter(deps: SearchesDeps) {
 		}
 	}
 
+	/**
+	 * Brings the search's links to stored feed postings up to date with its
+	 * current fields, with no fetch: links the stored postings of every feed
+	 * source it covers (a `local_link` run per source, as `searches.run` does)
+	 * and removes local links its rules no longer give (`pruneLocalLinks`).
+	 * Called after a search is created or a field the rules read changes.
+	 * A failure is logged, never thrown: the search itself was saved.
+	 */
+	async function linkStored(
+		search: SearchRow,
+		startedBy: StartedBy,
+	): Promise<void> {
+		try {
+			await pruneLocalLinks(db, search);
+			if (!search.enabled) return;
+			const feeds = (
+				await db
+					.select()
+					.from(plugins)
+					.where(isNull(plugins.loadError))
+					.orderBy(asc(plugins.name))
+			).filter(
+				(p) =>
+					p.kind === "feed" &&
+					!settings.blockedPlugins.includes(p.name) &&
+					(search.sources.length === 0 || search.sources.includes(p.source)),
+			);
+			const seen = new Set<string>();
+			for (const plugin of feeds) {
+				if (seen.has(plugin.source)) continue;
+				seen.add(plugin.source);
+				await runFeedPlugin(search, plugin.source, {
+					searchId: search.id,
+					plugin: plugin.name,
+					kind: "local_link",
+					startedBy,
+					recordCap: 0,
+					billsPerRecord: false,
+				});
+			}
+		} catch (error) {
+			console.warn(
+				JSON.stringify({
+					event: "searches.link_stored.failed",
+					searchId: search.id,
+					message: error instanceof Error ? error.message : String(error),
+				}),
+			);
+		}
+	}
+
 	return {
 		list: os.searches.list.handler(async () => {
 			const rows = await db.select().from(searches).orderBy(asc(searches.id));
@@ -287,7 +348,7 @@ export function searchesRouter(deps: SearchesDeps) {
 			toSearch(await findSearch(db, input.id)),
 		),
 
-		create: os.searches.create.handler(async ({ input }) => {
+		create: os.searches.create.handler(async ({ input, context }) => {
 			const given = input.identifier ? input.identifier : undefined;
 			const base = defaultIdentifier(input.title, input.location);
 			// A filled identifier is picked again if another create took it
@@ -320,11 +381,12 @@ export function searchesRouter(deps: SearchesDeps) {
 					.returning();
 				if (!row) throw new Error("inserting the search returned no row");
 				if (row.schedule !== null) deps.schedulesChanged?.();
+				await linkStored(row, context.startedBy);
 				return toSearch(row);
 			}
 		}),
 
-		update: os.searches.update.handler(async ({ input }) => {
+		update: os.searches.update.handler(async ({ input, context }) => {
 			const { id, ...fields } = input;
 			const changes = Object.fromEntries(
 				Object.entries(fields).filter(([, v]) => v !== undefined),
@@ -332,18 +394,22 @@ export function searchesRouter(deps: SearchesDeps) {
 			if (Object.keys(changes).length === 0) {
 				return toSearch(await findSearch(db, id));
 			}
+			let row: SearchRow | undefined;
 			try {
-				const [row] = await db
+				[row] = await db
 					.update(searches)
 					.set(changes)
 					.where(eq(searches.id, id))
 					.returning();
-				if (!row) throw notFound(id);
-				deps.schedulesChanged?.();
-				return toSearch(row);
 			} catch (error) {
 				return identifierTaken(input.identifier, error);
 			}
+			if (!row) throw notFound(id);
+			deps.schedulesChanged?.();
+			if (LINK_FIELDS.some((field) => field in changes)) {
+				await linkStored(row, context.startedBy);
+			}
+			return toSearch(row);
 		}),
 
 		delete: os.searches.delete.handler(async ({ input }) => {

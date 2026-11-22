@@ -12,7 +12,7 @@ import {
 import type { StartedBy } from "@exporter/contract";
 import { jobs, postings } from "@exporter/postings";
 import { plugins, runs } from "@exporter/runs";
-import { searchPostings } from "@exporter/searches";
+import { searches, searchPostings } from "@exporter/searches";
 import { call, ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -423,8 +423,9 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 		});
 
 		test("a feed source links stored postings and records a run with nothing billed", async () => {
-			await addPlugin("greenhouse.test", "feed");
+			// The search first: creating it would already link (see below).
 			const search = await addSearch();
+			await addPlugin("greenhouse.test", "feed");
 			const ids = await addPostings([
 				{ source: "greenhouse", title: "Senior Backend Engineer" },
 				{ source: "greenhouse", title: "Frontend Engineer" },
@@ -448,6 +449,85 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			});
 			const links = await db.select().from(searchPostings);
 			expect(links.map((l) => l.postingId)).toEqual([ids[0] as number]);
+		});
+
+		test("create links stored feed postings at once; update links again and drops stale local links, never provider links", async () => {
+			await addPlugin("greenhouse.test", "feed");
+			await addPlugin("lever.test", "feed");
+			await addPlugin("linkedin.brightdata", "search");
+			const [backend, sre, linkedin, leverBackend] = await addPostings([
+				{ source: "greenhouse", title: "Senior Backend Engineer" },
+				{ source: "greenhouse", title: "Site Reliability Engineer" },
+				{ source: "linkedin", title: "Backend Engineer" },
+				{ source: "lever", title: "Backend Engineer" },
+			]);
+			const starter = recordingStarter();
+			const r = router({ ceiling: 1000 }, { startSearchRun: starter });
+			const search = await call(
+				r.searches.create,
+				{
+					identifier: "be",
+					title: "backend engineer",
+					sources: ["greenhouse"],
+				},
+				cli,
+			);
+			// Nothing is fetched: one local_link run, for the covered feed source.
+			expect(starter.started).toEqual([]);
+			const linkRuns = await db.select().from(runs);
+			expect(linkRuns).toMatchObject([
+				{ kind: "local_link", plugin: "greenhouse.test", status: "ok" },
+			]);
+			const linkedIds = async () =>
+				(
+					await db
+						.select({ id: searchPostings.postingId })
+						.from(searchPostings)
+						.where(eq(searchPostings.searchId, search.id))
+				)
+					.map((l) => l.id)
+					.sort((x, y) => x - y);
+			expect(await linkedIds()).toEqual([backend as number]);
+
+			// A provider run's link (LinkedIn) is the provider's own match.
+			const [providerRun] = await db
+				.insert(runs)
+				.values({
+					searchId: search.id,
+					plugin: "linkedin.brightdata",
+					kind: "search",
+					startedBy: "cli",
+					status: "ok",
+					recordCap: 10,
+				})
+				.returning();
+			await db.insert(searchPostings).values({
+				searchId: search.id,
+				postingId: linkedin as number,
+				firstRunId: providerRun?.id as number,
+			});
+
+			// A new title: the backend local link goes, the SRE one comes, the
+			// provider link stays. The abbreviation matches the full title.
+			await call(r.searches.update, { id: search.id, title: "SRE" }, cli);
+			expect(await linkedIds()).toEqual([sre as number, linkedin as number]);
+
+			// Changing the identifier only does not link again.
+			const before = (await db.select().from(runs)).length;
+			await call(r.searches.update, { id: search.id, identifier: "x" }, cli);
+			expect((await db.select().from(runs)).length).toBe(before);
+
+			// Every source: the lever posting is covered now.
+			await call(
+				r.searches.update,
+				{ id: search.id, title: "Backend Engineer", sources: [] },
+				cli,
+			);
+			expect(await linkedIds()).toEqual([
+				backend as number,
+				linkedin as number,
+				leverBackend as number,
+			]);
 		});
 
 		test("over HTTP, a refusal is a 403 naming the reason", async () => {
@@ -775,18 +855,36 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 		test("list pages through postings without descriptions", async () => {
 			await addPostings([{}, {}, {}, {}, {}]);
 			const r = router();
-			const first = await call(r.postings.list, { page: 1, limit: 2 }, cli);
+			// Not linked to any search: only `scope: "all"` lists them.
+			expect(
+				(await call(r.postings.list, { page: 1, limit: 2 }, cli)).total,
+			).toBe(0);
+			const first = await call(
+				r.postings.list,
+				{ scope: "all", page: 1, limit: 2 },
+				cli,
+			);
 			expect(first.postings).toHaveLength(2);
 			expect(first).toMatchObject({ page: 1, limit: 2, total: 5 });
 			for (const posting of first.postings) {
 				expect(posting).not.toHaveProperty("description");
 			}
-			const last = await call(r.postings.list, { page: 3, limit: 2 }, cli);
+			const last = await call(
+				r.postings.list,
+				{ scope: "all", page: 3, limit: 2 },
+				cli,
+			);
 			expect(last.postings).toHaveLength(1);
 			const seen = new Set(
 				[
 					...first.postings,
-					...(await call(r.postings.list, { page: 2, limit: 2 }, cli)).postings,
+					...(
+						await call(
+							r.postings.list,
+							{ scope: "all", page: 2, limit: 2 },
+							cli,
+						)
+					).postings,
 					...last.postings,
 				].map((p) => p.id),
 			);
@@ -809,8 +907,14 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				.values({ searchId: search.id, postingId: a as number, firstRunId: 1 });
 			const r = router();
 			const ids = async (input: Record<string, unknown>) =>
-				(await call(r.postings.list, input, cli)).postings.map((p) => p.id);
+				(
+					await call(r.postings.list, { scope: "all", ...input }, cli)
+				).postings.map((p) => p.id);
+			const byDefault = async () =>
+				(await call(r.postings.list, {}, cli)).postings.map((p) => p.id);
 
+			// By default only postings an enabled search matched.
+			expect(await byDefault()).toEqual([a as number]);
 			expect(await ids({ searchId: search.id })).toEqual([a as number]);
 			expect(await ids({ source: "greenhouse" })).toEqual([b as number]);
 			expect((await ids({ text: "backend" })).length).toBe(2);
@@ -823,6 +927,13 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			expect(
 				(await ids({ postedSince: "2025-12-31T00:00:00-03:00" })).length,
 			).toBe(3);
+			// A disabled search's postings leave the default scope.
+			await db
+				.update(searches)
+				.set({ enabled: false })
+				.where(eq(searches.id, search.id));
+			expect(await byDefault()).toEqual([]);
+			expect(await ids({ searchId: search.id })).toEqual([a as number]);
 		});
 
 		test("get returns the description and the other postings of the same job", async () => {
@@ -848,7 +959,7 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			expect(output.sameJob.map((p) => p.id)).toEqual([second as number]);
 			expect(output.sameJob[0]).not.toHaveProperty("description");
 			// The list counts every posting of each job (D34, D51).
-			const listed = await call(router().postings.list, {}, cli);
+			const listed = await call(router().postings.list, { scope: "all" }, cli);
 			expect(
 				Object.fromEntries(listed.postings.map((p) => [p.id, p.jobPostings])),
 			).toMatchObject({ [first as number]: 2, [second as number]: 2 });
@@ -858,6 +969,80 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			expect(
 				(await failure(call(router().postings.get, { id: 999 }, cli))).code,
 			).toBe("NOT_FOUND");
+		});
+
+		test("get lists the searches a posting matched and how", async () => {
+			const one = await addSearch({ identifier: "one" });
+			const two = await addSearch({ identifier: "two" });
+			const [posting, other] = await addPostings([{}, {}]);
+			const [provider, local] = await db
+				.insert(runs)
+				.values([
+					{
+						searchId: one.id,
+						plugin: "linkedin.brightdata",
+						kind: "search" as const,
+						startedBy: "cli" as const,
+						status: "ok" as const,
+						recordCap: 10,
+						startedAt: new Date("2026-11-01T00:00:00Z"),
+					},
+					{
+						searchId: null,
+						plugin: "greenhouse.api",
+						kind: "feed_sync" as const,
+						startedBy: "schedule" as const,
+						status: "ok" as const,
+						recordCap: 0,
+						startedAt: new Date("2026-11-02T00:00:00Z"),
+					},
+				])
+				.returning();
+			await db.insert(searchPostings).values([
+				{
+					searchId: two.id,
+					postingId: posting as number,
+					firstRunId: local?.id as number,
+				},
+				{
+					searchId: one.id,
+					postingId: posting as number,
+					firstRunId: provider?.id as number,
+				},
+			]);
+			const output = await call(
+				router().postings.get,
+				{ id: posting as number },
+				cli,
+			);
+			expect(output.matchedSearches).toEqual([
+				{
+					id: one.id,
+					identifier: "one",
+					title: "backend engineer",
+					enabled: true,
+					how: "provider",
+					runId: provider?.id as number,
+					plugin: "linkedin.brightdata",
+					linkedAt: "2026-11-01T00:00:00.000Z",
+				},
+				{
+					id: two.id,
+					identifier: "two",
+					title: "backend engineer",
+					enabled: true,
+					how: "local",
+					runId: local?.id as number,
+					plugin: "greenhouse.api",
+					linkedAt: "2026-11-02T00:00:00.000Z",
+				},
+			]);
+			const none = await call(
+				router().postings.get,
+				{ id: other as number },
+				cli,
+			);
+			expect(none.matchedSearches).toEqual([]);
 		});
 	});
 

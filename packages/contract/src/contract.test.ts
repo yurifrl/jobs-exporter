@@ -142,7 +142,14 @@ describe("GET inputs", () => {
 		expect(get.safeParse({ id: "0" }).success).toBe(false);
 
 		const list = zodShape(contract.postings.list["~orpc"].inputSchema);
-		expect(list.parse({})).toEqual({ sort: "posted", page: 1, limit: 100 });
+		expect(list.parse({})).toEqual({
+			scope: "searches",
+			sort: "posted",
+			page: 1,
+			limit: 100,
+		});
+		expect(list.parse({ scope: "all" })).toMatchObject({ scope: "all" });
+		expect(list.safeParse({ scope: "mine" }).success).toBe(false);
 		expect(
 			list.parse({
 				searchId: "3",
@@ -155,6 +162,7 @@ describe("GET inputs", () => {
 				sort: "pay",
 			}),
 		).toEqual({
+			scope: "searches",
 			searchId: 3,
 			page: 2,
 			limit: 500,
@@ -254,15 +262,19 @@ describe("postings", () => {
 		);
 	});
 
-	it("get returns the description and the job's other postings", () => {
+	it("get returns the description, the matched searches and the job's other postings", () => {
 		expect(
 			z.toJSONSchema(zodShape(contract.postings.get["~orpc"].outputSchema)),
 		).toMatchObject({
 			properties: {
 				posting: { properties: { description: { type: "string" } } },
+				matchedSearches: {
+					type: "array",
+					items: { properties: { how: { enum: ["provider", "local"] } } },
+				},
 				sameJob: { type: "array" },
 			},
-			required: ["posting", "sameJob"],
+			required: ["posting", "matchedSearches", "sameJob"],
 		});
 	});
 });

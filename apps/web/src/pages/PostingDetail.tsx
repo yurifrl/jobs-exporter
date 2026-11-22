@@ -9,6 +9,7 @@ import {
 	useLoad,
 	WorkplaceBadge,
 } from "../components/ui.tsx";
+import { hashOf } from "../route.ts";
 import { lastPostingsHash } from "./Postings.tsx";
 
 export function PostingDetail({ id }: { id: number | null }) {
@@ -26,7 +27,7 @@ export function PostingDetail({ id }: { id: number | null }) {
 				<a href={lastPostingsHash}>← Back to postings</a>
 			</div>
 			<LoadGate loaded={loaded} what="the posting">
-				{({ posting, sameJob }) => (
+				{({ posting, matchedSearches, sameJob }) => (
 					<article className="posting">
 						<h2>{posting.title}</h2>
 						<p className="posting-company">
@@ -90,6 +91,46 @@ export function PostingDetail({ id }: { id: number | null }) {
 							<dt>Last seen</dt>
 							<dd>{formatDateTime(posting.lastSeenAt)}</dd>
 						</dl>
+
+						<h3>Matched searches</h3>
+						<p className="muted small">
+							The saved searches this posting is linked to. One posting can
+							match several searches; it is still stored once.
+						</p>
+						{matchedSearches.length === 0 ? (
+							<p className="empty">
+								No saved search matched this posting. It is stored because its
+								job board was synced whole; it shows only under Everything.
+							</p>
+						) : (
+							<ul className="matched-searches">
+								{matchedSearches.map((match) => (
+									<li key={match.id}>
+										<a href={hashOf("postings", { search: match.id })}>
+											{match.identifier}
+										</a>
+										{match.identifier !== match.title && (
+											<span className="muted"> (title “{match.title}”)</span>
+										)}
+										{!match.enabled && (
+											<span className="muted"> · disabled</span>
+										)}{" "}
+										·{" "}
+										{match.how === "provider"
+											? `found by the provider's own search (${match.plugin})`
+											: `local title match against the stored feed posting (${match.plugin})`}
+										,{" "}
+										<a href={hashOf("runs", { search: match.id })}>
+											run {match.runId}
+										</a>
+										<span className="muted">
+											{" "}
+											· {formatDateTime(match.linkedAt)}
+										</span>
+									</li>
+								))}
+							</ul>
+						)}
 
 						<h3>Description</h3>
 						<p className="muted small">

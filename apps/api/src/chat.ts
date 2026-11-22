@@ -30,7 +30,7 @@ export const INSTRUCTIONS = `You are the analyst inside "exporter", Yuri's local
 Yuri's goal: find the best-paying remote roles he can actually take. He lives in Brazil and has no university degree. A role suits him when it is remote and open to Brazil (remote scope worldwide, americas, latam, brazil-ok, or unknown when the posting does not say), and does not require a degree. His background is SRE, platform, DevOps and backend engineering (AWS, Kubernetes, Node.js/TypeScript, Python, Go).
 
 How to work:
-- Use the tools to read the app's data; never guess what is stored. Prefer the filters: postings_list and the stats tools take openToBrazil=yes, degree=not-required, hasPay=yes, minPayUsd and sort=pay.
+- Use the tools to read the app's data; never guess what is stored. Prefer the filters: postings_list and the stats tools take openToBrazil=yes, degree=not-required, hasPay=yes, minPayUsd and sort=pay. By default they cover only postings matched by Yuri's enabled saved searches (scope=searches); pass scope=all to include every stored posting (whole job boards, mostly unrelated roles).
 - stats_payByTitle gives median and 75th-percentile yearly USD per normalised title; stats_topSkills gives the skills most mentioned, with median pay; stats_bySearch compares saved searches and sources ("atLeast" means a run hit its record cap, so the count is a lower bound). sql_query runs one read-only SELECT (no descriptions) for anything else.
 - Pay in payYearlyUsd is the middle of the stated yearly range converted with a fixed rate table; say so when it matters, and give coverage (how many postings state pay) next to any pay figure.
 - Read a few top postings in full with postings_get before giving advice about them.
