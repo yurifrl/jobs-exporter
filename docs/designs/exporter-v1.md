@@ -433,6 +433,7 @@ Default numbers for the cap and the ceiling are set after the milestone 1 fetch 
 *   The chat route uses the Vercel AI SDK with the Anthropic provider package (*proposed*). The model name and key come from the environment.
 *   Its tools are made from the contract with `@orpc/ai-sdk`.
 *   A question may take at most 8 tool-calling steps.
+*   **Generative UI (*proposed*, D69).** Besides the contract's tools the model has `render_ui`: it writes a small interface in A2UI Express, which the A2UI agent SDK (`@a2ui/agent`) compiles into A2UI protocol v0.9 messages and checks against the basic catalog in the API (`apps/api/src/ui.ts`). A program that fails comes back to the model as a tool error with what to fix. The page draws the messages with `@a2ui/react` and the basic catalog (`apps/web/src/A2ui.tsx`), one surface per answer; a button's event goes back to the chat as the next user message (`UI action "<name>": <context>`), e.g. `open_posting` with a posting ID.
 *   Posting descriptions are text written by third parties and may contain instructions aimed at the model. List operations and `sql.query` leave them out. They reach the model only through `postings.get`.
 *   Tool calls are written to the API's log with their arguments and result size. There is no chat history in v1.
 *   Tests use the AI SDK's mock model, so no test calls a model. As of M1 the chat has not been run against a real model.

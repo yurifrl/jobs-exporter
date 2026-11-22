@@ -1,6 +1,7 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, getToolName, isToolUIPart } from "ai";
 import { type FormEvent, useEffect, useState } from "react";
+import { A2uiAnswer, actionMessage, renderedMessages } from "./A2ui.tsx";
 import { parseErrorBody } from "./client.ts";
 
 const transport = new DefaultChatTransport({ api: "/chat" });
@@ -85,6 +86,37 @@ export function Chat() {
 									<p key={key} className="msg-text">
 										{part.text}
 									</p>
+								);
+							}
+							if (isToolUIPart(part) && getToolName(part) === "render_ui") {
+								// Generative UI (D69, proposed). A failed program goes back
+								// to the model, which fixes it; only a note shows here.
+								if (part.state === "output-error") {
+									return (
+										<p key={key} className="muted small">
+											The model's UI did not compile; it is trying again.
+										</p>
+									);
+								}
+								const rendered =
+									part.state === "output-available"
+										? renderedMessages(part.output)
+										: null;
+								return rendered === null ? (
+									<p key={key} className="muted small">
+										Drawing…
+									</p>
+								) : (
+									<A2uiAnswer
+										key={key}
+										messages={rendered}
+										onAction={(action) => {
+											if (!busy) {
+												clearError();
+												void sendMessage({ text: actionMessage(action) });
+											}
+										}}
+									/>
 								);
 							}
 							if (isToolUIPart(part)) {

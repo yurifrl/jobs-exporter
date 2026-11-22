@@ -17,6 +17,7 @@ import {
 } from "./config.ts";
 import { errorResponse } from "./errors.ts";
 import type { ApiContext, ImplementedProcedure } from "./router/index.ts";
+import { RENDER_UI_TOOL, renderUiTool, uiInstructions } from "./ui.ts";
 
 /** A question may take at most this many tool-calling steps. */
 export const MAX_CHAT_STEPS = 8;
@@ -143,7 +144,10 @@ export async function handleChat(
 		throw error;
 	}
 
-	const tools = chatTools(options.procedures);
+	const tools: ToolSet = {
+		...chatTools(options.procedures),
+		[RENDER_UI_TOOL]: renderUiTool(),
+	};
 	const log = options.log ?? ((entry) => console.log(JSON.stringify(entry)));
 
 	let messages: Awaited<ReturnType<typeof validateUIMessages>>;
@@ -162,7 +166,7 @@ export async function handleChat(
 
 	const result = streamText({
 		model,
-		instructions: INSTRUCTIONS,
+		instructions: `${INSTRUCTIONS}\n\n${uiInstructions()}`,
 		messages: await convertToModelMessages(messages, { tools }),
 		tools,
 		stopWhen: isStepCount(MAX_CHAT_STEPS),
