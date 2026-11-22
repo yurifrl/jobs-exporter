@@ -84,6 +84,8 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"posting_classifications",
 				"posting_origins",
 				"postings",
+				"profile_entries",
+				"profile_entry_values",
 				"runs",
 				"search_postings",
 				"searches",
@@ -267,6 +269,12 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 					to: "company_people",
 					on_delete: "n",
 				},
+				{
+					name: "profile_entries_source_submission_id_submissions_id_fk",
+					from: "profile_entries",
+					to: "submissions",
+					on_delete: "n",
+				},
 			]),
 		);
 	});
@@ -395,6 +403,55 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		await expect(readonly`SELECT * FROM companies`).rejects.toMatchObject({
 			code: "42501",
 		});
+	});
+
+	it("refuse the read-only role the profile tables and a field's profile key", async () => {
+		await expect(
+			readonly`SELECT id FROM profile_entries`,
+		).rejects.toMatchObject({ code: "42501" });
+		await expect(
+			readonly`SELECT value_text FROM profile_entry_values`,
+		).rejects.toMatchObject({ code: "42501" });
+		await expect(
+			readonly`SELECT profile_key FROM submission_fields`,
+		).rejects.toMatchObject({ code: "42501" });
+	});
+
+	it("null the source submission of a profile entry when the submission is deleted", async () => {
+		const submission = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submissions (title, company_name) VALUES ('Engineer', 'Acme')
+			RETURNING id`,
+		);
+		const entry = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO profile_entries (key, label, type, position, origin, source_submission_id)
+			VALUES ('answers.why', 'Why?', 'long_text', 0, 'ai', ${submission.id})
+			RETURNING id`,
+		);
+		await owner`DELETE FROM submissions WHERE id = ${submission.id}`;
+		expect(
+			one(
+				await owner<{ source_submission_id: number | null }[]>`
+				SELECT source_submission_id FROM profile_entries WHERE id = ${entry.id}`,
+			),
+		).toEqual({ source_submission_id: null });
+	});
+
+	it("refuse a profile entry whose key is not section.name, and a repeated key", async () => {
+		for (const key of ["nodot", "Upper.case", "a..b", ".a", "a.", "a b.c"]) {
+			await expect(
+				owner`INSERT INTO profile_entries (key, label, type, position, origin)
+					VALUES (${key}, 'L', 'text', 0, 'yuri')`,
+				key,
+			).rejects.toMatchObject({ code: "23514" });
+		}
+		await owner`INSERT INTO profile_entries (key, label, type, position, origin)
+			VALUES ('a.b.c', 'L', 'text', 0, 'yuri')`;
+		await expect(
+			owner`INSERT INTO profile_entries (key, label, type, position, origin)
+				VALUES ('a.b.c', 'L', 'text', 0, 'yuri')`,
+		).rejects.toMatchObject({ code: "23505" });
 	});
 
 	it("refuse a submission whose form_url is not an http or https link", async () => {

@@ -27,6 +27,14 @@ import {
 	PostingsGetOutput,
 	PostingsListInput,
 	PostingsListOutput,
+	ProfileEntry,
+	ProfileListInput,
+	ProfileListOutput,
+	ProfileReviewInput,
+	ProfileReviewOutput,
+	ProfileSetInput,
+	ProfileSetOutput,
+	ProfileYaml,
 	Run,
 	RunsListInput,
 	RunsListOutput,
@@ -52,6 +60,7 @@ import {
 	SubmissionsListOutput,
 	SubmissionText,
 	SubmissionUpdateInput,
+	SuggestionsOutput,
 } from "./schemas.ts";
 
 export * from "./cron.ts";
@@ -409,6 +418,15 @@ export const contract = {
 			})
 			.input(ById)
 			.output(SubmissionText),
+		suggestions: read
+			.route({
+				method: "GET",
+				path: "/submissions/{id}/suggestions",
+				summary:
+					"For each field with no value, the reviewed profile entry that fits it (the field already names the entry's key, or the labels are equal); then fill with submissions.setFields and fromProfile",
+			})
+			.input(ById)
+			.output(SuggestionsOutput),
 	},
 
 	// Deletes are open to MCP and the chat here too (S3, S39).
@@ -484,6 +502,75 @@ export const contract = {
 			})
 			.input(PersonRefInput)
 			.output(NoOutput),
+	},
+
+	// Yuri's personal data and the answer bank. The delete is open to MCP and
+	// the chat as the others are (S39); reviewing is Yuri's alone.
+	profile: {
+		list: read
+			.route({
+				method: "GET",
+				path: "/profile/entries",
+				summary:
+					"List Yuri's profile entries (personal data and saved answers) by section and position, optionally one section or only the reviewed (reviewed=yes) or not reviewed (reviewed=no); read this before filling a form",
+			})
+			.input(ProfileListInput)
+			.output(ProfileListOutput),
+		get: read
+			.route({
+				method: "GET",
+				path: "/profile/entries/{id}",
+				summary: "Get one profile entry by its ID",
+			})
+			.input(ById)
+			.output(ProfileEntry),
+		set: write
+			.route({
+				method: "POST",
+				path: "/profile/entries",
+				summary:
+					"Add or update up to 200 profile entries in one call, found by key (section.name): label, type, position, value (an object with the parts the type uses), originNote, sourceSubmissionId, overwrite. Never removes an entry. An entry written through MCP or the chat stays not reviewed until Yuri reviews it on the Profile page, and a reviewed entry is skipped unless overwrite is true (which makes it not reviewed again)",
+			})
+			.input(ProfileSetInput)
+			.output(ProfileSetOutput),
+		delete: write
+			.route({
+				method: "DELETE",
+				path: "/profile/entries/{id}",
+				summary:
+					"Delete a profile entry; submission fields filled from it keep their values; cannot be undone",
+			})
+			.input(ById)
+			.output(NoOutput),
+		// A person decides an entry is right: not a chat or MCP tool.
+		review: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "POST",
+				path: "/profile/review",
+				summary:
+					"Mark profile entries as reviewed by Yuri, so they fill form fields",
+			})
+			.input(ProfileReviewInput)
+			.output(ProfileReviewOutput),
+		exportYaml: read
+			.route({
+				method: "GET",
+				path: "/profile/yaml",
+				summary:
+					"Export every profile entry as YAML text, reviewed or not; the review state and the origin are not written",
+			})
+			.input(NoInput)
+			.output(ProfileYaml),
+		importYaml: write
+			.route({
+				method: "POST",
+				path: "/profile/yaml",
+				summary:
+					"Import profile entries from YAML text, as profile.set does: upserts by key, never deletes an entry missing from the file; a file that does not parse refuses the whole import",
+			})
+			.input(ProfileYaml)
+			.output(ProfileSetOutput),
 	},
 };
 

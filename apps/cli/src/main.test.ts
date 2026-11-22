@@ -248,13 +248,17 @@ describe("flags", () => {
 	});
 
 	it("makes a flag for every input field of every procedure in the real contract, except a list of objects", () => {
-		// `setFields` takes a list of objects, which no flag can carry.
-		const unsupported = ["submissions.setFields"];
+		// These take a list of objects, which no flag can carry.
+		const unsupported: Record<string, string> = {
+			"submissions.setFields": '"fields"',
+			"profile.set": '"entries"',
+		};
 		for (const { name, procedure } of listProcedures(realContract)) {
 			const schema = procedure["~orpc"].inputSchema;
 			expect(schema, name).toBeInstanceOf(z.ZodObject);
-			if (unsupported.includes(name)) {
-				expect(() => flagsOf(schema), name).toThrow('"fields"');
+			const field = unsupported[name];
+			if (field !== undefined) {
+				expect(() => flagsOf(schema), name).toThrow(field);
 				continue;
 			}
 			const fields = Object.keys((schema as z.ZodObject).shape);
@@ -658,5 +662,38 @@ describe("submissions", () => {
 			path: "/api/submissions/2",
 		});
 		expect(seen[1]?.body).toEqual({ companyId: null });
+	});
+});
+
+describe("profile", () => {
+	const real = { contract: realContract };
+
+	it("cannot set profile entries from the command line, but can review, export and import", async () => {
+		const result = await jobs(["profile", "set"], real);
+		expect(result.code).toBe(1);
+		expect(result.err).toContain(
+			"jobs profile set cannot be run from the command line",
+		);
+		expect(result.err).toContain('"entries"');
+		expect(seen).toHaveLength(0);
+
+		for (const [args, method, path] of [
+			[["profile", "list", "--reviewed", "no"], "GET", "/api/profile/entries"],
+			[
+				["profile", "review", "--ids", "1", "--ids", "2"],
+				"POST",
+				"/api/profile/review",
+			],
+			[["profile", "exportYaml"], "GET", "/api/profile/yaml"],
+			[
+				["profile", "importYaml", "--text", "profile:"],
+				"POST",
+				"/api/profile/yaml",
+			],
+		] as const) {
+			seen.length = 0;
+			await jobs([...args], real);
+			expect(seen[0], args.join(" ")).toMatchObject({ method, path });
+		}
 	});
 });

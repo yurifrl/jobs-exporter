@@ -57,6 +57,7 @@ describe("the contract", () => {
 			"submissions.addStage",
 			"submissions.deleteStage",
 			"submissions.text",
+			"submissions.suggestions",
 			"companies.create",
 			"companies.get",
 			"companies.list",
@@ -65,6 +66,13 @@ describe("the contract", () => {
 			"companies.addPerson",
 			"companies.updatePerson",
 			"companies.deletePerson",
+			"profile.list",
+			"profile.get",
+			"profile.set",
+			"profile.delete",
+			"profile.review",
+			"profile.exportYaml",
+			"profile.importYaml",
 		]);
 		expect(procedures.find((p) => p.name === "searches.run")?.path).toEqual([
 			"searches",
@@ -390,6 +398,120 @@ describe("submissions", () => {
 		expect(
 			input("update").parse({ id: 1, companyId: null, formUrl: null }),
 		).toEqual({ id: 1, companyId: null, formUrl: null });
+	});
+});
+
+describe("submissions and the profile", () => {
+	const setFields = zodShape(
+		contract.submissions.setFields["~orpc"].inputSchema,
+	);
+	const item = { label: "Name", type: "text" };
+
+	it("setFields takes fromProfile and profileKey on an item", () => {
+		expect(
+			setFields.safeParse({
+				id: 1,
+				fields: [
+					{ ...item, fromProfile: "identity.full_name" },
+					{ ...item, value: { text: "x" }, profileKey: null },
+				],
+			}).success,
+		).toBe(true);
+		expect(
+			setFields.safeParse({ id: 1, fields: [{ ...item, fromProfile: 5 }] })
+				.success,
+		).toBe(false);
+	});
+
+	it("suggestions is a read by GET that takes the submission's ID", () => {
+		const { suggestions } = contract.submissions;
+		expect(effectOf(suggestions)).toBe("read");
+		expect(suggestions["~orpc"].route.method).toBe("GET");
+		expect(
+			zodShape(suggestions["~orpc"].inputSchema).parse({ id: "4" }),
+		).toEqual({
+			id: 4,
+		});
+	});
+});
+
+describe("profile", () => {
+	const input = (name: keyof typeof contract.profile) =>
+		zodShape(contract.profile[name]["~orpc"].inputSchema);
+
+	it("list takes yes or no for reviewed, never a boolean, and refuses anything else", () => {
+		const list = input("list");
+		expect(list.parse({})).toEqual({});
+		expect(list.parse({ section: "pay", reviewed: "no" })).toEqual({
+			section: "pay",
+			reviewed: "no",
+		});
+		expect(list.safeParse({ reviewed: true }).success).toBe(false);
+		expect(list.safeParse({ reviewed: "maybe" }).success).toBe(false);
+	});
+
+	it("set takes 1 to 200 entries with a key like section.name and refuses unknown keys", () => {
+		const set = input("set");
+		const entry = {
+			key: "identity.full_name",
+			label: "Full name",
+			type: "text",
+		};
+		expect(set.safeParse({ entries: [] }).success).toBe(false);
+		expect(set.safeParse({ entries: Array(200).fill(entry) }).success).toBe(
+			true,
+		);
+		expect(set.safeParse({ entries: Array(201).fill(entry) }).success).toBe(
+			false,
+		);
+		for (const key of ["nodot", "Identity.name", "a..b", "a.b c", ""]) {
+			expect(set.safeParse({ entries: [{ ...entry, key }] }).success, key).toBe(
+				false,
+			);
+		}
+		expect(
+			set.safeParse({ entries: [{ ...entry, key: "a.b.c" }] }).success,
+		).toBe(true);
+		expect(
+			set.safeParse({ entries: [{ ...entry, reviewed: true }] }).success,
+		).toBe(false);
+		expect(
+			set.safeParse({
+				entries: [
+					{ ...entry, value: null, sourceSubmissionId: null, overwrite: true },
+				],
+			}).success,
+		).toBe(true);
+		expect(
+			set.safeParse({ entries: [{ ...entry, type: "number" }] }).success,
+		).toBe(false);
+	});
+
+	it("review is attended only; every other operation is open to MCP and the chat", () => {
+		const attended = procedures
+			.filter((p) => p.name.startsWith("profile."))
+			.filter((p) => p.procedure["~orpc"].meta.attendedOnly === true)
+			.map((p) => p.name);
+		expect(attended).toEqual(["profile.review"]);
+	});
+
+	it("review takes a list of IDs and exports and imports take text", () => {
+		expect(input("review").safeParse({ ids: [] }).success).toBe(false);
+		expect(input("review").parse({ ids: [1, 2] })).toEqual({ ids: [1, 2] });
+		expect(input("exportYaml").parse({})).toEqual({});
+		expect(input("importYaml").parse({ text: "profile:" })).toEqual({
+			text: "profile:",
+		});
+		expect(input("importYaml").safeParse({}).success).toBe(false);
+	});
+
+	it("routes: get and delete by ID, the rest on /profile", () => {
+		const route = (name: keyof typeof contract.profile) =>
+			`${contract.profile[name]["~orpc"].route.method} ${contract.profile[name]["~orpc"].route.path}`;
+		expect(route("get")).toBe("GET /profile/entries/{id}");
+		expect(route("delete")).toBe("DELETE /profile/entries/{id}");
+		expect(route("exportYaml")).toBe("GET /profile/yaml");
+		expect(route("importYaml")).toBe("POST /profile/yaml");
 	});
 });
 

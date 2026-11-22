@@ -4,7 +4,11 @@ Documentation for the exporter app.
 
 - `designs/exporter-v1.md`: the v1 design (job search app). Proposed, 2026-11-21, by Yuri. Reviewed by independent reviewers and revised the same day. Updated after milestone 1 to match what was built.
 
-- `designs/submission-manager-sm1.md`: the design of the submission manager's first version (submissions, typed fields, stage history, companies and people, the copy-and-paste page). Proposed, 2026-11-22, by Yuri. Not built. Its decisions are in `.agents/plans/SUBMISSION-MANAGER.md`.
+- `designs/submission-manager-sm1.md`: the design of the submission manager's first version (submissions, typed fields, stage history, companies and people, the copy-and-paste page). Proposed, 2026-11-22, by Yuri. Built (merged into main and migrated). Its decisions are in `.agents/plans/SUBMISSION-MANAGER.md`.
+
+- `designs/submission-manager-sm2.md`: the design of the submission manager's second version (personal data in the database, the answer bank, YAML export and import, filling a submission's fields from them). Written 2026-11-22. Built; it follows the SM1 design.
+
+- `profile-starter.yaml`: a starter profile for the Profile page's YAML import: the fifteen modules found in real forms as entries with labels and types and no values.
 
 - `notes/m1-library-notes.md`: what the installed libraries do and how milestone 1 uses them, with the decisions taken while building it. A practical reference for the next milestone. Where it differs from the design, the notes are right.
 

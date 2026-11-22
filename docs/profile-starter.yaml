@@ -1,0 +1,121 @@
+# Starter profile for the exporter app: the fifteen modules found in real
+# application forms (.agents/plans/SUBMISSION-MANAGER.md, "Modules found in
+# real forms"). Labels and types only, no values. Fill in the values you want
+# the app to copy into forms, then import this file on the Profile page or with
+# `profile.importYaml`. An entry is imported unreviewed when an AI imports it,
+# and reviewed when you do it from the page.
+#
+# Keys are section.name. Values by type: text, long_text, choice, link and date
+# (YYYY-MM-DD) take a string; yes_no takes true or false; multi_choice takes a
+# list of strings; money takes { amount, currency, period } (period is hour,
+# month or year); file takes { name, location }.
+profile:
+  # 1. Identity
+  identity:
+    full_name: { label: Full name, type: text }
+    preferred_name: { label: Preferred name, type: text }
+    email: { label: Email, type: text }
+    phone: { label: Phone with country code, type: text }
+    pronouns: { label: Pronouns, type: text }
+
+  # 2. Location
+  location:
+    country: { label: Country of residence, type: text }
+    city: { label: City, type: text }
+    based_in_latam: { label: Based in Brazil or LATAM, type: yes_no }
+    onsite_availability: { label: Available to work on-site, type: yes_no }
+
+  # 3. Links
+  links:
+    linkedin: { label: LinkedIn profile, type: link }
+    github: { label: GitHub profile, type: link }
+    portfolio: { label: Portfolio or website, type: link }
+    live_project: { label: Live personal project, type: link }
+
+  # 4. Documents
+  documents:
+    resume: { label: Resume, type: file }
+    cover_letter: { label: Cover letter, type: file }
+
+  # 5. Work authorization
+  work_authorization:
+    right_to_work: { label: Legally authorised to work in the country, type: yes_no }
+    sponsorship_now: { label: Need visa sponsorship now, type: yes_no }
+    sponsorship_later: { label: Will need visa sponsorship in the future, type: yes_no }
+    sanctioned_country: { label: Resident of a sanctioned country, type: yes_no }
+
+  # 6. Pay
+  pay:
+    expected_eur_b2b: { label: "Expected pay, EUR, B2B", type: money }
+    expected_usd: { label: "Expected pay, USD", type: money }
+    current_base_brl_clt: { label: "Current base pay, BRL, CLT", type: money }
+    expected_base_brl_clt: { label: "Expected base pay, BRL, CLT", type: money }
+    current_bonus_brl: { label: "Current bonus, BRL", type: money }
+    expected_bonus_brl: { label: "Expected bonus, BRL", type: money }
+    current_total_brl: { label: "Current total compensation, BRL", type: money }
+    expected_total_brl: { label: "Expected total compensation, BRL", type: money }
+    expected_brl_number: { label: "Expected pay, plain number in R$", type: text }
+
+  # 7. Employment model
+  employment_model:
+    contract_types: { label: Contract types you accept, type: multi_choice }
+    full_time: { label: Open to full-time, type: yes_no }
+    part_time: { label: Open to part-time, type: yes_no }
+
+  # 8. Availability
+  availability:
+    notice_period: { label: Notice period, type: text }
+    start_date: { label: Earliest start date, type: date }
+    upcoming_vacations: { label: Upcoming vacations, type: text }
+
+  # 9. Languages
+  languages:
+    english_level: { label: English level, type: choice }
+    portuguese_level: { label: Portuguese level, type: choice }
+    spanish_level: { label: Spanish level, type: choice }
+
+  # 10. Experience
+  experience:
+    years_sre: { label: Years of experience in SRE, type: text }
+    years_aws: { label: Years of experience with AWS, type: text }
+    years_nodejs: { label: Years of experience with Node.js, type: text }
+    years_backend: { label: Years of experience in backend development, type: text }
+    years_python: { label: Years of experience with Python, type: text }
+    tools: { label: Tools you have used, type: multi_choice }
+    current_company: { label: Current company, type: text }
+    current_benefits: { label: Current benefits, type: long_text }
+
+  # 11. Education
+  education:
+    school: { label: School, type: text }
+    degree: { label: Degree, type: text }
+    discipline: { label: Discipline, type: text }
+    years: { label: Years attended, type: text }
+
+  # 12. Compliance and consent
+  compliance:
+    relatives_at_company: { label: Relatives working at the company, type: yes_no }
+    relatives_in_office: { label: Relatives in public office, type: yes_no }
+    conflicts_of_interest: { label: Conflicts of interest, type: yes_no }
+    data_processing_consent: { label: Consent to data processing, type: yes_no }
+    ai_in_interviews: { label: Agree to the rules on AI use in interviews, type: yes_no }
+
+  # 13. Diversity (optional)
+  diversity:
+    gender: { label: Gender, type: choice }
+    race: { label: Race or ethnicity, type: choice }
+    disability: { label: Disability status, type: choice }
+    veteran: { label: Veteran status, type: choice }
+
+  # 14. Essays and answers
+  answers:
+    why_company: { label: Why do you want to work at this company?, type: long_text }
+    ai_tools: { label: How do you use AI tools in your work?, type: long_text }
+    product_end_to_end: { label: A product you owned end to end, type: long_text }
+    llm_agents: { label: Your experience with LLM agents, type: long_text }
+    aws_cost: { label: Work you did to reduce AWS cost, type: long_text }
+    mentoring: { label: Your experience mentoring others, type: long_text }
+
+  # 15. Source
+  source:
+    how_heard: { label: How did you hear about this job?, type: text }

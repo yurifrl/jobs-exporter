@@ -1014,6 +1014,14 @@ export const FieldInput = z.strictObject({
 	originNote: z.string().nullable().optional(),
 	/** Replace a value Yuri typed. Without it that value is skipped. */
 	overwrite: z.boolean().optional(),
+	/**
+	 * Fill the field from the profile entry with this key, instead of `value`
+	 * (the two together are refused). Copies the entry's value if it is
+	 * reviewed and fits the field.
+	 */
+	fromProfile: z.string().optional(),
+	/** The key of the profile entry the value came from; null clears it. */
+	profileKey: z.string().nullable().optional(),
 });
 export type FieldInput = z.input<typeof FieldInput>;
 
@@ -1029,6 +1037,8 @@ export const Field = z.object({
 	value: FieldValue.nullable(),
 	valueOrigin: z.enum(ORIGINS).nullable(),
 	originNote: z.string().nullable(),
+	/** The key of the profile entry the value was copied from. */
+	profileKey: z.string().nullable(),
 	updatedAt: Timestamp,
 });
 export type Field = z.infer<typeof Field>;
@@ -1174,6 +1184,26 @@ export type DeleteStageInput = z.input<typeof DeleteStageInput>;
 export const SubmissionText = z.object({ text: z.string() });
 export type SubmissionText = z.infer<typeof SubmissionText>;
 
+/** A profile entry that fits a field with no value. */
+export const Suggestion = z.object({
+	fieldId: Id,
+	fieldLabel: z.string(),
+	entryId: Id,
+	entryKey: z.string(),
+	entryLabel: z.string(),
+	/** The entry's value as text. */
+	valueText: z.string(),
+	/** The field already names the entry's key, or the labels are equal. */
+	matchedBy: z.enum(["key", "label"]),
+});
+export type Suggestion = z.infer<typeof Suggestion>;
+
+export const SuggestionsOutput = z.object({
+	/** One for each field at most. */
+	suggestions: z.array(Suggestion),
+});
+export type SuggestionsOutput = z.infer<typeof SuggestionsOutput>;
+
 // Companies --------------------------------------------------------------
 //
 // See "Operations" and "Output shapes" in docs/designs/submission-manager-sm1.md.
@@ -1281,3 +1311,105 @@ export type PersonUpdateInput = z.input<typeof PersonUpdateInput>;
 
 export const PersonRefInput = z.object({ id: IdInput, personId: IdInput });
 export type PersonRefInput = z.input<typeof PersonRefInput>;
+
+// Profile ----------------------------------------------------------------
+//
+// Yuri's personal data and the answer bank. The field types and origins are
+// the ones above. See "Operations" in docs/designs/submission-manager-sm2.md.
+
+/** The most entries one `profile.set` call takes. */
+export const MAX_ENTRIES_PER_CALL = 200;
+/** The most entries one `profile.review` call takes. */
+export const MAX_REVIEW_IDS = 1000;
+
+/** `section.name`; more parts nest further. */
+const ProfileKey = z.string().regex(/^[a-z0-9_]+(\.[a-z0-9_]+)+$/, {
+	message: "expected a key like section.name: a-z, 0-9 and _",
+});
+
+export const ProfileEntry = z.object({
+	id: Id,
+	key: z.string(),
+	/** The part of the key before the first dot. */
+	section: z.string(),
+	label: z.string(),
+	type: z.enum(FIELD_TYPES),
+	/** The order inside the section. */
+	position: z.number().int(),
+	value: FieldValue.nullable(),
+	/** The value as one piece of text; null when there is none. */
+	valueText: z.string().nullable(),
+	/** Who wrote the current value. */
+	origin: z.enum(ORIGINS),
+	originNote: z.string().nullable(),
+	/** The submission it was saved from. */
+	sourceSubmissionId: Id.nullable(),
+	/** Only a reviewed entry fills fields. */
+	reviewed: z.boolean(),
+	reviewedAt: Timestamp.nullable(),
+	createdAt: Timestamp,
+	updatedAt: Timestamp,
+});
+export type ProfileEntry = z.infer<typeof ProfileEntry>;
+
+/** One item of `profile.set`. Unknown keys are refused. */
+export const ProfileEntryInput = z.strictObject({
+	/** Found by key, or created. */
+	key: ProfileKey,
+	/** Required to create an entry. */
+	label: NonBlank.optional(),
+	/** Required to create an entry; never changes after. */
+	type: z.enum(FIELD_TYPES).optional(),
+	/** 0 or more; left out on a new entry means last in its section. */
+	position: z.number().int().min(0).optional(),
+	/** Null clears the value; left out leaves it. */
+	value: FieldValue.nullable().optional(),
+	/** For example "typed on the Acme form". */
+	originNote: z.string().nullable().optional(),
+	/** The submission the entry was saved from; null clears it. */
+	sourceSubmissionId: Id.nullable().optional(),
+	/** Replace an entry Yuri reviewed. Without it that entry is skipped. */
+	overwrite: z.boolean().optional(),
+});
+export type ProfileEntryInput = z.input<typeof ProfileEntryInput>;
+
+export const ProfileListInput = z.object({
+	/** Keeps the entries whose key starts with this section. */
+	section: z.string().optional(),
+	/** `yes` keeps the reviewed entries, `no` the others. */
+	reviewed: z.enum(["yes", "no"]).optional(),
+});
+export type ProfileListInput = z.input<typeof ProfileListInput>;
+
+export const ProfileListOutput = z.object({
+	/** By section, then position. */
+	entries: z.array(ProfileEntry),
+});
+export type ProfileListOutput = z.infer<typeof ProfileListOutput>;
+
+export const ProfileSetInput = z.object({
+	entries: z.array(ProfileEntryInput).min(1).max(MAX_ENTRIES_PER_CALL),
+});
+export type ProfileSetInput = z.input<typeof ProfileSetInput>;
+
+/** An entry `profile.set` or `profile.importYaml` left alone, and why. */
+export const SkippedEntry = z.object({ key: z.string(), reason: z.string() });
+export type SkippedEntry = z.infer<typeof SkippedEntry>;
+
+export const ProfileSetOutput = z.object({
+	/** The entries of the items that were not skipped, in item order. */
+	entries: z.array(ProfileEntry),
+	skipped: z.array(SkippedEntry),
+});
+export type ProfileSetOutput = z.infer<typeof ProfileSetOutput>;
+
+export const ProfileReviewInput = z.object({
+	ids: z.array(Id).min(1).max(MAX_REVIEW_IDS),
+});
+export type ProfileReviewInput = z.input<typeof ProfileReviewInput>;
+
+export const ProfileReviewOutput = z.object({ entries: z.array(ProfileEntry) });
+export type ProfileReviewOutput = z.infer<typeof ProfileReviewOutput>;
+
+export const ProfileYaml = z.object({ text: z.string() });
+export type ProfileYaml = z.infer<typeof ProfileYaml>;

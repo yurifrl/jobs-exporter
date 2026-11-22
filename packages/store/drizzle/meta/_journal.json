@@ -71,6 +71,20 @@
       "when": 1795377409114,
       "tag": "0009_submission_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795384661512,
+      "tag": "0010_profile",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795384668119,
+      "tag": "0011_profile_keys",
+      "breakpoints": true
     }
   ]
 }

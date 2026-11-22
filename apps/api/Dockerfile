@@ -12,9 +12,11 @@ COPY apps/api/package.json apps/api/
 COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
+COPY packages/classify/package.json packages/classify/
 COPY packages/companies/package.json packages/companies/
 COPY packages/contract/package.json packages/contract/
 COPY packages/postings/package.json packages/postings/
+COPY packages/profile/package.json packages/profile/
 COPY packages/runs/package.json packages/runs/
 COPY packages/searches/package.json packages/searches/
 COPY packages/sources/package.json packages/sources/
@@ -37,9 +39,11 @@ COPY apps/api/package.json apps/api/
 COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
+COPY packages/classify/package.json packages/classify/
 COPY packages/companies/package.json packages/companies/
 COPY packages/contract/package.json packages/contract/
 COPY packages/postings/package.json packages/postings/
+COPY packages/profile/package.json packages/profile/
 COPY packages/runs/package.json packages/runs/
 COPY packages/searches/package.json packages/searches/
 COPY packages/sources/package.json packages/sources/

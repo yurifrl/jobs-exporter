@@ -55,6 +55,8 @@ export type StoredField = {
 	value: FieldValue | null;
 	valueOrigin: Origin | null;
 	originNote: string | null;
+	/** The key of the profile entry the value was copied from (S17). */
+	profileKey: string | null;
 	updatedAt: Date;
 };
 
@@ -186,6 +188,7 @@ async function loadFields(
 		),
 		valueOrigin: field.valueOrigin,
 		originNote: field.originNote,
+		profileKey: field.profileKey,
 		updatedAt: field.updatedAt,
 	}));
 }
@@ -372,6 +375,11 @@ export type FieldItem = {
 	options?: string[];
 	value?: FieldValue | null;
 	originNote?: string | null;
+	/**
+	 * The key of the profile entry the value was copied from. A new value
+	 * without it clears the link; a cleared value clears it too.
+	 */
+	profileKey?: string | null;
 	overwrite?: boolean;
 };
 
@@ -588,6 +596,7 @@ export async function setFields(
 						hint: item.hint ?? null,
 						valueOrigin: rows.length > 0 ? origin : null,
 						originNote: rows.length > 0 ? (item.originNote ?? null) : null,
+						profileKey: item.profileKey ?? null,
 						updatedAt: now,
 					})
 					.returning({ id: submissionFields.id });
@@ -648,6 +657,7 @@ export async function setFields(
 					await replaceValue(tx, target.id, []);
 					set.valueOrigin = null;
 					set.originNote = null;
+					set.profileKey = item.profileKey ?? null;
 					fieldChanged = true;
 				}
 			} else if (item.value !== undefined) {
@@ -664,6 +674,7 @@ export async function setFields(
 					await replaceValue(tx, target.id, rows);
 					set.valueOrigin = origin;
 					set.originNote = item.originNote ?? null;
+					set.profileKey = item.profileKey ?? null;
 					fieldChanged = true;
 				} else if (
 					item.originNote !== undefined &&
@@ -677,6 +688,16 @@ export async function setFields(
 				item.originNote !== target.originNote
 			) {
 				set.originNote = item.originNote;
+			}
+
+			// A link given without a new value: record or clear it.
+			if (
+				!skip &&
+				set.profileKey === undefined &&
+				item.profileKey !== undefined &&
+				item.profileKey !== target.profileKey
+			) {
+				set.profileKey = item.profileKey;
 			}
 
 			if (fieldChanged || Object.keys(set).length > 0) {

@@ -7,12 +7,21 @@ import {
 } from "@exporter/companies";
 import type {
 	Field,
+	FieldInput,
+	Skipped,
 	StageRow,
 	StartedBy,
 	Submission,
 	SubmissionSummary,
 } from "@exporter/contract";
 import { postings } from "@exporter/postings";
+import {
+	copyValue,
+	getEntryByKey,
+	listEntries,
+	suggestFor,
+	valueText,
+} from "@exporter/profile";
 import {
 	addStage,
 	createSubmission,
@@ -106,6 +115,11 @@ function formLink(...candidates: (string | null)[]): string | undefined {
 	);
 }
 
+const lower = (text: string) => text.trim().toLowerCase();
+
+/** A `fromProfile` item that cannot be filled: the field, and why. */
+type Unfilled = { item: FieldInput; reason: string };
+
 export function submissionsRouter({ db, now, timeZone }: SubmissionsDeps) {
 	/** The submission as the contract shows it, with its company's name. */
 	async function present(id: number): Promise<Submission> {
@@ -117,6 +131,82 @@ export function submissionsRouter({ db, now, timeZone }: SubmissionsDeps) {
 			stored,
 			company ? { id: company.id, name: company.name } : null,
 		);
+	}
+
+	/**
+	 * Turns each `fromProfile` item into a plain one: the entry's value, its key
+	 * as `profileKey` and `profile: <key>` as the note. An item that cannot be
+	 * filled loses `fromProfile` and is listed in `unfilled`. The `submissions`
+	 * package never sees the profile.
+	 */
+	async function resolveProfile(
+		submissionId: number,
+		items: readonly FieldInput[],
+	): Promise<{ items: FieldInput[]; unfilled: Unfilled[] }> {
+		if (!items.some((item) => item.fromProfile !== undefined)) {
+			return { items: [...items], unfilled: [] };
+		}
+		const stored = await getSubmission(db, submissionId);
+		if (!stored) throw notFound("submission", submissionId);
+
+		const unfilled: Unfilled[] = [];
+		const resolved: FieldInput[] = [];
+		for (const [index, item] of items.entries()) {
+			const { fromProfile: key, ...rest } = item;
+			if (key === undefined) {
+				resolved.push(item);
+				continue;
+			}
+			const name = item.label ? `Field "${item.label}"` : `Item ${index + 1}`;
+			if (item.value !== undefined) {
+				throw new ORPCError("BAD_REQUEST", {
+					message: `${name}: send either value or fromProfile, not both`,
+				});
+			}
+			if (item.profileKey !== undefined) {
+				throw new ORPCError("BAD_REQUEST", {
+					message: `${name}: send either profileKey or fromProfile, not both`,
+				});
+			}
+
+			// The field the item names, as `setFields` finds it, or the new one.
+			const label = item.label === undefined ? undefined : lower(item.label);
+			const matches = stored.fields.filter((field) =>
+				item.id !== undefined
+					? field.id === item.id
+					: label !== undefined && lower(field.label) === label,
+			);
+			const target = matches.length === 1 ? matches[0] : undefined;
+			const type = target?.type ?? item.type;
+			if (type === undefined) {
+				throw new ORPCError("BAD_REQUEST", {
+					message: `${name}: a type is required to fill a new field from the profile`,
+				});
+			}
+			const options = target?.options ?? item.options ?? [];
+
+			const entry = await getEntryByKey(db, key);
+			let reason: string | undefined;
+			if (!entry) reason = `no profile entry with key ${key}`;
+			else if (entry.reviewedAt === null) {
+				reason = `profile entry ${key} is not reviewed`;
+			} else {
+				const copy = copyValue({ type, options }, entry);
+				if (copy.ok) {
+					resolved.push({
+						...rest,
+						value: copy.value,
+						profileKey: key,
+						originNote: item.originNote ?? `profile: ${key}`,
+					});
+					continue;
+				}
+				reason = copy.reason;
+			}
+			resolved.push(rest);
+			unfilled.push({ item: rest, reason });
+		}
+		return { items: resolved, unfilled };
 	}
 
 	return {
@@ -204,16 +294,32 @@ export function submissionsRouter({ db, now, timeZone }: SubmissionsDeps) {
 		setFields: os.submissions.setFields.handler(async ({ input, context }) => {
 			const { startedBy } = context;
 			try {
+				const { items, unfilled } = await resolveProfile(
+					input.id,
+					input.fields,
+				);
 				const result = await setFields(db, {
 					submissionId: input.id,
-					items: input.fields,
+					items,
 					origin: originOf(startedBy),
 					// Only callers the API sets itself are held to S40.
 					protectYuriValues: startedBy === "mcp" || startedBy === "chat",
 					now: now(),
 				});
 				if (!result) throw notFound("submission", input.id);
-				return { fields: result.fields.map(toField), skipped: result.skipped };
+				// A field that could not be filled is skipped, with the reason.
+				const notFilled = unfilled.flatMap(({ item, reason }): Skipped[] => {
+					const label =
+						item.label === undefined ? undefined : lower(item.label);
+					const field = result.fields.find((f) =>
+						item.id !== undefined ? f.id === item.id : lower(f.label) === label,
+					);
+					return field ? [{ id: field.id, label: field.label, reason }] : [];
+				});
+				return {
+					fields: result.fields.map(toField),
+					skipped: [...result.skipped, ...notFilled],
+				};
 			} catch (error) {
 				if (error instanceof FieldInputError) {
 					throw new ORPCError("BAD_REQUEST", { message: error.message });
@@ -275,6 +381,32 @@ export function submissionsRouter({ db, now, timeZone }: SubmissionsDeps) {
 			const stored = await getSubmission(db, input.id);
 			if (!stored) throw notFound("submission", input.id);
 			return { text: renderText(stored) };
+		}),
+
+		suggestions: os.submissions.suggestions.handler(async ({ input }) => {
+			const stored = await getSubmission(db, input.id);
+			if (!stored) throw notFound("submission", input.id);
+			const entries = await listEntries(db, { reviewed: true });
+			return {
+				suggestions: suggestFor(stored.fields, entries).flatMap(
+					({ fieldId, entry, matchedBy }) => {
+						const field = stored.fields.find((f) => f.id === fieldId);
+						const text = valueText(entry.type, entry.value);
+						if (!field || text === null) return [];
+						return [
+							{
+								fieldId,
+								fieldLabel: field.label,
+								entryId: entry.id,
+								entryKey: entry.key,
+								entryLabel: entry.label,
+								valueText: text,
+								matchedBy,
+							},
+						];
+					},
+				),
+			};
 		}),
 	};
 }

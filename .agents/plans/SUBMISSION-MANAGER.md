@@ -2,7 +2,7 @@
 
 A feature of the exporter app with its own plan and its own version numbers. It takes over everything about applying that used to sit in `PLAN.md`: the profile, the apply page, CV and cover-letter versions, the tracker, email and the calendar. `PLAN.md` keeps job search (its v1) and points here for the rest.
 
-Status: brainstorm in progress (started 2026-11-22). Nothing here is built except SM1, which is built in a worktree and not merged (see "SM1 built on 2026-11-22"). The architecture is not decided: every architectural decision goes through Yuri before it is written down as agreed.
+Status: brainstorm in progress (started 2026-11-22). Nothing here is built except SM1 (merged and migrated) and SM2 (built in a worktree, not merged; see "SM1 built on 2026-11-22" and "SM2 built on 2026-11-22"). The architecture is not decided: every architectural decision goes through Yuri before it is written down as agreed.
 
 Decisions made here are numbered **S1, S2, ...**, so they cannot collide with `D` numbers in `PLAN.md` or on the `classifier` branch. (The `S` prefix itself is a proposal.) Decisions moved from `PLAN.md` keep their `D` numbers.
 
@@ -86,20 +86,33 @@ The rules in `PLAN.md` and `AGENTS.md` apply. Two matter most here:
 - **S41.** All browser interaction goes through Firecrawl Local (`https://www.firecrawl.dev/changelog/firecrawl-local`, repository `https://github.com/firecrawl/firecrawl`), run as a Docker container. It is the only allowed way to touch a browser, in every version. This replaces S8 (a browser set by a URL in the config, in the manner of `agent-browser`).
   - Checked on 2026-11-22: the announcement describes scrape, crawl and map, and says it works with the Firecrawl MCP and SDKs. It does not mention clicking, typing or filling a form, a logged-in session, or a person taking over for a login or a captcha, and gives no image name, command or port. Reading a form's fields fits what it describes. Filling and submitting a form (SM4) is not confirmed to be possible with it and must be checked against the repository before SM4 is designed.
 
+- **S42.** Firecrawl Local runs inside a Docker container (Yuri, 2026-11-22: "Local running in docker"). Upstream ships it as a program with no image, so the repository builds its own image: the Local program plus Chromium, with the fallback to Firecrawl Cloud turned off. Checked against the repository the same day: Local reads a page and returns its content; it has no clicking, typing or logged-in session ("Local scrapes ... ignore browser `actions`"). What SM4 does about submitting is asked and not yet answered.
+- **S43.** Email (SM5): the app sends a message after Yuri clicks Send on its page. The send operation is page-only (`attendedOnly`), like submit in S27; an AI writes drafts and hands him the link.
+- **S44.** Agent jobs (SM6) run inside the app first: one file per agent, run by the app's own worker (Temporal), and an agent may call another agent. ax comes later. Found the same day: ax runs only on the home cluster, a task cannot call a task, tools come only from the image, and a result is read only as files of a running task.
+
 On 2026-11-22 Yuri reviewed four more questions from the design review and said they were not his to decide. They were settled by the design's author and are listed in the design under "Choices made by following the existing code": one flat value shape in the API, choice options in their own table, the company record linked automatically on create and shown with a way to unlink, and delete tools marked destructive for MCP clients.
 
 The SM1 design is `docs/designs/submission-manager-sm1.md`. It was reviewed on 2026-11-22; the result is `docs/designs/reviews/submission-manager-sm1/consolidated_review_report.md`.
 
 ## SM1 built on 2026-11-22
 
-SM1 is built in the git worktree `.worktrees/submission-manager`, on the branch `submission-manager`. It is not merged, and it has not run against the real database. It follows `docs/designs/submission-manager-sm1.md`.
+SM1 was built in the git worktree `.worktrees/submission-manager`, on the branch `submission-manager`; it is merged into main and migrated. It follows `docs/designs/submission-manager-sm1.md`.
 
 - Two packages: `packages/submissions` and `packages/companies` (S32).
 - Migrations 0008 and 0009. The seven new tables are left out of the read-only SQL role, so the AI's free SQL tool cannot read them (S25).
 - 18 operations: 10 `submissions.*` and 8 `companies.*`, through the API, MCP, chat and CLI. Deletes are open to MCP and chat and carry `destructiveHint` in MCP (S39). No operation submits or sends (S27).
 - Four views in the page: Submissions, a submission's detail, Companies and a company's detail. A posting's page lists its submissions, has a button to make one, and links the company record.
 
-SM2 and later are not started.
+## SM2 built on 2026-11-22
+
+SM2 is built in the same worktree and branch, `.worktrees/submission-manager` (`submission-manager`). It is not merged, and it has not run against the real database. It follows `docs/designs/submission-manager-sm2.md`.
+
+- One package: `packages/profile` (S22, S18). Personal data and the answer bank are one table of entries, each with a key (`section.name`), a type, a value, who wrote it (`yuri` or `ai`) and whether Yuri has reviewed it.
+- Migrations 0010 and 0011: the two profile tables, `submission_fields.profile_key` (S17), and the key from an entry to the submission it was saved from. Both tables and the new column are left out of the read-only SQL role (S25).
+- 8 operations: 7 `profile.*` and `submissions.suggestions`, through the API, MCP, chat and CLI. `profile.review` is `attendedOnly`; `profile.delete` is open to MCP and chat with `destructiveHint` (S39). `submissions.setFields` takes `fromProfile` to copy a reviewed entry's value into a field (S29). An entry written through MCP or chat is unreviewed, and only reviewed entries fill fields.
+- The Profile tab (entries by section, review, edit, YAML export and import) and, in a submission's detail, suggestions with "Use" and "Use all", "Save to profile", and the key shown on a field filled from the profile. `docs/profile-starter.yaml` holds the fifteen modules of real forms as empty entries.
+
+SM3 and later are not started.
 
 ## Review of 2026-11-22
 

@@ -1242,3 +1242,50 @@ fieldset.sm-field-parts {
 	padding: 0;
 	min-width: 0;
 }
+
+/* Profile and suggestions ---------------------------------------------------- */
+
+.pf-unreviewed {
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	padding: 1px 7px;
+	border-radius: 999px;
+	border: 1px solid currentColor;
+	color: var(--warn);
+}
+
+.pf-value {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.sm-suggestions {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.sm-suggestions li {
+	display: grid;
+	grid-template-columns: minmax(120px, 1fr) minmax(160px, 2fr) auto auto;
+	align-items: baseline;
+	gap: 4px 14px;
+	padding: 6px 0;
+	border-top: 1px solid var(--border);
+}
+
+.sm-suggestions li:first-child {
+	border-top: none;
+}
+
+.sm-suggestion-field {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.sm-suggestion-value {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

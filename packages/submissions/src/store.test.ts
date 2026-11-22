@@ -627,6 +627,128 @@ describe.skipIf(!databaseUrl)(
 				expect((await getSubmission(db, id))?.updatedAt).toEqual(LATER);
 			});
 
+			describe("profileKey", () => {
+				it("is null on a new field, and set on creation when given", async () => {
+					const id = await make();
+					const created = await put(id, [
+						{ label: "A", type: "text", value: { text: "x" } },
+						{
+							label: "B",
+							type: "text",
+							value: { text: "y" },
+							profileKey: "identity.full_name",
+						},
+						{ label: "C", type: "text", profileKey: "identity.phone" },
+					]);
+					expect(created?.fields.map((f) => f.profileKey)).toEqual([
+						null,
+						"identity.full_name",
+						"identity.phone",
+					]);
+				});
+
+				it("is recorded or cleared on its own, leaving the value", async () => {
+					const id = await make();
+					await put(id, [{ label: "A", type: "text", value: { text: "x" } }]);
+					const linked = await put(
+						id,
+						[{ label: "A", profileKey: "identity.full_name" }],
+						{ now: LATER },
+					);
+					expect(linked?.fields[0]).toMatchObject({
+						profileKey: "identity.full_name",
+						value: { text: "x" },
+						valueOrigin: "ai",
+					});
+					expect((await getSubmission(db, id))?.updatedAt).toEqual(LATER);
+
+					const cleared = await put(id, [{ label: "A", profileKey: null }]);
+					expect(cleared?.fields[0]?.profileKey).toBeNull();
+					expect(cleared?.fields[0]?.value).toEqual({ text: "x" });
+				});
+
+				it("changes nothing, updated_at included, when it is the same", async () => {
+					const id = await make();
+					await put(id, [
+						{ label: "A", type: "text", profileKey: "identity.full_name" },
+					]);
+					await put(id, [{ label: "A", profileKey: "identity.full_name" }], {
+						now: LATER,
+					});
+					expect((await fieldsOf(id))[0]?.updatedAt).toEqual(NOW);
+				});
+
+				it("stays when the same value is sent again, and goes with a different value", async () => {
+					const id = await make();
+					await put(id, [
+						{
+							label: "A",
+							type: "text",
+							value: { text: "x" },
+							profileKey: "identity.full_name",
+						},
+					]);
+					const same = await put(id, [{ label: "A", value: { text: "x" } }]);
+					expect(same?.fields[0]?.profileKey).toBe("identity.full_name");
+
+					const typed = await put(id, [{ label: "A", value: { text: "y" } }]);
+					expect(typed?.fields[0]?.profileKey).toBeNull();
+
+					const again = await put(id, [
+						{ label: "A", value: { text: "z" }, profileKey: "identity.other" },
+					]);
+					expect(again?.fields[0]?.profileKey).toBe("identity.other");
+				});
+
+				it("goes when the value is cleared, unless a key is given", async () => {
+					const id = await make();
+					await put(id, [
+						{
+							label: "A",
+							type: "text",
+							value: { text: "x" },
+							profileKey: "identity.full_name",
+						},
+					]);
+					const cleared = await put(id, [{ label: "A", value: null }]);
+					expect(cleared?.fields[0]).toMatchObject({
+						value: null,
+						profileKey: null,
+					});
+
+					await put(id, [{ label: "A", value: { text: "x" } }]);
+					const kept = await put(id, [
+						{ label: "A", value: null, profileKey: "identity.full_name" },
+					]);
+					expect(kept?.fields[0]?.profileKey).toBe("identity.full_name");
+				});
+
+				it("is not applied with a value that is skipped because Yuri typed it", async () => {
+					const id = await make();
+					await put(
+						id,
+						[{ label: "A", type: "text", value: { text: "mine" } }],
+						{ origin: "yuri" },
+					);
+					const result = await put(
+						id,
+						[
+							{
+								label: "A",
+								value: { text: "theirs" },
+								profileKey: "identity.full_name",
+							},
+						],
+						{ protectYuriValues: true },
+					);
+					expect(result?.skipped).toHaveLength(1);
+					expect(result?.fields[0]).toMatchObject({
+						value: { text: "mine" },
+						profileKey: null,
+					});
+				});
+			});
+
 			it("rejects a value row with two columns filled, directly", async () => {
 				const id = await make();
 				const created = await put(id, [{ label: "A", type: "text" }]);

@@ -97,6 +97,24 @@ describe("the prompts that describe submissions", () => {
 	});
 });
 
+describe("the prompts that describe the profile", () => {
+	const shared = [
+		"profile_list",
+		'fromProfile: "<key>"',
+		"profile_set",
+		"unreviewed",
+		"Profile page",
+		"Never pass overwrite on a profile entry",
+	];
+
+	test("the chat's prompt and the MCP instructions say to read the profile, fill with fromProfile, save with profile_set and not to overwrite", () => {
+		for (const text of shared) {
+			expect(INSTRUCTIONS).toContain(text);
+			expect(MCP_INSTRUCTIONS).toContain(text);
+		}
+	});
+});
+
 describe("GET /chat/status", () => {
 	test("names the variables to set when the chat is not configured", async () => {
 		const off = await chatStatus({}, {}).json();

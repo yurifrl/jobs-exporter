@@ -18,9 +18,10 @@ const MIGRATIONS_FOLDER = fileURLToPath(new URL("../drizzle", import.meta.url));
  *
  * Every column of every table, except `postings.description` and
  * `posting_origins.payload` (see `sql.query` in docs/designs/exporter-v1.md),
- * and the seven submission and company tables, which hold Yuri's answers on
- * employers' forms and his contacts and are listed in `READONLY_EXCLUDED` with
- * every column (docs/designs/submission-manager-sm1.md, S25).
+ * and the seven submission and company tables and the two profile tables,
+ * which hold Yuri's answers on employers' forms, his contacts and his personal
+ * data and are listed in `READONLY_EXCLUDED` with every column
+ * (docs/designs/submission-manager-sm1.md and -sm2.md, S25).
  * `migrate.test.ts` fails when a column in the database is neither listed
  * here nor in `READONLY_EXCLUDED`.
  */
@@ -156,6 +157,30 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"created_at",
 		"updated_at",
 	],
+	// Personal data and the answer bank (SM2, S25): whole tables.
+	profile_entries: [
+		"id",
+		"key",
+		"label",
+		"type",
+		"position",
+		"origin",
+		"origin_note",
+		"source_submission_id",
+		"reviewed_at",
+		"created_at",
+		"updated_at",
+	],
+	profile_entry_values: [
+		"id",
+		"entry_id",
+		"part",
+		"position",
+		"value_text",
+		"value_number",
+		"value_date",
+		"value_boolean",
+	],
 	submission_field_options: ["id", "field_id", "label", "position"],
 	submission_field_values: [
 		"id",
@@ -177,6 +202,7 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"hint",
 		"value_origin",
 		"origin_note",
+		"profile_key",
 		"updated_at",
 	],
 	submission_stages: [

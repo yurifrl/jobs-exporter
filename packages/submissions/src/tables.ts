@@ -169,6 +169,11 @@ export const submissionFields = pgTable(
 		valueOrigin: text("value_origin").$type<Origin>(),
 		/** For example "from the CV"; null while the field has no value. */
 		originNote: text("origin_note"),
+		/**
+		 * The key of the profile entry the value was copied from (S17). A plain
+		 * text, not a foreign key: deleting or renaming an entry leaves it.
+		 */
+		profileKey: text("profile_key"),
 		updatedAt: at("updated_at").notNull().defaultNow(),
 	},
 	(t) => [

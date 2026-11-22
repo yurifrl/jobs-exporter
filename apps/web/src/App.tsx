@@ -7,6 +7,7 @@ import { Company } from "./pages/Company.tsx";
 import { Insights } from "./pages/Insights.tsx";
 import { PostingDetail } from "./pages/PostingDetail.tsx";
 import { Postings } from "./pages/Postings.tsx";
+import { Profile } from "./pages/Profile.tsx";
 import { Runs } from "./pages/Runs.tsx";
 import { Searches } from "./pages/Searches.tsx";
 import { SubmissionDetail } from "./pages/SubmissionDetail.tsx";
@@ -22,6 +23,7 @@ const TABS: { view: View; label: string }[] = [
 	{ view: "postings", label: "Postings" },
 	{ view: "submissions", label: "Submissions" },
 	{ view: "companies", label: "Companies" },
+	{ view: "profile", label: "Profile" },
 	{ view: "insights", label: "Insights" },
 	{ view: "classifier", label: "Classifier" },
 	{ view: "tools", label: "Tools" },
@@ -83,6 +85,7 @@ export function App() {
 				)}
 				{route.view === "companies" && <Companies />}
 				{route.view === "company" && <Company key={route.id} id={route.id} />}
+				{route.view === "profile" && <Profile />}
 				{(tab === "tools" || toolsOpened) && (
 					<div className="stack" hidden={tab !== "tools"}>
 						<Status />

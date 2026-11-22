@@ -30,10 +30,15 @@ The whole stack in Compose instead: `task up` (and `task down`). It has not run 
 | Searches | Saved searches: title, location, remote, sources, max age, record cap, schedule. Run one now; see its postings. |
 | Runs | Run history with counts and cap hits; unfinished runs refresh. The plugins table shows each source, its last success or error, and "Sync now" for feeds. |
 | Postings | Stored postings with filters: text, source, search, workplace, posted since, open to Brazil, remote scope, degree, has pay, minimum yearly USD; sort by date or pay. A posting opens its detail: description, pay, apply link, and other postings of the same job. |
-| Submissions | Job applications. A list by current stage; make one from a title and company, or from a posting's page. A submission opens its detail: the employer's form fields with a value each, a mark for who wrote each value (AI or Yuri), copy buttons, "Copy all", CV text, a note, the stage buttons with the history, the stored posting it came from and its company record. |
+| Submissions | Job applications. A list by current stage; make one from a title and company, or from a posting's page. A submission opens its detail: the employer's form fields with a value each, a mark for who wrote each value (AI or Yuri), copy buttons, "Copy all", CV text, a note, the stage buttons with the history, the stored posting it came from and its company record. Above the fields, the profile entries that fit empty fields, with "Use" and "Use all"; a field with a value has "Save to profile", and a field filled from the profile shows its key. |
 | Companies | Company records and the people at each: role, LinkedIn link and a draft message. A company's page lists its submissions. Nothing is sent from here. |
+| Profile | Your personal data and saved answers, one entry per fact or answer ("Full name", "Notice period", "Why do you want to work in SRE?"), grouped by section. Each shows its key, value, where it came from and a "not reviewed" mark; an entry an AI wrote stays unreviewed, and fills no field, until you review it ("Review", "Review all"). Add, edit and delete entries; "Export YAML" and "Import YAML". `docs/profile-starter.yaml` lists the usual fields with no values. |
 | Insights | For the same filters: pay by normalised title (count, coverage, median and 75th percentile in yearly USD) and the most mentioned skills. |
 | Tools | Every operation as a form, and the AI chat (needs `ANTHROPIC_API_KEY`). |
+
+### Profile operations
+
+`profile.list`, `profile.get`, `profile.set` (up to 200 entries by key), `profile.delete`, `profile.review` (the page and the CLI only; not an MCP or chat tool), `profile.exportYaml` and `profile.importYaml`, and `submissions.suggestions`. `submissions.setFields` takes `fromProfile: "<key>"` on a field to copy a reviewed entry's value. All are API routes, MCP tools (`profile_list`, ...), chat tools and CLI commands (`jobs profile list`); `profile set` and `submissions setFields` take lists of objects, which flags cannot carry, so the CLI cannot run them. An entry written from the page or the CLI is reviewed at once; one written through MCP or the chat is not, and an AI cannot replace a reviewed entry without `overwrite`. The profile tables are not readable through `sql.query`.
 
 ## Sources
 
