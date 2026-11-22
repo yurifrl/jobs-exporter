@@ -1,0 +1,230 @@
+import { fileURLToPath } from "node:url";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { migrate as applyMigrations } from "drizzle-orm/postgres-js/migrator";
+import postgres from "postgres";
+import {
+	ConfigError,
+	type Env,
+	parseDatabaseUrl,
+	requiredVariable,
+} from "./env.ts";
+
+const MIGRATIONS_FOLDER = fileURLToPath(new URL("../drizzle", import.meta.url));
+
+/**
+ * What the read-only role may SELECT: table name to column names. A table or
+ * column that is not listed cannot be read through `DATABASE_READONLY_URL`.
+ * Add each table here in the change that adds its migration.
+ *
+ * Every column of every table, except `postings.description` and
+ * `posting_origins.payload` (see `sql.query` in docs/designs/exporter-v1.md).
+ * `migrate.test.ts` fails when a column in the database is neither listed
+ * here nor in `READONLY_EXCLUDED`.
+ */
+export const READONLY_GRANTS: Record<string, readonly string[]> = {
+	jobs: ["id", "created_at"],
+	postings: [
+		"id",
+		"source",
+		"source_posting_id",
+		"job_id",
+		"url",
+		"apply_url",
+		"title",
+		"company",
+		"location_text",
+		"workplace",
+		"posted_at",
+		"posted_precision",
+		"pay_min",
+		"pay_max",
+		"pay_currency",
+		"pay_text",
+		"first_seen_at",
+		"last_seen_at",
+		"remote_scope",
+		"requires_degree",
+		"pay_yearly_usd",
+	],
+	posting_origins: [
+		"id",
+		"plugin",
+		"source_posting_id",
+		"content_hash",
+		"posting_id",
+		"run_id",
+		"fetched_at",
+	],
+	runs: [
+		"id",
+		"search_id",
+		"plugin",
+		"kind",
+		"started_by",
+		"status",
+		"provider_run_id",
+		"record_cap",
+		"records_billed",
+		"cap_hit",
+		"cap_exceeded",
+		"fetched",
+		"invalid",
+		"stored",
+		"linked",
+		"new_postings",
+		"error",
+		"started_at",
+		"finished_at",
+	],
+	plugins: [
+		"name",
+		"source",
+		"provider",
+		"kind",
+		"load_error",
+		"last_success_at",
+		"last_error",
+		"enforces_record_limit",
+		"cap_exceeded_run_id",
+	],
+	searches: [
+		"id",
+		"identifier",
+		"title",
+		"location",
+		"remote",
+		"sources",
+		"schedule",
+		"max_age_days",
+		"record_cap",
+		"enabled",
+		"created_at",
+	],
+	search_postings: ["search_id", "posting_id", "first_run_id"],
+};
+
+/** Columns the read-only role must never read: table name to column names. */
+export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
+	postings: ["description"],
+	posting_origins: ["payload"],
+};
+
+/**
+ * Applies pending migrations, creates or updates the read-only role (from
+ * `DATABASE_READONLY_URL`), then sets its rights to exactly `READONLY_GRANTS`.
+ * Safe to run again.
+ */
+export async function migrate(env: Env = process.env): Promise<void> {
+	const url = requiredVariable(env, "DATABASE_URL");
+	const readonlyUrl = requiredVariable(env, "DATABASE_READONLY_URL");
+	const owner = decodeURIComponent(
+		parseDatabaseUrl("DATABASE_URL", url).username,
+	);
+	const parsedReadonly = parseDatabaseUrl("DATABASE_READONLY_URL", readonlyUrl);
+	const readonlyRole = decodeURIComponent(parsedReadonly.username);
+	if (!readonlyRole) {
+		throw new ConfigError(
+			"Invalid environment variable DATABASE_READONLY_URL: it has no user name",
+		);
+	}
+	if (readonlyRole === owner) {
+		throw new ConfigError(
+			"Invalid environment variable DATABASE_READONLY_URL: its user is the DATABASE_URL user",
+		);
+	}
+	const readonlyPassword =
+		decodeURIComponent(parsedReadonly.password) ||
+		env.EXPORTER_READONLY_PASSWORD?.trim();
+	if (!readonlyPassword) {
+		throw new ConfigError(
+			"Invalid environment variable DATABASE_READONLY_URL: it has no password, and EXPORTER_READONLY_PASSWORD is not set",
+		);
+	}
+
+	const client = postgres(url, { max: 1, onnotice: () => {} });
+	try {
+		await applyMigrations(drizzle(client), {
+			migrationsFolder: MIGRATIONS_FOLDER,
+		});
+		await ensureReadOnlyRole(client, readonlyRole, readonlyPassword);
+		await grantReadOnly(client, readonlyRole, READONLY_GRANTS);
+	} finally {
+		await client.end({ timeout: 5 });
+	}
+}
+
+/**
+ * Creates the role when missing and sets its password and attributes every
+ * time. It may connect to this database only (CONNECT is taken from PUBLIC
+ * here), cannot create anything in the public schema, and its transactions
+ * are read-only by default, a second barrier beside the grants.
+ */
+async function ensureReadOnlyRole(
+	client: postgres.Sql,
+	role: string,
+	password: string,
+): Promise<void> {
+	await client.begin(async (tx) => {
+		const [existing] = await tx`SELECT 1 FROM pg_roles WHERE rolname = ${role}`;
+		if (!existing) await tx`CREATE ROLE ${tx(role)}`;
+		// ALTER ROLE takes no bind parameters, so the server quotes the values
+		// with format(): %I for the name, %L for the password.
+		const [statement] = await tx<{ sql: string }[]>`
+			SELECT format(
+				'ALTER ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT',
+				${role}::text, ${password}::text
+			) AS sql`;
+		if (!statement) throw new Error("format() returned no row");
+		await tx.unsafe(statement.sql);
+		await tx`ALTER ROLE ${tx(role)} SET default_transaction_read_only = on`;
+
+		const [current] = await tx<
+			{ database: string }[]
+		>`SELECT current_database() AS database`;
+		if (!current) throw new Error("current_database() returned no row");
+		const { database } = current;
+		await tx`REVOKE CONNECT ON DATABASE ${tx(database)} FROM PUBLIC`;
+		await tx`GRANT CONNECT ON DATABASE ${tx(database)} TO ${tx(role)}`;
+		// Postgres 15 and later already do this; stated so it does not depend on the version.
+		await tx`REVOKE CREATE ON SCHEMA public FROM PUBLIC`;
+		await tx`GRANT USAGE ON SCHEMA public TO ${tx(role)}`;
+	});
+}
+
+/** Revokes everything the role has on the public schema's tables, then grants the list. */
+async function grantReadOnly(
+	client: postgres.Sql,
+	role: string,
+	grants: Record<string, readonly string[]>,
+): Promise<void> {
+	for (const [table, columns] of Object.entries(READONLY_EXCLUDED)) {
+		const leaked = columns.filter((c) => grants[table]?.includes(c));
+		if (leaked.length > 0) {
+			throw new Error(
+				`READONLY_GRANTS must not include ${leaked.map((c) => `${table}.${c}`).join(", ")}`,
+			);
+		}
+	}
+	await client.begin(async (tx) => {
+		// Revoking on a table also revokes its column grants, so a column
+		// removed from the list loses its grant too.
+		await tx`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${tx(role)}`;
+		for (const [table, columns] of Object.entries(grants)) {
+			await tx`GRANT SELECT (${tx(columns as string[])}) ON ${tx(table)} TO ${tx(role)}`;
+		}
+	});
+}
+
+if (import.meta.main) {
+	try {
+		await migrate();
+		console.log("migrations applied");
+	} catch (error) {
+		// One line, no stack trace and no error object: an error from a
+		// library may carry the address (and its password) in a property.
+		console.error(
+			`migrate: ${error instanceof Error ? error.message : String(error)}`,
+		);
+		process.exit(1);
+	}
+}

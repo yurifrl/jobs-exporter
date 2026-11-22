@@ -1,0 +1,25 @@
+{
+	"name": "@exporter/store",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit -p .",
+		"test": "vitest run --passWithNoTests",
+		"migrate": "bun src/migrate.ts",
+		"generate": "drizzle-kit generate"
+	},
+	"dependencies": {
+		"drizzle-orm": "catalog:",
+		"postgres": "4.1.1"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:",
+		"drizzle-kit": "0.31.11",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
+	}
+}

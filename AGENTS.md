@@ -1,0 +1,48 @@
+# AGENTS
+
+Guidance for coding agents working in this repository.
+
+## What this is
+
+The exporter app: job search, a local jobs database that AI can query, a profile, an apply page and an application tracker. Read `.agents/plans/PLAN.md` before doing anything; it is the single plan. Background is in `.agents/plans/RESEARCH.md`.
+
+Status: the milestone 1 (M1) skeleton is built and reviewed: the API, the worker, the `jobs` CLI, the contract with one operation (`ping`), the `linkedin.brightdata` plugin and the fixture script. The first provider fixture has not been recorded. The full `docker compose up` has not been run end to end on this machine. The design is `docs/designs/exporter-v1.md`; notes on the libraries as built are in `docs/notes/m1-library-notes.md`.
+
+## Rules
+
+- **No LinkedIn access from this machine or this IP address.** LinkedIn is reached only through an outside provider that fetches on its own infrastructure: Bright Data or Apify. This covers every agent tool: browsers, browser automation, the dev Chrome, the LinkedIn MCP and plain HTTP requests. There is no exception for "light" or "one-off" use.
+- **Other job sites may be fetched from this machine.** Public job boards and ATS APIs (Himalayas, Remotive, RemoteOK, We Work Remotely, Jobicy, Greenhouse, ...) are fetched directly by the app, no proxy needed. Only fetch what is needed, respect each site's rate limits, and keep the LinkedIn rule above absolute. (Changed by Yuri on 2026-11-21, D57.)
+- The app drafts; Yuri approves. Never submit an application or send a message on his behalf.
+- Do not fetch job data unless asked. Building or changing the tool is not a request to fetch.
+- Secrets come from 1Password: `.env.op` holds `op://` references only; `task envs:op` writes the git-ignored `.env`. Never put a secret value in a tracked file, and never print `.env`.
+- Use `bun`, not npm. Dependencies are installed with Bun, and everything runs on Bun, the Temporal worker (`apps/worker`, `bun src/worker.ts`) included (D58). Node is the worker's fallback, so packages and the worker use no Bun-only features; run the worker on Node (`node src/worker.ts`) only to get a stuck workflow's stack trace. There is no build step.
+
+## Checks
+
+Run all three before handing work back:
+
+- `bun run typecheck`: TypeScript in every workspace, and `tsc -p scripts`.
+- `bun run lint`: Biome.
+- `bun run test`: Vitest on Node in `packages/*`, Vitest on Bun in `apps/worker`, and `bun test` in `apps/api`, `apps/cli` and `scripts/`.
+
+## Conventions
+
+- Plans live in `.agents/plans/`. Skills live in `.agents/skills/<name>/SKILL.md`.
+- Decisions in the plan are numbered (D1, D2, ...). Refer to them by number, and mark anything not agreed as proposed.
+- `docs/legacy/` is reference material, not code to extend.
+
+## Architecture
+
+Follow package-oriented design and locality of behavior.
+
+- **Package-oriented design** (Bill Kennedy, Ardan Labs; [Design Philosophy On Packaging](https://www.ardanlabs.com/blog/2017/02/design-philosophy-on-packaging.html), [gotraining notes](https://github.com/ardanlabs/gotraining/tree/master/topics/go/design/packaging)). Packages provide, they don't contain: name one by what it offers (`jobs`, `profile`, `tracker`), not by a kind of thing (`utils`, `models`, `types`). Each package is usable on its own and has a small public surface. Imports go one way; two packages never import each other. Keep the entry point thin and wire packages together there.
+- **Locality of behavior** ([overview](https://dev.to/ralphcone/new-hot-trend-locality-of-behavior-1g9k)). A unit's behavior should be clear from reading that unit. Group by feature, not by layer. Keep a feature's types, logic and tests next to each other. Don't add indirection (base classes, DI containers, shared helpers) just to avoid repeating a few lines. Duplicate a little before you abstract.
+- Not agreed: how this maps onto the workspace layout. The layout in the design ("Repository layout") is built for M1: `apps/api`, `apps/worker`, `apps/cli` and `packages/{contract,sources,store,searches,postings,runs}` exist, the last three empty. For later milestones it is still proposed. Mark any change to it as proposed in the plan before building on it.
+
+## Code quality skills
+
+Installed in `.agents/skills/` (locked in `skills-lock.json`). Use them when writing or reviewing code. Package-oriented design and locality of behavior take precedence: if a skill's advice (extracting helpers, splitting small functions, DRY) conflicts with them, follow them.
+
+- `typescript-best-practices`, `typescript-advanced-types`: TypeScript style and type design.
+- `codebase-design`, `software-design-philosophy`: module boundaries, deep modules, complexity.
+- `tdd`: test-first workflow.

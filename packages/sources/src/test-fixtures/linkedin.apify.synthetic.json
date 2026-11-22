@@ -1,0 +1,45 @@
+{
+	"_comment": "SYNTHETIC records, made up by hand for tests. Not fetched from Apify, LinkedIn or any job site. Shaped after the README and example record of the Apify actor curious_coder/linkedin-jobs-scraper; postedAtTimestamp in milliseconds and the shape of workplaceTypes are assumptions the first real fixture must check. Record 1 is the same LinkedIn job as record 1 of linkedin.brightdata.synthetic.json (job 4100000001).",
+	"records": [
+		{
+			"_case": "same job as linkedin.brightdata record 1, Greenhouse apply link",
+			"id": "4100000001",
+			"link": "https://www.linkedin.com/jobs/view/staff-engineer-at-example-corp-4100000001?refId=abc&trackingId=xyz",
+			"title": "Staff Engineer",
+			"companyName": "Example Corp",
+			"location": "New York, NY (Hybrid)",
+			"salaryInfo": ["$170,000.00/yr", "$200,000.00/yr"],
+			"postedAt": "2026-11-19",
+			"postedAtTimestamp": 1795098600000,
+			"postedAtRelative": "2 days ago",
+			"benefits": ["Actively Hiring"],
+			"descriptionHtml": "<div><p>Lead the <strong>platform</strong> team.</p></div>",
+			"descriptionText": "Lead the platform team.",
+			"applicantsCount": "87",
+			"applyUrl": "https://boards.greenhouse.io/examplecorp/jobs/7012345?gh_src=linkedin",
+			"applyMethod": "OffsiteApply",
+			"workplaceTypes": ["Hybrid"],
+			"workRemoteAllowed": false,
+			"employmentType": "Full-time",
+			"seniorityLevel": "Mid-Senior level",
+			"companyLogo": "https://media.example-cdn.test/logo.png?e=1795132800&t=sig1"
+		},
+		{
+			"_case": "remote, easy apply (empty applyUrl), id only in the link, no pay",
+			"link": "https://www.linkedin.com/jobs/view/4100000010/",
+			"title": "Senior Backend Engineer",
+			"companyName": "Remote Co",
+			"location": "Brazil",
+			"postedAt": "2026-11-20",
+			"descriptionText": "Work from anywhere in Brazil.",
+			"applyUrl": "",
+			"workRemoteAllowed": true
+		},
+		{
+			"_case": "no usable ID",
+			"link": "https://www.linkedin.com/jobs/search/?keywords=engineer",
+			"title": "Engineer",
+			"companyName": "Nobody"
+		}
+	]
+}

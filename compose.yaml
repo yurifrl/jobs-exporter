@@ -1,0 +1,133 @@
+# Local stack. `bun run db:up` starts Postgres and applies the migrations;
+# `bun run up` starts everything. Secrets come from .env (`task envs:op`),
+# which Compose reads by itself. Every port binds to 127.0.0.1:
+#
+#   postgres  5432            api  4400
+#   temporal  7233 (gRPC), UI http://127.0.0.1:8233
+
+name: exporter
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: exporter
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      # Apple container volumes contain lost+found; init into a subdirectory.
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d exporter"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  # Temporal's dev server: SQLite, the `default` namespace and the UI in one
+  # process. The UI has no read-only switch here.
+  temporal:
+    image: temporalio/temporal:1.5.1
+    command:
+      - server
+      - start-dev
+      - --ip
+      - 0.0.0.0
+      - --db-filename
+      - /data/temporal.db
+      - --namespace
+      - default
+      - --ui-port
+      - "8233"
+    ports:
+      - "127.0.0.1:7233:7233"
+      - "127.0.0.1:8233:8233"
+    # Bind mount (git-ignored): the image runs as uid 1000 and a named volume
+    # is root-owned. The package scripts create .tmp/temporal first.
+    volumes:
+      - ./.tmp/temporal:/data
+    healthcheck:
+      test:
+        - CMD
+        - temporal
+        - operator
+        - cluster
+        - health
+        - --address
+        - 127.0.0.1:7233
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # One-shot: migrations, the read-only role and its grants.
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    working_dir: /app/packages/store
+    command: ["bun", "src/migrate.ts"]
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/exporter
+      DATABASE_READONLY_URL: postgres://exporter_readonly:${EXPORTER_READONLY_PASSWORD:?set EXPORTER_READONLY_PASSWORD}@postgres:5432/exporter
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: on-failure:3
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/exporter
+      DATABASE_READONLY_URL: postgres://exporter_readonly:${EXPORTER_READONLY_PASSWORD:?set EXPORTER_READONLY_PASSWORD}@postgres:5432/exporter
+      TEMPORAL_ADDRESS: temporal:7233
+      ANTHROPIC_API_KEY:
+      CHAT_MODEL:
+      MONTHLY_RECORD_CEILING:
+      DEFAULT_RECORD_CAP:
+      DEFAULT_MAX_AGE_DAYS:
+      APP_TIMEZONE:
+      LINKEDIN_PRIMARY:
+    ports:
+      - "127.0.0.1:4400:4400"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_healthy
+    healthcheck:
+      # Only checks that the port accepts a connection, so it needs no route.
+      test:
+        - CMD
+        - bun
+        - -e
+        - "Bun.connect({ hostname: '127.0.0.1', port: 4400, socket: { open(s) { s.end(); process.exit(0); }, data() {}, error() { process.exit(1); } } }).catch(() => process.exit(1));"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  # On Bun (apps/worker/Dockerfile, `bun src/worker.ts`). No health check: it
+  # listens on no port.
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/exporter
+      TEMPORAL_ADDRESS: temporal:7233
+      BRIGHTDATA_API_TOKEN:
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+    name: exporter-postgres-data

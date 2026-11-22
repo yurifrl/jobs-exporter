@@ -1,0 +1,72 @@
+// What a Temporal Schedule's workflow does: ask the API to run a search or
+// sync a feed, as `schedule`. See "Schedules" in docs/designs/exporter-v1.md.
+// The API owns the admit step (budget, unattended rule, one unfinished run
+// per search and plugin), so a scheduled run is admitted and recorded exactly
+// like one started from the page; the worker only knocks on the door.
+
+import { STARTED_BY_HEADER } from "@exporter/contract";
+import type {
+	ScheduledRunResult,
+	ScheduledRunWorkflowArgs,
+} from "@exporter/contract/workflows";
+import { ApplicationFailure } from "@temporalio/common";
+
+export type ScheduledRunDeps = {
+	/** The API's base address, e.g. `http://127.0.0.1:4400` (`API_URL`). */
+	apiUrl: string;
+	/** Default: the global `fetch`. Tests pass a fake. */
+	fetch?: typeof fetch;
+};
+
+/** The API route that starts `target`. */
+export function routeFor(target: ScheduledRunWorkflowArgs): string {
+	return target.kind === "search"
+		? `/api/searches/${target.searchId}/run`
+		: `/api/feeds/${encodeURIComponent(target.plugin)}/sync`;
+}
+
+export function createScheduledRunActivities(deps: ScheduledRunDeps) {
+	const send = deps.fetch ?? fetch;
+	return {
+		/**
+		 * Asks the API to start `target`. A refusal (4xx) is an answer, not a
+		 * failure: the API has recorded it, so it is returned. A 5xx means the
+		 * API took the request and something broke after admission (a run may
+		 * be recorded), so it is not retried. Only a request that got no answer
+		 * is retried, by Temporal.
+		 */
+		async startScheduledRun(
+			target: ScheduledRunWorkflowArgs,
+		): Promise<ScheduledRunResult> {
+			const response = await send(new URL(routeFor(target), deps.apiUrl), {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					[STARTED_BY_HEADER]: "schedule",
+				},
+				body: "{}",
+				signal: AbortSignal.timeout(60_000),
+			});
+			const body = (await response.json().catch(() => ({}))) as {
+				runIds?: number[];
+				runId?: number;
+				message?: string;
+			};
+			const runIds =
+				body.runIds ?? (body.runId === undefined ? [] : [body.runId]);
+			if (response.status >= 500) {
+				throw ApplicationFailure.nonRetryable(
+					`The API answered ${response.status}: ${body.message ?? response.statusText}`,
+					"ScheduledRunError",
+				);
+			}
+			return response.ok
+				? { status: response.status, runIds }
+				: { status: response.status, runIds, message: body.message };
+		},
+	};
+}
+
+export type ScheduledRunActivities = ReturnType<
+	typeof createScheduledRunActivities
+>;

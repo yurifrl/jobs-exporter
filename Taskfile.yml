@@ -1,0 +1,40 @@
+version: "3"
+
+tasks:
+  envs:op:
+    desc: Process .env.op with 1Password CLI and output to .env
+    generates:
+      - .env
+    cmds:
+      - op inject -f --account my.1password.com -i .env.op -o .env
+
+  up:
+    desc: Start the whole stack (Postgres, Temporal, migrate, API, worker)
+    dotenv: [".env"]
+    cmds:
+      - mkdir -p .tmp/temporal
+      - docker compose up -d --build
+
+  down:
+    desc: Stop the whole stack
+    cmds:
+      - docker compose down
+
+  db:up:
+    desc: Start Postgres only and apply migrations
+    dotenv: [".env"]
+    cmds:
+      - docker compose up -d --wait postgres
+      - bun run migrate
+
+  db:down:
+    desc: Stop Postgres
+    cmds:
+      - docker compose stop postgres
+
+  db:wipe:
+    desc: Delete Postgres and its data
+    prompt: This deletes all local job data. Continue?
+    cmds:
+      - docker compose rm -s -f postgres
+      - docker volume rm exporter-postgres-data

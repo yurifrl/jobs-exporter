@@ -1,0 +1,260 @@
+import { describe, expect, it } from "vitest";
+import {
+	AccessRefusedError,
+	FEED_USER_AGENT,
+	type FetchLike,
+	feedFetch,
+	isLinkedInHost,
+	MAX_FEED_BYTES,
+	providerFetch,
+} from "./http.ts";
+
+function recorder(response: () => Response = () => new Response("ok")) {
+	const calls: { url: string; init: RequestInit | undefined }[] = [];
+	const fake: FetchLike = async (input, init) => {
+		calls.push({ url: String(input), init });
+		return response();
+	};
+	return { calls, fake };
+}
+
+describe("providerFetch", () => {
+	it("sends to a provider host through the injected function", async () => {
+		const { calls, fake } = recorder();
+		const response = await providerFetch(
+			"https://api.brightdata.com/datasets/v3/progress/s_1",
+			{ method: "GET" },
+			{ fetch: fake },
+		);
+		expect(await response.text()).toBe("ok");
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.url).toBe(
+			"https://api.brightdata.com/datasets/v3/progress/s_1",
+		);
+		expect(calls[0]?.init?.method).toBe("GET");
+		expect(calls[0]?.init?.redirect).toBe("manual");
+	});
+
+	it.each([
+		"https://www.linkedin.com/jobs/view/1",
+		"https://linkedin.com/jobs/search",
+		"https://lnkd.in/abc",
+		"https://boards-api.greenhouse.io/v1/boards/acme/jobs",
+		"https://job-boards.greenhouse.io/acme/jobs/1",
+		"https://jobs.lever.co/acme",
+		"https://jobs.ashbyhq.com/acme",
+		"https://www.indeed.com/jobs",
+		"https://himalayas.app/jobs/api",
+		"https://remoteok.com/api",
+		"https://brightdata.com/",
+	])("refuses %s", async (target) => {
+		const { calls, fake } = recorder();
+		await expect(providerFetch(target, {}, { fetch: fake })).rejects.toThrow(
+			AccessRefusedError,
+		);
+		expect(calls).toHaveLength(0);
+	});
+
+	it.each([
+		"https://api.brightdata.com.evil.test/datasets/v3/trigger",
+		"https://evil.test/api.brightdata.com",
+		"https://xapi.brightdata.com/",
+		"https://sub.api.brightdata.com/",
+		"https://api.brightdata.com.:443/",
+		"https://api.brightdata.com@evil.test/",
+		"https://user:secret@api.brightdata.com/",
+		"https://api.brightdata.com:8443/",
+		"http://api.brightdata.com/datasets/v3/trigger",
+		"not an address",
+	])("refuses the look-alike %s", async (target) => {
+		const { calls, fake } = recorder();
+		await expect(providerFetch(target, {}, { fetch: fake })).rejects.toThrow(
+			AccessRefusedError,
+		);
+		expect(calls).toHaveLength(0);
+	});
+
+	it("does not follow a redirect", async () => {
+		const { fake } = recorder(
+			() =>
+				new Response(null, {
+					status: 302,
+					headers: { location: "https://www.linkedin.com/jobs" },
+				}),
+		);
+		await expect(
+			providerFetch("https://api.brightdata.com/x", {}, { fetch: fake }),
+		).rejects.toThrow(/redirect/);
+	});
+});
+
+const LINKEDIN = [
+	"https://www.linkedin.com/jobs/view/1",
+	"https://linkedin.com/jobs/search",
+	"https://de.linkedin.com/jobs",
+	"https://WWW.LinkedIn.com/jobs",
+	"https://www.linkedin.com./jobs",
+	"https://lnkd.in/abc",
+];
+
+describe("isLinkedInHost", () => {
+	it("knows LinkedIn's hosts and nothing else", () => {
+		for (const host of [
+			"linkedin.com",
+			"www.linkedin.com",
+			"de.linkedin.com",
+			"LINKEDIN.COM",
+			"linkedin.com.",
+			"lnkd.in",
+		]) {
+			expect(isLinkedInHost(host), host).toBe(true);
+		}
+		for (const host of [
+			"notlinkedin.com",
+			"linkedin.com.evil.test",
+			"himalayas.app",
+			"api.brightdata.com",
+		]) {
+			expect(isLinkedInHost(host), host).toBe(false);
+		}
+	});
+});
+
+describe("feedFetch", () => {
+	it("sends a GET to a listed feed with a generic User-Agent", async () => {
+		const { calls, fake } = recorder();
+		const response = await feedFetch(
+			"https://himalayas.app/jobs/api/search?sort=recent&page=1",
+			{ headers: { accept: "application/json", "user-agent": "Yuri" } },
+			{ fetch: fake },
+		);
+		expect(await response.text()).toBe("ok");
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.url).toBe(
+			"https://himalayas.app/jobs/api/search?sort=recent&page=1",
+		);
+		const init = calls[0]?.init;
+		expect(init?.method).toBe("GET");
+		expect(init?.redirect).toBe("manual");
+		expect(init?.signal).toBeInstanceOf(AbortSignal);
+		const headers = new Headers(init?.headers);
+		expect(headers.get("accept")).toBe("application/json");
+		expect(headers.get("user-agent")).toBe(FEED_USER_AGENT);
+	});
+
+	it.each([
+		...LINKEDIN,
+		"https://api.brightdata.com/datasets/v3/trigger",
+		"https://boards-api.greenhouse.io/v1/boards/acme/jobs",
+		"https://himalayas.app.evil.test/jobs/api",
+		"https://sub.himalayas.app/jobs/api",
+		"http://himalayas.app/jobs/api",
+		"https://himalayas.app:8443/jobs/api",
+		"https://user:secret@himalayas.app/jobs/api",
+		"https://himalayas.app@evil.test/",
+		"not an address",
+	])("refuses %s", async (target) => {
+		const { calls, fake } = recorder();
+		await expect(feedFetch(target, {}, { fetch: fake })).rejects.toThrow(
+			AccessRefusedError,
+		);
+		expect(calls).toHaveLength(0);
+	});
+
+	it.each(LINKEDIN)("names LinkedIn when it refuses %s", async (target) => {
+		const { calls, fake } = recorder();
+		await expect(feedFetch(target, {}, { fetch: fake })).rejects.toThrow(
+			/LinkedIn/,
+		);
+		expect(calls).toHaveLength(0);
+	});
+
+	it.each(["POST", "put", "DELETE", "HEAD"])(
+		"refuses the method %s",
+		async (method) => {
+			const { calls, fake } = recorder();
+			await expect(
+				feedFetch(
+					"https://himalayas.app/jobs/api",
+					{ method },
+					{ fetch: fake },
+				),
+			).rejects.toThrow(/only GET/);
+			expect(calls).toHaveLength(0);
+		},
+	);
+
+	it("refuses a body", async () => {
+		const { calls, fake } = recorder();
+		await expect(
+			feedFetch(
+				"https://himalayas.app/jobs/api",
+				{ body: "x" },
+				{ fetch: fake },
+			),
+		).rejects.toThrow(AccessRefusedError);
+		expect(calls).toHaveLength(0);
+	});
+
+	it.each(["https://www.linkedin.com/jobs", "https://remotive.com/elsewhere"])(
+		"does not follow a redirect to %s",
+		async (location) => {
+			const { calls, fake } = recorder(
+				() => new Response(null, { status: 301, headers: { location } }),
+			);
+			await expect(
+				feedFetch("https://remotive.com/api/remote-jobs", {}, { fetch: fake }),
+			).rejects.toThrow(/redirect/);
+			expect(calls).toHaveLength(1);
+		},
+	);
+
+	it("refuses an answer over the size cap", async () => {
+		const chunk = new Uint8Array(1024 * 1024);
+		let sent = 0;
+		const { fake } = recorder(
+			() =>
+				new Response(
+					new ReadableStream<Uint8Array>({
+						pull(controller) {
+							sent += chunk.byteLength;
+							if (sent > MAX_FEED_BYTES + chunk.byteLength) controller.close();
+							else controller.enqueue(chunk);
+						},
+					}),
+				),
+		);
+		await expect(
+			feedFetch("https://jobicy.com/api/v2/remote-jobs", {}, { fetch: fake }),
+		).rejects.toThrow(/over/);
+	});
+
+	it("refuses an answer that declares a length over the cap", async () => {
+		const { fake } = recorder(
+			() =>
+				new Response("small", {
+					headers: { "content-length": String(MAX_FEED_BYTES + 1) },
+				}),
+		);
+		await expect(
+			feedFetch("https://jobicy.com/api/v2/remote-jobs", {}, { fetch: fake }),
+		).rejects.toThrow(/over/);
+	});
+
+	it("passes the caller's abort on to the request", async () => {
+		const controller = new AbortController();
+		const fake: FetchLike = (_input, init) =>
+			new Promise((_resolve, reject) => {
+				init?.signal?.addEventListener("abort", () =>
+					reject(init.signal?.reason),
+				);
+			});
+		const pending = feedFetch(
+			"https://remoteok.com/api",
+			{ signal: controller.signal },
+			{ fetch: fake },
+		);
+		controller.abort(new Error("stopped"));
+		await expect(pending).rejects.toThrow(/stopped/);
+	});
+});

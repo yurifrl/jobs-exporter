@@ -1,0 +1,318 @@
+// Schedules: `reconcile` against an in-memory store, and the whole
+// rewrite (database to Temporal) against a real Postgres named by
+// TEST_DATABASE_URL and Temporal's test environment (never the live server).
+
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { TASK_QUEUE, WORKFLOWS } from "@exporter/contract/workflows";
+import { plugins } from "@exporter/runs";
+import { searches } from "@exporter/searches";
+import { TestWorkflowEnvironment } from "@temporalio/testing";
+import { eq } from "drizzle-orm";
+import {
+	createSchedules,
+	type DesiredSchedule,
+	desiredSchedule,
+	type ExistingSchedule,
+	readFeedSyncIntervalHours,
+	reconcile,
+	type ScheduleStore,
+	targetOf,
+} from "./schedules.ts";
+import {
+	createTestDatabase,
+	TEST_DATABASE_URL,
+	type TestDatabase,
+} from "./test-db.ts";
+
+const TZ = "America/Sao_Paulo";
+
+/** A store holding Schedules in a map, recording each call. */
+function memoryStore(initial: ExistingSchedule[] = []) {
+	const held = new Map(initial.map((s) => [s.id, s]));
+	const calls: string[] = [];
+	const store: ScheduleStore = {
+		async list() {
+			return [...held.values()];
+		},
+		async get(id) {
+			return held.get(id);
+		},
+		async create(schedule: DesiredSchedule) {
+			calls.push(`create ${schedule.id}`);
+			held.set(schedule.id, {
+				id: schedule.id,
+				fingerprint: schedule.fingerprint,
+				nextRunAt: null,
+			});
+		},
+		async delete(id) {
+			calls.push(`delete ${id}`);
+			held.delete(id);
+		},
+	};
+	return { store, held, calls };
+}
+
+describe("reconcile", () => {
+	const daily = desiredSchedule(
+		{ kind: "search", searchId: 1 },
+		{ cron: "0 8 * * *" },
+		TZ,
+	);
+	const feed = desiredSchedule(
+		{ kind: "feed", plugin: "remotive.api" },
+		{ everyHours: 24 },
+		TZ,
+	);
+
+	test("creates the missing, replaces the changed, deletes the rest", async () => {
+		const { store, calls } = memoryStore([
+			{ id: daily.id, fingerprint: "old", nextRunAt: null },
+			{ id: "exporter-search-9", fingerprint: "x", nextRunAt: null },
+		]);
+		const result = await reconcile([daily, feed], store);
+		expect(result).toEqual({
+			created: [feed.id],
+			replaced: [daily.id],
+			deleted: ["exporter-search-9"],
+			errors: [],
+		});
+		expect(calls).toEqual([
+			`delete ${daily.id}`,
+			`create ${daily.id}`,
+			`create ${feed.id}`,
+			"delete exporter-search-9",
+		]);
+	});
+
+	test("leaves an unchanged Schedule alone", async () => {
+		const { store, calls } = memoryStore();
+		await reconcile([daily, feed], store);
+		calls.length = 0;
+		const again = await reconcile([daily, feed], store);
+		expect(again).toEqual({ created: [], replaced: [], deleted: [], errors: [] });
+		expect(calls).toEqual([]);
+	});
+
+	test("one Schedule that fails does not stop the others", async () => {
+		const { store, held } = memoryStore();
+		const create = store.create;
+		store.create = async (s) => {
+			if (s.id === daily.id) throw new Error("bad spec");
+			await create(s);
+		};
+		const result = await reconcile([daily, feed], store);
+		expect(result.errors).toEqual([`${daily.id}: bad spec`]);
+		expect([...held.keys()]).toEqual([feed.id]);
+	});
+
+	test("a changed cron or interval changes the fingerprint", () => {
+		const other = desiredSchedule(
+			{ kind: "search", searchId: 1 },
+			{ cron: "0 9 * * *" },
+			TZ,
+		);
+		expect(other.fingerprint).not.toBe(daily.fingerprint);
+		expect(other.id).toBe(daily.id);
+	});
+});
+
+describe("schedule IDs and settings", () => {
+	test("an ID names its target, and only ours do", () => {
+		expect(targetOf("exporter-search-12")).toEqual({
+			kind: "search",
+			searchId: 12,
+		});
+		expect(targetOf("exporter-feed-himalayas.api")).toEqual({
+			kind: "feed",
+			plugin: "himalayas.api",
+		});
+		expect(targetOf("someone-else")).toBeUndefined();
+	});
+
+	test("FEED_SYNC_INTERVAL_HOURS defaults to 24 and is checked", () => {
+		expect(readFeedSyncIntervalHours({})).toBe(24);
+		expect(readFeedSyncIntervalHours({ FEED_SYNC_INTERVAL_HOURS: "6" })).toBe(6);
+		expect(() =>
+			readFeedSyncIntervalHours({ FEED_SYNC_INTERVAL_HOURS: "0" }),
+		).toThrow('Invalid environment variable FEED_SYNC_INTERVAL_HOURS: "0"');
+	});
+});
+
+describe.skipIf(!TEST_DATABASE_URL)("schedules (Postgres and Temporal)", () => {
+	let testDb: TestDatabase;
+	let env: TestWorkflowEnvironment;
+
+	beforeAll(async () => {
+		testDb = await createTestDatabase(
+			TEST_DATABASE_URL as string,
+			`api_schedules_test_${process.pid}`,
+		);
+		env = await TestWorkflowEnvironment.createLocal();
+	}, 60_000);
+
+	afterAll(async () => {
+		await env?.teardown();
+		await testDb?.drop();
+	});
+
+	beforeEach(async () => {
+		await testDb.reset();
+		for await (const s of env.client.schedule.list()) {
+			await env.client.schedule.getHandle(s.scheduleId).delete();
+		}
+	});
+
+	function schedules(client = async () => env.client) {
+		const logged: Record<string, unknown>[] = [];
+		return {
+			logged,
+			schedules: createSchedules({
+				db: testDb.db,
+				settings: {
+					timeZone: TZ,
+					feedSyncIntervalHours: 24,
+					blockedPlugins: ["fake.local"],
+				},
+				client,
+				log: (entry) => logged.push(entry),
+			}),
+		};
+	}
+
+	async function addSearch(schedule: string | null, enabled = true) {
+		const [row] = await testDb.db
+			.insert(searches)
+			.values({
+				identifier: `s-${crypto.randomUUID()}`,
+				title: "SRE",
+				remote: "only",
+				sources: [],
+				schedule,
+				maxAgeDays: 5,
+				recordCap: 10,
+				enabled,
+			})
+			.returning();
+		return row as typeof searches.$inferSelect;
+	}
+
+	test("writes one Schedule per scheduled search and per feed, and keeps them in step", async () => {
+		const scheduled = await addSearch("0 8 * * *");
+		await addSearch(null);
+		await addSearch("0 9 * * *", false);
+		await testDb.db.insert(plugins).values([
+			{ name: "remotive.api", source: "remotive", provider: "api", kind: "feed" },
+			{ name: "fake.local", source: "fake", provider: "local", kind: "feed" },
+			{
+				name: "linkedin.brightdata",
+				source: "linkedin",
+				provider: "brightdata",
+				kind: "search",
+			},
+		]);
+		// Not ours: left alone.
+		await env.client.schedule.create({
+			scheduleId: "someone-else",
+			spec: { intervals: [{ every: "1h" }] },
+			action: {
+				type: "startWorkflow",
+				workflowType: WORKFLOWS.ping,
+				taskQueue: TASK_QUEUE,
+				args: [],
+			},
+		});
+
+		const { schedules: s } = schedules();
+		const first = await s.reconcile();
+		expect(first.created.sort()).toEqual([
+			"exporter-feed-remotive.api",
+			`exporter-search-${scheduled.id}`,
+		]);
+
+		const described = await env.client.schedule
+			.getHandle(`exporter-search-${scheduled.id}`)
+			.describe();
+		expect(described.action).toMatchObject({
+			type: "startWorkflow",
+			workflowType: WORKFLOWS.scheduledRun,
+			taskQueue: TASK_QUEUE,
+			args: [{ kind: "search", searchId: scheduled.id }],
+		});
+		expect(described.spec.timezone).toBe(TZ);
+		expect(described.policies.overlap).toBe("SKIP");
+		expect(described.info.nextActionTimes.length).toBeGreaterThan(0);
+
+		// Nothing changed: nothing written.
+		expect(await s.reconcile()).toMatchObject({
+			created: [],
+			replaced: [],
+			deleted: [],
+		});
+
+		// A changed schedule is replaced; a removed one is deleted.
+		await testDb.db
+			.update(searches)
+			.set({ schedule: "0 */12 * * *" })
+			.where(eq(searches.id, scheduled.id));
+		expect((await s.reconcile()).replaced).toEqual([
+			`exporter-search-${scheduled.id}`,
+		]);
+		await testDb.db
+			.update(searches)
+			.set({ schedule: null })
+			.where(eq(searches.id, scheduled.id));
+		expect((await s.reconcile()).deleted).toEqual([
+			`exporter-search-${scheduled.id}`,
+		]);
+		await expect(
+			env.client.schedule.getHandle("someone-else").describe(),
+		).resolves.toBeDefined();
+	}, 60_000);
+
+	test("lists the app's Schedules with when each fires next", async () => {
+		const scheduled = await addSearch("@daily");
+		const { schedules: s } = schedules();
+		await s.reconcile();
+		// The list is read from Temporal's visibility store, which may lag.
+		let listed = await s.list();
+		for (let i = 0; i < 50 && listed.schedules.length === 0; i++) {
+			await Bun.sleep(100);
+			listed = await s.list();
+		}
+		expect(listed.error).toBeNull();
+		expect(listed.schedules).toEqual([
+			{
+				id: `exporter-search-${scheduled.id}`,
+				kind: "search",
+				searchId: scheduled.id,
+				plugin: null,
+				spec: "@daily",
+				nextRunAt: expect.any(String),
+			},
+		]);
+	}, 60_000);
+
+	test("a change made while Temporal was down is written once it is back", async () => {
+		const scheduled = await addSearch("0 8 * * *");
+		let up = false;
+		const { schedules: s, logged } = schedules(async () => {
+			if (!up) throw new Error("Temporal is down");
+			return env.client;
+		});
+
+		await expect(s.reconcile()).rejects.toThrow("Temporal is down");
+		s.changed();
+		await Bun.sleep(50);
+		expect(logged).toContainEqual({
+			event: "schedules.reconcile_failed",
+			error: "Temporal is down",
+		});
+		expect((await s.list()).error).toBe("Temporal is down");
+
+		up = true;
+		expect((await s.reconcile()).created).toEqual([
+			`exporter-search-${scheduled.id}`,
+		]);
+	}, 60_000);
+});

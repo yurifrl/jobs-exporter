@@ -1,0 +1,129 @@
+// The feed plugin `remotive.api`: Remotive's public remote-jobs API,
+// fetched directly (`feedFetch`, D57).
+//
+// From the API docs (https://github.com/remotive-com/remote-jobs-api, read
+// 2026-11-21; NO REAL CALL HAS BEEN MADE yet):
+//   * `GET https://remotive.com/api/remote-jobs` returns every active job in
+//     one answer: { "0-legal-notice", "job-count", jobs: [...] }. There is no
+//     paging; `limit` only caps the count. "Sorted by publication date", but
+//     the docs do not say in which direction, so the sync reads the one answer
+//     and keeps the jobs posted since `since`, without stopping early.
+//   * Job fields: id, url, title, company_name, company_logo, category,
+//     job_type, publication_date ("2020-02-15T10:23:26", no offset),
+//     candidate_required_location, salary (optional text, "usually a yearly
+//     salary range, in USD"), description (HTML).
+//   * At most 4 fetches a day are advised; more than 2 a minute are blocked.
+//     Listings are delayed by 24 hours. One request per sync.
+//
+// What the first real sync must settle:
+//   * The offset of `publication_date`. It has none, and is read as UTC.
+//   * The size of the full answer (no category filter is sent).
+
+import { htmlToText, Posting, readDate } from "@exporter/postings";
+import type { FeedPlugin, PluginContext, RawRecord } from "./contract.ts";
+import {
+	checkMaxRequests,
+	feedJson,
+	httpUrl,
+	olderThan,
+	record,
+	remoteUnlessSaid,
+	structuredPay,
+	text,
+} from "./feeds.ts";
+
+const NAME = "remotive.api";
+export const FEED_URL = "https://remotive.com/api/remote-jobs";
+
+function posted(job: Record<string, unknown>) {
+	const read = readDate(job.publication_date, new Date(0));
+	return read !== null && read.precision !== "relative" ? read : null;
+}
+
+function jobId(job: Record<string, unknown>): string | null {
+	const id = job.id;
+	if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
+		return String(id);
+	}
+	return text(id);
+}
+
+/**
+ * Maps one Remotive job to a posting. Pure. Throws when the job has no `id`
+ * or the result is not a valid posting.
+ */
+export function normalize(raw: RawRecord): Posting {
+	const job = record(raw);
+	if (job === null) throw new Error(`${NAME}: the record is not an object`);
+	const id = jobId(job);
+	if (id === null) throw new Error(`${NAME}: the record has no id`);
+	const locationText = text(job.candidate_required_location);
+	const date = posted(job);
+	// The docs say the text is "usually" yearly USD; only the text is read, so a
+	// figure with no currency sign stays unparsed rather than guessed.
+	const pay = structuredPay({
+		min: null,
+		max: null,
+		currency: null,
+		period: null,
+		text: text(job.salary),
+	});
+	const url =
+		httpUrl(job.url) ??
+		`https://remotive.com/remote-jobs/${encodeURIComponent(id)}`;
+	return Posting.parse({
+		source: "remotive",
+		sourcePostingId: id,
+		url,
+		// Remotive's apply button is on the posting's page.
+		applyUrl: null,
+		title: text(job.title) ?? "",
+		company: text(job.company_name) ?? "",
+		locationText,
+		workplace: remoteUnlessSaid(null, locationText),
+		postedAt: date?.at ?? null,
+		postedPrecision: date?.precision ?? null,
+		payMin: pay.min,
+		payMax: pay.max,
+		payCurrency: pay.currency,
+		payText: pay.text,
+		description: htmlToText(text(job.description)),
+	});
+}
+
+/** One request; yields the jobs not older than `since`, in the feed's order. */
+async function* sync(
+	since: Date,
+	maxRequests: number,
+	ctx: PluginContext,
+): AsyncIterable<RawRecord> {
+	checkMaxRequests(NAME, maxRequests);
+	const body = record(await feedJson(NAME, FEED_URL, ctx));
+	const jobs = Array.isArray(body?.jobs) ? body.jobs : null;
+	if (jobs === null) throw new Error(`${NAME}: the answer has no jobs list`);
+	for (const raw of jobs) {
+		const job = record(raw);
+		if (job === null) continue;
+		if (olderThan(posted(job)?.at ?? null, since)) continue;
+		yield raw;
+	}
+}
+
+export const plugin: FeedPlugin = {
+	name: NAME,
+	source: "remotive",
+	provider: "api",
+	kind: "feed",
+	appliesInputs: { title: false, location: false, remote: false, age: false },
+
+	// A free public feed: nothing is billed (proposed, PLAN.md after D57).
+	// `maxRequests` bounds the requests.
+	enforcesRecordLimit: "free",
+	requiredEnv: [],
+	volatileFields: [],
+	maxRequests: 1,
+	sync,
+	normalize,
+};
+
+export default plugin;

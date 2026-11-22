@@ -1,0 +1,892 @@
+// The operations against a real Postgres named by TEST_DATABASE_URL (see
+// test-db.ts). Without the variable, these tests are skipped.
+
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "bun:test";
+import type { StartedBy } from "@exporter/contract";
+import { jobs, postings } from "@exporter/postings";
+import { plugins, runs } from "@exporter/runs";
+import { searchPostings } from "@exporter/searches";
+import { call, ORPCError } from "@orpc/server";
+import { eq } from "drizzle-orm";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { createApp } from "../app.ts";
+import type { RunSettings } from "../config.ts";
+import { allowedHosts } from "../origin.ts";
+import { StartFailed, type StartSearchRun } from "../temporal.ts";
+import {
+	createTestDatabase,
+	TEST_DATABASE_URL,
+	type TestDatabase,
+} from "../test-db.ts";
+import { recordingStarter, testDeps, testSettings } from "../test-deps.ts";
+import { createRouter, type RouterDeps } from "./index.ts";
+
+if (!TEST_DATABASE_URL) {
+	process.stderr.write(
+		"operations.test.ts: skipped, TEST_DATABASE_URL is not set (needs a throwaway Postgres)\n",
+	);
+}
+
+const pong = async () => ({ reply: "pong" as const, worker: "test" });
+const cli = { context: { startedBy: "cli" as StartedBy } };
+
+/** What a call failed with. */
+async function failure(promise: Promise<unknown>) {
+	const error = await promise.then(
+		() => undefined,
+		(e: unknown) => e,
+	);
+	expect(error).toBeInstanceOf(ORPCError);
+	return error as ORPCError<string, { reason?: string } | undefined>;
+}
+
+describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
+	let test_db: TestDatabase;
+	let db: PostgresJsDatabase;
+
+	beforeAll(async () => {
+		test_db = await createTestDatabase(
+			TEST_DATABASE_URL as string,
+			`api_test_${process.pid}`,
+		);
+		db = test_db.db;
+	});
+
+	afterAll(async () => {
+		await test_db?.drop();
+	});
+
+	beforeEach(async () => {
+		await test_db.reset();
+	});
+
+	function router(
+		settings: Partial<RunSettings> = {},
+		over: Partial<RouterDeps> = {},
+	) {
+		return createRouter(
+			testDeps(pong, {
+				db,
+				settings: { ...testSettings, ...settings },
+				...over,
+			}),
+		);
+	}
+
+	async function addSearch(
+		fields: { identifier?: string; recordCap?: number } = {},
+	) {
+		return call(
+			router().searches.create,
+			{
+				identifier: fields.identifier ?? "backend",
+				title: "backend engineer",
+				...fields,
+			},
+			cli,
+		);
+	}
+
+	async function addPlugin(
+		name = "linkedin.brightdata",
+		kind: "search" | "feed" = "search",
+	) {
+		const [source, provider] = name.split(".") as [string, string];
+		await db.insert(plugins).values({ name, source, provider, kind });
+	}
+
+	describe("searches", () => {
+		test("create fills the defaults from the settings; get, update, delete", async () => {
+			const created = await call(
+				router({ defaultMaxAgeDays: 7, defaultRecordCap: 20 }).searches.create,
+				{ identifier: "backend", title: "backend engineer" },
+				cli,
+			);
+			expect(created).toMatchObject({
+				identifier: "backend",
+				title: "backend engineer",
+				location: null,
+				remote: "any",
+				sources: [],
+				schedule: null,
+				maxAgeDays: 7,
+				recordCap: 20,
+				enabled: true,
+			});
+			expect(Number.isNaN(Date.parse(created.createdAt))).toBe(false);
+
+			const r = router();
+			expect(await call(r.searches.get, { id: created.id }, cli)).toEqual(
+				created,
+			);
+
+			const updated = await call(
+				r.searches.update,
+				{ id: created.id, recordCap: 10, location: "Brazil", enabled: false },
+				cli,
+			);
+			expect(updated).toMatchObject({
+				recordCap: 10,
+				location: "Brazil",
+				enabled: false,
+				maxAgeDays: 7,
+			});
+			const cleared = await call(
+				r.searches.update,
+				{ id: created.id, location: null },
+				cli,
+			);
+			expect(cleared.location).toBeNull();
+
+			expect(
+				(await call(r.searches.list, {}, cli)).searches.map((s) => s.id),
+			).toEqual([created.id]);
+
+			expect(
+				(
+					await failure(
+						call(
+							r.searches.delete,
+							{ id: created.id },
+							{ context: { startedBy: "chat" } },
+						),
+					)
+				).code,
+			).toBe("FORBIDDEN");
+			expect(await call(r.searches.delete, { id: created.id }, cli)).toEqual(
+				{},
+			);
+			expect(
+				(await failure(call(r.searches.get, { id: created.id }, cli))).code,
+			).toBe("NOT_FOUND");
+			expect(
+				(await failure(call(r.searches.delete, { id: created.id }, cli))).code,
+			).toBe("NOT_FOUND");
+		});
+
+		test("the default defaults are 5 days and 50 records", async () => {
+			expect(await addSearch()).toMatchObject({ maxAgeDays: 5, recordCap: 50 });
+		});
+
+		test("an identifier already taken is a conflict", async () => {
+			await addSearch();
+			expect((await failure(addSearch())).code).toBe("CONFLICT");
+		});
+
+		test("an identifier left out or empty is filled from title and location, unique", async () => {
+			const r = router();
+			const create = (input: {
+				title: string;
+				location?: string;
+				identifier?: string;
+			}) => call(r.searches.create, input, cli);
+			const sre = { title: "Site Reliability Engineer", location: "Brazil" };
+			expect((await create(sre)).identifier).toBe(
+				"Site Reliability Engineer · Brazil",
+			);
+			expect((await create({ ...sre, identifier: "" })).identifier).toBe(
+				"Site Reliability Engineer · Brazil (2)",
+			);
+			expect((await create({ ...sre, identifier: "  " })).identifier).toBe(
+				"Site Reliability Engineer · Brazil (3)",
+			);
+			expect(
+				(await create({ title: "Site Reliability Engineer" })).identifier,
+			).toBe("Site Reliability Engineer");
+			expect((await create({ title: "100% remote" })).identifier).toBe(
+				"100% remote",
+			);
+			expect((await create({ title: "100% remote" })).identifier).toBe(
+				"100% remote (2)",
+			);
+		});
+	});
+
+	describe("searches.run", () => {
+		test("admits a run per plugin and starts its workflow with the run ID", async () => {
+			await addPlugin();
+			const search = await addSearch();
+			const starter = recordingStarter();
+			const output = await call(
+				router({ ceiling: 1000 }, { startSearchRun: starter }).searches.run,
+				{ id: search.id },
+				{ context: { startedBy: "page" } },
+			);
+			expect(output.runIds).toHaveLength(1);
+			expect(starter.started).toEqual([{ runId: output.runIds[0] as number }]);
+			const [run] = await db.select().from(runs);
+			expect(run).toMatchObject({
+				id: output.runIds[0],
+				searchId: search.id,
+				plugin: "linkedin.brightdata",
+				kind: "search",
+				startedBy: "page",
+				status: "running",
+				recordCap: 50,
+			});
+		});
+
+		test("with no ceiling set, a billed run is admitted (no monthly limit)", async () => {
+			await addPlugin();
+			const search = await addSearch();
+			const starter = recordingStarter();
+			const output = await call(
+				router({}, { startSearchRun: starter }).searches.run,
+				{ id: search.id },
+				cli,
+			);
+			expect(output.runIds).toHaveLength(1);
+			expect(starter.started).toHaveLength(1);
+		});
+
+		test("refuses an unattended run of a plugin without an enforced limit, and records it", async () => {
+			await addPlugin();
+			const search = await addSearch();
+			const starter = recordingStarter();
+			const error = await failure(
+				call(
+					router({}, { startSearchRun: starter }).searches.run,
+					{ id: search.id },
+					{ context: { startedBy: "chat" } },
+				),
+			);
+			expect(error.code).toBe("FORBIDDEN");
+			expect(error.data?.reason).toBe("unattended_unenforced");
+			expect(starter.started).toEqual([]);
+			const [run] = await db.select().from(runs);
+			expect(run).toMatchObject({
+				status: "refused",
+				startedBy: "chat",
+				recordsBilled: 0,
+			});
+		});
+
+		test("runs an unattended plugin that declares an enforced limit", async () => {
+			await addPlugin();
+			await db.update(plugins).set({ enforcesRecordLimit: "yes" });
+			const search = await addSearch();
+			const output = await call(
+				router({}).searches.run,
+				{ id: search.id },
+				{ context: { startedBy: "mcp" } },
+			);
+			expect(output.runIds).toHaveLength(1);
+		});
+
+		test("refused when this run's cap would go over the ceiling", async () => {
+			await addPlugin();
+			const search = await addSearch();
+			// 20 held by another search's run: under the ceiling of 60, so the
+			// gate admits; 20 + 50 is over it, so the admit step refuses.
+			await db.insert(runs).values({
+				searchId: search.id + 100,
+				plugin: "linkedin.brightdata",
+				kind: "search",
+				startedBy: "cli",
+				status: "running",
+				recordCap: 20,
+			});
+			const starter = recordingStarter();
+			const error = await failure(
+				call(
+					router({ ceiling: 60 }, { startSearchRun: starter }).searches.run,
+					{ id: search.id },
+					cli,
+				),
+			);
+			expect(error.code).toBe("FORBIDDEN");
+			expect(error.data?.reason).toBe("over_ceiling");
+			expect(error.message).toContain("over_ceiling");
+			expect(starter.started).toEqual([]);
+			const refused = await db
+				.select()
+				.from(runs)
+				.where(eq(runs.status, "refused"));
+			expect(refused).toHaveLength(1);
+		});
+
+		test("once the month has reached the ceiling, the refusal is recorded as a run", async () => {
+			await addPlugin();
+			const search = await addSearch({ recordCap: 1 });
+			await db.insert(runs).values({
+				searchId: null,
+				plugin: "linkedin.brightdata",
+				kind: "search",
+				startedBy: "cli",
+				status: "ok",
+				recordCap: 60,
+				recordsBilled: 60,
+			});
+			const error = await failure(
+				call(router({ ceiling: 60 }).searches.run, { id: search.id }, cli),
+			);
+			expect(error.data?.reason).toBe("over_ceiling");
+			// searches.run admits itself: the refusal leaves a refused run.
+			const refused = await db
+				.select()
+				.from(runs)
+				.where(eq(runs.status, "refused"));
+			expect(refused).toHaveLength(1);
+		});
+
+		test("refused as a duplicate while the same search and plugin run", async () => {
+			await addPlugin();
+			const search = await addSearch();
+			const starter = recordingStarter();
+			const r = router({ ceiling: 1000 }, { startSearchRun: starter });
+			await call(r.searches.run, { id: search.id }, cli);
+			const error = await failure(call(r.searches.run, { id: search.id }, cli));
+			expect(error.code).toBe("CONFLICT");
+			expect(error.data?.reason).toBe("already_running");
+			expect(starter.started).toHaveLength(1);
+			expect(await db.select().from(runs)).toHaveLength(1);
+		});
+
+		test("a workflow that did not start fails its run, which frees the plugin", async () => {
+			await addPlugin();
+			const search = await addSearch();
+			const unreachable: StartSearchRun = async ({ runId }) => {
+				throw new StartFailed(`run ${runId}: no Temporal`, false, undefined);
+			};
+			const error = await failure(
+				call(
+					router({ ceiling: 1000 }, { startSearchRun: unreachable }).searches
+						.run,
+					{ id: search.id },
+					cli,
+				),
+			);
+			expect(error.code).toBe("SERVICE_UNAVAILABLE");
+			const [run] = await db.select().from(runs);
+			expect(run).toMatchObject({ status: "failed", recordsBilled: 0 });
+		});
+
+		test("a named plugin that is not loaded, or a source with no plugin, is a bad request", async () => {
+			await addPlugin();
+			const search = await addSearch();
+			const r = router({ ceiling: 1000 });
+			expect(
+				(
+					await failure(
+						call(
+							r.searches.run,
+							{ id: search.id, plugin: "linkedin.apify" },
+							cli,
+						),
+					)
+				).code,
+			).toBe("BAD_REQUEST");
+			expect(
+				(
+					await failure(
+						call(r.searches.run, { id: search.id, source: "wellfound" }, cli),
+					)
+				).code,
+			).toBe("BAD_REQUEST");
+			expect((await failure(call(r.searches.run, { id: 999 }, cli))).code).toBe(
+				"NOT_FOUND",
+			);
+		});
+
+		test("runs fake.local only when the API has it switched on", async () => {
+			await addPlugin("fake.local");
+			const search = await addSearch();
+			const off = await failure(
+				call(
+					router({ ceiling: 1000 }).searches.run,
+					{ id: search.id, plugin: "fake.local" },
+					cli,
+				),
+			);
+			expect(off.code).toBe("BAD_REQUEST");
+			expect(await db.select().from(runs)).toEqual([]);
+
+			const starter = recordingStarter();
+			const on = await call(
+				router(
+					{ ceiling: 1000, blockedPlugins: [] },
+					{ startSearchRun: starter },
+				).searches.run,
+				{ id: search.id, source: "fake" },
+				cli,
+			);
+			expect(on.runIds).toHaveLength(1);
+			const [run] = await db.select().from(runs);
+			expect(run).toMatchObject({ plugin: "fake.local", status: "running" });
+		});
+
+		test("a feed source links stored postings and records a run with nothing billed", async () => {
+			await addPlugin("greenhouse.test", "feed");
+			const search = await addSearch();
+			const ids = await addPostings([
+				{ source: "greenhouse", title: "Senior Backend Engineer" },
+				{ source: "greenhouse", title: "Frontend Engineer" },
+				{ source: "linkedin", title: "Backend Engineer" },
+			]);
+			const starter = recordingStarter();
+			const output = await call(
+				router({ ceiling: 1000 }, { startSearchRun: starter }).searches.run,
+				{ id: search.id, source: "greenhouse" },
+				cli,
+			);
+			expect(starter.started).toEqual([]);
+			const [run] = await db.select().from(runs);
+			expect(run).toMatchObject({
+				id: output.runIds[0],
+				kind: "local_link",
+				status: "ok",
+				recordCap: 0,
+				recordsBilled: 0,
+				linked: 1,
+			});
+			const links = await db.select().from(searchPostings);
+			expect(links.map((l) => l.postingId)).toEqual([ids[0] as number]);
+		});
+
+		test("over HTTP, a refusal is a 403 naming the reason", async () => {
+			await addPlugin();
+			const search = await addSearch();
+			const app = createApp({
+				...testDeps(pong, {
+					db,
+					settings: { ...testSettings, ceiling: 0 },
+				}),
+				allowedHosts: allowedHosts(4400),
+			});
+			const response = await app.fetch(
+				new Request(`http://localhost:4400/api/searches/${search.id}/run`, {
+					method: "POST",
+					headers: {
+						host: "localhost:4400",
+						"content-type": "application/json",
+					},
+					body: "{}",
+				}),
+			);
+			expect(response.status).toBe(403);
+			expect(await response.json()).toMatchObject({
+				code: "FORBIDDEN",
+				status: 403,
+				message: expect.stringContaining("over_ceiling"),
+				data: { reason: "over_ceiling" },
+			});
+		});
+	});
+
+	describe("feeds.sync", () => {
+		test("admits a feed_sync run holding nothing and starts its workflow, with no ceiling set", async () => {
+			await addPlugin("himalayas.api", "feed");
+			const starter = recordingStarter();
+			// No ceiling: free feeds pass the budget gate anyway.
+			const output = await call(
+				router({}, { startFeedSync: starter }).feeds.sync,
+				{ plugin: "himalayas.api" },
+				{ context: { startedBy: "page" } },
+			);
+			expect(starter.started).toEqual([{ runId: output.runId }]);
+			const [run] = await db.select().from(runs);
+			expect(run).toMatchObject({
+				id: output.runId,
+				searchId: null,
+				plugin: "himalayas.api",
+				kind: "feed_sync",
+				startedBy: "page",
+				status: "running",
+				recordCap: 0,
+			});
+		});
+
+		test("is not counted or refused by a reached ceiling", async () => {
+			await addPlugin("himalayas.api", "feed");
+			await db.insert(runs).values({
+				searchId: null,
+				plugin: "linkedin.brightdata",
+				kind: "search",
+				startedBy: "cli",
+				status: "ok",
+				recordCap: 60,
+				recordsBilled: 60,
+			});
+			const output = await call(
+				router({ ceiling: 60 }).feeds.sync,
+				{ plugin: "himalayas.api" },
+				cli,
+			);
+			expect(output.runId).toBeGreaterThan(0);
+		});
+
+		test("refuses a second sync of the same plugin while one is unfinished", async () => {
+			await addPlugin("himalayas.api", "feed");
+			const starter = recordingStarter();
+			const r = router({}, { startFeedSync: starter });
+			await call(r.feeds.sync, { plugin: "himalayas.api" }, cli);
+			const error = await failure(
+				call(r.feeds.sync, { plugin: "himalayas.api" }, cli),
+			);
+			expect(error.code).toBe("CONFLICT");
+			expect(error.data?.reason).toBe("already_running");
+			expect(starter.started).toHaveLength(1);
+		});
+
+		test("refuses a plugin that is not loaded or not a feed, before any run", async () => {
+			await addPlugin("linkedin.brightdata", "search");
+			await db.insert(plugins).values({
+				name: "remotive.api",
+				source: "remotive",
+				provider: "api",
+				kind: "feed",
+				loadError: "boom",
+			});
+			const r = router();
+			for (const plugin of [
+				"linkedin.brightdata",
+				"remotive.api",
+				"nope.api",
+			]) {
+				const error = await failure(call(r.feeds.sync, { plugin }, cli));
+				expect(error.code).toBe("BAD_REQUEST");
+			}
+			expect(await db.select().from(runs)).toEqual([]);
+		});
+
+		test("a workflow that did not start fails its run, which frees the plugin", async () => {
+			await addPlugin("himalayas.api", "feed");
+			const unreachable: StartSearchRun = async ({ runId }) => {
+				throw new StartFailed(`run ${runId}: no Temporal`, false, undefined);
+			};
+			const error = await failure(
+				call(
+					router({}, { startFeedSync: unreachable }).feeds.sync,
+					{ plugin: "himalayas.api" },
+					cli,
+				),
+			);
+			expect(error.code).toBe("SERVICE_UNAVAILABLE");
+			expect(error.data?.reason).toBe("workflow_not_started");
+			const [run] = await db.select().from(runs);
+			expect(run).toMatchObject({ status: "failed", recordsBilled: 0 });
+			// Freed: a new sync is admitted.
+			const starter = recordingStarter();
+			await call(
+				router({}, { startFeedSync: starter }).feeds.sync,
+				{ plugin: "himalayas.api" },
+				cli,
+			);
+			expect(starter.started).toHaveLength(1);
+		});
+	});
+
+	describe("budget.get", () => {
+		test("splits the month's records into used and held", async () => {
+			const base = {
+				plugin: "linkedin.brightdata",
+				kind: "search" as const,
+				startedBy: "cli" as const,
+			};
+			await db.insert(runs).values([
+				{
+					...base,
+					searchId: 1,
+					status: "ok",
+					recordCap: 50,
+					recordsBilled: 10,
+				},
+				{ ...base, searchId: 2, status: "running", recordCap: 50 },
+				{ ...base, searchId: 3, status: "unknown", recordCap: 5 },
+				{
+					...base,
+					searchId: 4,
+					status: "refused",
+					recordCap: 50,
+					recordsBilled: 0,
+				},
+			]);
+			const budget = await call(router({ ceiling: 100 }).budget.get, {}, cli);
+			expect(budget).toMatchObject({
+				ceiling: 100,
+				recordsUsed: 15,
+				recordsHeld: 50,
+				refusingPaidRuns: false,
+			});
+			expect(budget.month).toMatch(/^\d{4}-\d{2}$/);
+
+			expect(
+				await call(router({ ceiling: 65 }).budget.get, {}, cli),
+			).toMatchObject({ refusingPaidRuns: true });
+			expect(await call(router().budget.get, {}, cli)).toMatchObject({
+				ceiling: null,
+				// No ceiling: no monthly limit.
+				refusingPaidRuns: false,
+			});
+		});
+
+		test("names the month in the app's time zone", async () => {
+			// 02:00 UTC on 1 December is still November in São Paulo.
+			const budget = await call(
+				router({ ceiling: 10 }, { now: () => new Date("2026-12-01T02:00:00Z") })
+					.budget.get,
+				{},
+				cli,
+			);
+			expect(budget.month).toBe("2026-11");
+		});
+	});
+
+	describe("runs", () => {
+		test("list: newest first, filtered by search and status, limited", async () => {
+			const base = {
+				plugin: "linkedin.brightdata",
+				kind: "search" as const,
+				startedBy: "cli" as const,
+				recordCap: 5,
+			};
+			await db.insert(runs).values([
+				{
+					...base,
+					searchId: 1,
+					status: "ok",
+					startedAt: new Date("2026-11-01T00:00:00Z"),
+				},
+				{
+					...base,
+					searchId: 1,
+					status: "failed",
+					startedAt: new Date("2026-11-02T00:00:00Z"),
+				},
+				{
+					...base,
+					searchId: 2,
+					status: "ok",
+					startedAt: new Date("2026-11-03T00:00:00Z"),
+				},
+			]);
+			const r = router();
+			const all = (await call(r.runs.list, {}, cli)).runs;
+			expect(all.map((run) => run.searchId)).toEqual([2, 1, 1]);
+			expect(all[0]?.startedAt).toBe("2026-11-03T00:00:00.000Z");
+			expect(all[0]?.finishedAt).toBeNull();
+
+			const ofOne = (await call(r.runs.list, { searchId: 1 }, cli)).runs;
+			expect(ofOne.map((run) => run.status)).toEqual(["failed", "ok"]);
+			const ok = (await call(r.runs.list, { status: "ok" }, cli)).runs;
+			expect(ok.map((run) => run.searchId)).toEqual([2, 1]);
+			const both = (await call(r.runs.list, { searchId: 1, status: "ok" }, cli))
+				.runs;
+			expect(both).toHaveLength(1);
+			expect((await call(r.runs.list, { limit: 1 }, cli)).runs).toHaveLength(1);
+
+			const id = all[0]?.id as number;
+			expect((await call(r.runs.get, { id }, cli)).id).toBe(id);
+			expect((await failure(call(r.runs.get, { id: 999 }, cli))).code).toBe(
+				"NOT_FOUND",
+			);
+		});
+
+		test("abandon: a running run becomes unknown, only for a person", async () => {
+			const [stuck] = await db
+				.insert(runs)
+				.values({
+					plugin: "linkedin.brightdata",
+					kind: "search",
+					startedBy: "page",
+					recordCap: 5,
+					searchId: 1,
+					status: "running",
+				})
+				.returning({ id: runs.id });
+			const id = stuck?.id as number;
+			const r = router();
+
+			for (const startedBy of ["chat", "mcp"] as const) {
+				const refused = await failure(
+					call(r.runs.abandon, { id }, { context: { startedBy } }),
+				);
+				expect(refused.code).toBe("FORBIDDEN");
+			}
+			expect((await call(r.runs.get, { id }, cli)).status).toBe("running");
+
+			const run = await call(
+				r.runs.abandon,
+				{ id },
+				{ context: { startedBy: "page" } },
+			);
+			expect(run).toMatchObject({ id, status: "unknown", recordsBilled: null });
+			expect(run.error).toContain("abandoned by page");
+			expect(run.finishedAt).not.toBeNull();
+
+			expect((await failure(call(r.runs.abandon, { id }, cli))).code).toBe(
+				"CONFLICT",
+			);
+			expect((await failure(call(r.runs.abandon, { id: 999 }, cli))).code).toBe(
+				"NOT_FOUND",
+			);
+		});
+	});
+
+	type PostingSeed = {
+		source?: string;
+		title?: string;
+		jobId?: number;
+		workplace?: "remote" | "hybrid" | "onsite" | "unknown";
+		postedAt?: Date | null;
+	};
+
+	/** Inserts postings, each in its own job unless one is given. */
+	async function addPostings(seeds: PostingSeed[]): Promise<number[]> {
+		const ids: number[] = [];
+		let n = 0;
+		for (const seed of seeds) {
+			n++;
+			let jobId = seed.jobId;
+			if (jobId === undefined) {
+				const [job] = await db.insert(jobs).values({}).returning();
+				jobId = job?.id as number;
+			}
+			const [row] = await db
+				.insert(postings)
+				.values({
+					source: seed.source ?? "linkedin",
+					sourcePostingId: `p${n}-${Math.random()}`,
+					jobId,
+					url: `https://example.com/jobs/${n}`,
+					title: seed.title ?? `Engineer ${n}`,
+					company: "Acme",
+					workplace: seed.workplace ?? "remote",
+					postedAt: seed.postedAt === undefined ? new Date() : seed.postedAt,
+					postedPrecision: seed.postedAt === null ? null : "exact",
+					description: `Description ${n}`,
+					firstSeenAt: new Date(),
+					lastSeenAt: new Date(),
+				})
+				.returning({ id: postings.id });
+			ids.push(row?.id as number);
+		}
+		return ids;
+	}
+
+	describe("postings", () => {
+		test("list pages through postings without descriptions", async () => {
+			await addPostings([{}, {}, {}, {}, {}]);
+			const r = router();
+			const first = await call(r.postings.list, { page: 1, limit: 2 }, cli);
+			expect(first.postings).toHaveLength(2);
+			expect(first).toMatchObject({ page: 1, limit: 2, total: 5 });
+			for (const posting of first.postings) {
+				expect(posting).not.toHaveProperty("description");
+			}
+			const last = await call(r.postings.list, { page: 3, limit: 2 }, cli);
+			expect(last.postings).toHaveLength(1);
+			const seen = new Set(
+				[
+					...first.postings,
+					...(await call(r.postings.list, { page: 2, limit: 2 }, cli)).postings,
+					...last.postings,
+				].map((p) => p.id),
+			);
+			expect(seen.size).toBe(5);
+		});
+
+		test("list filters by search, source, text, workplace and posting date", async () => {
+			const search = await addSearch();
+			const [a, b] = await addPostings([
+				{ source: "linkedin", title: "Backend Engineer", workplace: "remote" },
+				{ source: "greenhouse", title: "Data_Scientist", workplace: "onsite" },
+				{
+					source: "linkedin",
+					title: "Old Backend Role",
+					postedAt: new Date("2026-01-01T00:00:00Z"),
+				},
+			]);
+			await db
+				.insert(searchPostings)
+				.values({ searchId: search.id, postingId: a as number, firstRunId: 1 });
+			const r = router();
+			const ids = async (input: Record<string, unknown>) =>
+				(await call(r.postings.list, input, cli)).postings.map((p) => p.id);
+
+			expect(await ids({ searchId: search.id })).toEqual([a as number]);
+			expect(await ids({ source: "greenhouse" })).toEqual([b as number]);
+			expect((await ids({ text: "backend" })).length).toBe(2);
+			expect(await ids({ text: "backend engineer" })).toEqual([a as number]);
+			// `_` is a letter here, not a LIKE wildcard.
+			expect(await ids({ text: "a_s" })).toEqual([b as number]);
+			expect(await ids({ text: "ACME data" })).toEqual([b as number]);
+			expect(await ids({ workplace: "onsite" })).toEqual([b as number]);
+			expect((await ids({ postedSince: "2026-06-01" })).length).toBe(2);
+			expect(
+				(await ids({ postedSince: "2025-12-31T00:00:00-03:00" })).length,
+			).toBe(3);
+		});
+
+		test("get returns the description and the other postings of the same job", async () => {
+			const [first] = await addPostings([{ source: "linkedin" }]);
+			const [job] = await db
+				.select({ jobId: postings.jobId })
+				.from(postings)
+				.where(eq(postings.id, first as number));
+			const [second] = await addPostings([
+				{ source: "greenhouse", jobId: job?.jobId },
+			]);
+			await addPostings([{}]);
+
+			const output = await call(
+				router().postings.get,
+				{ id: first as number },
+				cli,
+			);
+			expect(output.posting).toMatchObject({
+				id: first,
+				description: expect.stringContaining("Description"),
+			});
+			expect(output.sameJob.map((p) => p.id)).toEqual([second as number]);
+			expect(output.sameJob[0]).not.toHaveProperty("description");
+			expect(
+				(await failure(call(router().postings.get, { id: 999 }, cli))).code,
+			).toBe("NOT_FOUND");
+		});
+	});
+
+	describe("plugins.list", () => {
+		test("lists the plugins the worker wrote; empty is valid", async () => {
+			expect(await call(router().plugins.list, {}, cli)).toEqual({
+				plugins: [],
+			});
+			await addPlugin();
+			await db.insert(plugins).values({
+				name: "broken.test",
+				source: "broken",
+				provider: "test",
+				kind: "search",
+				loadError: "boom",
+			});
+			const { plugins: listed } = await call(router().plugins.list, {}, cli);
+			expect(listed).toEqual([
+				{
+					name: "broken.test",
+					source: "broken",
+					provider: "test",
+					kind: null,
+					lastSuccessAt: null,
+					lastError: null,
+					loadError: "boom",
+				},
+				{
+					name: "linkedin.brightdata",
+					source: "linkedin",
+					provider: "brightdata",
+					kind: "search",
+					lastSuccessAt: null,
+					lastError: null,
+					loadError: null,
+				},
+			]);
+		});
+	});
+});

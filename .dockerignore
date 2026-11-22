@@ -1,0 +1,22 @@
+# The build context is the repository root.
+.git
+.gitignore
+**/node_modules
+**/dist
+**/build
+**/coverage
+**/*.tsbuildinfo
+
+# secrets and local data never enter an image
+.env
+.env.*
+fixtures
+data
+.tmp
+
+# documents and agent files
+docs
+.agents
+*.md
+skills-lock.json
+.DS_Store

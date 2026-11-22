@@ -1,0 +1,32 @@
+# The Temporal worker, on Bun. Build context: the repository root.
+#   docker build -f apps/worker/Dockerfile .
+#
+# Bun runs the TypeScript sources directly, so there is no compile step. The
+# image is Debian-based, not Alpine, because Temporal's native module
+# (@temporalio/core-bridge) has no musl build.
+
+FROM oven/bun:1.4.4-debian
+ENV NODE_ENV=production
+WORKDIR /app
+
+# Every workspace's package.json must be here for the lockfile to match.
+COPY package.json bun.lock ./
+COPY apps/api/package.json apps/api/
+COPY apps/cli/package.json apps/cli/
+COPY apps/web/package.json apps/web/
+COPY apps/worker/package.json apps/worker/
+COPY packages/contract/package.json packages/contract/
+COPY packages/postings/package.json packages/postings/
+COPY packages/runs/package.json packages/runs/
+COPY packages/searches/package.json packages/searches/
+COPY packages/sources/package.json packages/sources/
+COPY packages/store/package.json packages/store/
+RUN bun install --frozen-lockfile --production
+
+COPY tsconfig.base.json ./
+COPY packages packages
+COPY apps/worker apps/worker
+
+USER bun
+WORKDIR /app/apps/worker
+CMD ["bun", "src/worker.ts"]

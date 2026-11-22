@@ -1,0 +1,135 @@
+import { contract } from "@exporter/contract";
+import { OpenAPIGenerator } from "@orpc/openapi";
+import { OpenAPIHandler } from "@orpc/openapi/fetch";
+import type { AnyRouter } from "@orpc/server";
+import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
+import type { LanguageModel } from "ai";
+import { handleChat, type ToolCallLog } from "./chat.ts";
+import { errorResponse } from "./errors.ts";
+import { handleMcp } from "./mcp.ts";
+import { checkOrigin } from "./origin.ts";
+import {
+	type ApiContext,
+	createRouter,
+	listImplemented,
+	type RouterDeps,
+} from "./router/index.ts";
+import { startedByFromHeaders } from "./startedBy.ts";
+import { createStaticHandler } from "./static.ts";
+
+/** oRPC's routes live under this prefix. */
+export const API_PREFIX = "/api";
+/** `GET`: the OpenAPI file, generated from the contract. */
+export const OPENAPI_PATH = "/api/openapi.json";
+/** `POST`: the chat route. */
+export const CHAT_PATH = "/chat";
+/** `POST`: the MCP endpoint (stateless streamable HTTP). */
+export const MCP_PATH = "/mcp";
+
+export type AppOptions = RouterDeps & {
+	/** The `host:port` values that are the app itself. See origin.ts. */
+	allowedHosts: ReadonlySet<string>;
+	/** The chat's model. Default: Anthropic, from the environment. */
+	chatModel?: () => LanguageModel;
+	/** Where chat tool calls are logged. Default: the console. */
+	chatLog?: (entry: ToolCallLog) => void;
+	/**
+	 * The built web page's folder (see static.ts). Without it, paths outside
+	 * the API's own routes are 404.
+	 */
+	staticDir?: string;
+};
+
+export type App = {
+	fetch: (request: Request) => Promise<Response>;
+};
+
+/**
+ * The HTTP adapter for the router: one route per procedure under `/api`.
+ * Resolves to `undefined` when no route matches.
+ */
+export function createApiHandler(router: AnyRouter) {
+	const handler = new OpenAPIHandler<ApiContext>(router);
+	return async (request: Request): Promise<Response | undefined> => {
+		const result = await handler.handle(request, {
+			prefix: API_PREFIX,
+			context: { startedBy: startedByFromHeaders(request.headers) },
+		});
+		return result.matched ? result.response : undefined;
+	};
+}
+
+export function generateOpenApi() {
+	return new OpenAPIGenerator({
+		schemaConverters: [new ZodToJsonSchemaConverter()],
+	}).generate(contract, {
+		info: { title: "exporter API", version: "0.0.0" },
+		servers: [{ url: API_PREFIX }],
+	});
+}
+
+function notFound(): Response {
+	return errorResponse("NOT_FOUND", "No route here");
+}
+
+/**
+ * The whole API as one `fetch` function, with everything outside it passed
+ * in. `server.ts` gives it to `Bun.serve`; tests call it directly.
+ */
+export function createApp(options: AppOptions): App {
+	const router = createRouter(options);
+	const api = createApiHandler(router);
+	// Built once; throws at start if the router misses a contract procedure.
+	const procedures = listImplemented(router);
+	let openApi: ReturnType<typeof generateOpenApi> | undefined;
+	const page =
+		options.staticDir === undefined
+			? undefined
+			: createStaticHandler(options.staticDir);
+
+	async function route(request: Request): Promise<Response> {
+		// First, for every route: is this request from the app itself?
+		const check = checkOrigin(request.headers, options.allowedHosts);
+		if (!check.ok) {
+			return errorResponse("FORBIDDEN", `Refused: ${check.reason}`);
+		}
+
+		const { pathname } = new URL(request.url);
+
+		if (pathname === MCP_PATH) {
+			return handleMcp(request, procedures);
+		}
+		if (pathname === CHAT_PATH) {
+			return handleChat(request, {
+				procedures,
+				model: options.chatModel,
+				log: options.chatLog,
+			});
+		}
+		if (pathname === OPENAPI_PATH) {
+			if (request.method !== "GET") {
+				return errorResponse(
+					"METHOD_NOT_SUPPORTED",
+					"The OpenAPI file accepts GET only",
+				);
+			}
+			openApi ??= generateOpenApi();
+			return Response.json(await openApi);
+		}
+		if (pathname === API_PREFIX || pathname.startsWith(`${API_PREFIX}/`)) {
+			return (await api(request)) ?? notFound();
+		}
+		return page ? page(request) : notFound();
+	}
+
+	return {
+		async fetch(request) {
+			try {
+				return await route(request);
+			} catch (error) {
+				console.error("Unhandled error:", error);
+				return errorResponse("INTERNAL_SERVER_ERROR", "Internal server error");
+			}
+		},
+	};
+}

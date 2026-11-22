@@ -1,0 +1,118 @@
+import {
+	contract,
+	type ListedProcedure,
+	listProcedures,
+} from "@exporter/contract";
+import type { AnyContractRouter } from "@orpc/contract";
+import { type AnyProcedure, isProcedure } from "@orpc/server";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import type { RunSettings } from "../config.ts";
+import type { Schedules } from "../schedules.ts";
+import type { RunPing, StartFeedSync, StartSearchRun } from "../temporal.ts";
+import { type Admit, effectGate, os } from "./base.ts";
+import { budgetGate } from "./budget.ts";
+import { feedsRouter } from "./feeds.ts";
+import { ping } from "./ping.ts";
+import { pluginsRouter, postingsRouter } from "./postings.ts";
+import { budgetRouter, runsRouter } from "./runs.ts";
+import { schedulesRouter } from "./schedules.ts";
+import { searchesRouter } from "./searches.ts";
+
+export type { Admit, ApiContext } from "./base.ts";
+
+/** What the handlers need from outside. Tests pass fakes. */
+export type RouterDeps = {
+	runPing: RunPing;
+	/** The read-write connection (`DATABASE_URL`); tests pass a test database. */
+	db: PostgresJsDatabase;
+	/** The spending limit and a new search's defaults (`readRunSettings`). */
+	settings: RunSettings;
+	/** Starts the search-run workflow of an admitted run. */
+	startSearchRun: StartSearchRun;
+	/** Starts the feed-sync workflow of an admitted sync run. */
+	startFeedSync: StartFeedSync;
+	/**
+	 * Admits `costly` calls. Default: the budget check (`budgetGate`), which
+	 * refuses when no ceiling is set or the month has reached it.
+	 */
+	admit?: Admit;
+	/** The clock. Default: the real one. */
+	now?: () => Date;
+	/**
+	 * Keeps Temporal Schedules in step with the searches (schedules.ts).
+	 * Without it, `schedules.list` reports that and search changes touch no
+	 * Schedule.
+	 */
+	schedules?: Schedules;
+};
+
+/**
+ * The contract's implementation. `os.router` is typed by the contract, so a
+ * procedure added to the contract and not added here fails the typecheck.
+ */
+export function createRouter(deps: RouterDeps) {
+	const now = deps.now ?? (() => new Date());
+	const { db, settings } = deps;
+	const admit = deps.admit ?? budgetGate({ db, settings, now });
+	return os.use(effectGate(admit)).router({
+		ping: ping(deps.runPing),
+		searches: searchesRouter({
+			db,
+			settings,
+			startSearchRun: deps.startSearchRun,
+			now,
+			schedulesChanged: deps.schedules?.changed,
+		}),
+		runs: runsRouter(db),
+		budget: budgetRouter({ db, settings, now }),
+		postings: postingsRouter({ db, timeZone: settings.timeZone }),
+		plugins: pluginsRouter(db),
+		feeds: feedsRouter({
+			db,
+			settings,
+			startFeedSync: deps.startFeedSync,
+			now,
+		}),
+		schedules: schedulesRouter(deps.schedules),
+	});
+}
+
+export type ApiRouter = ReturnType<typeof createRouter>;
+
+export type ImplementedProcedure = ListedProcedure & {
+	/** The name as a chat or MCP tool: dots are not allowed there. */
+	toolName: string;
+	/** The handler for the contract procedure. */
+	implementation: AnyProcedure;
+};
+
+/**
+ * Every contract procedure with its handler, in contract order. The MCP
+ * endpoint and the chat tools are both made from this list, so neither can
+ * miss a procedure. Throws when the router lacks one. `from` is the contract
+ * (tests pass their own).
+ */
+export function listImplemented(
+	router: unknown,
+	from: AnyContractRouter = contract,
+): ImplementedProcedure[] {
+	return listProcedures(from).map((listed) => {
+		let node: unknown = router;
+		for (const key of listed.path) {
+			node =
+				typeof node === "object" && node !== null
+					? (node as Record<string, unknown>)[key]
+					: undefined;
+		}
+		if (!isProcedure(node)) {
+			throw new Error(
+				`The contract procedure "${listed.name}" has no implementation in the router`,
+			);
+		}
+		return {
+			...listed,
+			toolName: listed.name.replaceAll(".", "_"),
+			implementation: node,
+		};
+	});
+}

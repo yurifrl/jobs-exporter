@@ -1,0 +1,118 @@
+/**
+ * The API process. Start with `bun src/server.ts`.
+ *
+ * Routes (all behind the Host and Origin check):
+ *   GET  /api/openapi.json   the OpenAPI file
+ *   *    /api/...            one route per contract procedure (GET /api/ping)
+ *   POST /chat               the chat
+ *   POST /mcp                the MCP endpoint
+ *   GET  /, /assets/...      the web page, from apps/web/dist (WEB_DIST_DIR)
+ */
+import {
+	openReadWrite,
+	ConfigError as StoreConfigError,
+} from "@exporter/store";
+import { sql } from "drizzle-orm";
+import { createApp } from "./app.ts";
+import { ConfigError, readRunSettings, readServerConfig } from "./config.ts";
+import { allowedHosts } from "./origin.ts";
+import { createSchedules, readFeedSyncIntervalHours } from "./schedules.ts";
+import { staticDirFromEnv } from "./static.ts";
+import { createTemporal } from "./temporal.ts";
+
+/** Runs `read`; a configuration error stops the process with its message. */
+function orExit<T>(read: () => T): T {
+	try {
+		return read();
+	} catch (error) {
+		if (error instanceof ConfigError || error instanceof StoreConfigError) {
+			console.error(`api: ${error.message}`);
+			process.exit(1);
+		}
+		throw error;
+	}
+}
+
+const config = orExit(() => readServerConfig());
+const settings = orExit(() => readRunSettings());
+// `DATABASE_URL`, required. The pool connects on the first query.
+const database = orExit(() => openReadWrite());
+// Postgres must know APP_TIMEZONE as Intl does (`isRegionZone`). Checked in
+// the background: the server still starts while the database is down.
+database.db
+	.execute(
+		sql`select 1 from pg_timezone_names where name = ${settings.timeZone}`,
+	)
+	.then((rows) => {
+		if (rows.length === 0) {
+			console.error(
+				`api: Invalid environment variable APP_TIMEZONE: Postgres does not know the time zone "${settings.timeZone}"`,
+			);
+			process.exit(1);
+		}
+	})
+	.catch((error: unknown) => {
+		console.warn(
+			`api: could not check APP_TIMEZONE with Postgres: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	});
+// Created here, connected on the first call: the server starts without it.
+const temporal = createTemporal(config.temporalAddress);
+// Temporal Schedules rewritten from the database now, after search changes
+// and every few minutes; a failure (Temporal down) is logged and retried.
+const schedules = createSchedules({
+	db: database.db,
+	settings: {
+		timeZone: settings.timeZone,
+		feedSyncIntervalHours: orExit(() => readFeedSyncIntervalHours()),
+		blockedPlugins: settings.blockedPlugins,
+	},
+	client: temporal.client,
+});
+const app = createApp({
+	runPing: temporal.runPing,
+	startSearchRun: temporal.startSearchRun,
+	startFeedSync: temporal.startFeedSync,
+	schedules,
+	db: database.db,
+	settings,
+	allowedHosts: allowedHosts(config.port),
+	staticDir: staticDirFromEnv(),
+});
+
+const server = Bun.serve({
+	hostname: config.host,
+	port: config.port,
+	// Seconds. Bun's default of 10 would cut a chat answer or a slow ping.
+	idleTimeout: 120,
+	fetch: app.fetch,
+});
+
+console.log(`api: listening on http://${server.hostname}:${server.port}`);
+schedules.start();
+
+/**
+ * In-flight requests (a chat answer may stream for a while) get this long to
+ * finish after a stop signal; then their connections are closed. Docker
+ * kills the process 10 seconds after `docker stop`.
+ */
+const SHUTDOWN_GRACE_MS = 5_000;
+
+let stopping = false;
+async function shutdown(): Promise<void> {
+	if (stopping) {
+		return;
+	}
+	stopping = true;
+	schedules.stop();
+	// `stop()` refuses new connections at once and resolves when the open
+	// requests are done; `stop(true)` closes them.
+	await Promise.race([
+		server.stop(),
+		Bun.sleep(SHUTDOWN_GRACE_MS).then(() => server.stop(true)),
+	]);
+	await Promise.allSettled([temporal.close(), database.close()]);
+	process.exit(0);
+}
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

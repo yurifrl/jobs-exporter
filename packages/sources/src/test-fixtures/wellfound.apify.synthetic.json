@@ -1,0 +1,46 @@
+{
+	"_comment": "SYNTHETIC records, made up by hand for tests. Not fetched from Apify, Wellfound or any job site. Shaped after the README example record of the Apify actor blackfalcondata/wellfound-scraper; that salaryMin and salaryMax are yearly is an assumption the first real fixture must check.",
+	"records": [
+		{
+			"_case": "full record, on-site, structured pay",
+			"id": "5095010",
+			"title": "Software Engineer",
+			"slug": "software-engineer",
+			"portalUrl": "https://wellfound.com/jobs/5095010-software-engineer",
+			"detailUrl": "https://wellfound.com/jobs/5095010-software-engineer",
+			"compensation": "$176k – $204k",
+			"salaryMin": 176000,
+			"salaryMax": 204000,
+			"salaryCurrency": "USD",
+			"description": "Build the collections product.",
+			"jobType": "full-time",
+			"postedAt": "2026-11-18T00:48:22.000Z",
+			"locationNames": ["New York"],
+			"remote": false,
+			"wfhFlexible": false,
+			"companyName": "Example Startup",
+			"companySlug": "example-startup",
+			"companyLogo": "https://photos.wellfound.test/logo.png",
+			"matchedSearch": "software engineer",
+			"scrapedAt": "2026-11-21T10:00:00.000Z"
+		},
+		{
+			"_case": "remote, number id, no pay, id also in URL",
+			"id": 5095020,
+			"title": "Founding Engineer",
+			"detailUrl": "https://wellfound.com/jobs/5095020-founding-engineer",
+			"compensation": "",
+			"description": "Remote across the Americas.",
+			"postedAt": "2026-11-20T08:00:00.000Z",
+			"locationNames": [],
+			"remote": true,
+			"companyName": "Tiny Co"
+		},
+		{
+			"_case": "no usable ID",
+			"title": "Engineer",
+			"companyName": "Nobody",
+			"detailUrl": "https://wellfound.com/companies/nobody"
+		}
+	]
+}

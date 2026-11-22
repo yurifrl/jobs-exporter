@@ -1,0 +1,44 @@
+{
+	"name": "exporter",
+	"private": true,
+	"type": "module",
+	"packageManager": "bun@1.4.4",
+	"engines": {
+		"node": ">=26.13.1"
+	},
+	"workspaces": {
+		"packages": [
+			"apps/*",
+			"packages/*"
+		],
+		"catalog": {
+			"zod": "4.6.7",
+			"typescript": "7.0.2",
+			"vitest": "5.1.0",
+			"@types/node": "26.6.6",
+			"@types/bun": "1.4.4",
+			"drizzle-orm": "0.45.4",
+			"@orpc/contract": "1.16.2",
+			"@orpc/server": "1.16.2",
+			"@orpc/client": "1.16.2",
+			"@orpc/openapi": "1.16.2",
+			"@orpc/openapi-client": "1.16.2",
+			"@orpc/zod": "1.16.2",
+			"@orpc/ai-sdk": "1.16.2"
+		}
+	},
+	"scripts": {
+		"typecheck": "bun run --filter './packages/*' --filter './apps/*' typecheck && tsc --noEmit -p scripts",
+		"lint": "biome check .",
+		"test": "bun run --filter './packages/*' --filter './apps/*' test && bun test ./scripts",
+		"migrate": "bun run --filter @exporter/store migrate",
+		"build": "bun run --filter @exporter/web build"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.7",
+		"@exporter/sources": "workspace:*",
+		"@types/bun": "catalog:",
+		"@types/node": "catalog:",
+		"typescript": "catalog:"
+	}
+}

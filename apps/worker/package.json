@@ -1,0 +1,32 @@
+{
+	"name": "@exporter/worker",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"typecheck": "tsc --noEmit -p .",
+		"test": "bunx --bun vitest run",
+		"start": "bun src/worker.ts"
+	},
+	"dependencies": {
+		"@exporter/contract": "workspace:*",
+		"@exporter/postings": "workspace:*",
+		"@exporter/runs": "workspace:*",
+		"@exporter/searches": "workspace:*",
+		"@exporter/sources": "workspace:*",
+		"@exporter/store": "workspace:*",
+		"@temporalio/activity": "1.25.0",
+		"@temporalio/common": "1.25.0",
+		"@temporalio/worker": "1.25.0",
+		"@temporalio/workflow": "1.25.0",
+		"drizzle-orm": "catalog:"
+	},
+	"devDependencies": {
+		"@temporalio/testing": "1.25.0",
+		"@types/node": "catalog:",
+		"drizzle-kit": "0.31.11",
+		"postgres": "4.1.1",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
+	}
+}
