@@ -51,6 +51,11 @@ tasks:
       - mkdir -p .tmp/temporal
       - docker compose up -d --wait temporal
 
+  firecrawl:
+    desc: Build and start Firecrawl Local only (port 3002, token header; docker/firecrawl-local/README.md)
+    cmds:
+      - docker compose up -d --build --wait firecrawl
+
   dev:
     desc: Run the API and the worker on this machine, detached (needs Postgres and Temporal; reads .env)
     cmds:

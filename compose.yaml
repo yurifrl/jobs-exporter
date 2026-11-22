@@ -4,6 +4,7 @@
 #
 #   postgres  5432            api  4400
 #   temporal  7233 (gRPC), UI http://127.0.0.1:8233
+#   firecrawl 3002 (Firecrawl Local, the browser tool; docker/firecrawl-local)
 
 name: exporter
 
@@ -132,6 +133,24 @@ services:
         condition: service_completed_successfully
       temporal:
         condition: service_healthy
+    restart: unless-stopped
+
+  # Firecrawl Local (S41): reads employer pages, JavaScript included. Nothing
+  # else depends on it, so `docker compose up -d firecrawl` runs it alone.
+  # Chrome keeps its sandbox; the seccomp profile allows the user namespaces it
+  # needs (never seccomp=unconfined). Cloud hand-off is off. The token is a
+  # fixed, non-secret default: the port is published on 127.0.0.1 only. Private
+  # addresses stay refused (no --allow-private).
+  firecrawl:
+    build:
+      context: docker/firecrawl-local
+    security_opt:
+      - seccomp=./docker/firecrawl-local/seccomp.json
+    environment:
+      FIRECRAWL_CLOUD: "off"
+      FIRECRAWL_LOCAL_TOKEN: ${FIRECRAWL_LOCAL_TOKEN:-exporter-local}
+    ports:
+      - "127.0.0.1:3002:3002"
     restart: unless-stopped
 
 volumes:

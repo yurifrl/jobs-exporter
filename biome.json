@@ -14,7 +14,8 @@
 			"!**/drizzle",
 			"!**/dist",
 			"!*.md",
-			"!skills-lock.json"
+			"!skills-lock.json",
+			"!docker/firecrawl-local/seccomp.json"
 		]
 	},
 	"formatter": {
