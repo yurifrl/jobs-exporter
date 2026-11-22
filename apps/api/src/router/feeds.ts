@@ -5,7 +5,7 @@
 // the monthly ceiling; admission still refuses a second sync of the same
 // plugin while one is unfinished.
 
-import { admit, finishRun, plugins } from "@exporter/runs";
+import { admit, finishRun, plugins, sources } from "@exporter/runs";
 import { ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -35,14 +35,25 @@ export function feedsRouter(deps: FeedsDeps) {
 			}
 			if (plugin.kind !== "feed") {
 				throw new ORPCError("BAD_REQUEST", {
-					message: `"${plugin.name}" is a ${plugin.kind} plugin, not a feed; run it with searches.run`,
+					message: `"${plugin.name}" is a ${plugin.kind} plugin, not a feed; run it with filters.run`,
+				});
+			}
+
+			const [source] = await db
+				.select({ enabled: sources.enabled })
+				.from(sources)
+				.where(eq(sources.name, plugin.source));
+			if (!source?.enabled) {
+				throw new ORPCError("BAD_REQUEST", {
+					message: `Refused "feeds.sync": the source "${plugin.source}" is off (turn it on with sources.update)`,
+					data: { reason: "source_off" },
 				});
 			}
 
 			const result = await admit(
 				db,
 				{
-					searchId: null,
+					filterId: null,
 					plugin: plugin.name,
 					kind: "feed_sync",
 					startedBy: context.startedBy,

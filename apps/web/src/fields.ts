@@ -48,7 +48,7 @@ function isScalar(type: unknown): type is Scalar {
 	return typeof type === "string" && SCALARS.includes(type);
 }
 
-/** `maxAgeDays` becomes "Max age days"; `searchId` becomes "Search ID". */
+/** `maxAgeDays` becomes "Max age days"; `filterId` becomes "Filter ID". */
 export function labelOf(key: string): string {
 	const words = key
 		.replace(/([a-z0-9])([A-Z])/g, "$1 $2")

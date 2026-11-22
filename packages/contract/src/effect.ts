@@ -28,7 +28,7 @@ export type OperationMeta = {
 	billsRecords?: boolean;
 	/**
 	 * `self`: a `costly` operation that runs the budget check itself, per
-	 * run, in the transaction that records the run (`searches.run`), so a
+	 * run, in the transaction that records the run (`filters.run`), so a
 	 * refusal leaves a `refused` run. The gate in front lets it through.
 	 */
 	admits?: "self";
@@ -37,6 +37,12 @@ export type OperationMeta = {
 	 * It is not a chat or MCP tool, and the API refuses it from them.
 	 */
 	attendedOnly?: boolean;
+	/**
+	 * With `attendedOnly`: the daily Temporal Schedule, which has its own
+	 * built workflow for the operation, may call it too (`schedule`). Chat and
+	 * MCP still may not.
+	 */
+	alsoSchedule?: boolean;
 };
 
 export function isEffect(value: unknown): value is Effect {

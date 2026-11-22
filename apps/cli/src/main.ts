@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 /**
  * The `jobs` command. There is one command per procedure in the contract,
- * made when the program starts by walking the contract: `searches.run`
- * becomes `jobs searches run`, and its flags come from its input shape.
+ * made when the program starts by walking the contract: `filters.run`
+ * becomes `jobs filters run`, and its flags come from its input shape.
  * Nothing here names a procedure, so a procedure added to the contract
  * appears with no change to this file.
  */
@@ -40,12 +40,17 @@ class UnreachableError extends Error {}
 /** A procedure's input has a field no flag can carry. */
 class UnsupportedInputError extends Error {}
 
-export type FlagKind = "string" | "number" | "integer" | "boolean";
+/**
+ * `json`: a field whose shape no plain flag can carry (an object, a list of
+ * objects), marked `.meta({ flag: "json" })` in the contract; the flag takes
+ * the value as JSON text.
+ */
+export type FlagKind = "string" | "number" | "integer" | "boolean" | "json";
 
 export type Flag = {
-	/** The field's name in the input shape, e.g. `searchId`. */
+	/** The field's name in the input shape, e.g. `filterId`. */
 	key: string;
-	/** The flag's name without the dashes, e.g. `search-id`. */
+	/** The flag's name without the dashes, e.g. `filter-id`. */
 	flag: string;
 	kind: FlagKind;
 	/** The field is a list: repeat the flag or separate values with commas. */
@@ -72,6 +77,8 @@ type JsonSchema = {
 	enum?: unknown[];
 	description?: string;
 	default?: unknown;
+	/** Set in the contract with `.meta({ flag: "json" })`. */
+	flag?: string;
 };
 
 const SCALAR_KINDS: readonly string[] = [
@@ -85,7 +92,7 @@ function isScalarKind(type: unknown): type is FlagKind {
 	return typeof type === "string" && SCALAR_KINDS.includes(type);
 }
 
-/** `searchId` and `search_id` both become `search-id`. */
+/** `filterId` and `filter_id` both become `filter-id`. */
 function toFlagName(key: string): string {
 	return key
 		.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
@@ -137,6 +144,9 @@ function kindOf(
 	field: JsonSchema,
 ): Pick<Flag, "kind" | "many" | "choices" | "nullable"> {
 	const { schema: property, nullable } = withoutNull(field);
+	if (field.flag === "json" || property.flag === "json") {
+		return { kind: "json", many: false, nullable, choices: undefined };
+	}
 	// `--x` and `--no-x` cannot both mean something for a true-or-false field
 	// or a list, so only text, numbers and choices may be null.
 	if (
@@ -241,6 +251,12 @@ function convertKind(flag: Flag, text: string): unknown {
 			}
 			return number;
 		}
+		case "json":
+			try {
+				return JSON.parse(text);
+			} catch {
+				throw new UsageError(`--${flag.flag} needs JSON; got "${text}".`);
+			}
 		case "boolean":
 			if (text === "true") return true;
 			if (text === "false") return false;
@@ -404,7 +420,7 @@ function summaryOf({ procedure }: ListedProcedure): string {
 
 /**
  * The commands as `name  effect  summary` lines, one column width for all,
- * with a blank line between groups (`searches ...`, `runs ...`).
+ * with a blank line between groups (`filters ...`, `runs ...`).
  */
 function commandList(procedures: ListedProcedure[]): string {
 	const lines = columns(
@@ -449,7 +465,7 @@ function topHelp(procedures: ListedProcedure[], apiUrl: string): string {
 	].join("\n");
 }
 
-/** The commands under a group such as `searches`. */
+/** The commands under a group such as `filters`. */
 function groupHelp(group: string[], procedures: ListedProcedure[]): string {
 	return [
 		`Usage: jobs ${group.join(" ")} <command> [flags]`,
@@ -557,7 +573,7 @@ async function callApi(
 				: null,
 	});
 	// The command is chosen at run time, so the typed client is walked by
-	// name instead of being called as `client.searches.run(...)`.
+	// name instead of being called as `client.filters.run(...)`.
 	let node: unknown = createORPCClient(link);
 	for (const key of path) {
 		node = Reflect.get(node as object, key);

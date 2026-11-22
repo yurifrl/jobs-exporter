@@ -7,9 +7,16 @@
 //   TEST_DATABASE_URL=postgres://postgres:<password>@127.0.0.1:<port>/postgres bun run test
 
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { migrate, READONLY_EXCLUDED, READONLY_GRANTS } from "./migrate.ts";
+import {
+	migrate,
+	READONLY_EXCLUDED,
+	READONLY_GRANTS,
+	READONLY_HIDDEN,
+} from "./migrate.ts";
 
 const TEST_URL = process.env.TEST_DATABASE_URL?.trim();
 
@@ -70,18 +77,25 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 
 	it("apply on an empty database, and again without change", async () => {
 		await migrate(env);
-		const tables = await owner<{ table_name: string }[]>`
-			SELECT table_name FROM information_schema.tables
+		const tables = await owner<{ table_name: string; table_type: string }[]>`
+			SELECT table_name, table_type FROM information_schema.tables
 			WHERE table_schema = 'public' ORDER BY table_name`;
-		expect(tables.map((t) => t.table_name)).toEqual([
-			"jobs",
-			"plugins",
-			"posting_classifications",
-			"posting_origins",
-			"postings",
-			"runs",
-			"search_postings",
-			"searches",
+		expect(tables.map((t) => [t.table_name, t.table_type])).toEqual([
+			["filter_dismissals", "BASE TABLE"],
+			["filter_postings", "BASE TABLE"],
+			["filter_source_sets", "BASE TABLE"],
+			["filters", "BASE TABLE"],
+			["jobs", "BASE TABLE"],
+			["plugins", "BASE TABLE"],
+			["posting_classifications", "BASE TABLE"],
+			["posting_origins", "BASE TABLE"],
+			["postings", "VIEW"],
+			["raw_postings", "BASE TABLE"],
+			["raw_retention", "BASE TABLE"],
+			["runs", "BASE TABLE"],
+			["sources", "BASE TABLE"],
+			["visible_classifications", "VIEW"],
+			["visible_jobs", "VIEW"],
 		]);
 		const { count: applied } = one(
 			await owner<{ count: number }[]>`
@@ -153,11 +167,12 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		}
 	});
 
-	it("list every column in READONLY_GRANTS or READONLY_EXCLUDED", async () => {
+	it("list every column in READONLY_GRANTS, READONLY_EXCLUDED or a hidden table", async () => {
 		const columns = await owner<{ table_name: string; column_name: string }[]>`
 			SELECT table_name, column_name FROM information_schema.columns
 			WHERE table_schema = 'public'`;
 		const listed = (table: string, column: string) =>
+			READONLY_HIDDEN.includes(table) ||
 			READONLY_GRANTS[table]?.includes(column) ||
 			READONLY_EXCLUDED[table]?.includes(column);
 		const unlisted = columns
@@ -167,21 +182,51 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 	});
 
 	it("let the read-only role read a granted column", async () => {
-		const rows = await readonly`SELECT id, title, company FROM postings`;
+		const rows =
+			await readonly`SELECT id, title, company, filter_ids FROM postings`;
 		expect(rows).toEqual([]);
-		await readonly`SELECT id, plugin, run_id FROM posting_origins`;
+		await readonly`SELECT posting_id, brazil FROM visible_classifications`;
+		await readonly`SELECT id FROM visible_jobs`;
+		await readonly`SELECT id, enabled, source, title_changed_at FROM filters`;
+		await readonly`SELECT name, enabled, settings FROM sources`;
+		await readonly`SELECT id, ttl_days FROM raw_retention`;
+		await readonly`SELECT id, keep FROM postings`;
+		await readonly`SELECT id, source, filter_id, custom, cap FROM filter_source_sets`;
 	});
 
-	it("refuse the read-only role postings.description and posting_origins.payload", async () => {
+	it("refuse the read-only role postings.description", async () => {
 		await expect(
 			readonly`SELECT description FROM postings`,
-		).rejects.toMatchObject({ code: "42501" });
-		await expect(
-			readonly`SELECT payload FROM posting_origins`,
 		).rejects.toMatchObject({ code: "42501" });
 		await expect(readonly`SELECT * FROM postings`).rejects.toMatchObject({
 			code: "42501",
 		});
+	});
+
+	it("refuse the read-only role every table behind the views", async () => {
+		for (const table of READONLY_HIDDEN) {
+			await expect(
+				readonly.unsafe(`SELECT 1 FROM ${table} LIMIT 1`),
+			).rejects.toMatchObject({ code: "42501" });
+		}
+		await expect(
+			readonly`SELECT id, plugin FROM posting_origins`,
+		).rejects.toMatchObject({ code: "42501" });
+		await expect(
+			readonly`SELECT filter_id FROM filter_postings`,
+		).rejects.toMatchObject({ code: "42501" });
+	});
+
+	it("refuse the read-only role the dismissals", async () => {
+		await expect(
+			readonly`SELECT filter_id FROM filter_dismissals`,
+		).rejects.toMatchObject({ code: "42501" });
+	});
+
+	it("refuse the read-only role postings.expired_at", async () => {
+		await expect(
+			readonly`SELECT expired_at FROM postings`,
+		).rejects.toMatchObject({ code: "42501" });
 	});
 
 	it("refuse the read-only role every write", async () => {
@@ -189,7 +234,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 			readonly`INSERT INTO jobs DEFAULT VALUES`,
 		).rejects.toMatchObject({ code: "42501" });
 		await expect(
-			readonly`UPDATE searches SET enabled = false`,
+			readonly`UPDATE filters SET enabled = false`,
 		).rejects.toMatchObject({ code: "42501" });
 		await expect(readonly`DELETE FROM runs`).rejects.toMatchObject({
 			code: "42501",
@@ -209,14 +254,14 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		expect(keys).toEqual(
 			expect.arrayContaining([
 				{
-					name: "search_postings_posting_id_postings_id_fk",
-					from: "search_postings",
-					to: "postings",
+					name: "filter_postings_posting_id_raw_postings_id_fk",
+					from: "filter_postings",
+					to: "raw_postings",
 					on_delete: "c",
 				},
 				{
-					name: "search_postings_first_run_id_runs_id_fk",
-					from: "search_postings",
+					name: "filter_postings_first_run_id_runs_id_fk",
+					from: "filter_postings",
 					to: "runs",
 					on_delete: "a",
 				},
@@ -227,31 +272,37 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 					on_delete: "a",
 				},
 				{
-					name: "posting_origins_posting_id_postings_id_fk",
+					name: "posting_origins_posting_id_raw_postings_id_fk",
 					from: "posting_origins",
-					to: "postings",
+					to: "raw_postings",
 					on_delete: "a",
 				},
 				{
-					name: "runs_search_id_searches_id_fk",
+					name: "runs_filter_id_filters_id_fk",
 					from: "runs",
-					to: "searches",
+					to: "filters",
 					on_delete: "n",
+				},
+				{
+					name: "filter_dismissals_posting_id_raw_postings_id_fk",
+					from: "filter_dismissals",
+					to: "raw_postings",
+					on_delete: "c",
 				},
 			]),
 		);
 	});
 
-	it("keep a deleted search's postings and runs", async () => {
-		const search = one(
+	it("keep a deleted filter's postings and runs", async () => {
+		const filter = one(
 			await owner<{ id: number }[]>`
-			INSERT INTO searches (identifier, title, remote, max_age_days, record_cap)
-			VALUES ('test', 'Engineer', 'any', 5, 10) RETURNING id`,
+			INSERT INTO filters (title, workplace, max_age_days, cap)
+VALUES ('Engineer', 'any', 5, 10) RETURNING id`,
 		);
 		const run = one(
 			await owner<{ id: number }[]>`
-			INSERT INTO runs (search_id, plugin, kind, started_by, status, record_cap)
-			VALUES (${search.id}, 'linkedin.brightdata', 'search', 'cli', 'ok', 10)
+			INSERT INTO runs (filter_id, plugin, kind, started_by, status, record_cap)
+			VALUES (${filter.id}, 'linkedin.brightdata', 'search', 'cli', 'ok', 10)
 			RETURNING id`,
 		);
 		const job = one(
@@ -260,7 +311,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		);
 		const posting = one(
 			await owner<{ id: number }[]>`
-			INSERT INTO postings (source, source_posting_id, job_id, url, title,
+			INSERT INTO raw_postings (source, source_posting_id, job_id, url, title,
 				company, workplace, description, first_seen_at, last_seen_at)
 			VALUES ('linkedin', '1', ${job.id}, 'https://example.invalid/1',
 				'Engineer', 'Acme', 'remote', 'text', now(), now())
@@ -272,33 +323,598 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 			VALUES ('linkedin.brightdata', '1', 'h', ${posting.id}, ${run.id},
 				'{}'::jsonb, now())`;
 		await owner`
-			INSERT INTO search_postings (search_id, posting_id, first_run_id)
-			VALUES (${search.id}, ${posting.id}, ${run.id})`;
+			INSERT INTO filter_postings (filter_id, posting_id, first_run_id)
+			VALUES (${filter.id}, ${posting.id}, ${run.id})`;
 
-		await owner`DELETE FROM searches WHERE id = ${search.id}`;
+		await owner`DELETE FROM filters WHERE id = ${filter.id}`;
 
 		const postingsLeft =
-			await owner`SELECT id FROM postings WHERE id = ${posting.id}`;
+			await owner`SELECT id FROM raw_postings WHERE id = ${posting.id}`;
 		expect(postingsLeft).toHaveLength(1);
 		const links =
-			await owner`SELECT 1 FROM search_postings WHERE search_id = ${search.id}`;
+			await owner`SELECT 1 FROM filter_postings WHERE filter_id = ${filter.id}`;
 		expect(links).toHaveLength(0);
 		const runLeft = one(
-			await owner<{ search_id: number | null }[]>`
-			SELECT search_id FROM runs WHERE id = ${run.id}`,
+			await owner<{ filter_id: number | null }[]>`
+SELECT filter_id FROM runs WHERE id = ${run.id}`,
 		);
-		expect(runLeft).toEqual({ search_id: null });
+		expect(runLeft).toEqual({ filter_id: null });
 	});
 
 	it("refuse a link to a posting or run that does not exist", async () => {
-		const search = one(
+		const filter = one(
 			await owner<{ id: number }[]>`
-			INSERT INTO searches (identifier, title, remote, max_age_days, record_cap)
-			VALUES ('orphans', 'Engineer', 'any', 5, 10) RETURNING id`,
+			INSERT INTO filters (title, workplace, max_age_days, cap)
+VALUES ('Engineer', 'any', 5, 10) RETURNING id`,
 		);
 		await expect(
-			owner`INSERT INTO search_postings (search_id, posting_id, first_run_id)
-				VALUES (${search.id}, -1, -1)`,
+			owner`INSERT INTO filter_postings (filter_id, posting_id, first_run_id)
+				VALUES (${filter.id}, -1, -1)`,
 		).rejects.toMatchObject({ code: "23503" });
+	});
+	it("show in `postings` only the raw rows an enabled filter links, once, with the filter IDs", async () => {
+		const [a, b] = await owner<{ id: number }[]>`
+			INSERT INTO filters (title, workplace, max_age_days, cap)
+VALUES ('Engineer', 'any', 5, 10), ('Engineer', 'any', 5, 10)
+			RETURNING id`;
+		const run = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO runs (plugin, kind, started_by, status, record_cap)
+			VALUES ('greenhouse.api', 'feed_sync', 'cli', 'ok', 0) RETURNING id`,
+		);
+		const job = one(
+			await owner<
+				{ id: number }[]
+			>`INSERT INTO jobs DEFAULT VALUES RETURNING id`,
+		);
+		const rawPostingIds = await owner<{ id: number }[]>`
+			INSERT INTO raw_postings (source, source_posting_id, job_id, url, title,
+				company, workplace, description, first_seen_at, last_seen_at)
+			SELECT 'greenhouse', 'view-' || n, ${job.id}, 'https://example.invalid/' || n,
+				'Engineer', 'Acme', 'remote', 'text', now(), now()
+			FROM generate_series(1, 3) AS n
+			RETURNING id`;
+		const [both, onlyB, unlinked] = rawPostingIds.map((row) => row.id);
+		await owner`
+			INSERT INTO filter_postings (filter_id, posting_id, first_run_id)
+VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
+				(${(a as { id: number }).id}, ${both as number}, ${run.id}),
+				(${(b as { id: number }).id}, ${onlyB as number}, ${run.id})`;
+		await owner`
+			INSERT INTO posting_classifications (posting_id, version, workplace,
+				remote_scope, brazil, brazil_reason, degree, hiring_model, seniority,
+				role_family, skills, evidence, classified_by, confidence, needs_jev,
+				classified_at)
+			SELECT id, 1, 'remote', 'unknown', 'unverified', '', 'unknown',
+				'unknown', 'unknown', 'other', '{}', '{}', '{}', '{}', false, now()
+			FROM raw_postings WHERE source_posting_id LIKE 'view-%'`;
+
+		const listed = () =>
+			owner<{ id: number; filter_ids: number[] }[]>`
+				SELECT id, filter_ids FROM postings WHERE source_posting_id LIKE 'view-%'
+				ORDER BY id`;
+		expect(await listed()).toEqual([
+			{
+				id: both,
+				filter_ids: [(a as { id: number }).id, (b as { id: number }).id],
+			},
+			{ id: onlyB, filter_ids: [(b as { id: number }).id] },
+		]);
+		const classified = () =>
+			owner<{ posting_id: number }[]>`
+				SELECT posting_id FROM visible_classifications
+				WHERE posting_id IN ${owner(rawPostingIds.map((row) => row.id))}
+				ORDER BY posting_id`;
+		expect((await classified()).map((row) => row.posting_id)).toEqual([
+			both,
+			onlyB,
+		]);
+		expect(
+			await owner`SELECT id FROM visible_jobs WHERE id = ${job.id}`,
+		).toHaveLength(1);
+
+		// Turning a filter off hides what only it linked; nothing is unlinked.
+		await owner`UPDATE filters SET enabled = false WHERE id = ${(b as { id: number }).id}`;
+		expect(await listed()).toEqual([
+			{ id: both, filter_ids: [(a as { id: number }).id] },
+		]);
+		expect((await classified()).map((row) => row.posting_id)).toEqual([both]);
+		await owner`UPDATE filters SET enabled = false WHERE id = ${(a as { id: number }).id}`;
+		expect(await listed()).toEqual([]);
+		expect(
+			await owner`SELECT id FROM visible_jobs WHERE id = ${job.id}`,
+		).toHaveLength(0);
+		const links = await owner`
+			SELECT 1 FROM filter_postings WHERE posting_id IN ${owner(rawPostingIds.map((row) => row.id))}`;
+		expect(links).toHaveLength(3);
+		expect(unlinked).toBeDefined();
+	});
+
+	it("rename the postings table in place: rows, IDs, links and keys survive 0008", async () => {
+		const upgraded = `${database}_up`;
+		await admin`CREATE DATABASE ${admin(upgraded)}`;
+		const upUrl = new URL(env.DATABASE_URL as string);
+		upUrl.pathname = `/${upgraded}`;
+		const up = postgres(upUrl.href, { max: 1, onnotice: () => {} });
+		try {
+			const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
+			const journal = JSON.parse(
+				readFileSync(`${folder}/meta/_journal.json`, "utf8"),
+			) as { entries: { tag: string }[] };
+			const apply = async (tag: string) => {
+				const file = readFileSync(`${folder}/${tag}.sql`, "utf8");
+				for (const statement of file.split("--> statement-breakpoint")) {
+					if (statement.trim()) await up.unsafe(statement);
+				}
+			};
+			const tags = journal.entries.map((entry) => entry.tag);
+			const last = tags.indexOf("0008_raw_postings_and_views");
+			expect(last).toBeGreaterThan(0);
+			for (const tag of tags.slice(0, last)) await apply(tag);
+
+			// The database as it was before: a posting, its job, a search, a link.
+			const oldJob = one(
+				await up<
+					{ id: number }[]
+				>`INSERT INTO jobs DEFAULT VALUES RETURNING id`,
+			);
+			const oldSearch = one(
+				await up<{ id: number }[]>`
+				INSERT INTO searches (identifier, title, remote, max_age_days, record_cap)
+				VALUES ('old', 'Engineer', 'any', 5, 10) RETURNING id`,
+			);
+			const oldPosting = one(
+				await up<{ id: number }[]>`
+				INSERT INTO postings (source, source_posting_id, job_id, url, title,
+					company, workplace, description, first_seen_at, last_seen_at)
+				VALUES ('greenhouse', 'old-1', ${oldJob.id}, 'https://example.invalid/old',
+					'Engineer', 'Acme', 'remote', 'text', now(), now()) RETURNING id`,
+			);
+			const oldRun = one(
+				await up<{ id: number }[]>`
+				INSERT INTO runs (plugin, kind, started_by, status, record_cap)
+				VALUES ('greenhouse.api', 'feed_sync', 'cli', 'ok', 0) RETURNING id`,
+			);
+			await up`
+				INSERT INTO search_postings (search_id, posting_id, first_run_id)
+				VALUES (${oldSearch.id}, ${oldPosting.id}, ${oldRun.id})`;
+
+			await apply("0008_raw_postings_and_views");
+
+			const kept = await up<{ id: number; title: string }[]>`
+				SELECT id, title FROM raw_postings`;
+			expect(kept).toEqual([{ id: oldPosting.id, title: "Engineer" }]);
+			// The identity keeps counting where it was.
+			const next = one(
+				await up<{ id: number }[]>`
+				INSERT INTO raw_postings (source, source_posting_id, job_id, url, title,
+					company, workplace, description, first_seen_at, last_seen_at)
+				VALUES ('greenhouse', 'old-2', ${oldJob.id}, 'https://example.invalid/2',
+					'Engineer', 'Acme', 'remote', 'text', now(), now()) RETURNING id`,
+			);
+			expect(next.id).toBeGreaterThan(oldPosting.id);
+			// `postings` is now a view over the rows an enabled search links.
+			const visible = await up<{ id: number; filter_ids: number[] }[]>`
+				SELECT id, filter_ids FROM postings`;
+			expect(visible.map((row) => row.id)).toEqual(
+				(
+					await up<
+						{ posting_id: number }[]
+					>`SELECT posting_id FROM search_postings`
+				).map((row) => row.posting_id),
+			);
+			// No constraint, index or sequence keeps the old name.
+			const stale = await up<{ name: string }[]>`
+				SELECT conname AS name FROM pg_constraint
+					WHERE conname LIKE '%\_postings\_%' AND conname NOT LIKE '%raw\_postings%'
+						AND conname NOT LIKE 'search\_postings\_%' AND conname NOT LIKE 'posting\_%'
+				UNION ALL SELECT indexname FROM pg_indexes
+					WHERE schemaname = 'public' AND indexname LIKE 'postings\_%'
+				UNION ALL SELECT sequencename FROM pg_sequences WHERE sequencename LIKE 'postings\_%'`;
+			expect(stale).toEqual([]);
+		} finally {
+			await up.end({ timeout: 5 });
+			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
+		}
+	});
+	it("rename searches to filters in place: rows, IDs, links and keys survive 0009", async () => {
+		const upgraded = `${database}_up9`;
+		await admin`CREATE DATABASE ${admin(upgraded)}`;
+		const upUrl = new URL(env.DATABASE_URL as string);
+		upUrl.pathname = `/${upgraded}`;
+		const up = postgres(upUrl.href, { max: 1, onnotice: () => {} });
+		try {
+			const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
+			const journal = JSON.parse(
+				readFileSync(`${folder}/meta/_journal.json`, "utf8"),
+			) as { entries: { tag: string }[] };
+			const apply = async (tag: string) => {
+				const file = readFileSync(`${folder}/${tag}.sql`, "utf8");
+				for (const statement of file.split("--> statement-breakpoint")) {
+					if (statement.trim()) await up.unsafe(statement);
+				}
+			};
+			const tags = journal.entries.map((entry) => entry.tag);
+			const last = tags.indexOf("0009_filters_and_dismissals");
+			expect(last).toBeGreaterThan(0);
+			for (const tag of tags.slice(0, last)) await apply(tag);
+
+			// The database as it was before: two searches (`only` and `any`), a
+			// posting, a run and a link.
+			const [onlySearch, anySearch] = await up<{ id: number }[]>`
+				INSERT INTO searches (identifier, title, remote, max_age_days, record_cap)
+				VALUES ('only', 'Engineer', 'only', 5, 40), ('any', 'Designer', 'any', 7, 60)
+				RETURNING id`;
+			const job = one(
+				await up<
+					{ id: number }[]
+				>`INSERT INTO jobs DEFAULT VALUES RETURNING id`,
+			);
+			const posting = one(
+				await up<{ id: number }[]>`
+				INSERT INTO raw_postings (source, source_posting_id, job_id, url, title,
+					company, workplace, description, first_seen_at, last_seen_at)
+				VALUES ('linkedin', 'old-1', ${job.id}, 'https://example.invalid/old',
+					'Engineer', 'Acme', 'remote', 'text', now(), now()) RETURNING id`,
+			);
+			const run = one(
+				await up<{ id: number }[]>`
+				INSERT INTO runs (search_id, plugin, kind, started_by, status, record_cap)
+				VALUES (${(onlySearch as { id: number }).id}, 'linkedin.brightdata',
+					'search', 'cli', 'ok', 40) RETURNING id`,
+			);
+			await up`
+				INSERT INTO search_postings (search_id, posting_id, first_run_id)
+				VALUES (${(onlySearch as { id: number }).id}, ${posting.id}, ${run.id})`;
+
+			await apply("0009_filters_and_dismissals");
+
+			const onlyId = (onlySearch as { id: number }).id;
+			const anyId = (anySearch as { id: number }).id;
+			const filters = await up<
+				{ id: number; title: string; workplace: string; cap: number }[]
+			>`SELECT id, title, workplace, cap FROM filters ORDER BY id`;
+			expect(filters).toEqual([
+				{ id: onlyId, title: "Engineer", workplace: "remote", cap: 40 },
+				{ id: anyId, title: "Designer", workplace: "any", cap: 60 },
+			]);
+			const links = await up<
+				{
+					filter_id: number;
+					posting_id: number;
+					first_run_id: number;
+					loose: boolean;
+				}[]
+			>`SELECT filter_id, posting_id, first_run_id, loose FROM filter_postings`;
+			expect(links).toEqual([
+				{
+					filter_id: onlyId,
+					posting_id: posting.id,
+					first_run_id: run.id,
+					loose: false,
+				},
+			]);
+			const kept = one(
+				await up<
+					{ filter_id: number; record_cap: number; loose: number }[]
+				>`SELECT filter_id, record_cap, loose FROM runs WHERE id = ${run.id}`,
+			);
+			expect(kept).toEqual({ filter_id: onlyId, record_cap: 40, loose: 0 });
+			// The identity keeps counting where it was.
+			const next = one(
+				await up<{ id: number }[]>`
+				INSERT INTO filters (title, workplace, max_age_days, cap)
+				VALUES ('New', 'remote', 1, 250) RETURNING id`,
+			);
+			expect(next.id).toBeGreaterThan(anyId);
+			// The views read the renamed tables.
+			const visible = await up<{ id: number; filter_ids: number[] }[]>`
+				SELECT id, filter_ids FROM postings`;
+			expect(visible).toEqual([{ id: posting.id, filter_ids: [onlyId] }]);
+			// A dismissal goes with its filter and with its posting.
+			await up`INSERT INTO filter_dismissals (filter_id, posting_id)
+				VALUES (${anyId}, ${posting.id}), (${next.id}, ${posting.id})`;
+			await up`DELETE FROM filters WHERE id = ${anyId}`;
+			expect(
+				await up`SELECT 1 FROM filter_dismissals WHERE filter_id = ${anyId}`,
+			).toHaveLength(0);
+			expect(
+				await up`SELECT 1 FROM filter_dismissals WHERE posting_id = ${posting.id}`,
+			).toHaveLength(1);
+			await up`DELETE FROM filter_postings WHERE posting_id = ${posting.id}`;
+			await up`DELETE FROM raw_postings WHERE id = ${posting.id}`;
+			expect(await up`SELECT 1 FROM filter_dismissals`).toHaveLength(0);
+			// Nothing keeps a name with "search" in it,.
+			const stale = await up<{ name: string }[]>`
+				SELECT conname AS name FROM pg_constraint
+					WHERE connamespace = 'public'::regnamespace AND conname LIKE '%search%'
+				UNION ALL SELECT indexname FROM pg_indexes
+					WHERE schemaname = 'public' AND indexname LIKE '%search%'
+				UNION ALL SELECT sequencename FROM pg_sequences
+					WHERE sequencename LIKE '%search%'
+				UNION ALL SELECT table_name || '.' || column_name
+					FROM information_schema.columns
+					WHERE table_schema = 'public' AND column_name LIKE '%search%'`;
+			expect(stale).toEqual([]);
+		} finally {
+			await up.end({ timeout: 5 });
+			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
+		}
+	});
+
+	it("turn locations into LinkedIn sets and switch on the sources that run: data survives 0010", async () => {
+		const upgraded = `${database}_up10`;
+		await admin`CREATE DATABASE ${admin(upgraded)}`;
+		const upUrl = new URL(env.DATABASE_URL as string);
+		upUrl.pathname = `/${upgraded}`;
+		const up = postgres(upUrl.href, { max: 1, onnotice: () => {} });
+		try {
+			const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
+			const journal = JSON.parse(
+				readFileSync(`${folder}/meta/_journal.json`, "utf8"),
+			) as { entries: { tag: string }[] };
+			const apply = async (tag: string) => {
+				const file = readFileSync(`${folder}/${tag}.sql`, "utf8");
+				for (const statement of file.split("--> statement-breakpoint")) {
+					if (statement.trim()) await up.unsafe(statement);
+				}
+			};
+			const tags = journal.entries.map((entry) => entry.tag);
+			const last = tags.indexOf("0010_sources_and_custom_sets");
+			expect(last).toBeGreaterThan(0);
+			for (const tag of tags.slice(0, last)) await apply(tag);
+
+			// The database as it was before: plugins (loaded, failed to load, and
+			// renamed), three filters (a location, none, a restriction to two
+			// sources), a posting, runs and a link.
+			await up`
+				INSERT INTO plugins (name, source, provider, kind, load_error) VALUES
+					('linkedin.brightdata', 'linkedin', 'brightdata', 'search', NULL),
+					('linkedin.apify', 'linkedin', 'apify', 'search', 'APIFY_TOKEN not set'),
+					('wellfound.apify', 'wellfound', 'apify', 'search', 'APIFY_TOKEN not set'),
+					('greenhouse.api', 'greenhouse', 'api', 'feed', NULL),
+					('himalayas.api', 'himalayas', 'api', 'feed', NULL),
+					('fake.local', 'fake', 'local', 'search', 'switched off')`;
+			const [located, plain, restricted] = await up<{ id: number }[]>`
+				INSERT INTO filters (title, location, workplace, sources, max_age_days, cap, created_at)
+				VALUES
+					('Engineer', ' Brazil ', 'remote', '{}', 5, 40, '2026-11-01T00:00:00Z'),
+					('Designer', NULL, 'any', '{}', 7, 60, '2026-11-02T00:00:00Z'),
+					('Analyst', '', 'any', '{linkedin,greenhouse}', 1, 10, '2026-11-03T00:00:00Z')
+				RETURNING id`;
+			const [locatedId, plainId, restrictedId] = [
+				located,
+				plain,
+				restricted,
+			].map((row) => (row as { id: number }).id) as [number, number, number];
+			const job = one(
+				await up<
+					{ id: number }[]
+				>`INSERT INTO jobs DEFAULT VALUES RETURNING id`,
+			);
+			const posting = one(
+				await up<{ id: number }[]>`
+				INSERT INTO raw_postings (source, source_posting_id, job_id, url, title,
+					company, workplace, description, first_seen_at, last_seen_at)
+				VALUES ('linkedin', 'old-1', ${job.id}, 'https://example.invalid/old',
+					'Engineer', 'Acme', 'remote', 'text', now(), now()) RETURNING id`,
+			);
+			const [locatedRun, plainRun, feedRun] = await up<{ id: number }[]>`
+				INSERT INTO runs (filter_id, plugin, kind, started_by, status, record_cap) VALUES
+					(${locatedId}, 'linkedin.brightdata', 'search', 'cli', 'ok', 40),
+					(${plainId}, 'linkedin.brightdata', 'search', 'cli', 'ok', 60),
+					(${locatedId}, 'greenhouse.api', 'local_link', 'cli', 'ok', 0)
+				RETURNING id`;
+			await up`
+				INSERT INTO filter_postings (filter_id, posting_id, first_run_id)
+				VALUES (${locatedId}, ${posting.id}, ${(locatedRun as { id: number }).id})`;
+
+			await apply("0010_sources_and_custom_sets");
+
+			// Three shapes of filter data: one location became a set; one
+			// restriction in `sources` was dropped (so it is lost).
+			const kept = await up<
+				{
+					id: number;
+					title: string;
+					workplace: string;
+					cap: number;
+					source: string | null;
+				}[]
+			>`SELECT id, title, workplace, cap, source FROM filters ORDER BY id`;
+			expect(kept).toEqual([
+				{
+					id: locatedId,
+					title: "Engineer",
+					workplace: "remote",
+					cap: 40,
+					source: null,
+				},
+				{
+					id: plainId,
+					title: "Designer",
+					workplace: "any",
+					cap: 60,
+					source: null,
+				},
+				{
+					id: restrictedId,
+					title: "Analyst",
+					workplace: "any",
+					cap: 10,
+					source: null,
+				},
+			]);
+			const sets = await up<
+				{
+					source: string;
+					filter_id: number | null;
+					custom: unknown;
+					cap: number | null;
+					changed_at: Date;
+				}[]
+			>`SELECT source, filter_id, custom, cap, changed_at FROM filter_source_sets`;
+			expect(sets).toEqual([
+				{
+					source: "linkedin",
+					filter_id: locatedId,
+					custom: { locations: ["Brazil"] },
+					cap: null,
+					changed_at: new Date("2026-11-01T00:00:00Z"),
+				},
+			]);
+			const set = one(
+				await up<{ id: number }[]>`SELECT id FROM filter_source_sets`,
+			);
+			// The title's age is the filter's age: `since` keeps its history.
+			const ages = await up<{ same: boolean }[]>`
+				SELECT title_changed_at = created_at AS same FROM filters`;
+			expect(ages.every((row) => row.same)).toBe(true);
+			// The located filter's LinkedIn run points at its set; the others do not.
+			const runs = await up<{ id: number; set_id: number | null }[]>`
+				SELECT id, set_id FROM runs ORDER BY id`;
+			expect(runs).toEqual([
+				{ id: (locatedRun as { id: number }).id, set_id: set.id },
+				{ id: (plainRun as { id: number }).id, set_id: null },
+				{ id: (feedRun as { id: number }).id, set_id: null },
+			]);
+			// The link and the view survive; the columns are gone.
+			expect(await up`SELECT filter_id FROM filter_postings`).toHaveLength(1);
+			expect(await up`SELECT id FROM postings`).toHaveLength(1);
+			const dropped = await up`
+				SELECT column_name FROM information_schema.columns
+				WHERE table_name = 'filters' AND column_name IN ('location', 'sources')`;
+			expect(dropped).toHaveLength(0);
+			// Every source with a plugin that loaded is on, with no settings;
+			// a source only failed or switched-off plugins name has no row.
+			const sources = await up<
+				{ name: string; enabled: boolean; settings: unknown }[]
+			>`SELECT name, enabled, settings FROM sources ORDER BY name`;
+			expect(sources).toEqual([
+				{ name: "greenhouse", enabled: true, settings: {} },
+				{ name: "himalayas", enabled: true, settings: {} },
+				{ name: "linkedin", enabled: true, settings: {} },
+			]);
+			// At most one source-wide row per source; a set goes with its filter.
+			await up`INSERT INTO filter_source_sets (source, filter_id) VALUES ('linkedin', NULL)`;
+			await expect(
+				up`INSERT INTO filter_source_sets (source, filter_id) VALUES ('linkedin', NULL)`,
+			).rejects.toMatchObject({ code: "23505" });
+			await up`INSERT INTO filter_source_sets (source, filter_id) VALUES ('greenhouse', NULL)`;
+			await up`DELETE FROM filters WHERE id = ${locatedId}`;
+			expect(
+				await up`SELECT 1 FROM filter_source_sets WHERE filter_id = ${locatedId}`,
+			).toHaveLength(0);
+			// A deleted set leaves run history alone: no foreign key on runs.set_id.
+			await up`DELETE FROM filter_source_sets WHERE id = ${set.id}`;
+			expect(await up`SELECT 1 FROM runs`).toHaveLength(3);
+		} finally {
+			await up.end({ timeout: 5 });
+			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
+		}
+	});
+
+	it("start every raw row's last_seen_at at the upgrade, with keep off and the TTL at 7: data survives 0011", async () => {
+		const upgraded = `${database}_up11`;
+		await admin`CREATE DATABASE ${admin(upgraded)}`;
+		const upUrl = new URL(env.DATABASE_URL as string);
+		upUrl.pathname = `/${upgraded}`;
+		const up = postgres(upUrl.href, { max: 1, onnotice: () => {} });
+		try {
+			const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
+			const journal = JSON.parse(
+				readFileSync(`${folder}/meta/_journal.json`, "utf8"),
+			) as { entries: { tag: string }[] };
+			const apply = async (tag: string) => {
+				const file = readFileSync(`${folder}/${tag}.sql`, "utf8");
+				for (const statement of file.split("--> statement-breakpoint")) {
+					if (statement.trim()) await up.unsafe(statement);
+				}
+			};
+			const tags = journal.entries.map((entry) => entry.tag);
+			const last = tags.indexOf("0011_retention");
+			expect(last).toBeGreaterThan(0);
+			for (const tag of tags.slice(0, last)) await apply(tag);
+
+			// The database as it was before: two postings last seen long ago, one
+			// a filter links (so the `postings` view shows it).
+			const filter = one(
+				await up<{ id: number }[]>`
+					INSERT INTO filters (title, workplace, max_age_days, cap)
+					VALUES ('Engineer', 'any', 5, 10) RETURNING id`,
+			);
+			const run = one(
+				await up<{ id: number }[]>`
+					INSERT INTO runs (plugin, kind, started_by, status, record_cap)
+					VALUES ('greenhouse.api', 'feed_sync', 'cli', 'ok', 0) RETURNING id`,
+			);
+			const job = one(
+				await up<
+					{ id: number }[]
+				>`INSERT INTO jobs DEFAULT VALUES RETURNING id`,
+			);
+			const [a, b] = await up<{ id: number }[]>`
+				INSERT INTO raw_postings (source, source_posting_id, job_id, url, title,
+					company, workplace, description, first_seen_at, last_seen_at)
+				SELECT 'greenhouse', 'old-' || n, ${job.id}, 'https://example.invalid/' || n,
+					'Engineer', 'Acme', 'remote', 'text', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'
+				FROM generate_series(1, 2) AS n
+				RETURNING id`;
+			const [aId, bId] = [a, b].map((row) => (row as { id: number }).id) as [
+				number,
+				number,
+			];
+			await up`
+				INSERT INTO filter_postings (filter_id, posting_id, first_run_id)
+				VALUES (${filter.id}, ${aId}, ${run.id})`;
+			const before = new Date();
+
+			await apply("0011_retention");
+
+			// Every row was last seen at the upgrade; nothing is kept or expired.
+			const rows = await up<
+				{
+					id: number;
+					last_seen_at: Date;
+					keep: boolean;
+					expired_at: Date | null;
+					first_seen_at: Date;
+				}[]
+			>`SELECT id, last_seen_at, keep, expired_at, first_seen_at FROM raw_postings ORDER BY id`;
+			expect(rows).toHaveLength(2);
+			for (const row of rows) {
+				expect(row.last_seen_at.getTime()).toBeGreaterThanOrEqual(
+					before.getTime() - 1000,
+				);
+				expect(row.keep).toBe(false);
+				expect(row.expired_at).toBeNull();
+				expect(row.first_seen_at).toEqual(new Date("2026-01-01T00:00:00Z"));
+			}
+			// The retention setting is seeded and kept to one row from 1 to 365.
+			expect(await up`SELECT id, ttl_days FROM raw_retention`).toEqual([
+				{ id: 1, ttl_days: 7 },
+			]);
+			await expect(
+				up`INSERT INTO raw_retention (id, ttl_days) VALUES (2, 7)`,
+			).rejects.toMatchObject({ code: "23514" });
+			await expect(
+				up`UPDATE raw_retention SET ttl_days = 0`,
+			).rejects.toMatchObject({ code: "23514" });
+			await expect(
+				up`UPDATE raw_retention SET ttl_days = 366`,
+			).rejects.toMatchObject({ code: "23514" });
+
+			// The view has the new columns and leaves out a row once it expired.
+			expect(
+				await up`SELECT id, keep, expired_at FROM postings ORDER BY id`,
+			).toEqual([{ id: aId, keep: false, expired_at: null }]);
+			await up`UPDATE raw_postings SET expired_at = now() WHERE id = ${aId}`;
+			expect(await up`SELECT id FROM postings`).toHaveLength(0);
+			expect(await up`SELECT id FROM visible_jobs`).toHaveLength(0);
+			expect(bId).toBeDefined();
+		} finally {
+			await up.end({ timeout: 5 });
+			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
+		}
 	});
 });

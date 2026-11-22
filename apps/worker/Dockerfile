@@ -16,9 +16,9 @@ COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
 COPY packages/contract/package.json packages/contract/
+COPY packages/filters/package.json packages/filters/
 COPY packages/postings/package.json packages/postings/
 COPY packages/runs/package.json packages/runs/
-COPY packages/searches/package.json packages/searches/
 COPY packages/sources/package.json packages/sources/
 COPY packages/store/package.json packages/store/
 RUN bun install --frozen-lockfile --production

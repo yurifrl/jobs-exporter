@@ -180,13 +180,16 @@ export function parseOptions(argv: readonly string[]): Options | "help" {
 	);
 	const location = string("location")?.trim();
 
+	// A location is the custom field of the LinkedIn plugins.
 	const search: SearchInput = {
-		identifier: "record-fixture",
 		title,
 		remote,
 		maxAgeDays,
+		custom:
+			location !== undefined && location !== ""
+				? { locations: [location] }
+				: {},
 	};
-	if (location !== undefined && location !== "") search.location = location;
 	return { mode: "record", plugin, search, cap };
 }
 

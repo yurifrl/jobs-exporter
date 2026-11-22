@@ -68,7 +68,7 @@ database.db
 	});
 // Created here, connected on the first call: the server starts without it.
 const temporal = createTemporal(config.temporalAddress);
-// Temporal Schedules rewritten from the database now, after search changes
+// Temporal Schedules rewritten from the database now, after filter changes
 // and every few minutes; a failure (Temporal down) is logged and retried.
 const schedules = createSchedules({
 	db: database.db,

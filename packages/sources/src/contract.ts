@@ -5,16 +5,20 @@
 // a provider; a feed plugin reads a job board's feed.
 
 import type { Posting } from "@exporter/postings";
+import type * as z from "zod";
 import type { FetchLike } from "./http.ts";
 
-/** What a saved search asks for. */
+/**
+ * What a filter asks a search plugin for. `custom` is the plugin's own
+ * `customFields`, parsed: the values that may differ per filter and set on
+ * its source (LinkedIn's locations). `{}` for a plugin that declares none.
+ */
 export type SearchInput = {
-	identifier: string;
 	title: string;
-	location?: string;
 	/** `only`: remote postings only. `any`: no remote filter. */
 	remote: "only" | "any";
 	maxAgeDays: number;
+	custom: Record<string, unknown>;
 };
 
 /** One record exactly as the provider returned it. */
@@ -62,6 +66,11 @@ export type PluginContext = {
 	checkpoint?: (cursor: unknown) => void;
 	/** The last cursor the feed gave `checkpoint`, when a sync resumes. */
 	resumeFrom?: unknown;
+	/**
+	 * The source's settings as stored (`sources.settings`), not yet parsed:
+	 * a plugin that declares `settingsFields` parses them with it.
+	 */
+	settings?: unknown;
 };
 
 /** What `trigger` would send, without secrets. Makes no request. */
@@ -88,6 +97,19 @@ type PluginBase = {
 	 * again adds no origin row.
 	 */
 	volatileFields?: readonly string[];
+	/**
+	 * Values that can differ per filter on this plugin's source, as a Zod
+	 * object schema (LinkedIn: locations). Served to the page as JSON Schema,
+	 * so it renders a form, and used to parse `SearchInput.custom`. Every
+	 * field needs a default, so `{}` is valid.
+	 */
+	customFields?: z.ZodObject;
+	/**
+	 * Values of the source itself, not of a filter (Greenhouse: which
+	 * companies' boards to read), as a Zod object schema with the same
+	 * rules. Read from `PluginContext.settings`.
+	 */
+	settingsFields?: z.ZodObject;
 	/**
 	 * Maps one raw record to the posting shape of `@exporter/postings`, with
 	 * no network access. Throws when the record has no usable source posting
@@ -121,8 +143,13 @@ export type FeedPlugin = PluginBase & {
 	/** The most requests one sync may make. */
 	maxRequests: number;
 	/**
-	 * Yields raw records, and stops at the first posting older than `since` or
-	 * after `maxRequests` requests.
+	 * Yields raw records, at most `maxRequests` requests' worth. Every job a
+	 * request lists is yielded again on every sync (D72: that is how the store
+	 * learns a job is still open). A plugin whose list is too long to read in
+	 * `maxRequests` requests, newest first, stops at the first posting older
+	 * than `since`; the worker passes `now - TTL days`, so everything younger
+	 * than the TTL is seen again. A plugin that reads its whole list in the
+	 * requests it makes ignores `since`.
 	 */
 	sync(
 		since: Date,

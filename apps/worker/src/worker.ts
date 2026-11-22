@@ -73,8 +73,6 @@ async function run(config: Config): Promise<void> {
 						db: database.db,
 						plugins: loaded.plugins,
 						env: process.env,
-						feedMaxAgeDays: config.feedMaxAgeDays,
-						feedFirstSyncDays: config.feedFirstSyncDays,
 					}),
 					...createScheduledRunActivities({ apiUrl: config.apiUrl }),
 					...createClassifyActivities({

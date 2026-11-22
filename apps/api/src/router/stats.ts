@@ -1,12 +1,12 @@
-// `stats.bySearch`, `stats.payByTitle` and `stats.topSkills` (M7;
+// `stats.byFilter`, `stats.payByTitle` and `stats.topSkills` (M7;
 // `topSkills` counts the classifier's skills, D70). The
 // figures are computed here from plain rows: medians cannot be added up from
 // per-group results, and the database is small enough to read.
 
 import { postingClassifications } from "@exporter/classify";
+import { filters } from "@exporter/filters";
 import { postings } from "@exporter/postings";
 import { runs } from "@exporter/runs";
-import { searches, searchPostings } from "@exporter/searches";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { os } from "./base.ts";
@@ -200,60 +200,53 @@ export function statsRouter(deps: {
 	};
 
 	return {
-		bySearch: os.stats.bySearch.handler(async () => {
-			const [allRows, linked, searchRows, capped] = await Promise.all([
-				db.select(payColumns).from(postings),
+		byFilter: os.stats.byFilter.handler(async () => {
+			// The `postings` view holds the postings of enabled filters, with
+			// those filters' IDs: a disabled filter has none (D72).
+			const [rows, filterRows, capped] = await Promise.all([
 				db
-					.select({ searchId: searchPostings.searchId, ...payColumns })
-					.from(searchPostings)
-					.innerJoin(postings, eq(postings.id, searchPostings.postingId)),
+					.select({ filterIds: postings.filterIds, ...payColumns })
+					.from(postings),
 				db
 					.select({
-						id: searches.id,
-						identifier: searches.identifier,
-						title: searches.title,
-						enabled: searches.enabled,
+						id: filters.id,
+						title: filters.title,
+						source: filters.source,
 					})
-					.from(searches)
-					.orderBy(asc(searches.id)),
+					.from(filters)
+					.orderBy(asc(filters.id)),
 				db
 					.selectDistinct({
-						searchId: runs.searchId,
+						filterId: runs.filterId,
 						source: sql<string>`split_part(${runs.plugin}, '.', 1)`,
 					})
 					.from(runs)
-					.where(and(isNotNull(runs.searchId), eq(runs.capHit, true))),
+					.where(and(isNotNull(runs.filterId), eq(runs.capHit, true))),
 			]);
-			const cappedBySearch = new Map<number, Set<string>>();
+			const cappedByFilter = new Map<number, Set<string>>();
 			for (const row of capped) {
-				if (row.searchId === null) continue;
-				const set = cappedBySearch.get(row.searchId) ?? new Set<string>();
+				if (row.filterId === null) continue;
+				const set = cappedByFilter.get(row.filterId) ?? new Set<string>();
 				set.add(row.source);
-				cappedBySearch.set(row.searchId, set);
+				cappedByFilter.set(row.filterId, set);
 			}
-			const linkedBySearch = new Map<number, CountRow[]>();
-			for (const row of linked) {
-				const list = linkedBySearch.get(row.searchId) ?? [];
-				list.push(row);
-				linkedBySearch.set(row.searchId, list);
-			}
-			const enabled = new Set(
-				searchRows.filter((s) => s.enabled).map((s) => s.id),
-			);
-			const matched = new Map<number, CountRow>();
-			for (const row of linked) {
-				if (enabled.has(row.searchId)) matched.set(row.id, row);
+			const linkedByFilter = new Map<number, CountRow[]>();
+			for (const row of rows) {
+				for (const filterId of row.filterIds) {
+					const list = linkedByFilter.get(filterId) ?? [];
+					list.push(row);
+					linkedByFilter.set(filterId, list);
+				}
 			}
 			return {
-				searches: searchRows.map(({ enabled: _enabled, ...search }) => ({
-					...search,
+				filters: filterRows.map((filter) => ({
+					...filter,
 					...groupCount(
-						linkedBySearch.get(search.id) ?? [],
-						cappedBySearch.get(search.id) ?? new Set(),
+						linkedByFilter.get(filter.id) ?? [],
+						cappedByFilter.get(filter.id) ?? new Set(),
 					),
 				})),
-				matched: groupCount([...matched.values()], new Set()),
-				all: groupCount(allRows, new Set()),
+				matched: groupCount(rows, new Set()),
 			};
 		}),
 

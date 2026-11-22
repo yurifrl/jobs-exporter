@@ -7,7 +7,7 @@
 
 ## Overview
 
-Exporter v1 is a job search app for one person, run on his own machine. He saves searches (a job title, a location, a remote option and an optional identifier to label it). The app fetches matching postings from LinkedIn, Wellfound, Greenhouse and five remote job boards, stores them once in a local database, and lets him and AI agents query them.
+Exporter v1 is a job search app for one person, run on his own machine. He saves searches (a job title and a remote option; since D72 these are called filters, apply to every source that is on, and a source's custom fields, such as LinkedIn's locations, can differ per filter). The app fetches matching postings from LinkedIn, Wellfound, Greenhouse and five remote job boards, stores them once in a local database, and lets him and AI agents query them.
 
 Each operation is defined once and exposed four ways: an HTTP API, a command-line tool, an MCP server, and the tools of an AI chat. An admin page uses the HTTP API. It shows a filterable list of postings and the chat.
 
@@ -28,7 +28,7 @@ Today he cannot answer that:
 
 ## Goals
 
-*   **Saved searches (D27).** A search has one title, a location, a remote option and an identifier: a unique label, filled from the title and location ("Site Reliability Engineer · Brazil") when left empty. It runs on demand and on a schedule.
+*   **Saved searches (D27).** A search has one title and a remote option. It was given an identifier, a unique label, until D72 renamed searches to filters and dropped it, together with its location and its list of sources (migration 0010: a location became a custom set of LinkedIn): a filter is shown by its title. It runs on demand and on a schedule.
 *   **Fresh postings (D28).** A search fetches postings no older than a configurable age, 5 days by default.
 *   **Sources, two ways to fetch (D29, D56).** LinkedIn and Wellfound are searched live through a provider. Greenhouse and the remote job boards are synced into the local database and searched locally.
 *   **One stored copy (D34, D51).** A posting seen again in a later run, returned by two searches, or fetched through two providers is stored once. One job listed on two sources is merged when one posting links to the other. Pairs with no link stay separate in v1 and are counted twice; how often that happens is measured before anything more is built.
@@ -150,6 +150,14 @@ Today he cannot answer that:
 | `migrate` | Bun, one-shot | Applies database migrations, creates or updates the read-only role and sets its grants, then exits. `api` and `worker` wait for it. |
 | `jobs` (CLI) | Bun, on the host | Sends commands to the API over HTTP. |
 
+### Web page
+
+React and Vite, no router library: the place is the URL hash (`#sources`, `#runs?filter=3`, `#postings`, `#posting/12`, `#insights`, `#classifier`, `#tools`; `#filters` and `#searches` open Sources). Tabs: Sources, Runs, Postings, Insights, Classifier, Tools. The page talks to the API through the contract's typed client only.
+
+**Sources (D72)** is one page, `apps/web/src/pages/Sources.tsx` with its parts in `pages/sources/`. The top box lists the global filters (`filters.*`): title, workplace, max age, cap, schedule, an on/off switch, the postings count, and Fetch now, Edit, Remove postings and Delete (each with its confirmation); an add form; and the one retention setting with "Sweep now" (`retention.*`). Below it, one card per source from `sources.list`, in the order the API returns them: switch (`sources.update`), what the source accepts, the counts `raw`, `postings` and `expiring`, and, for a source that bills per record, the month's usage and ceiling (`budget.get`). A source that cannot run says why in an alert row. A feed source adds its last sync and Fetch now (`feeds.sync`), its settings and "accept everything". A card's global filters are collapsed to one line; opened, each filter shows the values it will use on that source, a "customized here" tag, its last run, and Run, Edit and Reset. Edit is a form drawn from the plugin's JSON Schema (`SchemaForm`, plus a Cap field on a source that bills per record) with Override (replace the filter's sets on that source, or only the edited set when the filter has several), Add as another search (append a set), or "apply to every global filter on this source" (the source-wide set, `sources.putSets` with a null filter). Every write reads again what it changed without closing what is open, and a refusal or error shows beside its control. The pure part of the schema form (schema to fields, draft, values) is `schemaForm.ts`, tested with `bun test`.
+
+The Postings and Insights filters add "Kept only" (`keep=yes`).
+
 ### The access rule
 
 The machine sends no request to LinkedIn (D57). A LinkedIn address appears only as a target handed to a job-data provider. Public job-board feeds and Greenhouse are fetched directly, through the one helper below.
@@ -195,31 +203,39 @@ The API and the worker share the Temporal task queue, the workflow names and the
 | Operation | Effect | Input | Output |
 | --- | --- | --- | --- |
 | `ping` | read | none | a fixed reply and what produced it, after a round trip through the worker. 10-second deadline; 503 when there is no answer, 502 when the worker's answer has the wrong shape |
-| `searches.list` | read | none | saved searches |
-| `searches.get` | read | search ID | one search |
-| `searches.create` | write | title, optional identifier (filled from title and location, with " (2)", " (3)" on a clash), location, remote (`only` or `any`), sources, schedule, max age in days, record cap | the search |
-| `searches.update` | write | search ID and any of the fields above | the search |
-| `searches.delete` | write | search ID | nothing |
-| `searches.run` | costly | search ID; optional source; optional plugin name | run IDs, immediately |
+| `filters.list` | read | none | filters (D72; "saved searches" until migration 0009) |
+| `filters.get` | read | filter ID | one filter |
+| `filters.create` | write | title (not empty), workplace (`remote`, the default, or `any`), schedule, max age in days (default 1), cap (default 250, at most 500). A filter is global: it applies to every source that is on. Two filters may be identical | the filter |
+| `filters.update` | write | filter ID and any of the fields above, and `enabled` | the filter |
+| `filters.delete` | write | filter ID | nothing |
+| `filters.removePostings` | write | filter ID | how many postings were removed. Records a dismissal for each posting the filter links to, then deletes the links; linking skips dismissed pairs from then on. Only a person (page or CLI) may call it |
+| `filters.run` | costly | filter ID; optional source; optional plugin name | run IDs, immediately. Runs the filter on every source that is on (or the one named): one run per custom set on a search source, a local link on a feed source |
+| `sources.list` | read | none | each source: on or off, kind, whether it bills per record, plugins, the JSON Schemas of its custom fields and settings, settings, accept-everything, stored, posting and expiring counts, whether it can run now and why not, the source-wide set, and per global filter its fetches (sets resolved) with the last run |
+| `sources.update` | write | source name; any of `enabled`, `settings`, `acceptAll` | the source. A source whose primary plugin bills per record cannot be switched on without `MONTHLY_RECORD_CEILING`, and only a person (page or CLI) may switch it on. `settings` replaces the settings, checked against the plugin's schema. `acceptAll` creates or deletes the source's accept-everything filter (feed sources only) |
+| `sources.putSets` | write | source name; filter ID (left out: the source-wide set); a list of sets (`custom` values, optional `cap`) | the source. Replaces all sets of that pair; a row whose `custom` did not change keeps its ID and its `changed_at`. A cap needs a source that bills per record and a person (page or CLI) |
 | `feeds.sync` | costly | plugin name | run ID, immediately |
-| `runs.list` | read | optional search ID, optional status | runs, newest first |
+| `runs.list` | read | optional filter ID, optional status | runs, newest first |
 | `runs.get` | read | run ID | one run with its counts |
-| `postings.list` | read | optional search ID, source, text, remote label, posted since; page | postings without descriptions |
+| `postings.list` | read | optional filter ID, source, text, remote label, posted since; page | postings without descriptions |
 | `postings.get` | read | posting ID | one posting with its description, and the other postings of the same job |
-| `stats.bySearch` | read | none | per search: jobs, postings, whether a run hit the cap, pay per currency with the count that had pay |
+| `postings.keep` | write | posting ID, `keep` true or false | the ID and `keep`. A kept posting never expires; NOT_FOUND unless the ID is a posting in the view. An agent may call it |
+| `stats.byFilter` | read | none | per filter: jobs, postings, whether a run hit the cap, pay per currency with the count that had pay |
 | `budget.get` | read | none | ceiling, records used this month, records held by unfinished runs, and whether paid runs are being refused |
 | `plugins.list` | read | none | each plugin: source, provider, kind, last success, last error, load error |
 | `sql.query` | read | one SELECT statement | rows |
+| `retention.get` | read | none | the TTL in days (default 7) |
+| `retention.update` | write | `ttlDays`, 1 to 365 | the TTL. Only a person (page or CLI) may call it |
+| `retention.sweep` | write | none | rows expired now, per source and in total. Only a person (page or CLI) or the daily Schedule `exporter-sweep` may call it |
 
-There are no operations that change the ceiling. A search's record cap can be changed through `searches.update`, by anyone including the AI; the ceiling bounds the total whatever the caps are.
+There are no operations that change the ceiling. A filter's cap can be changed through `filters.update` (at most 500), by anyone including the AI; the ceiling bounds the total whatever the caps are.
 
-`sql.query` runs under a Postgres role that can read the `exporter` database only, has no rights on Temporal's databases, and has no read right on `postings.description` or `posting_origins.payload`. It has a 5-second time limit and returns at most 1,000 rows. Leaving out those two columns keeps answers small; it is not a security boundary, because `postings.get` gives the model a description on request.
+`sql.query` runs under a Postgres role that can read the `exporter` database only, has no rights on Temporal's databases, and has no read right on `postings.description`, and none on the raw tables (`raw_postings`, `posting_origins`, `filter_postings`, `filter_dismissals`, `posting_classifications`, `jobs`): it reads the `postings` view and the views `visible_classifications` and `visible_jobs` (D72). It has a 5-second time limit and returns at most 1,000 rows. Leaving out the description keeps answers small; it is not a security boundary, because `postings.get` gives the model a description on request.
 
 ### Plugins
 
 A plugin is one file for one source through one provider, named `source.provider`. Plugins are listed in one file; each is loaded on its own, so one that fails to load is recorded with its error and the others still run. From milestone 2 the worker writes the plugin list and load errors to the `plugins` table at start, which is what `plugins.list` reads. In M1 the list is loaded but not written anywhere.
 
-Every plugin function except `normalize` takes a last argument `ctx`: `{ env, fetch?, now? }`. Secrets are read from `ctx.env`, which the caller fills from the process environment; tests replace the network with `ctx.fetch` and the clock with `ctx.now`.
+Every plugin function except `normalize` takes a last argument `ctx`: `{ env, fetch?, now?, settings? }`. Secrets are read from `ctx.env`, which the caller fills from the process environment; tests replace the network with `ctx.fetch` and the clock with `ctx.now`; a feed reads its source's stored settings from `ctx.settings`.
 
 **Search plugins** (LinkedIn) take a search and run live. Each has three functions, run as separate activities:
 
@@ -227,7 +243,7 @@ Every plugin function except `normalize` takes a last argument `ctx`: `{ env, fe
 *   `poll(providerRunId, ctx)` returns running, ready or failed.
 *   `download(providerRunId, ctx)` yields raw records.
 
-A search plugin also has `describeTrigger(search, cap, since, ctx)`, which returns the method, address and body `trigger` would send, without secrets and without making a request. `scripts/record-fixture.ts` prints it before asking for confirmation.
+A search plugin takes `search = { title, remote, maxAgeDays, custom }`, where `custom` is its own `customFields` parsed. It also has `describeTrigger(search, cap, since, ctx)`, which returns the method, address and body `trigger` would send, without secrets and without making a request. `scripts/record-fixture.ts` prints it before asking for confirmation.
 
 **Feed plugins** (Greenhouse, remote job boards) have one function, `sync(since, maxRequests, ctx)`, which yields raw records and stops at the first posting older than `since` or when it has made `maxRequests` requests.
 
@@ -238,6 +254,7 @@ Each plugin declares:
 *   which search inputs the provider applies itself (title, location, remote, age);
 *   whether the provider **enforces the record limit**, meaning it bills no more than the cap: `yes`, `no` or `unknown`. A plugin that is not `yes` may be run from the page or the CLI only, never from the schedule, the chat or MCP;
 *   `requiredEnv`, the environment variables it cannot run without;
+*   optionally two Zod object schemas (D72): `customFields`, values that can differ per filter on its source (LinkedIn, both providers: `locations`, a list, empty meaning Worldwide; several locations go to the provider in one run, one input or URL each, the cap staying the total), and `settingsFields`, values of the source itself (Greenhouse, Lever and Ashby: `companies`, a list of board tokens, empty meaning every board in the plugin's boards file, anything else refused). The worker writes both as JSON Schema to the `plugins` row at start; the API serves them in `sources.list` and checks values against them with Zod's JSON Schema reader, and the worker checks them again with the Zod schema, failing a run before anything is sent;
 *   for feeds, its `maxRequests` per sync.
 
 | Plugin | Kind | State on 2026-11-21 |
@@ -251,26 +268,28 @@ Each plugin declares:
 
 **Bright Data, from its documentation (no call made).** Auth is a Bearer token. The plugin triggers with `POST /datasets/v3/trigger` and `type=discover_new&discover_by=keyword`, polls `GET /datasets/v3/progress/{id}`, and downloads `GET /datasets/v3/snapshot/{id}?format=json`; each request has a 60-second timeout. The LinkedIn dataset, `gd_lpfll7v5hcqtkxl6l`, **requires `location`**; the plugin sends `Worldwide` when a search has none. Its documented output includes `job_posting_id`, `url`, `apply_link` and `job_posted_date`. It has **no real date filter**, only a coarse `time_range` input (the only documented value is "Past month"; "Past week" and "Past 24 hours" are inferred). So the age window is enforced locally after download (rule 1 in "Linking postings to searches"), and records older than asked are still billed. The documented price is $1.50 per 1,000 records, pay as you go (September 2026; not checked against a bill). No page says whether the record limit caps billing.
 
-**Two LinkedIn providers.** One is the primary, set by an environment variable; a search run for LinkedIn uses it. The other runs only when named in `searches.run`. There is no automatic switch on failure in v1, because a failed primary run may already have been billed, and an automatic second run would pay again (*proposed*).
+**Two LinkedIn providers.** One is the primary, set by an environment variable; a filter run for LinkedIn uses it. The other runs only when named in `filters.run`. There is no automatic switch on failure in v1, because a failed primary run may already have been billed, and an automatic second run would pay again (*proposed*).
 
 ### A search run
 
-`searches.run` creates one run per plugin and returns their IDs. What happens next depends on the plugin's kind.
+`filters.run` creates one run per plugin and returns their IDs. What happens next depends on the plugin's kind.
 
-**For a feed source,** nothing is fetched. The API links stored feed postings to the search (see "Linking postings to searches") and records a finished run with zero records billed.
+`filters.run` covers every source that is on, or the one named by `source` or `plugin`; a source that is off is never run. A filter with an empty title (a source's accept-everything filter) is never given to a search plugin.
 
-**For a search plugin,** the API admits the run and starts a workflow:
+**For a feed source,** nothing is fetched. The API links stored feed postings to the filter (see "Linking postings to filters") and records a finished run with zero records billed.
+
+**For a search plugin,** the filter's custom sets on that source decide the fetches (`resolveFetches` in `@exporter/filters`): with no row for the filter, one fetch with the source-wide row's values (or the plugin's defaults) and the cap of that row, else the filter's; with N rows, N fetches, each row's values laid over the source-wide ones, each cap the row's, else the source-wide, else the filter's. The API admits one run per fetch (`runs.set_id`) and starts a workflow for each:
 
 ```text
-searches.run ──► admit (API, one transaction) ──► SearchRunWorkflow(runId)
+filters.run ──► admit (API, one transaction) ──► SearchRunWorkflow(runId)
    admit       refuse if records used + records held + this cap > ceiling;
-               refuse if this search and plugin already have an unfinished run;
+               refuse if this filter, plugin and set already have an unfinished run;
                otherwise insert the run, holding its cap
    1. trigger     start the provider run, save its run ID      (one attempt, no retry)
    2. poll        the workflow sleeps and polls until ready    (retried; 30-minute deadline)
    3. download    write raw records to Postgres, return counts (retried; safe to repeat)
    4. store       normalise, upsert postings, one job each     (retried)
-   5. link        merge exact-link repeats; link to the search (retried)
+   5. link        merge exact-link repeats; link to the filter (retried)
    6. finish      write counts, records billed, cap hit        (retried)
 ```
 
@@ -278,63 +297,78 @@ searches.run ──► admit (API, one transaction) ──► SearchRunWorkflow(
 *   **A run holds its cap until it finishes.** When it finishes, the held amount is replaced by the records actually billed.
 *   **`trigger` runs once.** If it times out or the worker dies after the provider may have accepted it, the run ends as `unknown` and keeps counting at its full cap for the month. The loss is at most one cap of records. Nothing tries to find the lost run at the provider.
 *   **Posting records never pass through Temporal.** Activities write to Postgres and return IDs and counts.
-*   **A scheduled run asks for postings since the last successful run** of that search and plugin, minus a one-day overlap, and never further back than the search's maximum age (D40). A first run uses the maximum age.
+*   **A scheduled run asks for postings since the last successful run** of that filter, plugin and set, minus a one-day overlap, and never further back than the filter's maximum age (D40). A first run uses the maximum age. Runs that started before the filter's title last changed (`filters.title_changed_at`) or before the set's values last changed (`filter_source_sets.changed_at`, the later of the set's and the source-wide row's) are not counted: a new title or new values are a new search.
 *   **`cap hit`** is recorded when the provider returned as many records as the cap.
 *   **A record that fails validation** is kept as a raw record, counted as invalid, and skipped. It does not fail the run.
 
 **Run statuses:** `running`, `ok`, `failed`, `refused` (by the budget check), `unknown` (trigger outcome not known).
 
-**Workflow IDs.** An on-demand run's workflow ID is its run ID. A scheduled run is started by a Temporal Schedule named for the search and plugin. Its workflow first asks the API's admit step for a run, so scheduled runs get a run row the same way.
+**Workflow IDs.** An on-demand run's workflow ID is its run ID. A scheduled run is started by a Temporal Schedule named for the filter (`exporter-filter-<id>`) and plugin. Its workflow first asks the API's admit step for a run, so scheduled runs get a run row the same way.
 
 ### Feed sync
 
-`FeedSyncWorkflow(plugin)` runs `sync`, stores raw records, normalises them, merges exact-link repeats, and then links the new postings to every enabled search.
+`FeedSyncWorkflow(plugin)` runs `sync`, stores raw records, normalises them, merges exact-link repeats, and then links the new postings to every enabled filter.
 
-*   **Schedule.** One interval for all feeds, from the environment, 24 hours by default. The API creates one Temporal Schedule per feed plugin.
-*   **Age window.** One value for all feeds, from the environment, 5 days by default. A sync asks for postings since the last successful sync minus one day, and never further back than the window. A search with a larger maximum age finds only what feeds have stored.
+*   **Schedule.** One interval for all feeds, from the environment, 24 hours by default. The API creates one Temporal Schedule per feed plugin whose source is on. A source that is off is not synced, by schedule or by hand, and its stored postings are not linked; the sync reads the source's `settings` (for example Greenhouse's `companies`) and gives them to the plugin as `ctx.settings`.
+*   **Window.** No age variable. The worker asks each feed for postings since now minus the retention TTL (`raw_retention`, 7 days by default; see "Retention"). A feed that reads its whole list ignores it; one that pages newest first stops there, so every job younger than the TTL is seen again on every sync. `FEED_MAX_AGE_DAYS` and `FEED_FIRST_SYNC_DAYS` are gone (D72). A filter with a larger maximum age finds only what is stored.
 *   **Cost bound.** Each feed plugin's `maxRequests` per sync. Feed requests are free and are not counted against the monthly ceiling, which counts billed records. If the Greenhouse route chosen in milestone 4 bills per record, its syncs are admitted against the ceiling like a search run.
 *   **On demand.** `feeds.sync` starts one sync. It is how feeds run before schedules exist in milestone 6.
 
-### Linking postings to searches
+### Linking postings to filters
 
-A posting is linked to a search by a row in `search_postings`. Linking happens at four moments: at the end of a search run, for that run's postings; at the end of a feed sync, for the new postings against every enabled search; when `searches.run` is called for a feed source; and when a search is created or a field the rules read changes (title, sources, remote, location, maximum age, enabled), for the stored postings of every feed source it covers, with no fetch (a `local_link` run per source). On that last moment, local links (made by a feed sync or a `local_link` run) that the rules no longer give are removed; links from a provider run are never removed (*proposed*, D69).
+A posting is linked to a filter by a row in `filter_postings`. Linking happens at four moments: at the end of a search run, for that run's postings; at the end of a feed sync, for the new postings against every enabled filter; when `filters.run` is called for a feed source; and when a filter is created or a field the rules read changes (title, workplace, enabled), or a feed source is turned on, for the stored postings of every feed source that is on and that the filter covers, with no fetch (a `local_link` run per source). A global filter covers every source; a source's own filter, that source. On that last moment, local links (made by a feed sync or a `local_link` run) that the rules no longer give are removed; links from a provider run are never removed (*proposed*, D69).
 
-By default `postings.list`, `stats.payByTitle` and `stats.topSkills` cover only postings linked to at least one enabled search (`scope=searches`); `scope=all` covers every stored posting, whole feed boards included (*proposed*, D69).
+`postings.list`, `postings.get`, `stats.payByTitle`, `stats.topSkills` and `stats.byFilter` read the `postings` view, so they cover only postings linked to at least one enabled filter. There is no option to read the rest of `raw_postings`; the `scope` option of D69 is gone (D72, slice 1).
 
-The rules, in order:
+One rule set for every source (D72, slice 2):
 
-1.  **Age.** A posting older than the search's maximum age is not linked. A posting with no date is linked.
-2.  **Remote.** With remote set to `only`, a posting labelled on-site or hybrid is not linked. A posting labelled remote or unknown is linked. With `any`, nothing is dropped.
-3.  **Location.** Never used to drop a posting. The location text is passed to providers that take one, and shown in the list.
-4.  **Title, for feed postings only.** Every word of the search's title must appear as a whole word in the posting's title, in any order, ignoring case. Small words of the search's title ("of", "and", "the", ...) are not required, a plural counts as its singular, and a few abbreviations count as what they stand for: SRE and Site Reliability Engineer (or Engineering), SWE and Software Engineer, Sr and Senior, Jr and Junior, VP, ML, AI, QA, Mgr, and the joined spellings of front end, back end, full stack and dev ops (*proposed*, D69). LinkedIn postings keep the provider's own match.
+1.  **Workplace.** With workplace set to `remote`, a posting labelled on-site or hybrid is not linked. A posting labelled remote or unknown is linked. With `any`, nothing is dropped.
+2.  **Title.** Every word of the filter's title must appear as a whole word in the posting's title, in any order, ignoring case. Small words of the filter's title ("of", "and", "the", ...) are not required, a plural counts as its singular, and a few abbreviations count as what they stand for: SRE and Site Reliability Engineer (or Engineering), SWE and Software Engineer, Sr and Senior, Jr and Junior, VP, ML, AI, QA, Mgr, and the joined spellings of front end, back end, full stack and dev ops (*proposed*, D69). A feed posting that fails the rule is not linked. A posting a search plugin (LinkedIn, Wellfound) returned for the filter is always linked, and when it fails the rule the link is marked `loose` (`filter_postings.loose`); the search run counts them in `runs.loose`, and `postings.get` says which matches are loose. An empty title matches every posting: a source's accept-everything filter (`filters.source` set, empty title; `sources.update` with `acceptAll`, feed sources only) links every raw row of its source, and the classifier skips a posting only such a filter matched (a posting is classified when at least one enabled filter with a title links it).
+3.  **Location** is never used to drop a posting. The location text is passed to providers that take one, and shown in the list.
+4.  **Age** is not a rule. The filter's maximum age only limits what a paid provider is asked for.
 
-Every valid record gets a `postings` row whether or not it is linked, so a later search can find it without a new fetch.
+**Dismissals.** `filters.removePostings` records a row in `filter_dismissals` for each posting the filter links to and deletes the links, in one transaction. `writeLinks`, which every linking step uses, skips a (filter, posting) pair that is dismissed, so a later run or sync does not bring the posting back. Deleting a filter takes its links and dismissals with it; the raw rows stay.
 
-**A limit to state plainly:** LinkedIn's title matching is looser than rule 4, so a count from LinkedIn and a count from a feed are not measured the same way. `stats.bySearch` gives counts per source for that reason.
+Every valid record gets a `raw_postings` row whether or not it is linked, so a later filter can find it without a new fetch.
+
+**A limit to state plainly:** a LinkedIn result that fails the title rule is still linked (loose), so a count from LinkedIn and a count from a feed are not measured the same way. `stats.byFilter` gives counts per source for that reason.
 
 ### Schedules
 
-The `searches` table is the source of truth for search schedules. One function rewrites Temporal Schedules from it. It runs when a search changes and when the API starts, so a failed update repairs itself. Missed runs are skipped, not caught up, and a run does not start while the last one for the same search and plugin is unfinished.
+The `filters` table is the source of truth for filter schedules (Schedule IDs `exporter-filter-<id>`; the function deletes every `exporter-*` Schedule it does not want, so the old `exporter-search-<id>` ones went with migration 0009). One function rewrites Temporal Schedules from it. It runs when a filter changes and when the API starts, so a failed update repairs itself. Missed runs are skipped, not caught up, and a run does not start while the last one for the same filter and plugin is unfinished. The daily retention sweep is the one Schedule that is neither a filter nor a feed: `exporter-sweep`, always wanted, which starts the same scheduled-run workflow with `{ kind: "sweep" }`; `schedules.list` shows it with kind `sweep`.
 
 Reaching the ceiling does not pause schedules. They keep firing, and each run is refused by the admit step and recorded as `refused`. Runs are admitted again when the calendar month changes. The month is counted in the time zone set in the environment, `America/Sao_Paulo` by default.
+### Retention
+
+One setting, the TTL in days (`raw_retention.ttl_days`, default 7, 1 to 365; `retention.get` reads it, `retention.update` changes it, and only a person on the page or the CLI may). A raw row expires when its source has not listed it for that long. D72 (migration 0011).
+
+*   **Last seen.** `storeRecords` sets `last_seen_at` for every record it is given. A full-list feed yields every job it lists on every sync, so a job that stays open is seen again each time. A repeated unchanged record adds no origin row (the content hash is the same) and only moves `last_seen_at`. Greenhouse, Lever and Ashby (one request per company board, the whole board), Remotive and RemoteOK (one request, the whole answer) and We Work Remotely (one request per category feed, no paging) yield every job listed and ignore `since`. Himalayas (up to 320 pages of 20, newest first, about 13 minutes of requests) and Jobicy (newest first, up to 30 pages) stop at `since`, and the worker passes `now - TTL days`, so everything younger than the TTL is seen again on every sync. The post-sync classifier step classifies only postings that need it or whose payload that run changed, so a re-read of unchanged jobs costs no Jev request.
+*   **Expiry in place.** Expiring a row, in one transaction, sets `expired_at`, empties `description`, deletes its `posting_origins` rows and deletes its `filter_postings` links. The row (ID, source, source posting ID, title, company, job, `first_seen_at`), its classification and its `filter_dismissals` stay: this is D72's marker. `expirePostings` is in `@exporter/postings`; the link deletion is in another package, so the caller passes it as a step that runs inside the same transaction (`router/retention.ts` in the API).
+*   **Coming back.** When the source lists the job again, `storeRecords` finds the row by (source, source posting ID), refreshes its fields, clears `expired_at`, and does not count it as new; the normal link step links it again to every filter that matches (a pair a filter dismissed stays dismissed). Its classification is still there. The classifier decides staleness by version and by `needs_jev`, not by content, so the sweep does not redo it; the post-sync step does it once, because the payload it receives was deleted when the row expired.
+*   **Everything that reads `raw_postings` for linking or merging ignores expired rows:** `linkFeedPostings`, `pruneLocalLinks`, the feed-sync and search-run link steps, `mergeJobsOf` (an expired row still moves with its job when that job is merged away, so no row points at a deleted job), `backfillDerived` and the stored count of `sources.list`.
+*   **The sweep** (`retention.sweep`, and once a day at 03:30 in the app's time zone from the Temporal Schedule `exporter-sweep`) expires a row when all of these hold: it is live and `keep` is false; `last_seen_at` is more than the TTL ago; its source is on and has at least one `ok` `search` or `feed_sync` run that started after the row's `last_seen_at` (a later successful fetch did not list it); and it is in no submission or draft of one. So a source that is off, or whose fetches keep failing, loses nothing. `retention.sweep` is a write that only a person (page or CLI) may call; the Schedule's own call (`schedule`) is allowed too, because the scheduled-run workflow is the workflow built for it; chat and MCP are refused. It returns how many rows expired per source.
+*   **Submissions (extension point, not built).** The submission manager (`.agents/plans/SUBMISSION-MANAGER.md`) is not in this branch. `notInASubmission()` in `packages/postings/src/retention.ts` is where "has a submission or a draft of one" goes: the sweep and the `counts.expiring` count both read it, and today it excludes nothing. The submission manager keeps its own copy of the description, but the posting must stay listed and linked while it is worked on.
+*   **Keep.** `raw_postings.keep` (`postings.keep`; an agent may call it; the ID must be a posting in the view) protects one row from the sweep. The posting list takes `keep=yes|no`, `PostingSummary` and the view carry `keep`, and the page marks kept postings and has Keep and Unkeep on the posting page.
+*   **Ship day.** Migration 0011 sets `last_seen_at = now()` on every existing row, so nothing can expire in the first TTL window after the upgrade.
+*   **`sources.list`** counts per source `expiring`: live, unkept rows already past the TTL by `last_seen_at` (what the next sweep may expire); its `raw` count leaves out expired rows.
+
 
 ### Data model
 
 Drizzle schema in the `exporter` database (*proposed*; names may change). `id` columns are generated integers unless stated.
 
-**`searches`**
+**`filters`** (named `searches` until migration 0009, D72)
 
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | integer | primary key |
-| `identifier` | text | unique; a label; filled from title and location when left empty (renamed from `name`, migration 0003) |
-| `title` | text | the job title searched |
-| `location` | text | nullable; a hint for providers |
-| `remote` | text | `only` or `any` |
-| `sources` | text array | which sources a scheduled run covers; empty means all |
+| `title` | text | the job title; every word must be in a posting's title; empty only for a source's accept-everything filter |
+| `title_changed_at` | timestamp with time zone | set on create and when the title changes; `since` ignores runs before it |
+| `source` | text | nullable; null for a global filter (every source that is on); else the one source the filter exists on |
+| `workplace` | text | `remote` or `any` (was `remote`: `only` or `any`) |
 | `schedule` | text | nullable; a cron expression |
-| `max_age_days` | integer | default from the environment (5) |
-| `record_cap` | integer | default from the environment |
+| `max_age_days` | integer | default from the environment (1); what a paid provider is asked for |
+| `cap` | integer | default from the environment (250), at most 500 (was `record_cap`) |
 | `enabled` | boolean | default true |
 | `created_at` | timestamp with time zone | |
 
@@ -343,7 +377,8 @@ Drizzle schema in the `exporter` database (*proposed*; names may change). `id` c
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | integer | primary key; also the workflow ID for on-demand runs |
-| `search_id` | integer | nullable; null for a feed sync |
+| `filter_id` | integer | nullable; null for a feed sync |
+| `set_id` | integer | nullable; the custom set a search run was made for (`filter_source_sets.id`), no foreign key so a deleted set leaves history alone |
 | `plugin` | text | for example `linkedin.brightdata` |
 | `kind` | text | `search`, `feed_sync` or `local_link` |
 | `started_by` | text | `page`, `cli`, `chat`, `mcp` or `schedule` |
@@ -352,11 +387,15 @@ Drizzle schema in the `exporter` database (*proposed*; names may change). `id` c
 | `record_cap` | integer | the cap held while the run is unfinished |
 | `records_billed` | integer | nullable until finish |
 | `cap_hit` | boolean | |
-| `fetched`, `invalid`, `stored`, `linked`, `new_postings` | integer | counts |
+| `fetched`, `invalid`, `stored`, `linked`, `new_postings`, `loose` | integer | counts; `loose`: linked though the title rule failed |
 | `error` | text | nullable |
 | `started_at`, `finished_at` | timestamp with time zone | |
 
-**`postings`**: unique on (`source`, `source_posting_id`)
+**`raw_postings`**: unique on (`source`, `source_posting_id`). One row per posting on one source, whatever fetched it. Only fetching and matching read it (the table was `postings` until migration 0008, D72). A row is never deleted by retention: it expires in place (see "Retention"). **`raw_retention`**: one row (`id` 1), `ttl_days` from 1 to 365, default 7 (migration 0011); read by the sweep, the feed sync and `sources.list`, and readable by the read-only role.
+
+**`postings`** is a plain SQL view over `raw_postings` (migration 0008; not materialized): every raw row that at least one enabled filter links to through `filter_postings`, once, with all the raw columns below plus `filter_ids integer[]`, the IDs of those filters, ascending. Pages, Insights, the chat, MCP and the read-only role read the view. `visible_classifications` and `visible_jobs` are views of `posting_classifications` and `jobs` limited to rows of postings in that view. The SQL is in `migration 0008` and `packages/store/src/views.ts`; a test keeps the two equal. It leaves out expired rows (`expired_at` is not null), so an expired posting is in no list, count, SQL result or classifier sweep, and `visible_classifications` and `visible_jobs` leave it out too.
+
+Columns of `raw_postings` and of the view:
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -375,6 +414,8 @@ Drizzle schema in the `exporter` database (*proposed*; names may change). `id` c
 | `pay_currency`, `pay_text` | text | nullable; `pay_text` is the original wording |
 | `description` | text | plain text |
 | `first_seen_at`, `last_seen_at` | timestamp with time zone | |
+| `keep` | boolean | default false; a kept row never expires (D72, migration 0011) |
+| `expired_at` | timestamp with time zone | nullable; set when the row expired (description, payloads and links dropped); null for every row the `postings` view shows (migration 0011) |
 
 **`posting_origins`**: one row per distinct payload received; unique on (`plugin`, `source_posting_id`, `content_hash`)
 
@@ -389,22 +430,28 @@ Drizzle schema in the `exporter` database (*proposed*; names may change). `id` c
 | `payload` | jsonb | the record as received |
 | `fetched_at` | timestamp with time zone | |
 
-**`search_postings`**: primary key (`search_id`, `posting_id`); also `first_run_id`. Many to many: one posting can match several searches, and the run kind of `first_run_id` tells how it matched (a provider run of the search, or a local title match). This is separate from dedupe: dedupe stores one `postings` row for the same posting seen across runs and providers, and a job groups the postings of the same job across sources.
+**`filter_postings`** (was `search_postings`): primary key (`filter_id`, `posting_id`); also `first_run_id` and `loose`. Many to many: one posting can match several filters, and the run kind of `first_run_id` tells how it matched (a provider run of the filter, or a local title match). **`filter_dismissals`**: primary key (`filter_id`, `posting_id`); also `dismissed_at`. Both keys cascade on delete. A pair here is never linked again.
+
+This is separate from dedupe: dedupe stores one `raw_postings` row for the same posting seen across runs and providers, and a job groups the postings of the same job across sources.
 
 **`jobs`**: `id`, `created_at`. A job is the group of postings that share it.
 
-**`plugins`**: `name` (primary key), `source`, `provider`, `kind`, `load_error`, `last_success_at`, `last_error`. Created, and written by the worker, in milestone 2.
+**`plugins`**: `name` (primary key), `source`, `provider`, `kind`, `load_error`, `last_success_at`, `last_error`, and the JSON Schemas of its `customFields` and `settingsFields` (`custom_fields_schema`, `settings_fields_schema`, nullable). Created, and written by the worker, in milestone 2.
+
+**`sources`** (D72): `name` (primary key; a plugin's `source`), `enabled` (boolean), `settings` (jsonb, the plugin's `settingsFields` values). One row per source of a loaded plugin; the worker adds a missing one with `enabled = false`, and migration 0010 switched on the sources that already had a plugin without a load error. A disabled source is never fetched, scheduled or linked.
+
+**`filter_source_sets`** (D72, `@exporter/filters`): `id`, `source`, `filter_id` (nullable, cascades; null is the source-wide row, at most one per source by a partial unique index), `custom` (jsonb, values of the plugin's `customFields`), `cap` (nullable, no upper limit, only on a source that bills per record), `changed_at` (bumped when `custom` changes). Migration 0010 turned each filter's location into a row for `linkedin` and dropped the restriction in `filters.sources`.
 
 How repeats are handled:
 
 | Repeat | Mechanism |
 | --- | --- |
 | Same posting in a later run | Upsert on (source, source posting ID); "last seen" changes; an unchanged payload adds no origin row |
-| Same posting from two searches | One `postings` row, two `search_postings` rows |
-| Same LinkedIn posting through two providers | One `postings` row; an origin row per provider |
+| Same posting from two filters | One `raw_postings` row, two `filter_postings` rows |
+| Same LinkedIn posting through two providers | One `raw_postings` row; an origin row per provider |
 | Same job on two sources | Each new posting gets its own job. If a posting's `apply_url` contains another stored posting's source ID in a known pattern (for Greenhouse: `greenhouse.io/<board>/jobs/<id>` or a `gh_jid` parameter), the two jobs are merged into the older one. No fetch is made to follow a redirect. |
 
-`stats.bySearch` counts jobs. A job on two sources with no link between its postings is counted twice. Milestone 5 measures, on recorded data, what share of LinkedIn postings carry a link that matches. That number decides whether a confirmation page is built later (D51).
+`stats.byFilter` counts jobs. A job on two sources with no link between its postings is counted twice. Milestone 5 measures, on recorded data, what share of LinkedIn postings carry a link that matches. That number decides whether a confirmation page is built later (D51).
 
 ### Readers
 
@@ -417,7 +464,7 @@ How repeats are handled:
 
 `@exporter/classify` turns a stored posting into typed attributes the skill's report needs, so they can be filtered: degree (`strict`, `soft`, `none`), hiring model (`employee`, `contractor`, `eor`), seniority, role family, minimum years, time zones, skills, and a Brazil verdict (`yes`, `no`, `unverified`). Rules run first on every posting; Jev (TypeSafe AI's classification model, through OpenRouter) is asked only about what the rules left unknown, when the worker has `OPENROUTER_API_KEY`, and its answer counts only when confident (more so when it would drop a role). Every value keeps the sentence it came from and what produced it.
 
-The package takes postings in its own input format and never reads the postings table; the worker reads postings and saves the result in `posting_classifications`. A search run and a feed sync classify what they stored; the `classifyWorkflow` sweep, started by `postings.classify`, catches the rest (never classified, an older `CLASSIFIER_VERSION`, or left for Jev). The filters (`brazil`, `degree`, `hiringModel`, `seniority`, `roleFamily`, `skills`, `maxYears`, `nearBrazilTime`) are on `postings.list` and the stats. The classifier's degree replaced D64's `requires_degree`, and `stats.topSkills` counts the classifier's skills, so there is one degree reading and one skill list. The Classifier tab (`classifier.status`) shows the sweep's progress from Temporal, coverage, every attribute's values, Jev's answers and fit per role family, each count linking to its postings.
+The package takes postings in its own input format and never reads the `postings` view; the worker reads postings and saves the result in `posting_classifications`. A search run and a feed sync classify what they stored; the `classifyWorkflow` sweep, started by `postings.classify`, catches the rest (never classified, an older `CLASSIFIER_VERSION`, or left for Jev). The filters (`brazil`, `degree`, `hiringModel`, `seniority`, `roleFamily`, `skills`, `maxYears`, `nearBrazilTime`) are on `postings.list` and the stats. The classifier's degree replaced D64's `requires_degree`, and `stats.topSkills` counts the classifier's skills, so there is one degree reading and one skill list. The Classifier tab (`classifier.status`) shows the sweep's progress from Temporal, coverage, every attribute's values, Jev's answers and fit per role family, each count linking to its postings.
 
 ### The spending limit
 
@@ -460,7 +507,7 @@ A refused request gets 403. This stops a web page in the browser from calling th
 
 ### Repository layout (*proposed*)
 
-`AGENTS.md` asks for packages named by what they offer and grouped by feature, with imports going one way. It also says the mapping onto the workspace is not agreed. M1 built this layout except `apps/web` (milestone 3); `packages/searches`, `packages/postings` and `packages/runs` exist and are empty. For later milestones it is still proposed.
+`AGENTS.md` asks for packages named by what they offer and grouped by feature, with imports going one way. It also says the mapping onto the workspace is not agreed. M1 built this layout except `apps/web` (milestone 3); `packages/filters` (then `packages/searches`), `packages/postings` and `packages/runs` exist and are empty. For later milestones it is still proposed.
 
 ```text
 apps/api            Bun: implements the contract; chat route; MCP endpoint; static files
@@ -468,7 +515,7 @@ apps/worker         Bun: Temporal worker, workflows, activities
 apps/web            React + Vite admin page
 apps/cli            the `jobs` command
 packages/contract   every operation's name, input, output and effect
-packages/searches   the searches table, the search shape, linking postings to searches
+packages/filters    the filters, filter_postings and filter_dismissals tables; linking postings to filters
 packages/postings   postings, origins and jobs tables; the posting shape; readers; exact-link merging
 packages/runs       the runs table; admission against the ceiling
 packages/sources    the plugin contract, the outbound helper, provider helpers, one file per plugin
@@ -489,9 +536,9 @@ scripts/
 *   **A local web page calls the API.** *Mitigation:* the Host and Origin check. *Residual:* a local program can still call it.
 *   **Job-site content reaches the browser.** *Mitigation:* descriptions are stored and shown as plain text.
 *   **The access rule is broken by new code.** *Mitigation:* one helper, a lint rule, and a test that scans every source file in the packages and the worker. *Residual:* a dependency that contacts LinkedIn would not be caught; none is planned. Code outside the packages and the worker (`apps/api`, `apps/cli`, `scripts/`) is not scanned.
-*   **Feed size.** Himalayas lists about 118,000 jobs. *Mitigation:* a sync stops at the age window and at `maxRequests`. Whether the feed returns newest first is unverified.
+*   **Feed size.** Himalayas lists about 118,000 jobs. *Mitigation:* a sync stops at the window start (now minus the retention TTL) and at `maxRequests`. Whether the feed returns newest first is unverified.
 *   **Storage growth.** Raw payloads are kept. *Mitigation:* an unchanged payload is stored once. No size limit is set in v1.
-*   **Counts mislead.** Capped runs, cross-source repeats with no link, and different title matching per source all distort "which has more". *Mitigation:* `stats.bySearch` reports counts per source, cap hits as "at least N", and pay coverage.
+*   **Counts mislead.** Capped runs, cross-source repeats with no link, and different title matching per source all distort "which has more". *Mitigation:* `stats.byFilter` reports counts per source, cap hits as "at least N", and pay coverage.
 *   **The MCP package is a beta.** Resolved in M1: `@orpc/mcp` could not be used with stable oRPC, and the named fallback, the official MCP SDK, is what the app uses.
 *   **Setup weight.** Five Compose services (one of them one-shot) and two runtimes before the app runs. Accepted with D26. The full stack has not yet been started end to end on this machine, whose `docker` is a wrapper over Apple's container tool that does not resolve service names, does not expand `${VAR:?}` inside values, and ignores `depends_on` conditions.
 *   **Provider terms.** RemoteOK and Jobicy ask for attribution; the list shows each posting's source link. The data is for personal use and is not republished. Recorded fixtures are real postings and stay out of the repository.
@@ -650,8 +697,7 @@ Status per milestone (2026-11-22, live on this machine, outside Compose):
 | `DEFAULT_RECORD_CAP`, `DEFAULT_MAX_AGE_DAYS` | api | M2 | set after M1; 5 |
 | `APP_TIMEZONE` | api | M2 | `America/Sao_Paulo` |
 | `LINKEDIN_PRIMARY` | api | M2 | `linkedin.brightdata` |
-| `FEED_MAX_AGE_DAYS`, `FEED_SYNC_INTERVAL_HOURS` | worker, api | M4 | 5; 24 |
-| `FEED_FIRST_SYNC_DAYS` | worker | M4 | 30 (a plugin's first sync; D67, proposed) |
+| `FEED_SYNC_INTERVAL_HOURS` | api | M4 | 24 |
 | `APIFY_TOKEN` | worker | M5 | none |
 | `OPENROUTER_API_KEY` | worker | D70 (proposed) | none; Jev through OpenRouter for the classifier; without it the classifier uses its rules only |
 | `EXPORTER_API_URL` | cli | M1 | `http://127.0.0.1:4400` |
@@ -705,9 +751,10 @@ Each process validates only the variables it reads. A missing required variable 
 | `packages/store/src/env.ts` | Create | M1 | Reads and checks a database address; a bad one is reported by variable name, without the value, which holds a password. |
 | `packages/store/src/env.test.ts` | Create | M1 | A malformed or missing address is reported by name, and the password appears nowhere in the error. |
 | `packages/store/src/migrate.ts` | Create | M1 | Applies pending migrations; run by the `migrate` service. Then creates or updates the read-only role from `DATABASE_READONLY_URL` (password quoted by the server with `format('%L')`; no inheritance, no create rights, read-only transactions by default; CONNECT on its database taken from PUBLIC and given to the role) (D59), and sets the read-only role's rights to exactly a list of tables and columns (`READONLY_GRANTS`), leaving out `postings.description` and `posting_origins.payload`. The list is empty in M1. |
+| `packages/store/src/views.ts` | Create | D72 | The SQL of the `postings`, `visible_classifications` and `visible_jobs` views, for test databases; migration 0008 holds the same SQL. |
 | `packages/store/drizzle/**` | Create (generated) | M1–M3 | Migrations with their journal and snapshots. Each is read by whoever generates it before it is applied. M1 has an empty journal and no migrations. |
 
-#### `packages/searches`, `packages/postings`, `packages/runs`
+#### `packages/filters` (was `packages/searches`), `packages/postings`, `packages/runs`
 
 Each has a `package.json`, a `tsconfig.json`, and a `src/index.ts` that exports its public functions and tables. Files that Temporal workflows import are kept free of database and configuration imports.
 
@@ -716,13 +763,15 @@ Each has a `package.json`, a `tsconfig.json`, and a `src/index.ts` that exports 
 | `packages/runs/src/tables.ts` | Create | M2 | The `runs` and `plugins` tables. |
 | `packages/runs/src/admit.ts` | Create | M2 | The admit step: in one transaction, sum the month's usage, refuse or insert the run. Takes the ceiling, time zone and connection as arguments. |
 | `packages/runs/src/admit.test.ts` | Create | M2 | Cases: under the ceiling; exactly at it; an unfinished run holding its cap; an `unknown` run counting at its cap; a new month; two admissions at once, of which one is refused; a duplicate unfinished run for the same search and plugin; no ceiling set. |
-| `packages/searches/src/tables.ts` | Create | M2 | The `searches` and `search_postings` tables. |
-| `packages/searches/src/link.ts` | Create | M2 | The four linking rules. M2 uses age and remote; the title rule is exercised from M4. |
-| `packages/searches/src/link.test.ts` | Create | M2 | Cases: older than the maximum age; no date; remote `only` with each workplace label; remote `any`; location never dropping; title words in another order; a title word missing. |
-| `packages/postings/src/tables.ts` | Create | M2 | The `postings`, `posting_origins` and `jobs` tables. |
+| `packages/filters/src/tables.ts` | Create | M2 | The `filters`, `filter_postings` and `filter_dismissals` tables (`searches` and `search_postings` until D72). |
+| `packages/filters/src/link.ts` | Create | M2 | The linking rules (workplace and title since D72), `writeLinks` and `removePostings`. |
+| `packages/filters/src/link.test.ts` | Create | M2 | Cases: older than the maximum age; no date; remote `only` with each workplace label; remote `any`; location never dropping; title words in another order; a title word missing. |
+| `packages/postings/src/tables.ts` | Create | M2 | The `raw_postings`, `posting_origins` and `jobs` tables, and the `postings` view for typed queries (D72). |
 | `packages/postings/src/shape.ts` | Create | M2 | The Zod posting shape every plugin's `normalize` returns. |
 | `packages/postings/src/store.ts` | Create | M2 | Writes origins with their content hash; upserts postings; creates one job per new posting. Safe to repeat. |
 | `packages/postings/src/store.test.ts` | Create | M2 | Cases: the same record twice adds nothing; a changed payload adds one origin row; a record with no ID is kept as an origin and counted invalid; a new posting gets a job. |
+| `packages/postings/src/retention.ts` | Create | D72 | The TTL setting (`raw_retention`), the keep flag, `expirePostings` (expiry in place, one transaction per batch, a caller step in the same transaction), `expirable` (the sweep's rule), `sweepExpired`, `countPastTtl`. |
+| `packages/postings/src/retention.test.ts` | Create | D72 | TTL range; keep; the sweep's four conditions one by one; what expiring removes and keeps; a failing step rolls the expiry back; a row that returns keeps its ID and is not new. |
 | `packages/postings/src/readers/date.ts` | Create | M2 | The date reader. |
 | `packages/postings/src/readers/workplace.ts` | Create | M2 | The workplace reader. |
 | `packages/postings/src/readers/pay.ts` | Create | M2 | The pay reader. |
@@ -787,6 +836,8 @@ Each has a `package.json`, a `tsconfig.json`, and a `src/index.ts` that exports 
 | `apps/api/src/router/searches.ts` | Create | M2 | The `searches.*` operations. `run` calls the admit step and starts workflows. |
 | `apps/api/src/router/runs.ts` | Create | M2 | `runs.list`, `runs.get`, `budget.get`. |
 | `apps/api/src/router/postings.ts` | Create | M3 | `postings.list` and `postings.get`, `plugins.list`. |
+| `apps/api/src/router/retention.ts` | Create | D72 | `retention.get`, `retention.update`, `retention.sweep`: composes the sweep (`@exporter/postings`) with each source's latest successful fetch (`runs`) and the filter links deleted in the same transaction (`filter_postings`). |
+| `apps/api/src/router/retention.test.ts` | Create | D72 | TTL read and changed (attended only); the sweep refused for chat and MCP and allowed for the schedule; its four conditions through runs; what an expired posting loses and keeps; one that returns; `postings.keep` and its list filter; `sources.list` counts.expiring. |
 | `apps/api/src/temporal.ts` | Create | M1 | The Temporal client. Connects on the first call, so the API starts without Temporal; the whole ping call has a 10-second deadline. Uses the shared names from `@exporter/contract/workflows`. |
 | `apps/api/src/temporal.test.ts` | Create | M1 | A ping to a server that never answers fails at its deadline. |
 | `apps/api/src/mcp.ts` | Create | M1 | The MCP endpoint: one tool per contract procedure, registered by hand with the official MCP SDK. Stateless; POST only. |
@@ -829,13 +880,13 @@ Listed so the shape is visible. Their contents are specified in a follow-up plan
 | `packages/sources/src/himalayas.api.ts`, `remotive.api.ts`, `remoteok.api.ts`, `weworkremotely.rss.ts`, `jobicy.api.ts` | Create | M4 | The five feed plugins, each with its test over a recorded fixture. We Work Remotely needs an XML parser and an XML fixture. |
 | `packages/sources/src/{greenhouse,lever,ashby}.api.ts` | Create | M4 | The Greenhouse, Lever and Ashby feed plugins, each with its `*.api.boards.ts` list. |
 | `apps/worker/src/workflows/feedSync.ts` | Create | M4 | The feed sync workflow. |
-| `apps/api/src/router/feeds.ts` | Create | M4 | `feeds.sync`, and the local linking that `searches.run` does for feed sources. |
+| `apps/api/src/router/feeds.ts` | Create | M4 | `feeds.sync`, and the local linking that `filters.run` does for feed sources. |
 | `packages/sources/src/providers/apify.ts`, `linkedin.apify.ts` | Create | M5 | Apify's HTTP API through `providerFetch`, and the second LinkedIn plugin. |
 | `packages/sources/src/wellfound.apify.ts` | Create | M5 | The Wellfound search plugin, with its test over a recorded fixture. |
 | `packages/postings/src/merge.ts` | Create | M5 | Exact-link merging of jobs. |
 | `scripts/link-rate.ts` | Create | M5 | Reports the share of stored LinkedIn postings whose apply link matches a known pattern. |
 | `apps/api/src/schedules.ts` | Create | M6 | Rewrites Temporal Schedules from the `searches` table and the feed interval, on change and at start. |
-| `apps/api/src/router/stats.ts`, `sql.ts` | Create | M7 | `stats.bySearch` and `sql.query`. |
+| `apps/api/src/router/stats.ts`, `sql.ts` | Create | M7 | `stats.byFilter` and `sql.query`. |
 | `apps/web/src/components/Chat.tsx` | Create | M7 | The chat panel. |
 | `.agents/skills/job-search/SKILL.md` | Modify | M7 | How an agent uses the MCP tools and the CLI, with the access rule. |
 | `packages/classify/` | Create | D70 | The classifier: rules, Jev, `posting_classifications`, `classifyAndSave`. |

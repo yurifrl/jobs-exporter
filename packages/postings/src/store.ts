@@ -7,7 +7,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { derive } from "./derive.ts";
 import { mergeJobsOf } from "./merge.ts";
 import { Posting } from "./shape.ts";
-import { jobs, postingOrigins, postings } from "./tables.ts";
+import { jobs, postingOrigins, rawPostings } from "./tables.ts";
 
 /** What `storeRecords` needs from a plugin. A plugin from `@exporter/sources` fits. */
 export type StorePlugin = {
@@ -44,7 +44,7 @@ export type StoreResult = {
 	fetched: number;
 	/** Records that did not normalise to a valid posting. Kept as origin rows. */
 	invalid: number;
-	/** Valid records written to `postings`, new or not. */
+	/** Valid records written to `raw_postings`, new or not. */
 	stored: number;
 	/** Postings (and so jobs) created by this call. */
 	newPostings: number;
@@ -65,7 +65,8 @@ type Transaction = Parameters<
  * with no posting and counted invalid; it does not stop the others.
  *
  * Safe to repeat: the same records again add no rows and only move
- * `last_seen_at`. Each record is written in its own transaction.
+ * `last_seen_at` (an unchanged payload has the same content hash, so no
+ * origin row is added). Each record is written in its own transaction.
  */
 export async function storeRecords(
 	db: PostgresJsDatabase,
@@ -214,7 +215,8 @@ function storableText<T>(value: T): T {
 }
 
 /**
- * Updates the posting if it exists; otherwise creates a job and the posting.
+ * Updates the posting if it exists (an expired one included: it is made live
+ * again); otherwise creates a job and the posting.
  * If another writer creates the same posting in between, the new job is
  * removed and the existing posting updated.
  */
@@ -226,15 +228,17 @@ async function upsertPosting(
 	const { source, sourcePostingId, ...fields } = posting;
 	const derived = derive(posting);
 	const key = and(
-		eq(postings.source, source),
-		eq(postings.sourcePostingId, sourcePostingId),
+		eq(rawPostings.source, source),
+		eq(rawPostings.sourcePostingId, sourcePostingId),
 	);
 	const update = () =>
 		tx
-			.update(postings)
-			.set({ ...fields, ...derived, lastSeenAt: now })
+			.update(rawPostings)
+			// A row that expired (retention.ts) comes back live: fields refreshed,
+			// `expired_at` cleared, same ID, not counted new.
+			.set({ ...fields, ...derived, lastSeenAt: now, expiredAt: null })
 			.where(key)
-			.returning({ id: postings.id });
+			.returning({ id: rawPostings.id });
 
 	const [existing] = await update();
 	if (existing) return { id: existing.id, created: false };
@@ -245,7 +249,7 @@ async function upsertPosting(
 		.returning({ id: jobs.id });
 	if (!job) throw new Error("inserting a job returned no row");
 	const [created] = await tx
-		.insert(postings)
+		.insert(rawPostings)
 		.values({
 			...posting,
 			...derived,
@@ -254,7 +258,7 @@ async function upsertPosting(
 			lastSeenAt: now,
 		})
 		.onConflictDoNothing()
-		.returning({ id: postings.id });
+		.returning({ id: rawPostings.id });
 	if (created) return { id: created.id, created: true };
 
 	await tx.delete(jobs).where(eq(jobs.id, job.id));

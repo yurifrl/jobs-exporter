@@ -1,8 +1,10 @@
 import type { PostingClassification } from "@exporter/contract";
-import { useCallback } from "react";
-import { client } from "../client.ts";
+import { useCallback, useState } from "react";
+import { client, type Failure, failureOf } from "../client.ts";
 import {
+	ErrorNote,
 	ExternalLink,
+	filterName,
 	formatDateTime,
 	formatPay,
 	formatPosted,
@@ -21,6 +23,20 @@ export function PostingDetail({ id }: { id: number | null }) {
 		return client.postings.get({ id });
 	}, [id]);
 	const loaded = useLoad(load);
+	const [busy, setBusy] = useState(false);
+	const [failure, setFailure] = useState<Failure | null>(null);
+
+	async function setKeep(postingId: number, keep: boolean) {
+		setBusy(true);
+		setFailure(null);
+		try {
+			await client.postings.keep({ id: postingId, keep });
+			loaded.reload({ quiet: true });
+		} catch (error) {
+			setFailure(failureOf(error));
+		}
+		setBusy(false);
+	}
 
 	return (
 		<section className="panel">
@@ -28,7 +44,7 @@ export function PostingDetail({ id }: { id: number | null }) {
 				<a href={lastPostingsHash}>← Back to postings</a>
 			</div>
 			<LoadGate loaded={loaded} what="the posting">
-				{({ posting, matchedSearches, sameJob }) => (
+				{({ posting, matchedFilters, sameJob }) => (
 					<article className="posting">
 						<h2>{posting.title}</h2>
 						<p className="posting-company">
@@ -43,7 +59,22 @@ export function PostingDetail({ id }: { id: number | null }) {
 							{posting.applyUrl !== null && (
 								<ExternalLink href={posting.applyUrl}>Apply link</ExternalLink>
 							)}
+							<button
+								type="button"
+								onClick={() => void setKeep(posting.id, !posting.keep)}
+								disabled={busy}
+								title={
+									posting.keep
+										? "Let this posting expire like the others"
+										: "Never expire this posting, however long since its source listed it"
+								}
+							>
+								{posting.keep ? "Unkeep" : "Keep"}
+							</button>
 						</p>
+						{failure !== null && (
+							<ErrorNote failure={failure} what="Could not change keep" />
+						)}
 						<dl className="facts">
 							<dt>Posted</dt>
 							<dd>
@@ -91,6 +122,12 @@ export function PostingDetail({ id }: { id: number | null }) {
 							<dd>{formatDateTime(posting.firstSeenAt)}</dd>
 							<dt>Last seen</dt>
 							<dd>{formatDateTime(posting.lastSeenAt)}</dd>
+							{posting.keep && (
+								<>
+									<dt>Kept</dt>
+									<dd>Never expires</dd>
+								</>
+							)}
 						</dl>
 
 						<h3>Classifier</h3>
@@ -102,25 +139,29 @@ export function PostingDetail({ id }: { id: number | null }) {
 							</p>
 						)}
 
-						<h3>Matched searches</h3>
+						<h3>Matched filters</h3>
 						<p className="muted small">
-							The saved searches this posting is linked to. One posting can
-							match several searches; it is still stored once.
+							The global filters (and accept-everything sources) this posting is
+							linked to. One posting can match several filters; it is still
+							stored once.
 						</p>
-						{matchedSearches.length === 0 ? (
+						{matchedFilters.length === 0 ? (
 							<p className="empty">
-								No saved search matched this posting. It is stored because its
-								job board was synced whole; it shows only under Everything.
+								No enabled filter is linked to this posting. Add one on the
+								Sources tab.
 							</p>
 						) : (
-							<ul className="matched-searches">
-								{matchedSearches.map((match) => (
+							<ul className="matched-filters">
+								{matchedFilters.map((match) => (
 									<li key={match.id}>
-										<a href={hashOf("postings", { search: match.id })}>
-											{match.identifier}
+										<a href={hashOf("postings", { filter: match.id })}>
+											{filterName(match)}
 										</a>
-										{match.identifier !== match.title && (
-											<span className="muted"> (title “{match.title}”)</span>
+										{match.loose && (
+											<span className="muted">
+												{" "}
+												· loose match: the title does not match
+											</span>
 										)}
 										{!match.enabled && (
 											<span className="muted"> · disabled</span>
@@ -130,7 +171,7 @@ export function PostingDetail({ id }: { id: number | null }) {
 											? `found by the provider's own search (${match.plugin})`
 											: `local title match against the stored feed posting (${match.plugin})`}
 										,{" "}
-										<a href={hashOf("runs", { search: match.id })}>
+										<a href={hashOf("runs", { filter: match.id })}>
 											run {match.runId}
 										</a>
 										<span className="muted">

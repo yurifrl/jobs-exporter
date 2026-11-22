@@ -8,14 +8,22 @@ import { fileURLToPath } from "node:url";
 import { postingClassifications } from "@exporter/classify";
 import { TASK_QUEUE, WORKFLOWS } from "@exporter/contract/workflows";
 import {
+	filterDismissals,
+	filterPostings,
+	filterSourceSets,
+	filters,
+} from "@exporter/filters";
+import {
 	jobs,
 	type Posting,
 	postingOrigins,
-	postings,
+	rawPostings,
+	rawRetention,
+	setTtlDays,
 } from "@exporter/postings";
-import { plugins, runs, type StartedBy } from "@exporter/runs";
-import { searches, searchPostings } from "@exporter/searches";
+import { plugins, runs, type StartedBy, sources } from "@exporter/runs";
 import type { FeedPlugin } from "@exporter/sources";
+import { POSTINGS_VIEWS_SQL } from "@exporter/store";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { bundleWorkflowCode, Worker } from "@temporalio/worker";
 import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
@@ -23,6 +31,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import * as z from "zod";
 import { createClassifyActivities } from "../activities/classify.ts";
 import {
 	type ActivityHandle,
@@ -63,7 +72,7 @@ const fake = {
 	failAfter: null as string | null,
 	requiredEnv: [] as string[],
 	limit: "unknown" as FeedPlugin["enforcesRecordLimit"],
-	calls: [] as { since: Date; maxRequests: number }[],
+	calls: [] as { since: Date; maxRequests: number; settings: unknown }[],
 	reset() {
 		this.records = [];
 		this.failAfter = null;
@@ -87,8 +96,11 @@ const fakeFeed: FeedPlugin = {
 		return fake.requiredEnv;
 	},
 	maxRequests: 7,
-	async *sync(since, maxRequests) {
-		fake.calls.push({ since, maxRequests });
+	settingsFields: z.strictObject({
+		companies: z.array(z.string()).default([]),
+	}),
+	async *sync(since, maxRequests, ctx) {
+		fake.calls.push({ since, maxRequests, settings: ctx.settings });
 		yield* fake.records;
 		if (fake.failAfter) throw new Error(fake.failAfter);
 	},
@@ -141,15 +153,22 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 			generateDrizzleJson({
 				runs,
 				plugins,
-				searches,
-				searchPostings,
+				sources,
+				filters,
+				filterPostings,
+				filterDismissals,
+				filterSourceSets,
 				jobs,
-				postings,
+				rawPostings,
+				rawRetention,
 				postingOrigins,
 				postingClassifications,
 			}),
 		);
 		for (const statement of statements) await db.execute(sql.raw(statement));
+		for (const statement of POSTINGS_VIEWS_SQL) {
+			await db.execute(sql.raw(statement));
+		}
 
 		const quiet = () => {};
 		workflowBundle = await bundleWorkflowCode({
@@ -177,31 +196,33 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 	beforeEach(async () => {
 		fake.reset();
 		await db.execute(
-			sql`truncate runs, plugins, searches, search_postings, jobs, postings, posting_origins, posting_classifications restart identity cascade`,
+			sql`truncate runs, plugins, sources, filter_source_sets, filters, filter_postings, filter_dismissals, jobs, raw_postings, raw_retention, posting_origins, posting_classifications restart identity cascade`,
 		);
 		await recordPlugins(db, { plugins: [fakeFeed], loadErrors: [] });
+		// A source starts off; these tests sync it.
+		await db.update(sources).set({ enabled: true });
 	});
 
-	async function newSearch(
+	async function newFilter(
 		fields: {
 			title?: string;
-			remote?: "only" | "any";
+			workplace?: "remote" | "any";
 			enabled?: boolean;
-			sources?: string[];
+			/** Null: a global filter; else the source it exists on. */
+			source?: string | null;
 		} = {},
 	): Promise<number> {
 		const [row] = await db
-			.insert(searches)
+			.insert(filters)
 			.values({
-				identifier: `search-${Math.random()}`,
 				title: fields.title ?? "go engineer",
-				remote: fields.remote ?? "only",
+				workplace: fields.workplace ?? "remote",
 				enabled: fields.enabled ?? true,
-				sources: fields.sources ?? [],
+				source: fields.source ?? null,
 				maxAgeDays: 30,
-				recordCap: 10,
+				cap: 10,
 			})
-			.returning({ id: searches.id });
+			.returning({ id: filters.id });
 		return row?.id as number;
 	}
 
@@ -215,7 +236,7 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 		const [row] = await db
 			.insert(runs)
 			.values({
-				searchId: null,
+				filterId: null,
 				plugin: PLUGIN,
 				kind: "feed_sync",
 				startedBy: fields.startedBy ?? "page",
@@ -230,7 +251,6 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 	async function execute(
 		runId: number,
 		processEnv: Record<string, string | undefined> = {},
-		feedFirstSyncDays?: number,
 	): Promise<FeedSyncResult> {
 		const worker = await Worker.create({
 			connection: env.nativeConnection,
@@ -241,8 +261,6 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 					db,
 					plugins: [fakeFeed],
 					env: processEnv,
-					feedMaxAgeDays: 5,
-					...(feedFirstSyncDays === undefined ? {} : { feedFirstSyncDays }),
 					now: () => NOW,
 				}),
 				...createClassifyActivities({ db, jev: null, now: () => NOW }),
@@ -273,11 +291,11 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 		return row;
 	}
 
-	it("syncs end to end: stores, links to every enabled search, finishes ok", async () => {
-		const go = await newSearch({ title: "Go engineer" });
-		const goAny = await newSearch({ title: "go", remote: "any" });
-		await newSearch({ title: "go", enabled: false });
-		await newSearch({ title: "rust" });
+	it("syncs end to end: stores, links to every enabled filter, finishes ok", async () => {
+		const go = await newFilter({ title: "Go engineer" });
+		const goAny = await newFilter({ title: "go", workplace: "any" });
+		await newFilter({ title: "go", enabled: false });
+		await newFilter({ title: "rust" });
 		fake.records = [
 			record("1"),
 			record("2", { workplace: "hybrid" }),
@@ -298,9 +316,13 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 			linked: 3,
 			error: null,
 		});
-		// The age window, and the plugin's own request bound.
+		// The retention window (7 days by default), and the plugin's own request bound.
 		expect(fake.calls).toEqual([
-			{ since: new Date(NOW.getTime() - 5 * DAY_MS), maxRequests: 7 },
+			{
+				since: new Date(NOW.getTime() - 7 * DAY_MS),
+				maxRequests: 7,
+				settings: {},
+			},
 		]);
 		expect(await runRow(runId)).toMatchObject({
 			status: "ok",
@@ -315,10 +337,10 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 			linked: 3,
 			error: null,
 		});
-		const links = await db.select().from(searchPostings);
+		const links = await db.select().from(filterPostings);
 		expect(
 			links
-				.map((l) => [l.searchId, l.postingId, l.firstRunId])
+				.map((l) => [l.filterId, l.postingId, l.firstRunId])
 				.sort((a, b) => (a[0] as number) - (b[0] as number)),
 		).toEqual([
 			[go, 1, runId],
@@ -326,8 +348,8 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 			[goAny, 2, runId],
 		]);
 		expect((await pluginRow())?.lastSuccessAt).toBeInstanceOf(Date);
-		// The postings a search matched (1 and 2) are classified, rules only
-		// (no Jev here); 3 matched no search, so it is not (D70).
+		// The postings a filter matched (1 and 2) are classified, rules only
+		// (no Jev here); 3 matched no filter, so it is not (D70).
 		const classified = await db
 			.select({
 				postingId: postingClassifications.postingId,
@@ -343,48 +365,130 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 		expect(classified.every((c) => c.needsJev)).toBe(true);
 	});
 
-	it("asks since the last ok sync minus a day, never past the age window", async () => {
-		await newRun({ status: "ok", startedAt: new Date(NOW.getTime() - DAY_MS) });
-		const runId = await newRun();
-		expect((await execute(runId)).status).toBe("ok");
-		expect(fake.calls[0]?.since).toEqual(new Date(NOW.getTime() - 2 * DAY_MS));
+	it("asks since now minus the retention TTL, whatever earlier syncs did", async () => {
+		// With no earlier sync, and after an ok one a day ago: the same window.
+		const first = await newRun();
+		expect((await execute(first)).status).toBe("ok");
+		expect(fake.calls[0]?.since).toEqual(new Date(NOW.getTime() - 7 * DAY_MS));
 
-		// A last success older than the window: the window wins.
-		await db.execute(sql`truncate runs restart identity`);
 		fake.reset();
-		await newRun({
-			status: "ok",
-			startedAt: new Date(NOW.getTime() - 30 * DAY_MS),
-		});
-		const second = await newRun();
-		expect((await execute(second)).status).toBe("ok");
-		expect(fake.calls[0]?.since).toEqual(new Date(NOW.getTime() - 5 * DAY_MS));
+		await newRun({ status: "ok", startedAt: new Date(NOW.getTime() - DAY_MS) });
+		const next = await newRun();
+		expect((await execute(next)).status).toBe("ok");
+		expect(fake.calls[0]?.since).toEqual(new Date(NOW.getTime() - 7 * DAY_MS));
 	});
 
-	it("asks the first-sync window when the plugin has no ok sync yet", async () => {
+	it("reads the TTL each time, so changing it changes the window", async () => {
+		await setTtlDays(db, 30);
 		const runId = await newRun();
-		expect((await execute(runId, {}, 30)).status).toBe("ok");
+		expect((await execute(runId)).status).toBe("ok");
 		expect(fake.calls[0]?.since).toEqual(new Date(NOW.getTime() - 30 * DAY_MS));
 
-		// After an ok sync, the usual rule: the last sync minus a day.
 		fake.reset();
+		await setTtlDays(db, 1);
 		const next = await newRun();
-		expect((await execute(next, {}, 30)).status).toBe("ok");
+		expect((await execute(next)).status).toBe("ok");
 		expect(fake.calls[0]?.since).toEqual(new Date(NOW.getTime() - DAY_MS));
 	});
 
-	it("links only to searches that cover the plugin's source", async () => {
-		const all = await newSearch({ title: "go" });
-		const board = await newSearch({
-			title: "go",
-			sources: ["linkedin", "board"],
+	it("links to global filters and to the source's own filter, not to another source's", async () => {
+		const all = await newFilter({ title: "go" });
+		// The accept-everything filter of this source: no title, any workplace.
+		const everything = await newFilter({
+			title: "",
+			workplace: "any",
+			source: "board",
 		});
-		await newSearch({ title: "go", sources: ["linkedin"] });
-		fake.records = [record("1")];
+		await newFilter({ title: "", workplace: "any", source: "linkedin" });
+		fake.records = [record("1"), record("2", { title: "Designer" })];
 		const result = await execute(await newRun());
-		expect(result.linked).toBe(2);
-		const links = await db.select().from(searchPostings);
-		expect(links.map((l) => l.searchId).sort()).toEqual([all, board].sort());
+		expect(result.linked).toBe(3);
+		const links = await db.select().from(filterPostings);
+		expect(links.map((l) => [l.filterId, l.postingId]).sort()).toEqual([
+			[all, 1],
+			[everything, 1],
+			[everything, 2],
+		]);
+	});
+
+	it("classifies only what a filter with a title matched, not what accept-everything alone took", async () => {
+		await newFilter({ title: "", workplace: "any", source: "board" });
+		await newFilter({ title: "go" });
+		fake.records = [record("1"), record("2", { title: "Designer" })];
+		expect((await execute(await newRun())).linked).toBe(3);
+		const classified = await db
+			.select({ postingId: postingClassifications.postingId })
+			.from(postingClassifications);
+		expect(classified.map((c) => c.postingId)).toEqual([1]);
+	});
+
+	it("does not sync a source that is off, and links nothing for it", async () => {
+		await newFilter({ title: "go" });
+		await db.update(sources).set({ enabled: false });
+		fake.records = [record("1")];
+		const runId = await newRun();
+		const result = await execute(runId);
+		expect(result.status).toBe("failed");
+		expect(result.error).toContain("the source board is off");
+		expect(fake.calls).toEqual([]);
+		expect(await db.select().from(filterPostings)).toEqual([]);
+	});
+
+	it("gives the plugin the source's settings, and refuses ones it does not accept", async () => {
+		await db.update(sources).set({ settings: { companies: ["acme"] } });
+		const ok = await execute(await newRun());
+		expect(ok.status).toBe("ok");
+		expect(fake.calls[0]?.settings).toEqual({ companies: ["acme"] });
+
+		fake.reset();
+		await db.update(sources).set({ settings: { companies: 7 } });
+		const bad = await execute(await newRun());
+		expect(bad.status).toBe("failed");
+		expect(bad.error).toContain("invalid settings for board.fake");
+		expect(fake.calls).toEqual([]);
+	});
+
+	it("does not link a posting a filter has dismissed, however often it syncs", async () => {
+		const go = await newFilter({ title: "go" });
+		const other = await newFilter({ title: "go" });
+		fake.records = [record("1"), record("2")];
+		await execute(await newRun());
+		expect(
+			(await db.select().from(filterPostings)).filter((l) => l.filterId === go),
+		).toHaveLength(2);
+
+		// The person removes the first filter's postings: both are dismissed.
+		await db.delete(filterPostings).where(eq(filterPostings.filterId, go));
+		await db.insert(filterDismissals).values([
+			{ filterId: go, postingId: 1 },
+			{ filterId: go, postingId: 2 },
+		]);
+		fake.records = [record("1"), record("2"), record("3")];
+		await execute(await newRun());
+
+		const links = await db.select().from(filterPostings);
+		const pairs = links.map((l) => [l.filterId, l.postingId]);
+		// `go` gets only the new posting; `other` keeps everything.
+		expect(pairs.filter(([f]) => f === go)).toEqual([[go, 3]]);
+		expect(
+			pairs
+				.filter(([f]) => f === other)
+				.map(([, p]) => p)
+				.sort(),
+		).toEqual([1, 2, 3]);
+	});
+
+	it("has no age rule: an old posting links when its title matches", async () => {
+		const go = await newFilter({ title: "go" });
+		fake.records = [
+			record("1", {
+				posted: new Date(NOW.getTime() - 100 * DAY_MS).toISOString(),
+			}),
+		];
+		await execute(await newRun());
+		expect(
+			(await db.select().from(filterPostings)).map((l) => l.filterId),
+		).toEqual([go]);
 	});
 
 	it("fails closed when a required variable is unset: nothing is sent, the plugin shows the error", async () => {
@@ -429,7 +533,7 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 	});
 
 	it("keeps and links what was stored when the feed fails part way, and ends failed", async () => {
-		await newSearch({ title: "go" });
+		await newFilter({ title: "go" });
 		fake.records = [record("1"), record("2")];
 		fake.failAfter = "board.fake: board.example answered HTTP 502";
 		const runId = await newRun();
@@ -449,7 +553,7 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 			linked: 2,
 		});
 		expect((await pluginRow())?.lastError).toContain("HTTP 502");
-		expect(await db.select().from(postings)).toHaveLength(2);
+		expect(await db.select().from(rawPostings)).toHaveLength(2);
 	});
 
 	it("clears the plugin's last error when a later sync succeeds", async () => {
@@ -512,7 +616,6 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 				},
 			],
 			env: {},
-			feedMaxAgeDays: 5,
 			now: () => NOW,
 			activity: () => first,
 		});
@@ -532,7 +635,6 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 			db,
 			plugins: [paged],
 			env: {},
-			feedMaxAgeDays: 5,
 			now: () => NOW,
 			activity: () => ({
 				heartbeatDetails: last,
@@ -550,7 +652,7 @@ describe.skipIf(!DB_URL)("feedSyncWorkflow (Postgres)", () => {
 			error: null,
 		});
 		expect(result.postingIds).toHaveLength(6);
-		expect(await db.select().from(postings)).toHaveLength(6);
+		expect(await db.select().from(rawPostings)).toHaveLength(6);
 		expect(await db.select().from(postingOrigins)).toHaveLength(6);
 	});
 

@@ -2,11 +2,11 @@ import { useSyncExternalStore } from "react";
 
 /**
  * The page's place, kept in the URL hash so a reload or a shared link opens
- * the same view: `#searches`, `#runs?search=3&status=running`,
+ * the same view: `#sources`, `#runs?filter=3&status=running`,
  * `#postings?page=2`, `#posting/12`, `#tools`. No router library.
  */
 export const VIEWS = [
-	"searches",
+	"sources",
 	"runs",
 	"postings",
 	"posting",
@@ -27,6 +27,12 @@ function isView(value: string): value is View {
 	return (VIEWS as readonly string[]).includes(value);
 }
 
+/** Names an old link may use for the Sources page. */
+const RENAMED: Record<string, View> = {
+	filters: "sources",
+	searches: "sources",
+};
+
 export function parseHash(hash: string): Route {
 	const text = hash.replace(/^#/, "");
 	const [path = "", query = ""] = text.split("?", 2);
@@ -34,7 +40,7 @@ export function parseHash(hash: string): Route {
 	const id =
 		idText !== undefined && /^\d+$/.test(idText) ? Number(idText) : null;
 	return {
-		view: isView(name) ? name : "searches",
+		view: isView(name) ? name : (RENAMED[name] ?? "sources"),
 		id,
 		params: new URLSearchParams(query),
 	};

@@ -1,7 +1,7 @@
 // Writes the worker's plugin list to the `plugins` table at start.
 
-import { plugins as pluginsTable, runs } from "@exporter/runs";
-import type { LoadedPlugins } from "@exporter/sources";
+import { plugins as pluginsTable, runs, sources } from "@exporter/runs";
+import { declaredSchemas, type LoadedPlugins } from "@exporter/sources";
 import { eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 
@@ -9,7 +9,9 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
  * Upserts one row per plugin by name: a loaded plugin clears its load error,
  * a plugin that failed to load gets the error, and the row of a switched-off
  * or renamed one is deleted when no run used it, and else marked not loaded
- * (its runs stay readable). Other rows of plugins no longer in
+ * (its runs stay readable). Each loaded plugin also writes the JSON Schemas of
+ * what it accepts (the API serves and checks them), and its source gets a row
+ * in `sources`, off, unless it has one. Other rows of plugins no longer in
  * the list are left as they are; their run history stays readable.
  */
 export async function recordPlugins(
@@ -24,6 +26,7 @@ export async function recordPlugins(
 			kind: plugin.kind,
 			enforcesRecordLimit: plugin.enforcesRecordLimit,
 			loadError: null,
+			...declaredSchemas(plugin),
 		};
 		await db
 			.insert(pluginsTable)
@@ -38,8 +41,15 @@ export async function recordPlugins(
 					// in `capExceededRunId`, which this never clears.
 					enforcesRecordLimit: row.enforcesRecordLimit,
 					loadError: null,
+					customFieldsSchema: row.customFieldsSchema,
+					settingsFieldsSchema: row.settingsFieldsSchema,
 				},
 			});
+		// A source is off until Yuri turns it on; a row already there stays.
+		await db
+			.insert(sources)
+			.values({ name: plugin.source, enabled: false })
+			.onConflictDoNothing();
 	}
 	for (const off of loaded.off ?? []) {
 		// Only an existing row is touched: a plugin never switched on gets none.

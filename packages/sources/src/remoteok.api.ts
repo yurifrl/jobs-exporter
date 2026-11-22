@@ -7,9 +7,9 @@
 // format:
 //   * `GET https://remoteok.com/api` returns one JSON array: the first element
 //     is a legal notice ({ last_updated, legal }), then about 100 of the
-//     newest jobs. There is no paging. The sync makes one request and keeps
-//     the jobs posted since `since`; the order is not documented, so it does
-//     not stop early.
+//     newest jobs. There is no paging. The sync makes one request and yields
+//     every job in it (D72: the answer is the whole list, and seeing a job
+//     again is what keeps its `last_seen_at` current).
 //   * Job fields: id, slug, epoch (Unix seconds), date (ISO), company,
 //     company_logo, position, tags, description (HTML), location (free text,
 //     often empty), salary_min, salary_max (yearly USD; 0 when not given),
@@ -28,7 +28,6 @@ import {
 	checkMaxRequests,
 	feedJson,
 	httpUrl,
-	olderThan,
 	positiveAmount,
 	record,
 	remoteUnlessSaid,
@@ -102,9 +101,12 @@ export function normalize(raw: RawRecord): Posting {
 	});
 }
 
-/** One request; yields the jobs not older than `since`, legal notice left out. */
+/**
+ * One request; yields every job the answer lists, legal notice left out. The
+ * answer is the whole list (D72), so `since` is not used.
+ */
 async function* sync(
-	since: Date,
+	_since: Date,
 	maxRequests: number,
 	ctx: PluginContext,
 ): AsyncIterable<RawRecord> {
@@ -115,7 +117,6 @@ async function* sync(
 	for (const raw of body) {
 		const job = record(raw);
 		if (job === null || !isJob(job)) continue;
-		if (olderThan(posted(job)?.at ?? null, since)) continue;
 		yield raw;
 	}
 }

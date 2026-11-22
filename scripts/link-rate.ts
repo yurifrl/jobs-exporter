@@ -8,17 +8,17 @@
 //   bun scripts/link-rate.ts --merge    # first merge exact-link repeats in
 //                                       # rows stored before merging existed
 //
-// Needs DATABASE_URL (DATABASE_READONLY_URL is used when set and --merge is
-// not given).
+// Reads the raw layer (`raw_postings`, D72), which the read-only role cannot
+// read, so it needs DATABASE_URL.
 
 import {
 	ATS_SYSTEMS,
 	type AtsSystem,
 	atsJobOf,
 	mergeAllExactLinks,
-	postings,
+	rawPostings,
 } from "@exporter/postings";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
@@ -93,9 +93,7 @@ export function formatReport(rate: LinkRate): string {
 async function main(argv: readonly string[]): Promise<void> {
 	const merge = argv.includes("--merge");
 	const json = argv.includes("--json");
-	const url =
-		(!merge && process.env.DATABASE_READONLY_URL?.trim()) ||
-		process.env.DATABASE_URL?.trim();
+	const url = process.env.DATABASE_URL?.trim();
 	if (!url) {
 		console.error("link-rate: DATABASE_URL is not set");
 		process.exit(2);
@@ -107,16 +105,23 @@ async function main(argv: readonly string[]): Promise<void> {
 		if (merge) merged = await mergeAllExactLinks(db);
 		const rows = await db
 			.select({
-				jobId: postings.jobId,
-				url: postings.url,
-				applyUrl: postings.applyUrl,
+				jobId: rawPostings.jobId,
+				url: rawPostings.url,
+				applyUrl: rawPostings.applyUrl,
 			})
-			.from(postings)
-			.where(eq(postings.source, "linkedin"));
+			.from(rawPostings)
+			.where(
+				and(eq(rawPostings.source, "linkedin"), isNull(rawPostings.expiredAt)),
+			);
 		const atsJobs = await db
-			.selectDistinct({ jobId: postings.jobId })
-			.from(postings)
-			.where(inArray(postings.source, [...ATS_SYSTEMS]));
+			.selectDistinct({ jobId: rawPostings.jobId })
+			.from(rawPostings)
+			.where(
+				and(
+					inArray(rawPostings.source, [...ATS_SYSTEMS]),
+					isNull(rawPostings.expiredAt),
+				),
+			);
 		const rate = linkRate(rows, new Set(atsJobs.map((r) => r.jobId)));
 		if (json) {
 			console.log(JSON.stringify({ ...rate, merged }, null, 2));

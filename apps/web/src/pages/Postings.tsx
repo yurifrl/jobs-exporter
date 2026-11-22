@@ -42,8 +42,8 @@ export function Postings({ params }: { params: URLSearchParams }) {
 		[query, page],
 	);
 	const postings = useLoad(loadPostings);
-	const loadSearches = useCallback(() => client.searches.list({}), []);
-	const searches = useLoad(loadSearches);
+	const loadFilters = useCallback(() => client.filters.list({}), []);
+	const savedFilters = useLoad(loadFilters);
 	const loadPlugins = useCallback(() => client.plugins.list({}), []);
 	const plugins = useLoad(loadPlugins);
 
@@ -65,10 +65,7 @@ export function Postings({ params }: { params: URLSearchParams }) {
 				{postings.data !== null && (
 					<span className="muted">
 						{formatNumber(postings.data.total)} found
-						{filters.search === undefined &&
-							(filters.everything
-								? " in everything stored"
-								: " in my searches")}
+						{filters.filterId === undefined && " in my filters"}
 						{!filters.anyPlace && ", open to Brazil"} ·{" "}
 						<a href={hashOf("insights", hashParams(filters))}>
 							pay and skills for these filters
@@ -79,7 +76,7 @@ export function Postings({ params }: { params: URLSearchParams }) {
 			<FilterForm
 				key={params.toString()}
 				filters={filters}
-				searches={searches.data?.searches ?? []}
+				savedFilters={savedFilters.data?.filters ?? []}
 				sources={sources}
 				onApply={(next) => go(next)}
 			/>
@@ -89,9 +86,7 @@ export function Postings({ params }: { params: URLSearchParams }) {
 						<p className="empty">
 							{filtered
 								? "No postings match these filters. Loosen or clear them."
-								: filters.everything
-									? "No postings stored yet. Run a saved search from the Searches tab."
-									: "None of your enabled searches matched a stored posting yet. Run a search from the Searches tab, or show Everything."}
+								: "No posting matches an enabled global filter yet. Add a filter on the Sources tab and fetch it."}
 						</p>
 					) : (
 						<>
@@ -147,6 +142,17 @@ function PostingTable({ postings }: { postings: PostingSummary[] }) {
 									<a href={href} onClick={(e) => e.stopPropagation()}>
 										{posting.title}
 									</a>
+									{posting.keep && (
+										<>
+											{" "}
+											<span
+												className="badge"
+												title="Kept: never expires, however long since its source listed it"
+											>
+												kept
+											</span>
+										</>
+									)}
 								</td>
 								<td className="pay-cell">
 									<PayCell posting={posting} />

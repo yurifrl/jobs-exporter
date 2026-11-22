@@ -10,7 +10,7 @@
 //
 // Needs DATABASE_URL.
 
-import { backfillDerived, type Posting, postings } from "@exporter/postings";
+import { backfillDerived, type Posting, rawPostings } from "@exporter/postings";
 import { type Plugin, pluginLoaders } from "@exporter/sources";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -88,7 +88,7 @@ async function main(argv: readonly string[]): Promise<void> {
 					o.posting_id, o.plugin, o.payload,
 					p.pay_min, p.pay_max, p.pay_currency, p.pay_text
 				from posting_origins o
-				join postings p on p.id = o.posting_id
+				join raw_postings p on p.id = o.posting_id
 				where o.posting_id > ${lastId}
 					and split_part(o.plugin, '.', 1) = p.source
 				order by o.posting_id, o.fetched_at desc, o.id desc
@@ -124,9 +124,9 @@ async function main(argv: readonly string[]): Promise<void> {
 				byPlugin.set(row.plugin, (byPlugin.get(row.plugin) ?? 0) + 1);
 				if (!dryRun) {
 					await db
-						.update(postings)
+						.update(rawPostings)
 						.set(change)
-						.where(eq(postings.id, row.posting_id));
+						.where(eq(rawPostings.id, row.posting_id));
 				}
 			}
 			lastId = rows[rows.length - 1]?.posting_id ?? lastId;
@@ -143,10 +143,10 @@ async function main(argv: readonly string[]): Promise<void> {
 			);
 			const [stats] = await db
 				.select({
-					withUsd: sql<number>`count(${postings.payYearlyUsd})::int`,
-					maxUsd: sql<number | null>`max(${postings.payYearlyUsd})`,
+					withUsd: sql<number>`count(${rawPostings.payYearlyUsd})::int`,
+					maxUsd: sql<number | null>`max(${rawPostings.payYearlyUsd})`,
 				})
-				.from(postings);
+				.from(rawPostings);
 			console.log(
 				`renormalize-pay: ${stats?.withUsd} postings with a yearly USD figure, highest ${stats?.maxUsd}`,
 			);

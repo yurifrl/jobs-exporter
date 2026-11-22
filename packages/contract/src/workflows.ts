@@ -24,8 +24,8 @@ export const WORKFLOWS = {
 	 */
 	feedSync: "feedSyncWorkflow",
 	/**
-	 * What a Temporal Schedule starts: it asks the API to run a search or
-	 * sync a feed, with `schedule` as the starter, so the run goes through
+	 * What a Temporal Schedule starts: it asks the API to run a filter, sync
+	 * a feed or sweep expired postings, with `schedule` as the starter, so the run goes through
 	 * the same admit step as one started from the page.
 	 */
 	scheduledRun: "scheduledRunWorkflow",
@@ -49,7 +49,7 @@ export const CLASSIFY_PROGRESS_QUERY = "progress";
 export type PingWorkflowResult = { reply: "pong"; worker: string };
 
 /**
- * The search-run workflow's one argument. The run row (search, plugin, cap,
+ * The search-run workflow's one argument. The run row (filter, plugin, cap,
  * who started it) is already in the `runs` table; the workflow reads it.
  */
 export type SearchRunWorkflowArgs = { runId: number };
@@ -61,19 +61,22 @@ export type SearchRunWorkflowArgs = { runId: number };
 export type FeedSyncWorkflowArgs = { runId: number };
 
 /**
- * The scheduled-run workflow's one argument: the search to run, or the feed
- * plugin to sync.
+ * The scheduled-run workflow's one argument: the filter to run, the feed
+ * plugin to sync, or the daily retention sweep (`retention.sweep`).
  */
 export type ScheduledRunWorkflowArgs =
-	| { kind: "search"; searchId: number }
-	| { kind: "feed"; plugin: string };
+	| { kind: "filter"; filterId: number }
+	| { kind: "feed"; plugin: string }
+	| { kind: "sweep" };
 
 /** What the scheduled-run workflow returns: the API's answer, in short. */
 export type ScheduledRunResult = {
 	/** The HTTP status of the API's answer. */
 	status: number;
-	/** The runs it started, or empty when it was refused. */
+	/** The runs it started, or empty when it was refused (and for a sweep). */
 	runIds: number[];
+	/** For a sweep: how many postings it expired. */
+	expired?: number;
 	/** The API's message when it refused. */
 	message?: string;
 };

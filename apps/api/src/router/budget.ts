@@ -75,7 +75,7 @@ function refusal(
 /**
  * The effect gate's check for every `costly` call: refused when no ceiling
  * is set or the month's records used and held have reached it. This is the
- * safety net; `searches.run` still admits each run with its own cap in the
+ * safety net; `filters.run` still admits each run with its own cap in the
  * transaction that inserts it (`admit` from `@exporter/runs`).
  */
 export function budgetGate(deps: BudgetDeps): Admit {

@@ -11,21 +11,19 @@ import {
 	JEV_MODEL,
 } from "@exporter/classify";
 import type { ClassifierStatus } from "@exporter/contract";
+import { matchedByTitledFilter } from "@exporter/filters";
 import { postings } from "@exporter/postings";
-import { searches, searchPostings } from "@exporter/searches";
 import { type SQL, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { DescribeClassify } from "../temporal.ts";
 import { os } from "./base.ts";
 
 /**
- * The classifier covers only postings an enabled saved search matched
- * (Yuri, 2026-11-22), so the status counts those. `id` is the posting ID.
+ * The classifier covers only postings an enabled filter with a title matched
+ * (D72): a posting only a source's accept-everything filter matched is not
+ * classified. The status counts those: classifications of such a posting.
  */
-function matched(id: SQL): SQL {
-	return sql`exists (select 1 from ${searchPostings} join ${searches} on ${searches.id} = ${searchPostings.searchId} where ${searchPostings.postingId} = ${id} and ${searches.enabled})`;
-}
-const MATCHED_ROW = matched(sql`${c.postingId}`);
+const MATCHED_ROW = matchedByTitledFilter(c.postingId);
 
 /** A classification with at least one value from Jev. */
 export const BY_JEV = sql`${c.classifiedBy} @? '$.* ? (@ == "jev")'`;
@@ -59,15 +57,13 @@ export function classifierRouter(deps: {
 				count(*) filter (where ${c.needsJev}) as waiting_jev,
 				count(*) filter (where ${BY_JEV}) as with_jev,
 				count(*) filter (where ${c.classifiedAt} > now() - interval '1 day') as last_day,
-				max(${c.classifiedAt}) as last_classified_at,
-				(select count(*) from ${postings}) as stored
+				max(${c.classifiedAt}) as last_classified_at
 			from ${postings}
 			left join ${c} on ${c.postingId} = ${postings.id}
-			where ${matched(sql`${postings.id}`)}`);
+			where ${matchedByTitledFilter(postings.id)}`);
 		const last = row?.last_classified_at;
 		return {
 			postings: int(row?.postings),
-			stored: int(row?.stored),
 			classified: int(row?.classified),
 			unclassified: int(row?.unclassified),
 			stale: int(row?.stale),

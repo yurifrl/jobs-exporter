@@ -13,11 +13,10 @@ const NOW = new Date("2026-11-21T12:00:00Z");
 const ctx: PluginContext = { env: {}, now: () => NOW };
 
 const search: SearchInput = {
-	identifier: "staff",
 	title: "staff engineer",
-	location: "Brazil",
 	remote: "only",
 	maxAgeDays: 5,
+	custom: { locations: ["Brazil"] },
 };
 
 function body(s: SearchInput, cap = 5, since: Date | null = null) {
@@ -60,16 +59,49 @@ describe("linkedin.brightdata", () => {
 
 	it("sends no remote filter for `any`, and Worldwide for no location", () => {
 		const input = body({
-			identifier: "n",
 			title: "t",
 			remote: "any",
 			maxAgeDays: 5,
+			custom: {},
 		}).input[0];
 		expect(input).toEqual({
 			location: "Worldwide",
 			keyword: "t",
 			time_range: "Past week",
 		});
+	});
+
+	it("asks for every location in one run, one input each, with the cap as the total", () => {
+		const described = plugin.describeTrigger(
+			{ ...search, custom: { locations: ["Brazil", "Portugal", "Spain"] } },
+			9,
+			null,
+			ctx,
+		);
+		expect(described.url).toContain("limit_multiple_results=9");
+		expect(described.body).toMatchObject({
+			input: [
+				{ location: "Brazil", keyword: "staff engineer" },
+				{ location: "Portugal", keyword: "staff engineer" },
+				{ location: "Spain", keyword: "staff engineer" },
+			],
+			limit_per_input: 9,
+		});
+	});
+
+	it("declares locations as its custom field, empty by default", () => {
+		expect(plugin.customFields?.parse({})).toEqual({ locations: [] });
+		expect(plugin.customFields?.safeParse({ locations: [1] }).success).toBe(
+			false,
+		);
+		expect(plugin.customFields?.safeParse({ place: "x" }).success).toBe(false);
+		expect(plugin.settingsFields).toBeUndefined();
+	});
+
+	it("refuses invalid custom values before anything is sent", () => {
+		expect(() =>
+			body({ ...search, custom: { locations: "Brazil" } }),
+		).toThrow();
 	});
 
 	it.each([

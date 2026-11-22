@@ -3,13 +3,26 @@
  * `TEST_DATABASE_URL`, for example
  *   TEST_DATABASE_URL=postgres://postgres:<password>@127.0.0.1:<port>/postgres
  * Each caller gets its own database with the tables created from the
- * packages' Drizzle tables (no migration files), and drops it afterwards.
+ * packages' Drizzle tables and the views from `POSTINGS_VIEWS_SQL` (no
+ * migration files; `views.test.ts` in @exporter/store checks the views match
+ * the migration), and drops it afterwards.
  * Used by tests only.
  */
 import { postingClassifications } from "@exporter/classify";
-import { jobs, postingOrigins, postings } from "@exporter/postings";
-import { plugins, runs } from "@exporter/runs";
-import { searches, searchPostings } from "@exporter/searches";
+import {
+	filterDismissals,
+	filterPostings,
+	filterSourceSets,
+	filters,
+} from "@exporter/filters";
+import {
+	jobs,
+	postingOrigins,
+	rawPostings,
+	rawRetention,
+} from "@exporter/postings";
+import { plugins, runs, sources } from "@exporter/runs";
+import { POSTINGS_VIEWS_SQL } from "@exporter/store";
 import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
 import { sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -21,21 +34,28 @@ export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 export const TABLES = {
 	runs,
 	plugins,
-	searches,
-	searchPostings,
+	filters,
+	filterPostings,
+	filterDismissals,
+	filterSourceSets,
+	sources,
 	jobs,
-	postings,
+	rawPostings,
+	rawRetention,
 	postingOrigins,
 	postingClassifications,
 };
 
-/** Creates the tables in an empty database. */
+/** Creates the tables, then the views over them, in an empty database. */
 export async function createTables(db: PostgresJsDatabase): Promise<void> {
 	const statements = await generateMigration(
 		generateDrizzleJson({}),
 		generateDrizzleJson(TABLES),
 	);
 	for (const statement of statements) {
+		await db.execute(sql.raw(statement));
+	}
+	for (const statement of POSTINGS_VIEWS_SQL) {
 		await db.execute(sql.raw(statement));
 	}
 }
@@ -71,7 +91,7 @@ export async function createTestDatabase(
 		async reset() {
 			await db.execute(
 				sql.raw(
-					"truncate runs, plugins, searches, search_postings, jobs, postings, posting_origins, posting_classifications restart identity cascade",
+					"truncate runs, plugins, sources, filter_source_sets, filters, filter_postings, filter_dismissals, jobs, raw_postings, raw_retention, posting_origins, posting_classifications restart identity cascade",
 				),
 			);
 		},

@@ -1,19 +1,21 @@
 // Rewrites Temporal Schedules from the database. See "Schedules" in
 // docs/designs/exporter-v1.md.
 //
-// The `searches` table is the source of truth for search schedules, and the
+// The `filters` table is the source of truth for filter schedules, and the
 // `plugins` table plus `FEED_SYNC_INTERVAL_HOURS` for feed syncs. `reconcile`
 // compares what should exist with the Schedules Temporal holds (only those
 // whose ID starts with `exporter-`): it creates the missing ones, replaces the
 // changed ones and deletes the rest. It runs when the API starts, after any
-// search change, and every few minutes, so a change made while Temporal was
+// filter change, and every few minutes, so a change made while Temporal was
 // down is repaired once it is back.
 //
 // Every Schedule starts `scheduledRunWorkflow`, which asks the API to run the
-// search or sync the feed as `schedule`: the same admit step as the page.
+// filter or sync the feed as `schedule`: the same admit step as the page. The
+// one exception is `exporter-sweep`, once a day, which asks the API to expire
+// old postings (`retention.sweep`, "Retention" in the design).
 // Missed runs are skipped (catch-up window of one minute), and a run does not
 // start while the last one is unfinished (overlap SKIP; the admit step also
-// refuses a second unfinished run of a search and plugin).
+// refuses a second unfinished run of a filter and plugin).
 
 import type { Schedule, SchedulesListOutput } from "@exporter/contract";
 import {
@@ -21,8 +23,8 @@ import {
 	TASK_QUEUE,
 	WORKFLOWS,
 } from "@exporter/contract/workflows";
-import { plugins } from "@exporter/runs";
-import { searches } from "@exporter/searches";
+import { filters } from "@exporter/filters";
+import { plugins, sources } from "@exporter/runs";
 import {
 	type Client,
 	ScheduleAlreadyRunning,
@@ -74,9 +76,15 @@ export type DesiredSchedule = {
 	options: ScheduleOptions;
 };
 
+/** The ID of the one daily retention-sweep Schedule. */
+export const SWEEP_SCHEDULE_ID = `${SCHEDULE_PREFIX}sweep`;
+/** When the sweep fires, in the app's time zone: once a day, at night. */
+export const SWEEP_CRON = "30 3 * * *";
+
 export function scheduleId(target: ScheduledRunWorkflowArgs): string {
-	return target.kind === "search"
-		? `${SCHEDULE_PREFIX}search-${target.searchId}`
+	if (target.kind === "sweep") return SWEEP_SCHEDULE_ID;
+	return target.kind === "filter"
+		? `${SCHEDULE_PREFIX}filter-${target.filterId}`
 		: `${SCHEDULE_PREFIX}feed-${target.plugin}`;
 }
 
@@ -142,27 +150,33 @@ export function desiredSchedule(
 }
 
 /**
- * What should exist: one Schedule per enabled search with a schedule, and
- * one per loaded, unblocked feed plugin.
+ * What should exist: one Schedule per enabled filter with a schedule, one
+ * per loaded, unblocked feed plugin of a source that is on, and the daily
+ * retention sweep (always).
  */
 export async function desiredSchedules(
 	db: PostgresJsDatabase,
 	settings: ScheduleSettings,
 ): Promise<DesiredSchedule[]> {
 	const scheduled = await db
-		.select({ id: searches.id, schedule: searches.schedule })
-		.from(searches)
-		.where(and(isNotNull(searches.schedule), eq(searches.enabled, true)))
-		.orderBy(asc(searches.id));
+		.select({ id: filters.id, schedule: filters.schedule })
+		.from(filters)
+		.where(and(isNotNull(filters.schedule), eq(filters.enabled, true)))
+		.orderBy(asc(filters.id));
+	// Only a source that is on is synced on a schedule.
 	const feeds = await db
 		.select({ name: plugins.name })
 		.from(plugins)
+		.innerJoin(
+			sources,
+			and(eq(sources.name, plugins.source), eq(sources.enabled, true)),
+		)
 		.where(and(eq(plugins.kind, "feed"), isNull(plugins.loadError)))
 		.orderBy(asc(plugins.name));
 	return [
 		...scheduled.map((s) =>
 			desiredSchedule(
-				{ kind: "search", searchId: s.id },
+				{ kind: "filter", filterId: s.id },
 				{ cron: s.schedule as string },
 				settings.timeZone,
 			),
@@ -173,6 +187,7 @@ export async function desiredSchedules(
 				.filter((name) => !settings.blockedPlugins.includes(name)),
 			settings,
 		),
+		desiredSchedule({ kind: "sweep" }, { cron: SWEEP_CRON }, settings.timeZone),
 	];
 }
 
@@ -412,7 +427,7 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
 						return {
 							id: s.id,
 							kind: target.kind,
-							searchId: target.kind === "search" ? target.searchId : null,
+							filterId: target.kind === "filter" ? target.filterId : null,
 							plugin: target.kind === "feed" ? target.plugin : null,
 							spec: specOf(s.fingerprint),
 							nextRunAt: s.nextRunAt?.toISOString() ?? null,
@@ -440,8 +455,9 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
 
 /** The target a Schedule ID names, or undefined when it is not one of ours. */
 export function targetOf(id: string): ScheduledRunWorkflowArgs | undefined {
-	const search = /^exporter-search-(\d+)$/.exec(id);
-	if (search) return { kind: "search", searchId: Number(search[1]) };
+	if (id === SWEEP_SCHEDULE_ID) return { kind: "sweep" };
+	const filter = /^exporter-filter-(\d+)$/.exec(id);
+	if (filter) return { kind: "filter", filterId: Number(filter[1]) };
 	const feed = /^exporter-feed-(.+)$/.exec(id);
 	if (feed) return { kind: "feed", plugin: feed[1] as string };
 	return undefined;

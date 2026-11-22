@@ -14,8 +14,10 @@
 //     and sometimes salaryRange { min, max, currency, interval } with
 //     interval "per-year-salary", "per-month-salary" or "per-hour-wage".
 //   * The answer has no company name; the list gives it.
-//   * A site holds every open posting, old or new. A posting is kept when it
-//     was created since `since`.
+//   * A site holds every open posting, old or new. Every posting is yielded
+//     on each sync, whatever its age (D72): reading the whole list is what
+//     tells the store a posting is still open (`last_seen_at`). `since` is
+//     not used.
 //
 // One request per site, a short pause between sites. A site that fails is
 // skipped; the sync fails only when more than half the sites fail.
@@ -26,6 +28,7 @@ import {
 	readDate,
 	readWorkplace,
 } from "@exporter/postings";
+import * as z from "zod";
 import type { FeedPlugin, PluginContext, RawRecord } from "./contract.ts";
 import {
 	amount,
@@ -33,7 +36,6 @@ import {
 	checkMaxRequests,
 	feedJson,
 	httpUrl,
-	olderThan,
 	pause,
 	record,
 	resumeBoards,
@@ -43,6 +45,23 @@ import {
 	withPayInText,
 } from "./feeds.ts";
 import { LEVER_BOARDS } from "./lever.api.boards.ts";
+
+/**
+ * The source's own setting: which companies' boards to read, by board token.
+ * Empty or left out means every board in `LEVER_BOARDS`; a token not in it is
+ * refused.
+ */
+export const settingsFields = z.strictObject({
+	companies: z
+		.array(
+			z.enum(LEVER_BOARDS.map((board) => board.token) as [string, ...string[]]),
+		)
+		.default([])
+		.meta({
+			title: "Companies",
+			description: "Board tokens to read; empty means every board",
+		}),
+});
 
 const NAME = "lever.api";
 const BOARD_PAUSE_MS = 500;
@@ -143,15 +162,21 @@ export function normalize(raw: RawRecord): Posting {
 
 /**
  * Reads the sites in order, one request each, until `maxRequests`. Yields
- * each posting created since `since`, with its site and company added.
+ * each posting listed, with its site and company added; `since` is not used
+ * (the whole site is read every time).
  */
 async function* sync(
-	since: Date,
+	_since: Date,
 	maxRequests: number,
 	ctx: PluginContext,
 ): AsyncIterable<RawRecord> {
 	checkMaxRequests(NAME, maxRequests);
-	const boards = LEVER_BOARDS.slice(0, maxRequests);
+	const { companies } = settingsFields.parse(ctx.settings ?? {});
+	const boards = (
+		companies.length === 0
+			? LEVER_BOARDS
+			: LEVER_BOARDS.filter((board) => companies.includes(board.token))
+	).slice(0, maxRequests);
 	const resumed = resumeBoards(ctx);
 	const failed = resumed.failed;
 	for (let index = resumed.next; index < boards.length; index += 1) {
@@ -171,7 +196,6 @@ async function* sync(
 		for (const raw of Array.isArray(body) ? body : []) {
 			const job = record(raw);
 			if (job === null) continue;
-			if (olderThan(created(job)?.at ?? null, since)) continue;
 			yield { ...job, [BOARD_FIELD]: board.token, [COMPANY_FIELD]: board.name };
 		}
 	}
@@ -190,6 +214,7 @@ export const plugin: FeedPlugin = {
 	appliesInputs: { title: false, location: false, remote: false, age: false },
 	// A free public API: nothing is billed. `maxRequests` bounds the requests.
 	enforcesRecordLimit: "free",
+	settingsFields,
 	requiredEnv: [],
 	volatileFields: [],
 	maxRequests: LEVER_BOARDS.length,

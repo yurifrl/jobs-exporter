@@ -4,20 +4,25 @@ import {
 	postingClassifications,
 } from "@exporter/classify";
 import type {
-	MatchedSearch,
+	MatchedFilter,
 	Plugin,
 	PostingClassification,
 	PostingSummary,
 	PostingsFilter,
 } from "@exporter/contract";
-import { OPEN_TO_BRAZIL, postings } from "@exporter/postings";
-import { plugins, runs } from "@exporter/runs";
 import {
+	filterPostings,
+	filters,
 	postingsToLink,
-	searches,
-	searchPostings,
 	writeLinks,
-} from "@exporter/searches";
+} from "@exporter/filters";
+import {
+	OPEN_TO_BRAZIL,
+	postings,
+	rawPostings,
+	setKeep,
+} from "@exporter/postings";
+import { plugins, runs } from "@exporter/runs";
 import { ORPCError } from "@orpc/server";
 import {
 	and,
@@ -25,7 +30,7 @@ import {
 	count,
 	desc,
 	eq,
-	getTableColumns,
+	getViewSelectedFields,
 	gte,
 	ilike,
 	inArray,
@@ -42,13 +47,15 @@ import { type StartClassify, StartFailed } from "../temporal.ts";
 import { os } from "./base.ts";
 import { BY_JEV } from "./classifier.ts";
 
-type PostingRow = typeof postings.$inferSelect;
+type PostingRow = typeof rawPostings.$inferSelect;
 
-/** Every column but the description, which lists never return. */
-const { description: _description, ...summaryColumns } =
-	getTableColumns(postings);
-
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** Every column of the `postings` view but the description, `filter_ids` and `expired_at` (null in the view), which lists never return. */
+const {
+	description: _description,
+	filterIds: _filterIds,
+	expiredAt: _expiredAt,
+	...summaryColumns
+} = getViewSelectedFields(postings);
 
 /**
  * How many postings share the row's job, the row included (D34, D51). The
@@ -58,7 +65,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const jobPostingsCount = sql<number>`(select count(*)::int from ${postings} as same_job where same_job.job_id = "postings"."job_id")`;
 
 export function toPostingSummary(
-	row: Omit<PostingRow, "description">,
+	row: Omit<PostingRow, "description" | "expiredAt">,
 ): PostingSummary {
 	return {
 		id: row.id,
@@ -81,6 +88,7 @@ export function toPostingSummary(
 		payYearlyUsd: row.payYearlyUsd,
 		firstSeenAt: row.firstSeenAt.toISOString(),
 		lastSeenAt: row.lastSeenAt.toISOString(),
+		keep: row.keep,
 	};
 }
 
@@ -128,14 +136,8 @@ export function postingsFilter(
 	timeZone: string,
 ): SQL | undefined {
 	const where: SQL[] = [];
-	if (input.searchId !== undefined) {
-		where.push(
-			sql`exists (select 1 from ${searchPostings} where ${searchPostings.postingId} = ${postings.id} and ${searchPostings.searchId} = ${input.searchId})`,
-		);
-	} else if (input.scope !== "all") {
-		where.push(
-			sql`exists (select 1 from ${searchPostings} join ${searches} on ${searches.id} = ${searchPostings.searchId} where ${searchPostings.postingId} = ${postings.id} and ${searches.enabled})`,
-		);
+	if (input.filterId !== undefined) {
+		where.push(sql`${postings.filterIds} @> array[${input.filterId}::integer]`);
 	}
 	if (input.source !== undefined) {
 		where.push(eq(postings.source, input.source));
@@ -170,6 +172,11 @@ export function postingsFilter(
 	}
 	if (input.remoteScope !== undefined) {
 		where.push(eq(postings.remoteScope, input.remoteScope));
+	}
+	if (input.keep === "yes") {
+		where.push(eq(postings.keep, true));
+	} else if (input.keep === "no") {
+		where.push(eq(postings.keep, false));
 	}
 	if (input.hasPay === "yes") {
 		where.push(
@@ -300,130 +307,122 @@ async function classificationsOf(
 }
 
 /**
- * Links stored postings of a feed source to a search (`searches.run` for a
+ * Links stored postings of a feed source to a filter (`filters.run` for a
  * feed source; nothing is fetched). Returns how many links are new.
  */
 export async function linkFeedPostings(
 	db: PostgresJsDatabase,
 	link: {
-		search: {
+		filter: {
 			id: number;
 			title: string;
-			remote: "only" | "any";
-			maxAgeDays: number;
+			workplace: "remote" | "any";
 		};
 		source: string;
 		runId: number;
-		now: Date;
 	},
 ): Promise<number> {
-	const oldest = new Date(link.now.getTime() - link.search.maxAgeDays * DAY_MS);
 	const rows = await db
 		.select({
-			id: postings.id,
-			title: postings.title,
-			workplace: postings.workplace,
-			postedAt: postings.postedAt,
+			id: rawPostings.id,
+			title: rawPostings.title,
+			workplace: rawPostings.workplace,
 		})
-		.from(postings)
+		.from(rawPostings)
 		.where(
-			and(
-				eq(postings.source, link.source),
-				or(isNull(postings.postedAt), gte(postings.postedAt, oldest)),
-			),
+			and(eq(rawPostings.source, link.source), isNull(rawPostings.expiredAt)),
 		);
 	const matched = postingsToLink(
-		link.search,
+		link.filter,
 		rows.map((row) => ({ ...row, fromFeed: true })),
-		link.now,
 	);
 	return writeLinks(db, {
-		searchId: link.search.id,
-		postingIds: matched.map((p) => p.id),
+		filterId: link.filter.id,
+		postings: matched,
 		runId: link.runId,
 	});
 }
 
 /**
- * Removes the links of `search` made by local linking (a feed sync or a
+ * Removes the links of `filter` made by local linking (a feed sync or a
  * `local_link` run) that its rules no longer give: the posting's title or
- * workplace does not pass (rules 2 and 4), or the search no longer covers the
- * posting's source. Age is not checked: a posting that grew old stays linked.
- * Links from a provider run (`search` runs) are never removed: they are the
- * provider's own match. Returns how many links were removed.
+ * workplace does not pass, or the filter no longer covers the posting's
+ * source. Links from a provider run (`search` runs) are never removed: they
+ * are the provider's own match, loose or not. Returns how many links were
+ * removed.
  */
 export async function pruneLocalLinks(
 	db: PostgresJsDatabase,
-	search: {
+	filter: {
 		id: number;
 		title: string;
-		remote: "only" | "any";
-		sources: readonly string[];
+		workplace: "remote" | "any";
+		/** Null for a global filter; else the one source it exists on. */
+		source: string | null;
 	},
 ): Promise<number> {
 	const rows = await db
 		.select({
-			id: postings.id,
-			title: postings.title,
-			workplace: postings.workplace,
-			postedAt: postings.postedAt,
-			source: postings.source,
+			id: rawPostings.id,
+			title: rawPostings.title,
+			workplace: rawPostings.workplace,
+			source: rawPostings.source,
 		})
-		.from(searchPostings)
-		.innerJoin(runs, eq(runs.id, searchPostings.firstRunId))
-		.innerJoin(postings, eq(postings.id, searchPostings.postingId))
+		.from(filterPostings)
+		.innerJoin(runs, eq(runs.id, filterPostings.firstRunId))
+		.innerJoin(rawPostings, eq(rawPostings.id, filterPostings.postingId))
 		.where(
 			and(
-				eq(searchPostings.searchId, search.id),
+				eq(filterPostings.filterId, filter.id),
 				inArray(runs.kind, ["feed_sync", "local_link"]),
+				isNull(rawPostings.expiredAt),
 			),
 		);
 	const covered = rows.filter(
-		(row) => search.sources.length === 0 || search.sources.includes(row.source),
+		(row) => filter.source === null || filter.source === row.source,
 	);
 	const keep = new Set(
 		postingsToLink(
-			// Age is left out: maxAgeDays is effectively unlimited here.
-			{ title: search.title, remote: search.remote, maxAgeDays: 1e6 },
-			covered.map((row) => ({ ...row, postedAt: null, fromFeed: true })),
-			new Date(),
+			filter,
+			covered.map((row) => ({ ...row, fromFeed: true })),
 		).map((row) => row.id),
 	);
 	const drop = rows.filter((row) => !keep.has(row.id)).map((row) => row.id);
 	if (drop.length === 0) return 0;
 	const deleted = await db
-		.delete(searchPostings)
+		.delete(filterPostings)
 		.where(
 			and(
-				eq(searchPostings.searchId, search.id),
-				inArray(searchPostings.postingId, drop),
+				eq(filterPostings.filterId, filter.id),
+				inArray(filterPostings.postingId, drop),
 			),
 		)
-		.returning({ postingId: searchPostings.postingId });
+		.returning({ postingId: filterPostings.postingId });
 	return deleted.length;
 }
 
-/** The searches a posting is linked to, and how each link was made. */
-async function matchedSearches(
+/** The filters a posting is linked to, and how each link was made. */
+async function matchedFilters(
 	db: PostgresJsDatabase,
 	postingId: number,
-): Promise<MatchedSearch[]> {
+): Promise<MatchedFilter[]> {
 	const rows = await db
 		.select({
-			id: searches.id,
-			identifier: searches.identifier,
-			title: searches.title,
-			enabled: searches.enabled,
+			id: filters.id,
+			title: filters.title,
+			source: filters.source,
+			enabled: filters.enabled,
+			loose: filterPostings.loose,
 			kind: runs.kind,
 			runId: runs.id,
 			plugin: runs.plugin,
 			linkedAt: runs.startedAt,
 		})
-		.from(searchPostings)
-		.innerJoin(searches, eq(searches.id, searchPostings.searchId))
-		.innerJoin(runs, eq(runs.id, searchPostings.firstRunId))
-		.where(eq(searchPostings.postingId, postingId))
-		.orderBy(asc(runs.startedAt), asc(searches.id));
+		.from(filterPostings)
+		.innerJoin(filters, eq(filters.id, filterPostings.filterId))
+		.innerJoin(runs, eq(runs.id, filterPostings.firstRunId))
+		.where(eq(filterPostings.postingId, postingId))
+		.orderBy(asc(runs.startedAt), asc(filters.id));
 	return rows.map(({ kind, linkedAt, ...row }) => ({
 		...row,
 		how: kind === "search" ? "provider" : "local",
@@ -498,12 +497,28 @@ export function postingsRouter(deps: {
 					classification: classifications.get(row.id) ?? null,
 					description: row.description,
 				},
-				matchedSearches: await matchedSearches(db, row.id),
+				matchedFilters: await matchedFilters(db, row.id),
 				sameJob: sameJob.map((p) => ({
 					...toPostingSummary(p),
 					classification: classifications.get(p.id) ?? null,
 				})),
 			};
+		}),
+
+		keep: os.postings.keep.handler(async ({ input }) => {
+			// Only a posting (the view) can be kept or unkept, as for every
+			// other operation: an expired or unmatched row is not one.
+			const [row] = await db
+				.select({ id: postings.id })
+				.from(postings)
+				.where(eq(postings.id, input.id));
+			if (!row) {
+				throw new ORPCError("NOT_FOUND", {
+					message: `No posting with ID ${input.id}`,
+				});
+			}
+			await setKeep(db, row.id, input.keep);
+			return { id: row.id, keep: input.keep };
 		}),
 
 		classify: os.postings.classify.handler(async ({ input }) => {

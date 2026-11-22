@@ -27,9 +27,9 @@ The whole stack in Compose instead: `task up` (and `task down`). It has not run 
 
 | Tab | What it does |
 | --- | --- |
-| Searches | Saved searches: title, location, remote, sources, max age, record cap, schedule. Run one now; see its postings. |
+| Sources | The global filters (title, workplace remote or any, max age, cap, schedule, on/off): Fetch now, Edit, Remove postings, Delete, and the days a raw row may go unseen before it expires, with Sweep now. Below, one card per source: switch it on or off, see what it accepts, its raw, postings and expiring counts, why it cannot run, and (feeds) its last fetch, settings and "accept everything". Open a source's global filters to override its locations (LinkedIn) or cap for one filter, add another search of the same filter, or set values for every filter on that source. Old `#filters` and `#searches` links open this tab. |
 | Runs | Run history with counts and cap hits; unfinished runs refresh. The plugins table shows each source, its last success or error, and "Sync now" for feeds. |
-| Postings | Stored postings with filters: text, source, search, workplace, posted since, open to Brazil, remote scope, degree, has pay, minimum yearly USD; sort by date or pay. A posting opens its detail: description, pay, apply link, and other postings of the same job. |
+| Postings | Stored postings with filters: text, source, filter, workplace, posted since, open to Brazil, remote scope, degree, has pay, kept only, minimum yearly USD; sort by date or pay. A posting opens its detail: description, pay, apply link, and other postings of the same job. |
 | Insights | For the same filters: pay by normalised title (count, coverage, median and 75th percentile in yearly USD) and the most mentioned skills. |
 | Tools | Every operation as a form, and the AI chat (needs `ANTHROPIC_API_KEY`). |
 
@@ -37,12 +37,14 @@ The whole stack in Compose instead: `task up` (and `task down`). It has not run 
 
 | Plugin | What | How |
 | --- | --- | --- |
-| `linkedin.brightdata` | LinkedIn, per saved search | Bright Data, capped per run (`BRIGHTDATA_API_TOKEN`). LinkedIn is never fetched from this machine. |
+| `linkedin.brightdata` | LinkedIn, per filter | Bright Data, capped per run (`BRIGHTDATA_API_TOKEN`). LinkedIn is never fetched from this machine. |
 | `linkedin.apify`, `wellfound.apify` | LinkedIn, Wellfound | Apify. Built, not loaded until `APIFY_TOKEN` is set. |
-| `himalayas.api`, `remotive.api`, `remoteok.api`, `weworkremotely.rss`, `jobicy.api` | Remote job boards | Public feeds, synced as a whole; searches link what matches. |
+| `himalayas.api`, `remotive.api`, `remoteok.api`, `weworkremotely.rss`, `jobicy.api` | Remote job boards | Public feeds, synced as a whole; filters link what matches. |
 | `greenhouse.api`, `lever.api`, `ashby.api` | Company career boards (211, 31 and 124 boards) | Public job-board APIs, one request per board. |
 
-Feeds sync every `FEED_SYNC_INTERVAL_HOURS` (24), spread over the interval. A sync cut short by a restart resumes from its last board or page.
+A source is **off** until it is turned on (`jobs sources update --name remotive --enabled`); an off source is never fetched, scheduled or linked to filters, and the sources that ran before migration 0010 are on. A source that bills provider records (LinkedIn, Wellfound) needs `MONTHLY_RECORD_CEILING` and a person (page or CLI) to turn it on. LinkedIn takes `locations` per filter (`jobs sources putSets --source linkedin --filter-id 3 --sets '[{"custom":{"locations":["Brazil","Portugal"]}}]'`, several in one provider run); Greenhouse, Lever and Ashby take `companies` (`--settings '{"companies":["gitlab"]}'`); a feed source can accept everything (`--accept-all`).
+
+Feeds of a source that is on sync every `FEED_SYNC_INTERVAL_HOURS` (24), spread over the interval. A sync cut short by a restart resumes from its last board or page.
 
 ## CLI
 
@@ -50,6 +52,9 @@ Feeds sync every `FEED_SYNC_INTERVAL_HOURS` (24), spread over the interval. A sy
 bun apps/cli/src/main.ts --help
 bun apps/cli/src/main.ts postings list --open-to-brazil yes --degree not-strict --min-pay-usd 80000 --sort pay
 bun apps/cli/src/main.ts feeds sync --plugin remotive.api
+bun apps/cli/src/main.ts filters create --title "Site Reliability Engineer" --workplace remote
+bun apps/cli/src/main.ts filters list
+bun apps/cli/src/main.ts sources list
 ```
 
 Agents: see `.agents/skills/job-search/SKILL.md`.
@@ -68,12 +73,11 @@ Secrets come from 1Password: `.env.op` holds `op://` references only, and `task 
 | `BRIGHTDATA_API_TOKEN` | worker | LinkedIn through Bright Data. |
 | `APIFY_TOKEN` | worker | Loads `linkedin.apify` and `wellfound.apify`. Not set yet. |
 | `ANTHROPIC_API_KEY`, `CHAT_MODEL` | api | The chat. Not set yet; everything else works without them. |
-| `DEFAULT_RECORD_CAP`, `DEFAULT_MAX_AGE_DAYS` | api | Defaults of a new search (50, 5). |
-| `MONTHLY_RECORD_CEILING` | api | Optional. Unset means no monthly limit. |
-| `LINKEDIN_PRIMARY` | api | Which LinkedIn plugin a search uses. Default `linkedin.brightdata`. |
+| `DEFAULT_CAP`, `DEFAULT_MAX_AGE_DAYS` | api | Defaults of a new filter (250, 1). The cap is at most 500. |
+| `MONTHLY_RECORD_CEILING` | api | Optional. Unset means no monthly limit, and a source that bills provider records cannot be turned on. |
+| `LINKEDIN_PRIMARY` | api | Which LinkedIn plugin a filter uses. Default `linkedin.brightdata`. |
 | `APP_TIMEZONE` | api | Zone for schedules and the month. |
 | `FEED_SYNC_INTERVAL_HOURS` | api | Feed schedule interval, 1 to 720. Default 24. |
-| `FEED_MAX_AGE_DAYS`, `FEED_FIRST_SYNC_DAYS` | worker | How far back a feed sync asks (5), and a plugin's first sync (30). |
 | `EXPORTER_API_URL` | cli | Default `http://127.0.0.1:4400`. |
 
 ## Checks

@@ -265,7 +265,8 @@ describe("every contract procedure is reachable", () => {
 		const client = await mcpClient(appWith(pong));
 		const { tools } = await client.listTools();
 		expect(tools.map((tool) => tool.name).sort()).toEqual(agentToolNames);
-		expect(agentToolNames).not.toContain("searches_delete");
+		expect(agentToolNames).not.toContain("filters_delete");
+		expect(agentToolNames).not.toContain("filters_removePostings");
 		expect(agentToolNames).not.toContain("runs_abandon");
 		for (const tool of tools) {
 			expect(tool.description).toBeTruthy();
@@ -703,7 +704,7 @@ describe("the MCP endpoint", () => {
 		for (const word of [
 			"postings_list",
 			"postings_get",
-			"scope=all",
+			"visible_classifications",
 			"LIMIT",
 			"runs_get",
 		]) {

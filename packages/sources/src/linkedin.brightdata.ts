@@ -55,6 +55,7 @@ import {
 	readPay,
 	readWorkplace,
 } from "@exporter/postings";
+import * as z from "zod";
 import type {
 	PluginContext,
 	RawRecord,
@@ -94,6 +95,17 @@ function ageInDays(search: SearchInput, since: Date | null, now: Date): number {
 	return Math.min(search.maxAgeDays, Math.max(1, sinceDays));
 }
 
+/**
+ * What may differ per filter on LinkedIn: where to look. Empty means
+ * "Worldwide". Several places go to Bright Data in one run, one input each.
+ */
+export const customFields = z.strictObject({
+	locations: z.array(z.string().trim().min(1)).default([]).meta({
+		title: "Locations",
+		description: 'Where to look; empty means "Worldwide"',
+	}),
+});
+
 function triggerArgs(
 	search: SearchInput,
 	cap: number,
@@ -102,19 +114,22 @@ function triggerArgs(
 ): TriggerArgs {
 	const title = search.title.trim();
 	if (title === "") throw new Error("linkedin.brightdata: the title is empty");
-	const location = search.location?.trim();
+	const { locations } = customFields.parse(search.custom);
 	const range = timeRange(ageInDays(search, since, ctx.now?.() ?? new Date()));
-	const input: Record<string, unknown> = {
-		location:
-			location === undefined || location === "" ? "Worldwide" : location,
-		keyword: title,
-	};
-	if (range !== undefined) input.time_range = range;
-	if (search.remote === "only") input.remote = "Remote";
+	// One input per location, all in one provider run; `limitTotal` keeps the
+	// cap the total of the run.
+	const input = (locations.length === 0 ? ["Worldwide"] : locations).map(
+		(location) => {
+			const entry: Record<string, unknown> = { location, keyword: title };
+			if (range !== undefined) entry.time_range = range;
+			if (search.remote === "only") entry.remote = "Remote";
+			return entry;
+		},
+	);
 	return {
 		datasetId: DATASET_ID,
 		discoverBy: "keyword",
-		input: [input],
+		input,
 		limitPerInput: cap,
 		limitTotal: cap,
 	};
@@ -342,6 +357,7 @@ export const plugin: SearchPlugin = {
 	provider: "brightdata",
 	kind: "search",
 	appliesInputs: { title: true, location: true, remote: true, age: true },
+	customFields,
 	// Billing is per delivered record (docs), and in the first live runs
 	// (2026-11-22) the limit held every time: caps of 50, 50, 50, 50 and 25
 	// delivered exactly that many. Not yet checked against the account's

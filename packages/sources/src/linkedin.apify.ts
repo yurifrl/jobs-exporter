@@ -49,6 +49,7 @@ import {
 	readPay,
 	readWorkplace,
 } from "@exporter/postings";
+import * as z from "zod";
 import type {
 	PluginContext,
 	RawRecord,
@@ -77,24 +78,41 @@ function ageInDays(search: SearchInput, since: Date | null, now: Date): number {
 	return Math.min(search.maxAgeDays, Math.max(1, sinceDays));
 }
 
-/** The LinkedIn search URL handed to the actor. Never opened here. */
-export function searchUrl(
+/**
+ * What may differ per filter on LinkedIn: where to look. Empty means
+ * "Worldwide". Several places go to the actor in one run, one URL each.
+ */
+export const customFields = z.strictObject({
+	locations: z.array(z.string().trim().min(1)).default([]).meta({
+		title: "Locations",
+		description: 'Where to look; empty means "Worldwide"',
+	}),
+});
+
+/**
+ * The LinkedIn search URLs handed to the actor, one per location. Never
+ * opened here.
+ */
+export function searchUrls(
 	search: SearchInput,
 	since: Date | null,
 	now: Date,
-): string {
+): string[] {
 	const title = search.title.trim();
 	if (title === "") throw new Error(`${NAME}: the title is empty`);
-	const location = search.location?.trim();
-	const query = new URLSearchParams({
-		keywords: title,
-		location:
-			location === undefined || location === "" ? "Worldwide" : location,
-		f_TPR: `r${ageInDays(search, since, now) * 24 * 60 * 60}`,
-		sortBy: "DD",
-	});
-	if (search.remote === "only") query.set("f_WT", "2");
-	return `https://www.linkedin.com/jobs/search/?${query}`;
+	const { locations } = customFields.parse(search.custom);
+	return (locations.length === 0 ? ["Worldwide"] : locations).map(
+		(location) => {
+			const query = new URLSearchParams({
+				keywords: title,
+				location,
+				f_TPR: `r${ageInDays(search, since, now) * 24 * 60 * 60}`,
+				sortBy: "DD",
+			});
+			if (search.remote === "only") query.set("f_WT", "2");
+			return `https://www.linkedin.com/jobs/search/?${query}`;
+		},
+	);
 }
 
 function runArgs(
@@ -106,10 +124,11 @@ function runArgs(
 	return {
 		actorId: ACTOR_ID,
 		input: {
-			urls: [searchUrl(search, since, ctx.now?.() ?? new Date())],
+			urls: searchUrls(search, since, ctx.now?.() ?? new Date()),
 			limitPerSource: cap,
 			scrapeCompany: false,
 		},
+		// The cap is the total of the run, whatever the number of URLs.
 		maxItems: cap,
 	};
 }
@@ -237,6 +256,7 @@ export const plugin: SearchPlugin = {
 	// The keyword, location and age go in the search URL; remote becomes a
 	// keyword in the actor's AI search, so it is loose.
 	appliesInputs: { title: true, location: true, remote: true, age: true },
+	customFields,
 	// The actor is priced per result event. Apify's `maxItems` caps billing
 	// only for pay-per-result actors, and `limitPerSource` caps the items
 	// collected; no page says the two together cap what a per-event actor

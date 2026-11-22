@@ -36,3 +36,16 @@ describe("APP_TIMEZONE", () => {
 		);
 	});
 });
+
+describe("the defaults of a new filter", () => {
+	test("are 1 day and a cap of 250, and the cap is at most 500", () => {
+		expect(readRunSettings({})).toMatchObject({
+			defaultMaxAgeDays: 1,
+			defaultCap: 250,
+		});
+		expect(readRunSettings({ DEFAULT_CAP: "500" }).defaultCap).toBe(500);
+		expect(() => readRunSettings({ DEFAULT_CAP: "501" })).toThrow(
+			"DEFAULT_CAP",
+		);
+	});
+});

@@ -10,9 +10,9 @@ import {
 	needsClassifying,
 	postingClassifications,
 } from "@exporter/classify";
-import { postings } from "@exporter/postings";
-import { searches, searchPostings } from "@exporter/searches";
-import { and, asc, eq, gt, inArray, type SQL, sql } from "drizzle-orm";
+import { matchedByTitledFilter } from "@exporter/filters";
+import { postingOrigins, postings } from "@exporter/postings";
+import { and, asc, eq, exists, gt, inArray, or, type SQL } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 
 export type ClassifyDeps = {
@@ -22,12 +22,11 @@ export type ClassifyDeps = {
 	now?: () => Date;
 };
 
-/**
- * Only postings linked to an enabled saved search are classified (Yuri,
- * 2026-11-22): feeds store whole job boards, mostly unrelated roles, and Jev
- * costs per request. A posting is classified once a search links it.
- */
-export const MATCHED_BY_A_SEARCH = sql`exists (select 1 from ${searchPostings} join ${searches} on ${searches.id} = ${searchPostings.searchId} where ${searchPostings.postingId} = ${postings.id} and ${searches.enabled})`;
+// Only postings are classified: the `postings` view holds the raw rows an
+// enabled filter links (Yuri, 2026-11-22; D72). Feeds store whole job
+// boards, mostly unrelated roles, and Jev costs per request. A posting is
+// classified once a filter with a title links it: one only a source's
+// accept-everything filter matched is not (`matchedByTitledFilter`).
 
 /** Postings per batch: one database read, one upsert. */
 export const CLASSIFY_BATCH = 200;
@@ -97,23 +96,55 @@ export function createClassifyActivities(deps: ClassifyDeps) {
 
 	return {
 		/**
-		 * Classifies those of the given postings that a saved search matched,
-		 * whatever their state: the step after a search run or feed sync stores
-		 * and links them. Safe to repeat.
+		 * Classifies those of the given postings that a filter matched: the
+		 * step after a search run or feed sync stores and links them. Safe to
+		 * repeat.
+		 *
+		 * With `runId`, only those that need it: never classified, an older
+		 * version, waiting for Jev, or whose payload changed in that run (the
+		 * run added an origin row for it; a posting seen again unchanged adds
+		 * none). A full-list source reads every job on every sync (D72), and
+		 * those unchanged ones keep the classification they have. Without
+		 * `runId`, every one given.
 		 */
 		async classifyPostings(args: {
 			postingIds: number[];
+			runId?: number;
 		}): Promise<ClassifyCounts> {
 			let total = empty();
 			const ids = [...new Set(args.postingIds)];
 			for (let i = 0; i < ids.length; i += CLASSIFY_BATCH) {
 				const chunk = ids.slice(i, i + CLASSIFY_BATCH);
+				const conditions: SQL[] = [
+					inArray(postings.id, chunk),
+					matchedByTitledFilter(postings.id),
+				];
+				if (args.runId !== undefined) {
+					conditions.push(
+						or(
+							needsClassifying(deps.jev !== null),
+							exists(
+								db
+									.select({ one: postingOrigins.id })
+									.from(postingOrigins)
+									.where(
+										and(
+											eq(postingOrigins.postingId, postings.id),
+											eq(postingOrigins.runId, args.runId),
+										),
+									),
+							),
+						) as SQL,
+					);
+				}
 				const rows = (await db
 					.select(inputColumns)
 					.from(postings)
-					.where(
-						and(inArray(postings.id, chunk), MATCHED_BY_A_SEARCH),
-					)) as InputRow[];
+					.leftJoin(
+						postingClassifications,
+						eq(postingClassifications.postingId, postings.id),
+					)
+					.where(and(...conditions))) as InputRow[];
 				total = add(
 					total,
 					await classifyAndSave(db, rows.map(toItem), options),
@@ -123,7 +154,7 @@ export function createClassifyActivities(deps: ClassifyDeps) {
 		},
 
 		/**
-		 * One batch of the sweep: postings after `afterId` that a saved search
+		 * One batch of the sweep: postings after `afterId` that a filter
 		 * matched and that need classifying (never classified, an old
 		 * classifier version, or left for Jev when Jev is available), or all
 		 * of the matched ones when `all`.
@@ -134,7 +165,7 @@ export function createClassifyActivities(deps: ClassifyDeps) {
 		}): Promise<ClassifyBatch> {
 			const conditions: SQL[] = [
 				gt(postings.id, args.afterId),
-				MATCHED_BY_A_SEARCH,
+				matchedByTitledFilter(postings.id),
 			];
 			if (!args.all) conditions.push(needsClassifying(deps.jev !== null));
 			const rows = (await db

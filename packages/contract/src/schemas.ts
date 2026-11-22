@@ -15,9 +15,12 @@ import { STARTED_BY } from "./effect.ts";
 
 // Allowed values ---------------------------------------------------------
 
-/** `only` drops postings labelled on-site or hybrid; `any` drops nothing. */
-export const REMOTE = ["only", "any"] as const;
-export type Remote = (typeof REMOTE)[number];
+/** `remote` drops postings labelled on-site or hybrid; `any` drops nothing. */
+export const FILTER_WORKPLACES = ["remote", "any"] as const;
+export type FilterWorkplace = (typeof FILTER_WORKPLACES)[number];
+
+/** The most a filter's cap may be. */
+export const MAX_FILTER_CAP = 500;
 
 export const RUN_STATUSES = [
 	"running",
@@ -160,36 +163,37 @@ export type NoOutput = z.infer<typeof NoOutput>;
 export const ById = z.object({ id: IdInput });
 export type ById = z.infer<typeof ById>;
 
-// Searches ---------------------------------------------------------------
+// Filters ----------------------------------------------------------------
 
-export const Search = z.object({
+export const Filter = z.object({
 	id: Id,
-	/** A label for the search; unique. `title` is what is searched. */
-	identifier: z.string(),
+	/**
+	 * What to look for: every word must appear in a posting's title. Empty
+	 * only for a source's accept-everything filter (`source` set).
+	 */
 	title: z.string(),
-	/** A hint for providers that take one; never used to drop a posting. */
-	location: z.string().nullable(),
-	remote: z.enum(REMOTE),
-	/** Sources a scheduled run covers; empty means all. */
-	sources: z.array(SourceName),
+	/**
+	 * Null for a global filter, which applies to every source that is on; set
+	 * for a filter that exists only on that source (accept everything).
+	 */
+	source: SourceName.nullable(),
+	workplace: z.enum(FILTER_WORKPLACES),
 	/** A cron expression, or null for no schedule. */
 	schedule: z.string().nullable(),
-	/** Postings older than this are not linked to the search. */
+	/** How far back to ask a paid provider for postings. Not a matching rule. */
 	maxAgeDays: z.number().int().positive(),
-	/** The most records one run of this search may bill. */
-	recordCap: z.number().int().positive(),
+	/** The most records one run of this filter may bill. */
+	cap: z.number().int().positive(),
+	/** A disabled filter fetches nothing and its postings are hidden, not unlinked. */
 	enabled: z.boolean(),
 	createdAt: Timestamp,
 });
-export type Search = z.infer<typeof Search>;
+export type Filter = z.infer<typeof Filter>;
 
-/** The fields a search is created with; the API fills defaults for those left out. */
-const searchFields = {
-	identifier: z.string().trim().min(1),
+/** The fields a filter is created with; the API fills defaults for those left out. */
+const filterFields = {
 	title: z.string().trim().min(1),
-	location: z.string().trim().min(1),
-	remote: z.enum(REMOTE),
-	sources: z.array(SourceName),
+	workplace: z.enum(FILTER_WORKPLACES),
 	/** A cron expression in the app's time zone; see cron.ts. */
 	schedule: z
 		.string()
@@ -205,61 +209,57 @@ const searchFields = {
 			}
 		}),
 	maxAgeDays: z.number().int().min(1).max(365),
-	recordCap: z.number().int().positive(),
+	cap: z.number().int().min(1).max(MAX_FILTER_CAP),
 };
 
-export const SearchCreateInput = z.object({
-	title: searchFields.title,
-	/**
-	 * A label; unique. Left out or empty, the API fills it from the title and
-	 * location, e.g. "Site Reliability Engineer · Brazil", with " (2)", " (3)"
-	 * added on a clash.
-	 */
-	identifier: z.string().trim().optional(),
-	location: searchFields.location.optional(),
-	remote: searchFields.remote.default("any"),
-	sources: searchFields.sources.default([]),
-	schedule: searchFields.schedule.optional(),
-	/** Default from the environment (`DEFAULT_MAX_AGE_DAYS`). */
-	maxAgeDays: searchFields.maxAgeDays.optional(),
-	/** Default from the environment (`DEFAULT_RECORD_CAP`). */
-	recordCap: searchFields.recordCap.optional(),
+export const FilterCreateInput = z.object({
+	title: filterFields.title,
+	workplace: filterFields.workplace.default("remote"),
+	schedule: filterFields.schedule.optional(),
+	/** Default from the environment (`DEFAULT_MAX_AGE_DAYS`, 1). */
+	maxAgeDays: filterFields.maxAgeDays.optional(),
+	/** Default from the environment (`DEFAULT_CAP`, 250), at most 500. */
+	cap: filterFields.cap.optional(),
 });
-export type SearchCreateInput = z.input<typeof SearchCreateInput>;
+export type FilterCreateInput = z.input<typeof FilterCreateInput>;
 
-export const SearchUpdateInput = z.object({
+export const FilterUpdateInput = z.object({
 	id: IdInput,
-	identifier: searchFields.identifier.optional(),
-	title: searchFields.title.optional(),
-	/** Null clears it. */
-	location: searchFields.location.nullable().optional(),
-	remote: searchFields.remote.optional(),
-	sources: searchFields.sources.optional(),
+	title: filterFields.title.optional(),
+	workplace: filterFields.workplace.optional(),
 	/** Null removes the schedule. */
-	schedule: searchFields.schedule.nullable().optional(),
-	maxAgeDays: searchFields.maxAgeDays.optional(),
-	recordCap: searchFields.recordCap.optional(),
+	schedule: filterFields.schedule.nullable().optional(),
+	maxAgeDays: filterFields.maxAgeDays.optional(),
+	cap: filterFields.cap.optional(),
 	enabled: z.boolean().optional(),
 });
-export type SearchUpdateInput = z.input<typeof SearchUpdateInput>;
+export type FilterUpdateInput = z.input<typeof FilterUpdateInput>;
 
-export const SearchesListOutput = z.object({ searches: z.array(Search) });
-export type SearchesListOutput = z.infer<typeof SearchesListOutput>;
+export const FiltersListOutput = z.object({ filters: z.array(Filter) });
+export type FiltersListOutput = z.infer<typeof FiltersListOutput>;
 
-export const SearchRunInput = z.object({
+export const FilterRunInput = z.object({
 	id: IdInput,
-	/** Run only this source; all of the search's sources when left out. */
+	/** Run only this source; every source that is on when left out. */
 	source: SourceName.optional(),
 	/** Run through this plugin instead of the source's primary one. */
 	plugin: PluginName.optional(),
 });
-export type SearchRunInput = z.input<typeof SearchRunInput>;
+export type FilterRunInput = z.input<typeof FilterRunInput>;
 
-export const SearchRunOutput = z.object({
+export const FilterRunOutput = z.object({
 	/** One run per plugin, created before the runs start. */
 	runIds: z.array(Id),
 });
-export type SearchRunOutput = z.infer<typeof SearchRunOutput>;
+export type FilterRunOutput = z.infer<typeof FilterRunOutput>;
+
+export const FilterRemovePostingsOutput = z.object({
+	/** How many postings the filter no longer links to (and will not link again). */
+	removed: z.number().int().nonnegative(),
+});
+export type FilterRemovePostingsOutput = z.infer<
+	typeof FilterRemovePostingsOutput
+>;
 
 // Feeds ------------------------------------------------------------------
 
@@ -280,7 +280,13 @@ export type FeedSyncOutput = z.infer<typeof FeedSyncOutput>;
 export const Run = z.object({
 	id: Id,
 	/** Null for a feed sync. */
-	searchId: Id.nullable(),
+	filterId: Id.nullable(),
+	/**
+	 * The custom set a search run was made for (`sources.list` shows its
+	 * values); null when the filter had none on the source, and for every
+	 * other run.
+	 */
+	setId: Id.nullable(),
 	plugin: z.string(),
 	kind: z.enum(RUN_KINDS),
 	startedBy: z.enum(STARTED_BY),
@@ -297,6 +303,8 @@ export const Run = z.object({
 	stored: z.number().int().nonnegative(),
 	linked: z.number().int().nonnegative(),
 	newPostings: z.number().int().nonnegative(),
+	/** Linked to the filter although the title rule failed (search plugins only). */
+	loose: z.number().int().nonnegative(),
 	error: z.string().nullable(),
 	startedAt: Timestamp,
 	finishedAt: Timestamp.nullable(),
@@ -304,7 +312,7 @@ export const Run = z.object({
 export type Run = z.infer<typeof Run>;
 
 export const RunsListInput = z.object({
-	searchId: IdInput.optional(),
+	filterId: IdInput.optional(),
 	status: z.enum(RUN_STATUSES).optional(),
 	limit: ListLimit,
 });
@@ -315,6 +323,147 @@ export const RunsListOutput = z.object({
 	runs: z.array(Run),
 });
 export type RunsListOutput = z.infer<typeof RunsListOutput>;
+
+// Sources ----------------------------------------------------------------
+
+/** A JSON Schema document, as the plugins' Zod schemas convert to it. */
+const JsonSchemaDocument = z.record(z.string(), z.unknown());
+
+/**
+ * What a plugin's custom fields hold for one fetch, or for a whole source:
+ * `{ locations: ["Brazil"] }` on LinkedIn. The keys are the plugin's
+ * (`customFieldsSchema` in `sources.list`).
+ */
+const CustomValues = z
+	.record(z.string(), z.unknown())
+	.meta({ description: "Values of the plugin's custom fields" });
+
+/** One custom set as `sources.putSets` takes it. */
+export const SourceSetInput = z.object({
+	custom: CustomValues,
+	/**
+	 * The most records one fetch may bill. Only for a source that bills per
+	 * record, and no upper limit here; a spending decision, so only the page
+	 * or the CLI may set it.
+	 */
+	cap: z.number().int().min(1).optional(),
+});
+export type SourceSetInput = z.infer<typeof SourceSetInput>;
+
+/** A source's plugin, as `sources.list` shows it. */
+export const SourcePlugin = z.object({
+	name: z.string(),
+	/** Why the plugin failed to load, or null when it loaded. */
+	loadError: z.string().nullable(),
+	lastSuccessAt: Timestamp.nullable(),
+	lastError: z.string().nullable(),
+});
+
+/** One fetch of a global filter on a source, as its custom sets resolve it. */
+export const SourceFetch = z.object({
+	/** The set the fetch is made for; null when the filter has none here. */
+	setId: Id.nullable(),
+	/** The values the fetch uses: the source-wide values under the set's own. */
+	custom: CustomValues,
+	/** The cap of the fetch: the set's, else the source-wide one, else the filter's. */
+	cap: z.number().int().positive(),
+	/** The set's own values, before the source-wide ones lie under them; null with no set. */
+	own: z
+		.object({
+			custom: CustomValues,
+			cap: z.number().int().positive().nullable(),
+		})
+		.nullable(),
+	/** The latest run of this filter on this source for this set, or null. */
+	lastRun: Run.nullable(),
+});
+
+export const Source = z.object({
+	name: SourceName,
+	enabled: z.boolean(),
+	/** `search`: takes a title and fetches per filter. `feed`: reads a whole job board. */
+	kind: z.enum(PLUGIN_KINDS).nullable(),
+	/** The plugin runs use when none is named; null when none is loaded. */
+	primaryPlugin: z.string().nullable(),
+	/** Whether a run bills provider records against the monthly ceiling. */
+	billsPerRecord: z.boolean(),
+	plugins: z.array(SourcePlugin),
+	/** JSON Schema of what may differ per filter (LinkedIn: locations), or null. */
+	customFieldsSchema: JsonSchemaDocument.nullable(),
+	/** JSON Schema of the source's own settings (Greenhouse: companies), or null. */
+	settingsFieldsSchema: JsonSchemaDocument.nullable(),
+	settings: z.record(z.string(), z.unknown()),
+	/** Whether the source has its accept-everything filter (feeds only). */
+	acceptAll: z.boolean(),
+	counts: z.object({
+		/** Rows stored for the source (expired ones are not counted), whatever filter links them. */
+		raw: z.number().int().nonnegative(),
+		/** Of those, the postings an enabled filter links. */
+		postings: z.number().int().nonnegative(),
+		/** Live, unkept rows already past the TTL by `lastSeenAt`: what the next sweep may expire. */
+		expiring: z.number().int().nonnegative(),
+	}),
+	/** Whether a run of the source would start now. */
+	canRun: z.boolean(),
+	/** Why not, when `canRun` is false. */
+	cannotRunReason: z.string().nullable(),
+	/** The source-wide custom set, applied to every global filter, or null. */
+	sourceWide: z
+		.object({
+			id: Id,
+			custom: CustomValues,
+			cap: z.number().int().positive().nullable(),
+		})
+		.nullable(),
+	/** Every global filter and what it fetches on this source. */
+	filters: z.array(
+		z.object({
+			filterId: Id,
+			title: z.string(),
+			enabled: z.boolean(),
+			fetches: z.array(SourceFetch),
+		}),
+	),
+});
+export type Source = z.infer<typeof Source>;
+
+export const SourcesListOutput = z.object({ sources: z.array(Source) });
+export type SourcesListOutput = z.infer<typeof SourcesListOutput>;
+
+export const SourceUpdateInput = z.object({
+	name: SourceName,
+	/** Switch the source on or off. A source that bills per record cannot be switched on without a monthly ceiling. */
+	enabled: z.boolean().optional(),
+	/**
+	 * Replace the source's settings (the plugin's `settingsFieldsSchema`;
+	 * `{}` clears them).
+	 */
+	settings: z
+		.record(z.string(), z.unknown())
+		.meta({ flag: "json", description: "The source's settings, as JSON" })
+		.optional(),
+	/** Create or delete the source's accept-everything filter (feeds only). */
+	acceptAll: z.boolean().optional(),
+});
+export type SourceUpdateInput = z.input<typeof SourceUpdateInput>;
+
+export const SourcePutSetsInput = z.object({
+	source: SourceName,
+	/**
+	 * The global filter the sets are for; null (or left out) for the
+	 * source-wide set, which applies to every filter.
+	 */
+	filterId: IdInput.nullable().default(null),
+	/**
+	 * All the sets for that pair, replacing the ones there. Empty removes them;
+	 * for the source-wide set at most one. For one filter, two or more sets
+	 * are as many searches.
+	 */
+	sets: z
+		.array(SourceSetInput)
+		.meta({ flag: "json", description: "The sets, as a JSON list" }),
+});
+export type SourcePutSetsInput = z.input<typeof SourcePutSetsInput>;
 
 // Budget -----------------------------------------------------------------
 
@@ -393,6 +542,8 @@ export const PostingSummary = z.object({
 	payText: z.string().nullable(),
 	firstSeenAt: Timestamp,
 	lastSeenAt: Timestamp,
+	/** Kept by hand (`postings.keep`): never expires, however long since it was seen. */
+	keep: z.boolean(),
 	/**
 	 * How many postings the job has, this one included; more than 1 when the
 	 * same job was found on another source or provider. `postings.list` fills
@@ -422,19 +573,10 @@ export const PostingDetail = PostingSummary.extend({
 });
 export type PostingDetail = z.infer<typeof PostingDetail>;
 
-export const POSTING_SCOPES = ["searches", "all"] as const;
-export type PostingScope = (typeof POSTING_SCOPES)[number];
-
 /** The filters `postings.list` and the stats over postings share. */
 const postingFilters = {
-	/**
-	 * `searches` (default): only postings linked to at least one enabled
-	 * search, the postings the searches matched. `all`: every stored posting,
-	 * whole feed boards included. Ignored when `searchId` is given.
-	 */
-	scope: z.enum(POSTING_SCOPES).default("searches"),
-	/** Only postings linked to this search. */
-	searchId: IdInput.optional(),
+	/** Only postings linked to this filter (and so to an enabled one: others are not postings). */
+	filterId: IdInput.optional(),
 	source: SourceName.optional(),
 	/** Words to find in the title or company. */
 	text: z.string().trim().min(1).optional(),
@@ -452,6 +594,8 @@ const postingFilters = {
 	 */
 	openToBrazil: z.enum(["yes", "no"]).optional(),
 	remoteScope: z.enum(REMOTE_SCOPES).optional(),
+	/** `yes`: only postings kept by hand (`postings.keep`). `no`: only those that are not. */
+	keep: z.enum(["yes", "no"]).optional(),
 	/** `yes`: only postings that state pay. `no`: only those that do not. */
 	hasPay: z.enum(["yes", "no"]).optional(),
 	/** Only postings whose yearly pay in USD (`payYearlyUsd`) is at least this. */
@@ -521,33 +665,46 @@ export const PostingsListOutput = z.object({
 export type PostingsListOutput = z.infer<typeof PostingsListOutput>;
 
 /**
- * A search a posting is linked to, and how the link was made: `provider`,
- * a run of the search on a search plugin (the provider's own search, e.g.
- * LinkedIn); `local`, the search's title rule against a stored feed posting
- * (at a feed sync, or when the search was run, created or changed).
+ * A filter a posting is linked to, and how the link was made: `provider`,
+ * a run of the filter on a search plugin (the provider's own search, e.g.
+ * LinkedIn); `local`, the filter's title rule against a stored feed posting
+ * (at a feed sync, or when the filter was run, created or changed).
  */
-export const MatchedSearch = z.object({
+export const MatchedFilter = z.object({
 	id: Id,
-	identifier: z.string(),
 	title: z.string(),
+	/** Set for a source's accept-everything filter. */
+	source: SourceName.nullable(),
 	enabled: z.boolean(),
 	how: z.enum(["provider", "local"]),
+	/** True when the title rule failed: a search plugin returned it for the filter anyway. */
+	loose: z.boolean(),
 	/** The run that made the link. */
 	runId: Id,
 	/** That run's plugin, e.g. `linkedin.brightdata` or `greenhouse.api`. */
 	plugin: z.string(),
 	linkedAt: Timestamp,
 });
-export type MatchedSearch = z.infer<typeof MatchedSearch>;
+export type MatchedFilter = z.infer<typeof MatchedFilter>;
 
 export const PostingsGetOutput = z.object({
 	posting: PostingDetail,
-	/** The searches the posting is linked to (many-to-many), oldest link first. */
-	matchedSearches: z.array(MatchedSearch),
+	/** The filters the posting is linked to (many-to-many), oldest link first. */
+	matchedFilters: z.array(MatchedFilter),
 	/** The other postings of the same job, without descriptions. */
 	sameJob: z.array(PostingSummary),
 });
 export type PostingsGetOutput = z.infer<typeof PostingsGetOutput>;
+
+export const PostingKeepInput = z.object({
+	id: IdInput,
+	/** True: never expire this posting. False: let it expire like any other. */
+	keep: z.boolean(),
+});
+export type PostingKeepInput = z.input<typeof PostingKeepInput>;
+
+export const PostingKeepOutput = z.object({ id: Id, keep: z.boolean() });
+export type PostingKeepOutput = z.infer<typeof PostingKeepOutput>;
 
 export const PostingsClassifyInput = z.object({
 	/** True: classify every posting again, not only those that need it. */
@@ -617,12 +774,10 @@ export const ClassifierStatus = z.object({
 	version: z.number().int(),
 	/** The Jev model the worker asks, on OpenRouter. */
 	jevModel: z.string(),
-	/** Over postings an enabled saved search matched: the only ones classified. */
+	/** Over postings an enabled filter matched: the only ones classified. */
 	coverage: z.object({
-		/** Postings an enabled saved search matched. */
+		/** Postings an enabled filter matched. */
 		postings: z.number().int().nonnegative(),
-		/** Every stored posting, matched or not (feeds store whole boards). */
-		stored: z.number().int().nonnegative(),
 		classified: z.number().int().nonnegative(),
 		/** Never classified. */
 		unclassified: z.number().int().nonnegative(),
@@ -704,18 +859,19 @@ export type PluginsListOutput = z.infer<typeof PluginsListOutput>;
 // Schedules --------------------------------------------------------------
 
 /**
- * One Temporal Schedule the app keeps: a search's `schedule`, or a feed
- * plugin's sync interval (`FEED_SYNC_INTERVAL_HOURS`).
+ * One Temporal Schedule the app keeps: a filter's `schedule`, a feed
+ * plugin's sync interval (`FEED_SYNC_INTERVAL_HOURS`), or the daily retention
+ * sweep (`exporter-sweep`).
  */
 export const Schedule = z.object({
-	/** The Temporal Schedule ID, e.g. `exporter-search-3`. */
+	/** The Temporal Schedule ID, e.g. `exporter-filter-3`. */
 	id: z.string(),
-	kind: z.enum(["search", "feed"]),
-	/** Set for a search schedule. */
-	searchId: Id.nullable(),
+	kind: z.enum(["filter", "feed", "sweep"]),
+	/** Set for a filter schedule. */
+	filterId: Id.nullable(),
 	/** Set for a feed schedule. */
 	plugin: z.string().nullable(),
-	/** The cron expression, or `every 24h` for a feed interval. */
+	/** The cron expression, or `every 24h` for a feed interval or the daily retention sweep. */
 	spec: z.string(),
 	/** When it fires next, as Temporal reports it; null when unknown. */
 	nextRunAt: Timestamp.nullable(),
@@ -728,6 +884,31 @@ export const SchedulesListOutput = z.object({
 	error: z.string().nullable(),
 });
 export type SchedulesListOutput = z.infer<typeof SchedulesListOutput>;
+
+// Retention ---------------------------------------------------------------
+
+/** The days a raw row may go unseen before it expires. */
+const TtlDays = z.number().int().min(1).max(365);
+
+export const Retention = z.object({
+	/** A raw row not seen for this many days expires, unless it is kept. */
+	ttlDays: TtlDays,
+});
+export type Retention = z.infer<typeof Retention>;
+
+export const RetentionUpdateInput = z.object({ ttlDays: TtlDays });
+export type RetentionUpdateInput = z.input<typeof RetentionUpdateInput>;
+
+export const RetentionSweepOutput = z.object({
+	ttlDays: TtlDays,
+	/** Rows expired by this sweep, over all sources. */
+	total: z.number().int().nonnegative(),
+	/** Rows expired per source (only sources that lost one). */
+	bySource: z.array(
+		z.object({ source: SourceName, expired: z.number().int().positive() }),
+	),
+});
+export type RetentionSweepOutput = z.infer<typeof RetentionSweepOutput>;
 
 // Stats -----------------------------------------------------------------
 
@@ -757,7 +938,7 @@ const SourceCount = z.object({
 	jobs: z.number().int().nonnegative(),
 	postings: z.number().int().nonnegative(),
 	/**
-	 * A run of this search on this source returned as many records as its cap,
+	 * A run of this filter on this source returned as many records as its cap,
 	 * so there may be more: read the counts as "at least".
 	 */
 	atLeast: z.boolean(),
@@ -774,20 +955,19 @@ const GroupCount = z.object({
 	sources: z.array(SourceCount),
 });
 
-export const StatsBySearchOutput = z.object({
-	searches: z.array(
+export const StatsByFilterOutput = z.object({
+	filters: z.array(
 		GroupCount.extend({
 			id: Id,
-			identifier: z.string(),
 			title: z.string(),
+			/** Set for a source's accept-everything filter. */
+			source: SourceName.nullable(),
 		}),
 	),
-	/** Postings linked to at least one enabled search. */
+	/** Postings linked to at least one enabled filter. */
 	matched: GroupCount,
-	/** Every stored posting, linked to a search or not. */
-	all: GroupCount,
 });
-export type StatsBySearchOutput = z.infer<typeof StatsBySearchOutput>;
+export type StatsByFilterOutput = z.infer<typeof StatsByFilterOutput>;
 
 export const StatsPayByTitleInput = z.object({
 	...postingFilters,

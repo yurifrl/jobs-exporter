@@ -53,7 +53,7 @@ export const client: ContractRouterClient<typeof contract> =
 	createORPCClient(link);
 
 /**
- * Calls the procedure at `path` (e.g. `["searches", "list"]`) by name, so
+ * Calls the procedure at `path` (e.g. `["filters", "list"]`) by name, so
  * the page needs nothing written per operation.
  */
 export function callByPath(path: string[], input: unknown): Promise<unknown> {

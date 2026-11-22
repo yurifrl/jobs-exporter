@@ -95,12 +95,13 @@ describe("remoteok.api", () => {
 		expect(() => normalize(notice)).toThrow(/no id/);
 	});
 
-	it("makes one request, leaves out the notice and the old job, and reads past it", async () => {
+	it("makes one request, leaves out the notice, and yields the old job too", async () => {
 		const { calls, network } = fakeNetwork({ [FEED_URL]: () => json(body) });
 		const out = await collect(plugin.sync(SINCE, 1, feedContext(network)));
 		expect(out.map((r) => String((r as { id: unknown }).id))).toEqual([
 			"300001",
 			"300002",
+			"300003",
 			"300004",
 			"300005",
 		]);

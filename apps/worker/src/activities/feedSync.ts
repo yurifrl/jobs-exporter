@@ -5,8 +5,10 @@
 // return crosses Temporal, so it is plain JSON and never holds posting
 // records.
 
+import { filters, postingsToLink, writeLinks } from "@exporter/filters";
 import {
-	postings,
+	rawPostings,
+	readTtlDays,
 	type StorePlugin,
 	type StoreResult,
 	storeRecords,
@@ -17,13 +19,14 @@ import {
 	type RunCounts,
 	type RunStatus,
 	runs,
+	sources,
 } from "@exporter/runs";
-import { postingsToLink, searches, writeLinks } from "@exporter/searches";
 import type { FeedPlugin, Plugin, PluginContext } from "@exporter/sources";
 import { Context } from "@temporalio/activity";
 import { ApplicationFailure } from "@temporalio/common";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import * as z from "zod";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -43,13 +46,6 @@ export type FeedSyncDeps = {
 	plugins: readonly Plugin[];
 	/** Where plugins read their variables. Default: `process.env`. */
 	env?: Readonly<Record<string, string | undefined>>;
-	/** `FEED_MAX_AGE_DAYS`, the age window of every feed (config.ts). */
-	feedMaxAgeDays: number;
-	/**
-	 * `FEED_FIRST_SYNC_DAYS`, the window of a plugin's first sync, when it has
-	 * no `ok` sync yet (config.ts). Default: `feedMaxAgeDays`.
-	 */
-	feedFirstSyncDays?: number;
 	/** Replaces the network in tests; passed to the plugin as `ctx.fetch`. */
 	fetch?: PluginContext["fetch"];
 	/** Replaces the pause between a feed's pages in tests. */
@@ -185,10 +181,11 @@ export type LoadedFeedSync = {
 	status: RunStatus;
 	plugin: string;
 	/**
-	 * Ask the feed for postings since then (ISO time): the start of the last
-	 * `ok` sync of this plugin minus one day, and never further back than the
-	 * age window (`FEED_MAX_AGE_DAYS`). With no `ok` sync yet, the first-sync
-	 * window (`FEED_FIRST_SYNC_DAYS`).
+	 * The window start the feed is asked for (ISO time): now minus the
+	 * retention TTL (`raw_retention`, D72). A feed that reads its whole list
+	 * ignores it; one that pages newest first stops there, so every job
+	 * younger than the TTL is seen again on every sync and its `last_seen_at`
+	 * moves.
 	 */
 	since: string;
 };
@@ -235,6 +232,15 @@ export function createFeedSyncActivities(deps: FeedSyncDeps) {
 		return plugin;
 	}
 
+	/** Whether the plugin's source is on, and its settings. */
+	async function sourceState(plugin: FeedPlugin) {
+		const [row] = await db
+			.select({ enabled: sources.enabled, settings: sources.settings })
+			.from(sources)
+			.where(eq(sources.name, plugin.source));
+		return row ?? { enabled: false, settings: {} };
+	}
+
 	return {
 		/**
 		 * Reads the run and works out `since`. Fails without retrying when the
@@ -249,17 +255,34 @@ export function createFeedSyncActivities(deps: FeedSyncDeps) {
 			if (run.kind !== "feed_sync") {
 				throw fatal(`run ${runId} is not a feed sync`);
 			}
-			const oldest = now().getTime() - deps.feedMaxAgeDays * DAY_MS;
-			const firstDays = deps.feedFirstSyncDays ?? deps.feedMaxAgeDays;
+			const ttlDays = await readTtlDays(db);
 			const loaded: LoadedFeedSync = {
 				runId,
 				status: run.status,
 				plugin: run.plugin,
-				since: new Date(now().getTime() - firstDays * DAY_MS).toISOString(),
+				since: new Date(now().getTime() - ttlDays * DAY_MS).toISOString(),
 			};
 			if (run.status !== "running") return loaded;
 
 			const plugin = feedPlugin(run.plugin);
+			// Nothing is sent for a source that is off, or with settings the
+			// plugin does not accept.
+			const source = await sourceState(plugin);
+			if (!source.enabled) {
+				throw fatal(`the source ${plugin.source} is off. Nothing was sent.`);
+			}
+			const settings = (plugin.settingsFields ?? z.strictObject({})).safeParse(
+				source.settings,
+			);
+			if (!settings.success) {
+				throw fatal(
+					`invalid settings for ${plugin.name}: ${settings.error.issues
+						.map(
+							(issue) => `${issue.path.join(".") || "value"}: ${issue.message}`,
+						)
+						.join("; ")}. Nothing was sent.`,
+				);
+			}
 			const missing = plugin.requiredEnv.filter((name) => !env()[name]?.trim());
 			if (missing.length > 0) {
 				throw fatal(
@@ -275,22 +298,6 @@ export function createFeedSyncActivities(deps: FeedSyncDeps) {
 				);
 			}
 
-			const [last] = await db
-				.select({ startedAt: runs.startedAt })
-				.from(runs)
-				.where(
-					and(
-						eq(runs.plugin, run.plugin),
-						eq(runs.kind, "feed_sync"),
-						eq(runs.status, "ok"),
-					),
-				)
-				.orderBy(desc(runs.startedAt))
-				.limit(1);
-			if (last) {
-				const overlap = last.startedAt.getTime() - DAY_MS;
-				loaded.since = new Date(Math.max(overlap, oldest)).toISOString();
-			}
 			return loaded;
 		},
 
@@ -350,6 +357,7 @@ export function createFeedSyncActivities(deps: FeedSyncDeps) {
 
 			const ctx: PluginContext = {
 				env: env(),
+				settings: (await sourceState(plugin)).settings,
 				...(deps.fetch ? { fetch: deps.fetch } : {}),
 				...(deps.sleep
 					? { sleep: deps.sleep }
@@ -411,11 +419,12 @@ export function createFeedSyncActivities(deps: FeedSyncDeps) {
 		},
 
 		/**
-		 * Links the sync's postings to every enabled search that covers the
-		 * plugin's source (its `sources` name it, or are empty) and that they
-		 * pass (rules 1, 2 and 4 of "Linking postings to searches"). Safe to
-		 * repeat.
-		 * Returns how many (search, posting) pairs pass.
+		 * Links the sync's postings, when the plugin's source is on, to every
+		 * enabled filter that covers the source (a global filter, or the
+		 * source's own accept-everything filter) and that they pass (workplace
+		 * and title, "Linking postings to filters"). Safe to repeat; a pair the
+		 * filter has dismissed is not linked.
+		 * Returns how many (filter, posting) pairs pass.
 		 */
 		async linkFeedSync(input: {
 			runId: number;
@@ -427,34 +436,36 @@ export function createFeedSyncActivities(deps: FeedSyncDeps) {
 				.from(runs)
 				.where(eq(runs.id, input.runId));
 			const source = deps.plugins.find((p) => p.name === run?.plugin)?.source;
-			// A search covers its own sources; an empty list means all.
+			if (source === undefined) return { linked: 0, newLinks: 0 };
+			if (!(await sourceState(feedPlugin(run?.plugin as string))).enabled) {
+				return { linked: 0, newLinks: 0 };
+			}
 			const enabled = (
-				await db.select().from(searches).where(eq(searches.enabled, true))
-			).filter(
-				(search) =>
-					search.sources.length === 0 ||
-					(source !== undefined && search.sources.includes(source)),
-			);
+				await db.select().from(filters).where(eq(filters.enabled, true))
+			).filter((filter) => filter.source === null || filter.source === source);
 			if (enabled.length === 0) return { linked: 0, newLinks: 0 };
 			const rows = await db
 				.select({
-					id: postings.id,
-					title: postings.title,
-					workplace: postings.workplace,
-					postedAt: postings.postedAt,
+					id: rawPostings.id,
+					title: rawPostings.title,
+					workplace: rawPostings.workplace,
 				})
-				.from(postings)
-				.where(inArray(postings.id, input.postingIds));
+				.from(rawPostings)
+				.where(
+					and(
+						inArray(rawPostings.id, input.postingIds),
+						isNull(rawPostings.expiredAt),
+					),
+				);
 			const candidates = rows.map((row) => ({ ...row, fromFeed: true }));
-			const at = now();
 			let linked = 0;
 			let newLinks = 0;
-			for (const search of enabled) {
-				const matched = postingsToLink(search, candidates, at);
+			for (const filter of enabled) {
+				const matched = postingsToLink(filter, candidates);
 				linked += matched.length;
 				newLinks += await writeLinks(db, {
-					searchId: search.id,
-					postingIds: matched.map((p) => p.id),
+					filterId: filter.id,
+					postings: matched,
 					runId: input.runId,
 				});
 			}

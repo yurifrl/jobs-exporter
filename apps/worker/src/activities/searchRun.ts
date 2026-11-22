@@ -3,7 +3,19 @@
 // do the I/O: the database and the plugin's provider calls. What they return
 // crosses Temporal, so it is plain JSON and never holds posting records.
 
-import { postings, type StorePlugin, storeRecords } from "@exporter/postings";
+import {
+	filterSourceSets,
+	filters,
+	postingsToLink,
+	resolveFetches,
+	sinceFloor,
+	writeLinks,
+} from "@exporter/filters";
+import {
+	rawPostings,
+	type StorePlugin,
+	storeRecords,
+} from "@exporter/postings";
 import {
 	finishRun,
 	plugins as pluginsTable,
@@ -12,9 +24,9 @@ import {
 	type RunStatus,
 	runs,
 	setProviderRunId,
+	sources,
 	unattendedRefusal,
 } from "@exporter/runs";
-import { postingsToLink, searches, writeLinks } from "@exporter/searches";
 import type {
 	Plugin,
 	PluginContext,
@@ -23,8 +35,9 @@ import type {
 	SearchPlugin,
 } from "@exporter/sources";
 import { ApplicationFailure } from "@temporalio/common";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import * as z from "zod";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -50,12 +63,15 @@ export type LoadedRun = {
 	enforcesRecordLimit: RecordLimit;
 	/** Set when an earlier attempt of the workflow already triggered. */
 	providerRunId: string | null;
-	searchId: number;
+	filterId: number;
+	/** What the plugin is asked for, built from the filter and its custom set. */
 	search: SearchInput;
 	/**
 	 * Ask the provider for postings since then (ISO time): the start of the
-	 * last `ok` run of this search and plugin, minus one day (D40). Null asks
-	 * for the search's whole maximum age; the plugin never goes further back.
+	 * last `ok` run of this filter, plugin and set, minus one day (D40); runs
+	 * from before the filter's title or the set's values last changed do not
+	 * count. Null asks for the filter's whole maximum age; the plugin never
+	 * goes further back.
 	 */
 	since: string | null;
 };
@@ -71,8 +87,10 @@ export type StoreCounts = {
 };
 
 export type LinkCounts = {
-	/** Postings of the run that pass the search's rules. */
+	/** Postings of the run that pass the filter's rules. */
 	linked: number;
+	/** Of `linked`, those whose title does not match the filter's (loose). */
+	loose: number;
 	/** Links that did not exist before. */
 	newLinks: number;
 };
@@ -138,21 +156,21 @@ export function createSearchRunActivities(deps: SearchRunDeps) {
 
 	return {
 		/**
-		 * Reads the run and its search. Fails without retrying when the run or
-		 * search is missing, the plugin is not loaded, or a variable the plugin
+		 * Reads the run and its filter. Fails without retrying when the run or
+		 * filter is missing, the plugin is not loaded, or a variable the plugin
 		 * needs is unset: then nothing was sent to the provider.
 		 */
 		async loadRun(runId: number): Promise<LoadedRun> {
 			const [run] = await db.select().from(runs).where(eq(runs.id, runId));
 			if (!run) throw fatal(`run ${runId} does not exist`);
-			if (run.searchId === null) {
-				throw fatal(`run ${runId} has no search`);
+			if (run.filterId === null) {
+				throw fatal(`run ${runId} has no filter`);
 			}
-			const [search] = await db
+			const [filter] = await db
 				.select()
-				.from(searches)
-				.where(eq(searches.id, run.searchId));
-			if (!search) throw fatal(`search ${run.searchId} does not exist`);
+				.from(filters)
+				.where(eq(filters.id, run.filterId));
+			if (!filter) throw fatal(`filter ${run.filterId} does not exist`);
 
 			const loaded: LoadedRun = {
 				runId,
@@ -161,13 +179,13 @@ export function createSearchRunActivities(deps: SearchRunDeps) {
 				recordCap: run.recordCap,
 				enforcesRecordLimit: "unknown",
 				providerRunId: run.providerRunId,
-				searchId: search.id,
+				filterId: filter.id,
 				search: {
-					identifier: search.identifier,
-					title: search.title,
-					...(search.location ? { location: search.location } : {}),
-					remote: search.remote,
-					maxAgeDays: search.maxAgeDays,
+					title: filter.title,
+					// The plugin input keeps `remote: "only" | "any"`.
+					remote: filter.workplace === "remote" ? "only" : "any",
+					maxAgeDays: filter.maxAgeDays,
+					custom: {},
 				},
 				since: null,
 			};
@@ -175,6 +193,44 @@ export function createSearchRunActivities(deps: SearchRunDeps) {
 
 			const plugin = searchPlugin(run.plugin);
 			loaded.enforcesRecordLimit = plugin.enforcesRecordLimit;
+			// Nothing is sent for a source that was turned off since admission, a
+			// filter with no title, or custom values the plugin does not accept.
+			const [source] = await db
+				.select({ enabled: sources.enabled })
+				.from(sources)
+				.where(eq(sources.name, plugin.source));
+			if (!source?.enabled) {
+				throw fatal(`the source ${plugin.source} is off. Nothing was sent.`);
+			}
+			if (filter.title.trim() === "") {
+				throw fatal(`filter ${filter.id} has no title. Nothing was sent.`);
+			}
+			const fetches = resolveFetches(
+				filter,
+				await db
+					.select()
+					.from(filterSourceSets)
+					.where(eq(filterSourceSets.source, plugin.source)),
+			);
+			const fetch = fetches.find((f) => f.setId === run.setId);
+			if (!fetch) {
+				throw fatal(
+					`the custom sets of ${plugin.source} changed since the run was admitted (set ${run.setId ?? "none"} is gone). Nothing was sent.`,
+				);
+			}
+			const custom = (plugin.customFields ?? z.strictObject({})).safeParse(
+				fetch.custom,
+			);
+			if (!custom.success) {
+				throw fatal(
+					`invalid custom values for ${plugin.name}: ${custom.error.issues
+						.map(
+							(issue) => `${issue.path.join(".") || "value"}: ${issue.message}`,
+						)
+						.join("; ")}. Nothing was sent.`,
+				);
+			}
+			loaded.search.custom = custom.data as Record<string, unknown>;
 			// The API refuses these before admission; this is the second check.
 			const [row] = await db
 				.select({ capExceededRunId: pluginsTable.capExceededRunId })
@@ -202,9 +258,16 @@ export function createSearchRunActivities(deps: SearchRunDeps) {
 				.from(runs)
 				.where(
 					and(
-						eq(runs.searchId, search.id),
+						eq(runs.filterId, filter.id),
 						eq(runs.plugin, run.plugin),
+						sql`${runs.setId} is not distinct from ${run.setId}`,
 						eq(runs.status, "ok"),
+						// A new title or new values are a new search: earlier runs
+						// asked for something else.
+						gte(
+							runs.startedAt,
+							sinceFloor(filter.titleChangedAt, fetch.changedAt),
+						),
 					),
 				)
 				.orderBy(desc(runs.startedAt))
@@ -289,39 +352,52 @@ export function createSearchRunActivities(deps: SearchRunDeps) {
 			};
 		},
 
-		/** Links the run's postings that pass the search's rules. Safe to repeat. */
+		/**
+		 * Links the run's postings that pass the filter's workplace rule, all
+		 * of them: one that fails the title rule is linked as loose. Safe to
+		 * repeat.
+		 */
 		async link(input: {
 			runId: number;
-			searchId: number;
+			filterId: number;
 			postingIds: number[];
 		}): Promise<LinkCounts> {
-			const [search] = await db
+			const [filter] = await db
 				.select()
-				.from(searches)
-				.where(eq(searches.id, input.searchId));
-			if (!search) throw fatal(`search ${input.searchId} does not exist`);
-			if (input.postingIds.length === 0) return { linked: 0, newLinks: 0 };
+				.from(filters)
+				.where(eq(filters.id, input.filterId));
+			if (!filter) throw fatal(`filter ${input.filterId} does not exist`);
+			if (input.postingIds.length === 0) {
+				return { linked: 0, loose: 0, newLinks: 0 };
+			}
 
 			const rows = await db
 				.select({
-					id: postings.id,
-					title: postings.title,
-					workplace: postings.workplace,
-					postedAt: postings.postedAt,
+					id: rawPostings.id,
+					title: rawPostings.title,
+					workplace: rawPostings.workplace,
 				})
-				.from(postings)
-				.where(inArray(postings.id, input.postingIds));
+				.from(rawPostings)
+				.where(
+					and(
+						inArray(rawPostings.id, input.postingIds),
+						isNull(rawPostings.expiredAt),
+					),
+				);
 			const linked = postingsToLink(
-				search,
+				filter,
 				rows.map((row) => ({ ...row, fromFeed: false })),
-				new Date(),
 			);
 			const newLinks = await writeLinks(db, {
-				searchId: input.searchId,
-				postingIds: linked.map((p) => p.id),
+				filterId: input.filterId,
+				postings: linked,
 				runId: input.runId,
 			});
-			return { linked: linked.length, newLinks };
+			return {
+				linked: linked.length,
+				loose: linked.filter((p) => p.loose).length,
+				newLinks,
+			};
 		},
 
 		/**

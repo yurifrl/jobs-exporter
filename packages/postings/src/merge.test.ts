@@ -16,7 +16,7 @@ import {
 } from "./merge.ts";
 import type { Posting } from "./shape.ts";
 import { type StorePlugin, storeRecords } from "./store.ts";
-import { jobs, postingOrigins, postings } from "./tables.ts";
+import { jobs, postingOrigins, rawPostings } from "./tables.ts";
 
 const LEVER_ID = "0b6a7c1e-2f3d-4e5f-8a9b-0c1d2e3f4a5b";
 const ASHBY_ID = "9f8e7d6c-5b4a-4321-8fed-cba987654321";
@@ -199,7 +199,7 @@ describe.skipIf(!databaseUrl)(
 			db = drizzle(client);
 			const statements = await generateMigration(
 				generateDrizzleJson({}),
-				generateDrizzleJson({ jobs, postings, postingOrigins }),
+				generateDrizzleJson({ jobs, rawPostings, postingOrigins }),
 			);
 			for (const statement of statements) {
 				await client.unsafe(statement.replaceAll('"public".', ""));
@@ -214,7 +214,7 @@ describe.skipIf(!databaseUrl)(
 
 		beforeEach(async () => {
 			await client.unsafe(
-				"truncate posting_origins, postings, jobs restart identity",
+				"truncate posting_origins, raw_postings, jobs restart identity",
 			);
 		});
 
@@ -226,12 +226,12 @@ describe.skipIf(!databaseUrl)(
 		async function state() {
 			const rows = await db
 				.select({
-					id: postings.id,
-					source: postings.source,
-					jobId: postings.jobId,
+					id: rawPostings.id,
+					source: rawPostings.source,
+					jobId: rawPostings.jobId,
 				})
-				.from(postings)
-				.orderBy(asc(postings.id));
+				.from(rawPostings)
+				.orderBy(asc(rawPostings.id));
 			const [j] = await db.select({ n: count() }).from(jobs);
 			const [o] = await db.select({ n: count() }).from(postingOrigins);
 			return { postings: rows, jobs: j?.n, origins: o?.n };
@@ -280,6 +280,34 @@ describe.skipIf(!databaseUrl)(
 			});
 		});
 
+		it("ignores an expired row when looking for what to join, and joins it when it returns", async () => {
+			await store(linkedinApify, { id: "4100000001", apply: GH_LINK });
+			await client.unsafe(
+				"update raw_postings set expired_at = now(), description = ''",
+			);
+			await store(greenhouse, {
+				id: "examplecorp:7012345",
+				url: "https://job-boards.greenhouse.io/examplecorp/jobs/7012345",
+			});
+			// The expired pointer is not looked at: two jobs.
+			expect(await state()).toMatchObject({
+				postings: [
+					{ id: 1, source: "linkedin", jobId: 1 },
+					{ id: 2, source: "greenhouse", jobId: 2 },
+				],
+				jobs: 2,
+			});
+			// Listed again, it is live and joins the Greenhouse job.
+			await store(linkedinApify, { id: "4100000001", apply: GH_LINK });
+			expect(await state()).toMatchObject({
+				postings: [
+					{ id: 1, source: "linkedin", jobId: 1 },
+					{ id: 2, source: "greenhouse", jobId: 1 },
+				],
+				jobs: 1,
+			});
+		});
+
 		it("joins a Lever job, and leaves a different or longer job ID apart", async () => {
 			await store(lever, {
 				id: LEVER_ID,
@@ -319,12 +347,12 @@ describe.skipIf(!databaseUrl)(
 					.insert(jobs)
 					.values({})
 					.returning({ id: jobs.id });
-				await db.insert(postings).values({
+				await db.insert(rawPostings).values({
 					...(fakePlugin("x.y", source).normalize({ id, apply }) as Posting),
 					jobId: job?.id as number,
 					firstSeenAt: new Date(),
 					lastSeenAt: new Date(),
-				} as typeof postings.$inferInsert);
+				} as typeof rawPostings.$inferInsert);
 			}
 			expect(await mergeAllExactLinks(db)).toEqual({ checked: 2, merged: 1 });
 			expect(await state()).toMatchObject({

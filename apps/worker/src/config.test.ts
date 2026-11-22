@@ -10,9 +10,7 @@ describe("loadConfig", () => {
 		).toEqual({
 			temporalAddress: "localhost:7233",
 			databaseUrl: DATABASE_URL,
-			feedMaxAgeDays: 5,
 			apiUrl: "http://127.0.0.1:4400",
-			feedFirstSyncDays: 30,
 			openrouterApiKey: null,
 		});
 	});
@@ -35,18 +33,6 @@ describe("loadConfig", () => {
 		expect(() => loadConfig({ ...base, API_URL: "api:4400" })).toThrow(
 			'Invalid environment variable API_URL: "api:4400"',
 		);
-	});
-
-	it("reads FEED_MAX_AGE_DAYS, and names it when it is not 1 to 365", () => {
-		const base = { TEMPORAL_ADDRESS: "localhost:7233", DATABASE_URL };
-		expect(loadConfig({ ...base, FEED_MAX_AGE_DAYS: "9" }).feedMaxAgeDays).toBe(
-			9,
-		);
-		for (const bad of ["0", "366", "2.5", "five"]) {
-			expect(() => loadConfig({ ...base, FEED_MAX_AGE_DAYS: bad })).toThrow(
-				`Invalid environment variable FEED_MAX_AGE_DAYS: "${bad}"`,
-			);
-		}
 	});
 
 	it("names the variable when it is missing, in the API's wording", () => {

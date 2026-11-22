@@ -69,7 +69,7 @@ const REFUSAL_TEXT: Record<Refusal, string> = {
 	over_ceiling:
 		"Refused: this month's records used and held have reached the monthly ceiling.",
 	already_running:
-		"Refused: this search already has a run in progress. Wait for it to finish.",
+		"Refused: this filter already has a run in progress. Wait for it to finish.",
 };
 
 /** A failed call: a plain sentence for a refusal, then the API's code and message. */
@@ -78,7 +78,7 @@ export function ErrorNote({
 	what,
 }: {
 	failure: Failure;
-	/** What failed, e.g. "Could not load searches". */
+	/** What failed, e.g. "Could not load filters". */
 	what?: string;
 }) {
 	return (
@@ -171,6 +171,19 @@ const number = new Intl.NumberFormat();
 
 export function formatNumber(value: number): string {
 	return number.format(value);
+}
+
+/**
+ * A filter's name: its title; for a source's accept-everything filter, which
+ * has none, "Everything from <source>".
+ */
+export function filterName(filter: {
+	title: string;
+	source: string | null;
+}): string {
+	return filter.title === "" && filter.source !== null
+		? `Everything from ${filter.source}`
+		: filter.title;
 }
 
 export function formatDateTime(value: string | null): string {

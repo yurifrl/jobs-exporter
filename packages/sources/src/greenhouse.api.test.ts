@@ -78,7 +78,7 @@ describe("greenhouse.api", () => {
 		);
 	});
 
-	it("reads each board, keeps jobs changed since `since`, skips a failing board", async () => {
+	it("reads each board, yields every job whatever `since` is, skips a failing board", async () => {
 		const [first, second, third] = GREENHOUSE_BOARDS as [
 			string,
 			string,
@@ -90,13 +90,16 @@ describe("greenhouse.api", () => {
 			[boardUrl(third)]: () => json({ jobs: [], meta: { total: 0 } }),
 		});
 		const ctx = feedContext(network);
-		// Updated 2026-11-06 and 2026-11-10: only the second is since the 8th.
+		// Updated 2026-11-06 and 2026-11-10: both come, though only the second
+		// is since the 8th. A job still listed is seen again (D72).
 		const out = await collect(
 			plugin.sync(new Date("2026-11-08T00:00:00Z"), 3, ctx),
 		);
 		expect(calls).toHaveLength(3);
 		expect(ctx.pauses).toEqual([500, 500]);
-		expect(out).toEqual([{ ...board.jobs[1], board_token: first }]);
+		expect(out).toEqual(
+			board.jobs.map((job) => ({ ...job, board_token: first })),
+		);
 	});
 
 	it("checkpoints before each board and resumes from a checkpoint", async () => {
@@ -132,6 +135,32 @@ describe("greenhouse.api", () => {
 		await expect(collect(plugin.sync(new Date(0), 3, resumed))).rejects.toThrow(
 			/2 of 3 boards failed/,
 		);
+	});
+
+	it("reads only the companies the source's settings name, and refuses an unknown token", async () => {
+		const [, second, third] = GREENHOUSE_BOARDS as [string, string, string];
+		const { calls, network } = fakeNetwork({
+			[boardUrl(second)]: () => json(board),
+			[boardUrl(third)]: () => json({ jobs: [] }),
+		});
+		const ctx = {
+			...feedContext(network),
+			settings: { companies: [third, second] },
+		};
+		const out = await collect(plugin.sync(new Date(0), 99, ctx));
+		// The boards file's order, only the two named.
+		expect(calls).toEqual([boardUrl(second), boardUrl(third)]);
+		expect(out).toHaveLength(2);
+
+		expect(plugin.settingsFields?.parse({})).toEqual({ companies: [] });
+		expect(
+			plugin.settingsFields?.safeParse({ companies: ["no-such-board"] })
+				.success,
+		).toBe(false);
+		expect(plugin.customFields).toBeUndefined();
+		const bad = { ...feedContext(network), settings: { companies: ["nope"] } };
+		await expect(collect(plugin.sync(new Date(0), 99, bad))).rejects.toThrow();
+		expect(calls).toHaveLength(2);
 	});
 
 	it("fails when more than half the boards fail", async () => {
