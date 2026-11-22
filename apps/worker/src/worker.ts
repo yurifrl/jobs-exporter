@@ -1,0 +1,121 @@
+import { fileURLToPath } from "node:url";
+import { createJev } from "@exporter/classify";
+import { TASK_QUEUE } from "@exporter/contract/workflows";
+import { loadPlugins } from "@exporter/sources";
+import { type Connection, openReadWrite } from "@exporter/store";
+import { NativeConnection, Worker } from "@temporalio/worker";
+import { createClassifyActivities } from "./activities/classify.ts";
+import { createFeedSyncActivities } from "./activities/feedSync.ts";
+import { describeWorker } from "./activities/index.ts";
+import { createScheduledRunActivities } from "./activities/scheduledRun.ts";
+import { createSearchRunActivities } from "./activities/searchRun.ts";
+import { type Config, loadConfig } from "./config.ts";
+import { recordPlugins } from "./plugins.ts";
+
+async function run(config: Config): Promise<void> {
+	// One pool for the worker's life. Nothing connects until the first query.
+	const database: Connection = openReadWrite({
+		DATABASE_URL: config.databaseUrl,
+	});
+	try {
+		const loaded = await loadPlugins();
+		for (const failure of loaded.loadErrors) {
+			console.error(
+				`worker: plugin ${failure.name} failed to load: ${failure.error}`,
+			);
+		}
+		try {
+			await recordPlugins(database.db, loaded);
+		} catch (error) {
+			// Not fatal: ping still works, and search runs report their own
+			// database errors. Usually the migrations have not run yet.
+			console.error(
+				`worker: could not write the plugin list to the database: ${describe(error)}`,
+			);
+		}
+
+		let connection: NativeConnection;
+		try {
+			connection = await NativeConnection.connect({
+				address: config.temporalAddress,
+			});
+		} catch (error) {
+			throw new Error(
+				`Cannot reach Temporal at ${config.temporalAddress} (TEMPORAL_ADDRESS): ${describe(error)}`,
+				{ cause: error },
+			);
+		}
+
+		try {
+			const worker = await Worker.create({
+				connection,
+				taskQueue: TASK_QUEUE,
+				// On SIGINT or SIGTERM (the default `shutdownSignals`) the worker
+				// stops polling and gives running activities this long to finish.
+				// Then it cancels them: a feed sync stops at its next record,
+				// checkpoint or pause, fails the attempt, and Temporal retries it
+				// on the next worker from its last heartbeat. A search run's poll
+				// is a short activity on a workflow timer and just finishes.
+				shutdownGraceTime: "10 seconds",
+				// A hung activity must not keep the process alive for ever.
+				shutdownForceTime: "30 seconds",
+				workflowsPath: fileURLToPath(
+					new URL("./workflows/index.ts", import.meta.url),
+				),
+				activities: {
+					describeWorker,
+					...createSearchRunActivities({
+						db: database.db,
+						plugins: loaded.plugins,
+						env: process.env,
+					}),
+					...createFeedSyncActivities({
+						db: database.db,
+						plugins: loaded.plugins,
+						env: process.env,
+						feedMaxAgeDays: config.feedMaxAgeDays,
+						feedFirstSyncDays: config.feedFirstSyncDays,
+					}),
+					...createScheduledRunActivities({ apiUrl: config.apiUrl }),
+					...createClassifyActivities({
+						db: database.db,
+						jev: config.openrouterApiKey
+							? createJev({ apiKey: config.openrouterApiKey })
+							: null,
+					}),
+				},
+			});
+
+			console.log(
+				`Worker started: task queue "${TASK_QUEUE}", Temporal at ${config.temporalAddress}, ${await describeWorker()}, classifier: ${config.openrouterApiKey ? "rules and Jev (OpenRouter)" : "rules only (OPENROUTER_API_KEY unset)"}, plugins: ${
+					loaded.plugins.map((p) => p.name).join(", ") || "none"
+				}`,
+			);
+			// Temporal's runtime listens for SIGINT and SIGTERM: it drains (see
+			// `shutdownGraceTime` above), and then `run()` resolves.
+			await worker.run();
+			console.log("Worker stopped.");
+		} finally {
+			await connection.close();
+		}
+	} finally {
+		await database.close();
+	}
+}
+
+function describe(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
+try {
+	await run(loadConfig());
+} catch (error) {
+	// One line, no stack trace; the API prints its errors the same way. A
+	// ConfigError (ours or the store's) names the variable and nothing else.
+	console.error(
+		error instanceof Error && error.name === "ConfigError"
+			? `worker: ${error.message}`
+			: `worker: failed: ${describe(error)}`,
+	);
+	process.exitCode = 1;
+}
