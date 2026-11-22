@@ -1,0 +1,83 @@
+import { useSyncExternalStore } from "react";
+
+/**
+ * The page's place, kept in the URL hash so a reload or a shared link opens
+ * the same view: `#searches`, `#runs?search=3&status=running`,
+ * `#postings?page=2`, `#posting/12`, `#tools`. No router library.
+ */
+export const VIEWS = [
+	"searches",
+	"runs",
+	"postings",
+	"posting",
+	"insights",
+	"classifier",
+	"tools",
+] as const;
+export type View = (typeof VIEWS)[number];
+
+export type Route = {
+	view: View;
+	/** The ID after the slash, e.g. 12 in `#posting/12`. */
+	id: number | null;
+	params: URLSearchParams;
+};
+
+function isView(value: string): value is View {
+	return (VIEWS as readonly string[]).includes(value);
+}
+
+export function parseHash(hash: string): Route {
+	const text = hash.replace(/^#/, "");
+	const [path = "", query = ""] = text.split("?", 2);
+	const [name = "", idText] = path.split("/", 2);
+	const id =
+		idText !== undefined && /^\d+$/.test(idText) ? Number(idText) : null;
+	return {
+		view: isView(name) ? name : "searches",
+		id,
+		params: new URLSearchParams(query),
+	};
+}
+
+/** The hash for a view, leaving out empty parameters. */
+export function hashOf(
+	path: string,
+	params: Record<string, string | number | null | undefined> = {},
+): string {
+	const query = new URLSearchParams();
+	for (const [key, value] of Object.entries(params)) {
+		if (value !== null && value !== undefined && value !== "") {
+			query.set(key, String(value));
+		}
+	}
+	const text = query.toString();
+	return `#${path}${text === "" ? "" : `?${text}`}`;
+}
+
+export function navigate(hash: string): void {
+	if (location.hash !== hash) {
+		location.hash = hash;
+	}
+}
+
+function subscribe(onChange: () => void): () => void {
+	window.addEventListener("hashchange", onChange);
+	return () => window.removeEventListener("hashchange", onChange);
+}
+
+/** The current hash, re-read on every `hashchange`. */
+export function useHash(): string {
+	return useSyncExternalStore(subscribe, () => location.hash);
+}
+
+/** A whole number from a parameter, or undefined. */
+export function intParam(
+	params: URLSearchParams,
+	key: string,
+): number | undefined {
+	const value = params.get(key);
+	return value !== null && /^\d+$/.test(value) && Number(value) > 0
+		? Number(value)
+		: undefined;
+}
