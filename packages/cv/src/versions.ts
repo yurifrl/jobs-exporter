@@ -100,8 +100,13 @@ export type VersionItem = {
 	change: Change | null;
 	/** For a pending entry: the review base's entry; null when Claude added it. */
 	before: Before | null;
-	/** The pool item is archived (kept, hidden from pickers). */
+	/**
+	 * The entry is archived in this revision: in the CV, but left out of every
+	 * output. Every copy keeps it.
+	 */
 	archived: boolean;
+	/** The pool item is archived by default (how an entry starts when added); false for an entry that exists only here. */
+	poolArchived: boolean;
 	/** Who last wrote the pool item's content; null for an entry that exists only here. */
 	poolContentBy: Author | null;
 	/** In how many other versions the pool item is in the newest revision. */
@@ -207,7 +212,10 @@ export type VersionSummary = Origin & {
 		moved: number;
 	} | null;
 	frozen: boolean;
+	/** Entries of the newest revision that are shown (not archived, not proposed for removal). */
 	itemCount: number;
+	/** Entries of the newest revision that are archived. */
+	archivedCount: number;
 	updatedAt: Date;
 };
 
@@ -254,7 +262,8 @@ function toItem(row: LoadedRow): VersionItem {
 		reviewBaseRevisionId: row.reviewBaseRevisionId,
 		change: null,
 		before: null,
-		archived: row.poolArchived ?? false,
+		archived: row.archived,
+		poolArchived: row.poolArchived ?? false,
 		poolContentBy: row.poolContentBy,
 		usedIn: 0,
 	};
@@ -657,7 +666,25 @@ export async function listVersions(db: Db): Promise<VersionSummary[]> {
 			count: sql<number>`count(*)::int`,
 		})
 		.from(cvRevisionItems)
-		.where(eq(cvRevisionItems.removed, false))
+		.where(
+			and(
+				eq(cvRevisionItems.removed, false),
+				eq(cvRevisionItems.archived, false),
+			),
+		)
+		.groupBy(cvRevisionItems.revisionId);
+	const archivedCounts = await db
+		.select({
+			revisionId: cvRevisionItems.revisionId,
+			count: sql<number>`count(*)::int`,
+		})
+		.from(cvRevisionItems)
+		.where(
+			and(
+				eq(cvRevisionItems.removed, false),
+				eq(cvRevisionItems.archived, true),
+			),
+		)
 		.groupBy(cvRevisionItems.revisionId);
 	// Entries proposed for removal are not in the CV, but they wait for review.
 	const waiting = await db
@@ -723,6 +750,8 @@ export async function listVersions(db: Db): Promise<VersionSummary[]> {
 					.length,
 				frozen: newest.frozenAt !== null,
 				itemCount: counts.find((c) => c.revisionId === newest.id)?.count ?? 0,
+				archivedCount:
+					archivedCounts.find((c) => c.revisionId === newest.id)?.count ?? 0,
 				pending: waiting.find((c) => c.revisionId === newest.id)?.count ?? 0,
 				sentRevisionNumber: frozen?.number ?? null,
 				poolNewer: newer.find((c) => c.revisionId === newest.id)?.count ?? 0,
@@ -1005,6 +1034,7 @@ async function clearUnchanged(db: Db, revisionId: number) {
 				before !== null &&
 				// Where it stands is part of what it says: the same position and parent.
 				before.position === item.position &&
+				before.archived === item.archived &&
 				before.parentKey ===
 					(item.parentId === null
 						? null
@@ -1065,6 +1095,8 @@ async function addPoolItem(
 	position?: number,
 	/** Set for a change of Claude's: the new row waits for review. */
 	pending?: { reason?: string; base: number | null },
+	/** How the new row starts: the pool item's flag unless given. */
+	archived?: boolean,
 ): Promise<{ id: number; created: boolean }> {
 	const [existing] = await db
 		.select({ id: cvRevisionItems.id })
@@ -1089,6 +1121,7 @@ async function addPoolItem(
 				pool,
 				undefined,
 				pending && { base: pending.base },
+				archived,
 			)
 		).id;
 	}
@@ -1107,6 +1140,7 @@ async function addPoolItem(
 			baseLink: item.link,
 			basePeriod: item.period,
 			baseWeight: item.weight,
+			archived: archived ?? item.archived,
 			...(pending
 				? {
 						review: "pending" as const,
@@ -1335,6 +1369,11 @@ export type VersionItemInput = {
 	 * Claude's.
 	 */
 	reason?: string;
+	/**
+	 * Archive the entry in this version (true) or show it (false): it stays in
+	 * the CV and leaves every output. On a new entry it is how it starts.
+	 */
+	archived?: boolean;
 	position?: number;
 	title?: string | null;
 	text?: string | null;
@@ -1396,6 +1435,7 @@ async function editRow(
 		Object.assign(set, { [column]: value });
 	}
 	if (input.position !== undefined) set.position = input.position;
+	if (input.archived !== undefined) set.archived = input.archived;
 	if (touched) set.baseChanged = false;
 	const before = toItem({
 		...row,
@@ -1416,7 +1456,8 @@ async function editRow(
 		// from, unless it already waits against another.
 		const differs =
 			CONTENT_FIELDS.some((field) => before[field] !== after[field]) ||
-			after.position !== before.position;
+			after.position !== before.position ||
+			after.archived !== before.archived;
 		if (differs) {
 			set.review = "pending";
 			set.reviewBaseRevisionId =
@@ -1592,6 +1633,16 @@ export async function setVersionItems(
 				}
 				if (added.created || again) {
 					await editRow(tx, revision, added.id, { ...edits }, where, author);
+				} else if (item.archived !== undefined) {
+					// Already in the revision: only the setting is asked for.
+					await editRow(
+						tx,
+						revision,
+						added.id,
+						{ archived: item.archived, reason: item.reason },
+						where,
+						author,
+					);
 				}
 			} else if (item.kind !== undefined) {
 				await addOwnItem(
@@ -1692,6 +1743,7 @@ async function addOwnItem(
 		baseLink: content.link,
 		basePeriod: content.period,
 		baseWeight: content.weight,
+		archived: input.archived ?? false,
 	});
 }
 
@@ -2013,6 +2065,86 @@ export async function refreshVersion(
 				return copied === undefined ? [] : [copied];
 			}),
 		};
+	});
+}
+
+/**
+ * "Bring in the rest of the pool": every pool entry the newest revision lacks
+ * is added, archived, in one new revision with the note "brought in the rest
+ * of the pool" (parents before bullets, a bullet under its parent even when
+ * the parent is already there, in pool order). The CV the version generates
+ * does not change. By Claude each one is a pending "added" as usual. With
+ * nothing to bring in no revision is made. Returns null when the version is
+ * missing.
+ */
+export async function addRestOfPool(
+	db: Db,
+	versionId: number,
+	now: Date,
+	author: Author,
+): Promise<{ version: StoredVersion; added: number } | null> {
+	return db.transaction(async (tx) => {
+		// The row lock: an edit and a freeze of this version do not interleave.
+		const [version] = await tx
+			.select({ id: cvVersions.id })
+			.from(cvVersions)
+			.where(eq(cvVersions.id, versionId))
+			.for("update");
+		if (!version) return null;
+		const newest = await newestRevision(tx, versionId);
+		const have = new Set(
+			(
+				await tx
+					.select({ itemId: cvRevisionItems.itemId })
+					.from(cvRevisionItems)
+					.where(eq(cvRevisionItems.revisionId, newest.id))
+			).flatMap((row) => (row.itemId === null ? [] : [row.itemId])),
+		);
+		const pool = await loadPool(tx);
+		// Pool order: by kind, then the entries without a parent before the
+		// bullets, each group by position.
+		const missing = [...pool.values()]
+			.filter((item) => !have.has(item.id))
+			.sort(
+				(a, b) =>
+					Number(a.parentId !== null) - Number(b.parentId !== null) ||
+					KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) ||
+					(a.parentId ?? 0) - (b.parentId ?? 0) ||
+					a.position - b.position ||
+					a.id - b.id,
+			);
+		if (missing.length === 0) {
+			const unchanged = await getVersion(tx, versionId);
+			if (!unchanged) throw new Error("The CV version vanished.");
+			return { version: unchanged, added: 0 };
+		}
+		const { revision } = await editableRevision(
+			tx,
+			versionId,
+			now,
+			author,
+			"brought in the rest of the pool",
+		);
+		for (const item of missing) {
+			await addPoolItem(
+				tx,
+				revision.id,
+				item,
+				pool,
+				undefined,
+				author === "claude"
+					? {
+							reason: "Brought in the rest of the pool, archived.",
+							base: revision.reviewBaseRevisionId,
+						}
+					: undefined,
+				true,
+			);
+		}
+		await touch(tx, versionId, now);
+		const result = await getVersion(tx, versionId);
+		if (!result) throw new Error("The CV version vanished.");
+		return { version: result, added: missing.length };
 	});
 }
 
@@ -2349,6 +2481,7 @@ export async function reviewVersion(
 									baseWeight: was.baseWeight,
 								}
 							: {}),
+						archived: was.archived,
 						...(parent === undefined ? {} : { parentId: parent }),
 						...settled,
 						removed: false,

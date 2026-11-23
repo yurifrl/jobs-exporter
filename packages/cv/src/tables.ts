@@ -263,6 +263,13 @@ export const cvRevisionItems = pgTable(
 		reason: text("reason"),
 		/** Claude proposes to remove this entry. Only with `review = 'pending'`. */
 		removed: boolean("removed").notNull().default(false),
+		/**
+		 * The entry is in the CV but archived: the page shows it faded, and no
+		 * output (HTML, text, YAML, the text sent with a submission) has it. Every
+		 * copy keeps it. The pool's own flag only says how an entry starts when
+		 * it is added to a version.
+		 */
+		archived: boolean("archived").notNull().default(false),
 	},
 	(t) => [
 		uniqueIndex("cv_revision_items_revision_id_entry_key_idx").on(

@@ -8,6 +8,7 @@ import {
 	type StartedBy,
 } from "@exporter/contract";
 import {
+	addRestOfPool,
 	CvConflictError,
 	CvInputError,
 	CvNotFoundError,
@@ -401,6 +402,20 @@ export function cvRouter({ db, now }: CvDeps) {
 					versionName: targetVersionName,
 					...rest,
 				};
+			}),
+		),
+
+		// Open to every caller: an AI's entries are pending "added" changes.
+		addRestOfPool: os.cv.addRestOfPool.handler(({ input, context }) =>
+			mapped(async () => {
+				const done = await addRestOfPool(
+					db,
+					input.id,
+					now(),
+					authorOf(context.startedBy),
+				);
+				if (!done) throw notFound("CV version", input.id);
+				return { version: toVersion(done.version), added: done.added };
 			}),
 		),
 

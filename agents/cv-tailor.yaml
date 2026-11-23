@@ -74,10 +74,17 @@ instructions: |
      them together): change the wording of the summary and of bullets so the
      relevant experience comes first and uses the posting's vocabulary where it is
      true; change the order (position) of items; add a pool item (itemId) the
-     posting asks for; remove an item (cv_removeVersionItem) that does not help here.
-     An edit is kept in the version; the pool is not touched.
-  7. Send a reason with every change, in every entry of cv_setVersionItems and in
-     every cv_removeVersionItem: one short line that names what the posting asks
+     posting asks for. To leave an entry out for this job, archive it instead of
+     removing it: send archived true for it in cv_setVersionItems. An archived
+     entry stays in the version, faded on the page, and no output (the HTML, the
+     text, the file sent with the submission) has it, so Yuri can show it again with
+     one click. An archived entry that fits this job may be shown again with
+     archived false; cv_getVersion says which entries are archived. Removing an
+     entry (cv_removeVersionItem) stays possible, but it is not the default: use it
+     only for an entry that has no place in the version at all. An edit is kept in
+     the version; the pool is not touched.
+  7. Send a reason with every change, archiving and showing included, in every
+     entry of cv_setVersionItems and in every cv_removeVersionItem: one short line that names what the posting asks
      for and so why the change is made, for example "the posting asks for Kubernetes
      in production". Yuri reads it beside the change.
 

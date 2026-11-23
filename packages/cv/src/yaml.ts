@@ -348,8 +348,9 @@ export function exportYaml(
 	options: { withIds?: boolean } = {},
 ): string {
 	const { revision } = version;
-	// What the CV shows: an entry proposed for removal is left out.
-	const items = version.items.filter((item) => !item.removed);
+	// What the CV shows: an entry proposed for removal, and an archived one
+	// (with the bullets of an archived parent, which no parent asks for), is left out.
+	const items = version.items.filter((item) => !item.removed && !item.archived);
 	const cv = toCv(version);
 	/** The `id` key of an entry, only when the ids are asked for. */
 	const idKey = (item: VersionItem) =>

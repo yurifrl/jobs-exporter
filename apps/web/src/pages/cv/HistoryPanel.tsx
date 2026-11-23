@@ -15,6 +15,8 @@ export function describeCounts(counts: CvChangeCounts | null): string {
 			`${counts.fromPool} ${counts.fromPool === 1 ? "entry" : "entries"} took the pool's text`,
 		);
 	}
+	if (counts.archived > 0) parts.push(`${counts.archived} archived`);
+	if (counts.shown > 0) parts.push(`${counts.shown} shown`);
 	if (counts.editKept > 0) {
 		parts.push(
 			`${counts.editKept} ${counts.editKept === 1 ? "edit" : "edits"} kept over a pool change`,
@@ -30,6 +32,8 @@ const CHANGE_LABEL: Record<string, string> = {
 	moved: "moved",
 	fromPool: "from the pool",
 	editKept: "your edit kept",
+	archived: "archived",
+	shown: "shown",
 };
 
 /** Where a comparison is: which revision is shown, and what it is compared with. */

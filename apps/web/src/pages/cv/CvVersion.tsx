@@ -16,6 +16,7 @@ import {
 	useLoad,
 } from "../../components/ui.tsx";
 import { hashOf, intParam, navigate } from "../../route.ts";
+import { BringInDialog } from "./BringInDialog.tsx";
 import { CvImport } from "./CvImport.tsx";
 import {
 	CvSheet,
@@ -46,7 +47,7 @@ export function CvVersion({
 	id: number | null;
 	params: URLSearchParams;
 }) {
-	const [showPool, setShowPool] = useState(params.get("pool") === "1");
+	const [bringing, setBringing] = useState(false);
 	const [hideArchived, setHideArchived] = useState(false);
 	const tab: Tab = params.get("tab") === "history" ? "history" : "review";
 	const shownRevision = intParam(params, "revision") ?? null;
@@ -113,9 +114,8 @@ export function CvVersion({
 		() =>
 			client.cv.getVersion({
 				id: versionId,
-				withPool: showPool ? "yes" : "no",
 			}),
-		[versionId, showPool],
+		[versionId],
 	);
 	const loaded = useLoad(loadVersion);
 	const pool = useLoad(
@@ -187,6 +187,16 @@ export function CvVersion({
 		() => new Map((pool.data?.items ?? []).map((item) => [item.id, item.note])),
 		[pool.data],
 	);
+	// Pool entries the newest revision lacks: the chip offers to bring them in.
+	const poolMissing = useMemo(() => {
+		if (version === null || pool.data === null) return 0;
+		const have = new Set(
+			version.items.flatMap((item) =>
+				item.itemId === null ? [] : [item.itemId],
+			),
+		);
+		return pool.data.items.filter((item) => !have.has(item.id)).length;
+	}, [version, pool.data]);
 	const comparison = comparing ? (view.data?.comparison ?? null) : null;
 	const oldVersion = comparing ? (view.data?.old ?? null) : null;
 	const entries = useMemo(() => {
@@ -232,19 +242,13 @@ export function CvVersion({
 		return {
 			mode: "version",
 			poolItems: pool.data?.items ?? [],
-			save: (entry, patch: FieldPatch) => {
-				if (entry.outside) {
-					return Promise.resolve(
-						"It is not in this CV yet. Add it to this CV first.",
-					);
-				}
-				return write(() =>
+			save: (entry, patch: FieldPatch) =>
+				write(() =>
 					client.cv.setVersionItems({
 						id: versionId,
 						items: [{ id: entry.slug, ...patch } as CvVersionItemInput],
 					}),
-				);
-			},
+				),
 			rename: (entry, slug) =>
 				write(() =>
 					entry.poolId === null
@@ -290,7 +294,13 @@ export function CvVersion({
 				const added = await write(() =>
 					client.cv.setVersionItems({
 						id: versionId,
-						items: [{ itemId: poolId, position: entry.position }],
+						items: [
+							{
+								itemId: poolId,
+								position: entry.position,
+								archived: entry.archived,
+							},
+						],
 					}),
 				);
 				if (added !== null) return added;
@@ -301,13 +311,6 @@ export function CvVersion({
 					? null
 					: `The other entry was added, but this one could not be removed: ${removed}`;
 			},
-			addToVersion: (entry) =>
-				write(() =>
-					client.cv.setVersionItems({
-						id: versionId,
-						items: [{ itemId: entry.ref, position: entry.position }],
-					}),
-				),
 			markRead: (entry) =>
 				entry.poolId === null
 					? Promise.resolve(null)
@@ -316,14 +319,14 @@ export function CvVersion({
 								items: [{ id: entry.poolId ?? 0, reviewed: true }],
 							}),
 						),
+			// Archive or show the entry in this CV (the pool's own flag is on its page).
 			archive: (entry, archived) =>
-				entry.poolId === null
-					? Promise.resolve(null)
-					: write(() =>
-							client.cv.setItems({
-								items: [{ id: entry.poolId ?? 0, archived }],
-							}),
-						),
+				write(() =>
+					client.cv.setVersionItems({
+						id: versionId,
+						items: [{ id: entry.slug, archived }],
+					}),
+				),
 			ask: (entry) => {
 				setMessage(`Rewrite ${entry.slug}: `);
 				showReview.current();
@@ -508,15 +511,17 @@ export function CvVersion({
 				>
 					{hideArchived ? "Show archived" : "Hide archived"}
 				</button>
-				<button
-					type="button"
-					aria-pressed={showPool}
-					disabled={comparing}
-					className={showPool ? "on" : undefined}
-					onClick={() => setShowPool(!showPool)}
-				>
-					{showPool ? "Hide rest of pool" : "Show rest of pool"}
-				</button>
+				{poolMissing > 0 && !comparing && (
+					<button
+						type="button"
+						className="chip"
+						title="Pool entries this version does not have. Bring them in archived: the CV it generates does not change."
+						onClick={() => setBringing(true)}
+					>
+						{poolMissing} pool {poolMissing === 1 ? "entry" : "entries"} not in
+						this CV
+					</button>
+				)}
 				<button
 					type="button"
 					className="primary"
@@ -618,6 +623,21 @@ export function CvVersion({
 				</span>
 			</div>
 
+			{bringing && version && (
+				<BringInDialog
+					versionId={versionId}
+					versionName={version.name}
+					count={poolMissing}
+					onClose={() => setBringing(false)}
+					onDone={(added) => {
+						setBringing(false);
+						setNotice(
+							`Brought in ${added} pool ${added === 1 ? "entry" : "entries"}, archived. The CV does not change.`,
+						);
+						reloadAll();
+					}}
+				/>
+			)}
 			{merging !== null && version && (
 				<MergeDialog
 					here={{ id: versionId, name: version.name }}

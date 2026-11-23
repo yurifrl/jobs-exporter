@@ -416,6 +416,14 @@ main:has(> .cvp) {
 .cvc-chip.editKept {
 	--mark: #b45309;
 }
+.dot.p-archived,
+.cvc-chip.archived {
+	--mark: #6b7280;
+}
+.dot.p-shown,
+.cvc-chip.shown {
+	--mark: #0e7490;
+}
 .cvp-row .dot {
 	background: var(--mark, var(--accent));
 }
@@ -774,6 +782,14 @@ button.reject {
 .cvs .ent.p-editKept {
 	--mark: #b45309;
 }
+/* A pending toggle of the setting: its own mark, the entry stays readable */
+.cvs .ent.p-archived,
+.cvs .ent.p-shown {
+	--mark: #6b7280;
+}
+.cvs .ent.p-shown {
+	--mark: #0e7490;
+}
 
 .cvs span.ent.p-reworded {
 	background: rgba(47, 91, 211, 0.1);
@@ -841,23 +857,14 @@ button.reject {
 	border-bottom: 1.5px solid #1f7a3a;
 }
 
-/* Pool entries the version does not have, and archived ones */
-.cvs .ent.outside,
-.cvs .ent.outside .entry-context {
-	color: #9a9aa6;
-}
+/* Archived entries: in the CV, faded, and in no output */
 .cvs .ent.arch,
 .cvs .ent.arch .entry-context {
-	color: #8d8d95;
-}
-.cvs .ent.outside.arch,
-.cvs .ent.outside.arch .entry-context {
-	color: #c6c6cd;
+	color: #a4a4ad;
 }
 .cvs .ent.light {
 	color: #b5b5bd;
 }
-.cvs .ent.outside .ed:hover,
 .cvs .ent.arch .ed:hover {
 	color: #444;
 }

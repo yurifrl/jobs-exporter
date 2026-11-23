@@ -28,6 +28,7 @@ import {
 	CompanyCreateInput,
 	CompanyDetail,
 	CompanyUpdateInput,
+	CvAddRestOfPoolOutput,
 	CvCompareInput,
 	CvComparison,
 	CvCreateVersionInput,
@@ -849,7 +850,7 @@ export const contract = {
 				method: "GET",
 				path: "/cv/versions",
 				summary:
-					"List the CV versions with their newest revision, whether it is frozen, the linked submission, who made each and from which version and revision, how many changes wait for Yuri's review (pending), the newest revision attached to a submission (sentRevisionNumber), how many entries the pool has newer text for (poolNewer) and what changed since it was copied (changes)",
+					"List the CV versions with their newest revision, whether it is frozen, the linked submission, who made each and from which version and revision, how many changes wait for Yuri's review (pending), the newest revision attached to a submission (sentRevisionNumber), how many entries the pool has newer text for (poolNewer), what changed since it was copied (changes), and how many entries are shown (itemCount) and archived (archivedCount)",
 			})
 			.input(NoInput)
 			.output(CvVersionsOutput),
@@ -858,7 +859,7 @@ export const contract = {
 				method: "GET",
 				path: "/cv/versions/{id}",
 				summary:
-					"Get a CV version with the items of its newest revision, or of the revision number asked for; each item has its effective values, the fields Yuri edited, the pool's base text, its readable id (slug, usable in place of its number) and an entryKey that stays the same in every copy of the entry. A pending entry (review pending: an AI changed it and Yuri has not looked yet) has its reason, its change and what it was; removed entries are not in the CV. Each revision has its author and what it changed against the one before. withPool yes adds the pool items the revision does not have",
+					"Get a CV version with the items of its newest revision, or of the revision number asked for; each item has its effective values, the fields Yuri edited, the pool's base text, its readable id (slug, usable in place of its number) and an entryKey that stays the same in every copy of the entry. A pending entry (review pending: an AI changed it and Yuri has not looked yet) has its reason, its change and what it was; removed entries are not in the CV. Each revision has its author and what it changed against the one before. each item has archived (the setting in this version) and poolArchived (the pool item's default); withPool yes adds the pool items the revision does not have",
 			})
 			.input(CvVersionGetInput)
 			.output(CvVersion),
@@ -894,7 +895,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/versions/{id}/items",
 				summary:
-					"Change a CV version's newest revision (a frozen one is copied first, and so is one written by the other author: Yuri's and Claude's edits never share a revision): per entry, id edits an item (a value is an edit, null removes the edit), itemId adds a pool item, kind adds an item that exists only in this version. id, itemId and parentId take a number or a readable id (slug). slug names an item that exists only here (with kind) or renames one (with id); an item from the pool has the pool's id. Up to 200 entries; exactly one of id, itemId, kind each",
+					"Change a CV version's newest revision (a frozen one is copied first, and so is one written by the other author: Yuri's and Claude's edits never share a revision): per entry, id edits an item (a value is an edit, null removes the edit), itemId adds a pool item, kind adds an item that exists only in this version. id, itemId and parentId take a number or a readable id (slug). slug names an item that exists only here (with kind) or renames one (with id); an item from the pool has the pool's id. archived true archives the entry in this version (it stays in the CV, and no output has it: HTML, text, YAML and the text sent with a submission leave it out, with the bullets of an archived parent); false shows it. To leave an entry out for a job, archive it rather than remove it. Up to 200 entries; exactly one of id, itemId, kind each",
 			})
 			.input(CvSetVersionItemsInput)
 			.output(CvVersion),
@@ -921,7 +922,7 @@ export const contract = {
 				method: "GET",
 				path: "/cv/versions/{id}/compare",
 				summary:
-					"Compare a revision of a CV version (the newest by default) with the one before it, with another revision (withRevision), or with another version (withVersionId, its newest revision or withRevision). Entries are matched across revisions; each entry of the shown revision has its change (added, reworded, moved, removed, fromPool: the pool's text changed, editKept: Yuri's edit was kept over a pool change) and what it was; entries only the other side has come back as removed. Counts per change are included",
+					"Compare a revision of a CV version (the newest by default) with the one before it, with another revision (withRevision), or with another version (withVersionId, its newest revision or withRevision). Entries are matched across revisions; each entry of the shown revision has its change (added, reworded, moved, removed, fromPool: the pool's text changed, editKept: Yuri's edit was kept over a pool change, archived or shown: only the setting differs) and what it was; entries only the other side has come back as removed. Counts per change are included",
 			})
 			.input(CvCompareInput)
 			.output(CvComparison),
@@ -944,6 +945,15 @@ export const contract = {
 			})
 			.input(CvRestoreRevisionInput)
 			.output(CvVersion),
+		addRestOfPool: write
+			.route({
+				method: "POST",
+				path: "/cv/versions/{id}/pool",
+				summary:
+					'Bring in the rest of the pool: add every pool entry the version\'s newest revision lacks, each archived (in the version, but left out of every output, so the CV it generates does not change), in one new revision with the note "brought in the rest of the pool". Parents come before their bullets. By an AI the entries are pending changes for Yuri. Returns how many were added; with none missing no revision is made',
+			})
+			.input(ById)
+			.output(CvAddRestOfPoolOutput),
 		merge: write
 			.route({
 				method: "POST",
@@ -967,7 +977,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/yaml",
 				summary:
-					"Import YAML text. target newVersion (the default) with the shape of the site's cv.yml (needs name) adds its pieces to the pool and makes a new version of them, with no parent; target version (with versionId) adds the file to that version as one new revision, additively: what the version lacks is added in the file's place, what the file names by id or says with another link, period or weight becomes an edit, nothing is removed, section titles are applied only for Yuri, and an AI's additions and changes wait for review; target pool only adds to the pool. The shape of cv_archive.yml always goes to the pool. archived yes creates every new pool entry archived. A piece already in the pool is not added again; an id key on a piece names a new pool item; a file that does not parse refuses the whole import. The answer counts what happened",
+					"Import YAML text. target newVersion (the default) with the shape of the site's cv.yml (needs name) adds its pieces to the pool and makes a new version of them, with no parent; target version (with versionId) adds the file to that version as one new revision, additively: what the version lacks is added in the file's place, what the file names by id or says with another link, period or weight becomes an edit, nothing is removed, section titles are applied only for Yuri, and an AI's additions and changes wait for review; target pool only adds to the pool. The shape of cv_archive.yml always goes to the pool. archived yes creates every new pool entry archived, and with target version adds what the file brings into that version archived too. A piece already in the pool is not added again; an id key on a piece names a new pool item; a file that does not parse refuses the whole import. The answer counts what happened",
 			})
 			.input(CvImportInput)
 			.output(CvImportOutput),

@@ -270,6 +270,7 @@ describe("writing the CV shape", () => {
 		change: null,
 		before: null,
 		archived: false,
+		poolArchived: false,
 		poolContentBy: null,
 		usedIn: 0,
 		...fields,

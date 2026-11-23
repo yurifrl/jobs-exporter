@@ -268,6 +268,7 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"review_base_revision_id",
 		"reason",
 		"removed",
+		"archived",
 	],
 	// Merges of one CV version into another (SM7, S54): whole table.
 	cv_merges: [

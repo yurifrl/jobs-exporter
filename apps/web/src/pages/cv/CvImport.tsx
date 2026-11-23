@@ -244,7 +244,9 @@ export function CvImport({
 							checked={archived}
 							onChange={(event) => setArchived(event.target.checked)}
 						/>{" "}
-						Add new pool entries as archived
+						{target === "version"
+							? "Add new entries as archived"
+							: "Add new pool entries as archived"}
 					</label>
 					{error !== null && (
 						<p className="field-error" role="alert">

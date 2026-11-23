@@ -15,11 +15,17 @@ export type Change =
 	| "reworded"
 	| "moved"
 	| "fromPool"
-	| "editKept";
+	| "editKept"
+	/** The entry is archived here and was shown there. */
+	| "archived"
+	/** The entry is shown here and was archived there. */
+	| "shown";
 
 /** The other side's entry: what it showed, where it stood, and the pool's text. */
 export type Before = Content & {
 	position: number;
+	/** Whether the other side's entry was archived. */
+	archived: boolean;
 	/** The `entryKey` of the entry's parent; null for a top-level entry. */
 	parentKey: number | null;
 	/** What the pool said on the other side. */
@@ -43,6 +49,8 @@ const emptyCounts = (): ChangeCounts => ({
 	moved: 0,
 	fromPool: 0,
 	editKept: 0,
+	archived: 0,
+	shown: 0,
 });
 
 /**
@@ -63,6 +71,7 @@ function beforeOf(item: VersionItem, byId: Map<number, VersionItem>): Before {
 		period: item.period,
 		weight: item.weight,
 		position: item.position,
+		archived: item.archived,
 		parentKey: parentKeyOf(item, byId),
 		base: item.base,
 	};
@@ -198,6 +207,11 @@ export function compareItems(
 			else if (edited) change = "reworded";
 			else if (differing.length > 0) change = "fromPool";
 			else if (moved) change = "moved";
+			// The setting alone: an entry whose text also differs says that first,
+			// and the card reads the setting from `before.archived`.
+			else if (item.archived !== mate.archived) {
+				change = item.archived ? "archived" : "shown";
+			}
 		}
 		if (change !== null) counts[change] += 1;
 		return { item, change, before };

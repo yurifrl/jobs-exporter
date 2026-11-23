@@ -1885,12 +1885,16 @@ export const CV_CHANGES = [
 	"moved",
 	"fromPool",
 	"editKept",
+	"archived",
+	"shown",
 ] as const;
 export type CvChange = (typeof CV_CHANGES)[number];
 
 /** The other side's entry in a comparison, or the review base's for a pending change. */
 export const CvBefore = CvContent.extend({
 	position: z.number().int(),
+	/** Whether the other side's entry was archived in its version. */
+	archived: z.boolean(),
 	/** The `entryKey` of the entry's parent; null for a top-level entry. */
 	parentKey: Id.nullable(),
 	/** What the pool said then. */
@@ -1940,8 +1944,14 @@ export const CvVersionItem = z.object({
 	change: z.enum(CV_CHANGES).nullable(),
 	/** For a pending entry: the review base's entry; null for one Claude added. */
 	before: CvBefore.nullable(),
-	/** The pool item is archived (kept, hidden from pickers); false for an entry that exists only here. */
+	/**
+	 * The entry is archived in this revision: it is in the CV, faded on the
+	 * page, and left out of every output (HTML, text, YAML, the text sent with
+	 * a submission). Every copy keeps it.
+	 */
 	archived: z.boolean(),
+	/** The pool item is archived by default: how an entry starts when it is added to a version; false for an entry that exists only here. */
+	poolArchived: z.boolean(),
 	/** Who last wrote the pool item's content; null for an entry that exists only here. */
 	poolContentBy: z.enum(CV_AUTHORS).nullable(),
 	/** In how many other versions the pool item is in the newest revision. */
@@ -1957,6 +1967,8 @@ export const CvChangeCounts = z.object({
 	moved: z.number().int().nonnegative(),
 	fromPool: z.number().int().nonnegative(),
 	editKept: z.number().int().nonnegative(),
+	archived: z.number().int().nonnegative(),
+	shown: z.number().int().nonnegative(),
 });
 export type CvChangeCounts = z.infer<typeof CvChangeCounts>;
 
@@ -2076,7 +2088,10 @@ export const CvVersionSummary = CvOrigin.extend({
 	/** How many changes merging this version into its parent would bring; null when it has no parent. */
 	aheadOfParent: z.number().int().nonnegative().nullable(),
 	frozen: z.boolean(),
+	/** Entries of the newest revision that are shown (not archived). */
 	itemCount: z.number().int().nonnegative(),
+	/** Entries of the newest revision that are archived. */
+	archivedCount: z.number().int().nonnegative(),
 	updatedAt: Timestamp,
 });
 export type CvVersionSummary = z.infer<typeof CvVersionSummary>;
@@ -2153,6 +2168,12 @@ export const CvVersionItemInput = z.strictObject({
 	 * for. Kept with a change of an AI's; Yuri's own edits keep none.
 	 */
 	reason: z.string().max(500).optional(),
+	/**
+	 * true archives the entry in this version (it stays, and leaves every
+	 * output), false shows it. Yuri's change applies at once; an AI's is a
+	 * pending change like any other. On a new entry, how it starts.
+	 */
+	archived: z.boolean().optional(),
 	position: z.number().int().min(0).optional(),
 	/** A value is an edit; null removes the edit. */
 	title: z.string().nullable().optional(),
@@ -2281,6 +2302,8 @@ export const CvMergeOutput = z.object({
 		added: z.number().int().nonnegative(),
 		removed: z.number().int().nonnegative(),
 		moved: z.number().int().nonnegative(),
+		archived: z.number().int().nonnegative(),
+		shown: z.number().int().nonnegative(),
 	}),
 	/** Entries where the target had its own text too. */
 	conflicts: z.number().int().nonnegative(),
@@ -2293,13 +2316,27 @@ export const CvMergeOutput = z.object({
 	entries: z.array(
 		z.object({
 			slug: z.string(),
-			change: z.enum(["reworded", "added", "removed", "moved"]),
+			change: z.enum([
+				"reworded",
+				"added",
+				"removed",
+				"moved",
+				"archived",
+				"shown",
+			]),
 			conflict: z.boolean(),
 		}),
 	),
 	message: z.string(),
 });
 export type CvMergeOutput = z.infer<typeof CvMergeOutput>;
+
+export const CvAddRestOfPoolOutput = z.object({
+	version: CvVersion,
+	/** How many pool entries were added, each archived. */
+	added: z.number().int().nonnegative(),
+});
+export type CvAddRestOfPoolOutput = z.infer<typeof CvAddRestOfPoolOutput>;
 
 export const CvRefreshOutput = z.object({
 	version: CvVersion,
@@ -2354,7 +2391,7 @@ export const CvImportInput = z.object({
 	target: z.enum(CV_IMPORT_TARGETS).optional(),
 	/** The version target `version` imports into. */
 	versionId: IdInput.optional(),
-	/** `yes`: every pool entry the import creates is archived. */
+	/** `yes`: every pool entry the import creates is archived (the pool's default), and with target version the entries it adds to that version are archived there. */
 	archived: z.enum(["yes", "no"]).optional(),
 	/** The file's name, kept in the note of the revision target `version` makes. */
 	fileName: z.string().optional(),

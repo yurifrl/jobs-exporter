@@ -542,6 +542,7 @@ async function importIntoVersion(
 			inputs.push({
 				itemId: item.id,
 				reason: REASON,
+				...(options.archived === true ? { archived: true } : {}),
 				...(position === undefined ? {} : { position }),
 				...differences(piece, item),
 			});
@@ -550,6 +551,7 @@ async function importIntoVersion(
 				kind: piece.kind,
 				parentId: above?.row?.id,
 				reason: REASON,
+				...(options.archived === true ? { archived: true } : {}),
 				...(position === undefined ? {} : { position }),
 				...differences(piece, {
 					title: null,

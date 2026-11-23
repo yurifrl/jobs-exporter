@@ -9,6 +9,8 @@ const CHANGE_LABEL: Record<string, string> = {
 	added: "added",
 	removed: "removed",
 	moved: "moved",
+	archived: "archived",
+	shown: "shown",
 };
 
 /** A line that says what an entry is. */

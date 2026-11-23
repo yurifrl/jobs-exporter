@@ -54,6 +54,7 @@ export {
 	SLUG_PATTERN,
 } from "./tables.ts";
 export {
+	addRestOfPool,
 	type Comparison,
 	type CreateVersionInput,
 	compareRevisions,

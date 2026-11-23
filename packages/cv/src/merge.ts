@@ -49,7 +49,7 @@ export type MergeInput = {
 export type MergeEntry = {
 	/** The readable id of the entry: the target's, or the source's for an added one. */
 	slug: string;
-	change: "reworded" | "added" | "removed" | "moved";
+	change: "reworded" | "added" | "removed" | "moved" | "archived" | "shown";
 	/** The target had its own text for the entry too (both sides changed it). */
 	conflict: boolean;
 };
@@ -71,7 +71,14 @@ export type MergeResult = {
 	/** The target's new revision; null for a dry run, and when nothing changes. */
 	revisionNumber: number | null;
 	dryRun: boolean;
-	counts: { reworded: number; added: number; removed: number; moved: number };
+	counts: {
+		reworded: number;
+		added: number;
+		removed: number;
+		moved: number;
+		archived: number;
+		shown: number;
+	};
 	/** Entries where the target had its own text too. */
 	conflicts: number;
 	/** Entries left alone: the target dropped them, or has no place for them. */
@@ -216,6 +223,8 @@ type Plan = {
 	work: VersionItem[];
 	/** Effective values to give an existing entry, by its ID in the target. */
 	edits: Map<number, Values>;
+	/** The setting (archived or shown) to give an existing entry, by its ID in the target. */
+	settings: Map<number, boolean>;
 	/** Entries that become pending, by ID in `work`, with whether both sides changed them. */
 	marks: Map<number, { removed: boolean; conflict: boolean }>;
 	/** The new entries, in the order they were added. */
@@ -334,11 +343,19 @@ function planMerge(input: {
 
 	const plan: Plan = {
 		entries: [],
-		counts: { reworded: 0, added: 0, removed: 0, moved: 0 },
+		counts: {
+			reworded: 0,
+			added: 0,
+			removed: 0,
+			moved: 0,
+			archived: 0,
+			shown: 0,
+		},
 		skipped: 0,
 		poolOnly: 0,
 		work,
 		edits: new Map(),
+		settings: new Map(),
 		marks: new Map(),
 		created: [],
 	};
@@ -430,7 +447,9 @@ function planMerge(input: {
 			was !== undefined &&
 			fields.length === 0 &&
 			!sameSpot(entry, source, baseMates, was, base);
-		if (was !== undefined && fields.length === 0 && !moved) {
+		// The source archived or showed the entry since the base.
+		const setting = was !== undefined && entry.archived !== was.archived;
+		if (was !== undefined && fields.length === 0 && !moved && !setting) {
 			if (poolFields.length > 0) plan.poolOnly += 1;
 			continue;
 		}
@@ -533,6 +552,18 @@ function planMerge(input: {
 			note(mate.slug, "reworded", conflict);
 		} else if (unwritable > 0) {
 			plan.skipped += 1;
+		}
+		if (setting && mate.archived !== entry.archived) {
+			// Archiving is two-valued: both sides cannot have changed it to
+			// different values, so only a merge with no base can tell nothing about
+			// who did.
+			const clash = noBase;
+			mark(mate, false, clash);
+			if (edited.length === 0 && !moved) {
+				note(mate.slug, entry.archived ? "archived" : "shown", clash);
+			}
+			mate.archived = entry.archived;
+			plan.settings.set(mate.id, entry.archived);
 		}
 		if (moved && was !== undefined) {
 			const parent = parentOf(entry);
@@ -670,7 +701,14 @@ export async function merge(
 			// A dry run only says so.
 			return {
 				...result,
-				counts: { reworded: 0, added: 0, removed: 0, moved: 0 },
+				counts: {
+					reworded: 0,
+					added: 0,
+					removed: 0,
+					moved: 0,
+					archived: 0,
+					shown: 0,
+				},
 				conflicts: 0,
 				skipped: 0,
 				poolOnly: 0,
@@ -742,6 +780,7 @@ export async function merge(
 					overrideLink: overrides("link") as string | null,
 					overridePeriod: overrides("period") as string | null,
 					overrideWeight: overrides("weight") as number | null,
+					archived: work.archived,
 					...(freshKey ? {} : { entryKey: work.entryKey }),
 					slug: work.itemId === null ? work.slug : null,
 					...pendingFor(mark),
@@ -780,6 +819,8 @@ export async function merge(
 					}
 				}
 			}
+			const setting = plan.settings.get(item.id);
+			if (setting !== undefined) set.archived = setting;
 			if (original && item.position !== original.position) {
 				set.position = item.position;
 			}

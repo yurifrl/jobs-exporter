@@ -11,6 +11,8 @@ const CHANGE_LABEL: Record<CvMergeOutput["entries"][number]["change"], string> =
 		added: "added",
 		removed: "removed",
 		moved: "moved",
+		archived: "archived",
+		shown: "shown",
 	};
 
 /** What a merge would bring, in a line. */
@@ -20,6 +22,8 @@ function describe(counts: CvMergeOutput["counts"]): string {
 	if (counts.added > 0) parts.push(`${counts.added} added`);
 	if (counts.removed > 0) parts.push(`${counts.removed} removed`);
 	if (counts.moved > 0) parts.push(`${counts.moved} moved`);
+	if (counts.archived > 0) parts.push(`${counts.archived} archived`);
+	if (counts.shown > 0) parts.push(`${counts.shown} shown`);
 	return parts.join(", ");
 }
 

@@ -40,7 +40,7 @@ type Job = Pick<
 function changesLine(version: CvVersionSummary): string {
 	if (version.changes === null) {
 		return version.fromVersionId === null
-			? `${version.itemCount} entries`
+			? "Not made from another version."
 			: "Made from a version that is gone.";
 	}
 	const { reworded, added, removed, moved } = version.changes;
@@ -51,6 +51,8 @@ function changesLine(version: CvVersionSummary): string {
 		moved,
 		fromPool: 0,
 		editKept: 0,
+		archived: 0,
+		shown: 0,
 	});
 }
 
@@ -409,6 +411,9 @@ function Row({
 				<div className="cvv-mid">
 					<div>{changesLine(version)}</div>
 					<div className="muted small">
+						{version.itemCount} {version.itemCount === 1 ? "entry" : "entries"}
+						{version.archivedCount > 0 && `, ${version.archivedCount} archived`}
+						{" · "}
 						{version.revisionCount}{" "}
 						{version.revisionCount === 1 ? "revision" : "revisions"}, r
 						{version.revisionNumber} in use

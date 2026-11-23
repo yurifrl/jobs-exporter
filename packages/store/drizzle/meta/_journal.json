@@ -162,6 +162,13 @@
       "when": 1795455880542,
       "tag": "0022_cv_merges",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795459361643,
+      "tag": "0023_cv_entry_archived",
+      "breakpoints": true
     }
   ]
 }

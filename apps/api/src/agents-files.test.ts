@@ -185,6 +185,11 @@ describe("the agent files in agents/", () => {
 		expect(text).toMatch(/brief/i);
 		expect(text).toMatch(/lower case with hyphens/i);
 		expect(text).toMatch(/cannot accept or reject/i);
+		// To leave an entry out it archives; removing stays possible, not the default.
+		expect(text).toMatch(/archive it instead of removing it/i);
+		expect(text).toMatch(/archived true/);
+		expect(text).toMatch(/archived false/);
+		expect(text).toMatch(/Removing an entry.*not the default/i);
 	});
 
 	test("form-reader reads with submissions.readForm, adds fields with setFields, then calls the field-filler", () => {

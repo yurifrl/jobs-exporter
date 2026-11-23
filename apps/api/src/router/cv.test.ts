@@ -267,6 +267,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 					aheadOfParent: null,
 					frozen: false,
 					itemCount: 4,
+					archivedCount: 0,
 					updatedAt: clock.toISOString(),
 				},
 			]);
@@ -1412,6 +1413,81 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 		});
 	});
 
+	describe("archived entries", () => {
+		const page = as("page");
+
+		test("setVersionItems archives and shows an entry, listVersions counts them, and an AI's change waits", async () => {
+			const { go, rust, job } = await seed();
+			const version = await makeVersion("V", [go.id, rust.id, job.id]);
+			const archived = await call(
+				router().cv.setVersionItems,
+				{ id: version.id, items: [{ id: "rust", archived: true }] },
+				page,
+			);
+			expect(archived.items.find((i) => i.slug === "rust")).toMatchObject({
+				archived: true,
+				poolArchived: false,
+				review: null,
+			});
+			const listed = await call(router().cv.listVersions, {}, page);
+			expect(listed.versions[0]).toMatchObject({
+				itemCount: archived.items.length - 1,
+				archivedCount: 1,
+			});
+			const html = await call(router().cv.html, { id: version.id }, page);
+			expect(html.text).not.toContain("Rust");
+			const byAi = await call(
+				router().cv.setVersionItems,
+				{
+					id: version.id,
+					items: [{ id: "skill-go", archived: true, reason: "not asked for" }],
+				},
+				as("mcp"),
+			);
+			expect(byAi.items.find((i) => i.slug === "skill-go")).toMatchObject({
+				archived: true,
+				review: "pending",
+				change: "archived",
+				reason: "not asked for",
+			});
+			const refused = await failure(
+				call(
+					router().submissions.attachCv,
+					{ id: await newSubmission(), versionId: version.id },
+					page,
+				),
+			);
+			expect(refused.code).toBe("CONFLICT");
+		});
+
+		test("addRestOfPool brings in every missing entry archived, for every caller", async () => {
+			const { go } = await seed();
+			const version = await makeVersion("V", [go.id]);
+			const done = await call(
+				router().cv.addRestOfPool,
+				{ id: version.id },
+				page,
+			);
+			expect(done.added).toBeGreaterThan(0);
+			expect(done.version.items.filter((i) => i.archived).length).toBe(
+				done.added,
+			);
+			expect(done.version.revision.note).toBe(
+				"brought in the rest of the pool",
+			);
+			const again = await call(
+				router().cv.addRestOfPool,
+				{ id: version.id },
+				as("mcp"),
+			);
+			expect(again.added).toBe(0);
+			const missing = await failure(
+				call(router().cv.addRestOfPool, { id: 999 }, page),
+			);
+			expect(missing.code).toBe("NOT_FOUND");
+		});
+	});
+
 	describe("comparing", () => {
 		const page = as("page");
 
@@ -1859,6 +1935,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 					"cv_refreshVersion",
 					"cv_restoreRevision",
 					"cv_merge",
+					"cv_addRestOfPool",
 					"cv_compare",
 					"cv_exportYaml",
 					"cv_importYaml",

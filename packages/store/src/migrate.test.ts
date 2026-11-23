@@ -1632,6 +1632,10 @@ describe.skipIf(!TEST_URL)("migration 0021 on a database with CV rows", () => {
 
 		await applyMigrations(drizzle(owner), { migrationsFolder: folder });
 
+		// Every existing entry is shown (0023): no CV's output changes.
+		expect(
+			await owner`SELECT DISTINCT archived FROM cv_revision_items`,
+		).toEqual([{ archived: false }]);
 		expect(
 			await owner`SELECT id, slug, content_by FROM cv_items ORDER BY id`,
 		).toEqual([

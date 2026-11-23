@@ -46,9 +46,17 @@ export type SheetEntry = {
 	link: string | null;
 	period: string | null;
 	weight: number | null;
-	/** A pool entry the version does not have, shown in its place. */
-	outside: boolean;
+	/**
+	 * Archived: in a version, the entry's own setting (it is in the CV, faded,
+	 * and no output has it); on the pool page, archived by default.
+	 */
 	archived: boolean;
+	/** Archived itself, or under an archived parent: drawn faded. */
+	faded: boolean;
+	/** The pool item is archived by default (how it starts when added to a CV). */
+	poolArchived: boolean;
+	/** Where the entry is drawn: a version or the pool. */
+	scope: "version" | "pool";
 	overridden: Field[];
 	baseChanged: boolean;
 	/** The pool's text under the entry's edits. */
@@ -71,9 +79,9 @@ export type SheetEntry = {
 export const isPlaceholderId = (slug: string) =>
 	/^(header|summary|highlight|skill|experience|project|bullet)-\d+$/.test(slug);
 
-/** The entries of a revision (with the pool's other entries when asked for). */
+/** The entries of a revision. */
 export function entriesOfVersion(
-	version: Pick<CvVersion, "items" | "pool">,
+	version: Pick<CvVersion, "items">,
 	notes: ReadonlyMap<number, string | null>,
 ): SheetEntry[] {
 	const byRevisionId = new Map<number, string>();
@@ -81,11 +89,6 @@ export function entriesOfVersion(
 	for (const item of version.items) {
 		byRevisionId.set(item.id, `k${item.entryKey}`);
 		slugOfRevisionId.set(item.id, item.slug);
-	}
-	const entryOfPoolId = new Map<number, string>();
-	for (const item of version.items) {
-		if (item.itemId !== null)
-			entryOfPoolId.set(item.itemId, `k${item.entryKey}`);
 	}
 	const inside: SheetEntry[] = version.items.map((item) => ({
 		id: `k${item.entryKey}`,
@@ -105,8 +108,10 @@ export function entriesOfVersion(
 		link: item.link,
 		period: item.period,
 		weight: item.weight,
-		outside: false,
 		archived: item.archived,
+		faded: item.archived,
+		poolArchived: item.poolArchived,
+		scope: "version",
 		overridden: item.overridden,
 		baseChanged: item.baseChanged,
 		base: item.base,
@@ -120,39 +125,14 @@ export function entriesOfVersion(
 		claudeMark: false,
 		poolByClaude: item.poolContentBy === "claude",
 	}));
-	const outside: SheetEntry[] = (version.pool ?? []).map((entry) => ({
-		id: `p${entry.id}`,
-		ref: entry.id,
-		poolId: entry.id,
-		slug: entry.slug,
-		kind: entry.kind,
-		parentId:
-			entry.parent === null
-				? null
-				: (entryOfPoolId.get(entry.parent.id) ?? `p${entry.parent.id}`),
-		parentSlug: entry.parent?.slug ?? null,
-		position: entry.position,
-		title: entry.title,
-		text: entry.text,
-		link: entry.link,
-		period: entry.period,
-		weight: entry.weight,
-		outside: true,
-		archived: entry.archived,
-		overridden: [],
-		baseChanged: false,
-		base: null,
-		pending: false,
-		removed: false,
-		change: null,
-		before: null,
-		reason: null,
-		usedIn: entry.usedIn,
-		note: notes.get(entry.id) ?? null,
-		claudeMark: entry.contentBy === "claude",
-		poolByClaude: false,
-	}));
-	return [...inside, ...outside];
+	// The bullets of an archived parent are drawn faded with it.
+	const entryOf = new Map(inside.map((entry) => [entry.id, entry]));
+	for (const entry of inside) {
+		const parent =
+			entry.parentId === null ? undefined : entryOf.get(entry.parentId);
+		entry.faded = entry.archived || (parent?.archived ?? false);
+	}
+	return inside;
 }
 
 /** The pool as entries. */
@@ -173,8 +153,10 @@ export function entriesOfPool(items: readonly CvItem[]): SheetEntry[] {
 		link: item.link,
 		period: item.period,
 		weight: item.weight,
-		outside: false,
 		archived: item.archived,
+		faded: item.archived,
+		poolArchived: item.archived,
+		scope: "pool",
 		overridden: [],
 		baseChanged: false,
 		base: null,
@@ -407,7 +389,7 @@ export function CvSheet(props: CvSheetProps) {
 
 	const shown = useMemo(() => {
 		const visible = hideArchived
-			? entries.filter((entry) => !entry.archived)
+			? entries.filter((entry) => !entry.archived || entry.pending)
 			: entries;
 		// An entry whose parent is hidden is hidden with it.
 		const ids = new Set(visible.map((entry) => entry.id));
@@ -600,8 +582,7 @@ function Skills({
 	const light = now.filter((entry) => (entry.weight ?? 0) < minWeight);
 
 	// Where the moved ones were: the order of the entries the base had.
-	const existed = (entry: SheetEntry) =>
-		!entry.outside && entry.change !== "added";
+	const existed = (entry: SheetEntry) => entry.change !== "added";
 	const wasSorted = [...entries.filter(existed)]
 		.map((entry, index) => ({ entry, index }))
 		.sort((a, b) => {
@@ -822,9 +803,13 @@ function ProjectHead({ entry }: { entry: SheetEntry }) {
 	);
 }
 
-/** The "archived" tag after an entry that is archived in the pool. */
+/** The "archived" tag after an entry that is archived: in this CV, or by default in the pool. */
 function Tag({ entry }: { entry: SheetEntry }) {
-	return entry.archived ? <span className="ent-tag">archived</span> : null;
+	return entry.archived ? (
+		<span className="ent-tag">
+			{entry.scope === "pool" ? "archived by default" : "archived"}
+		</span>
+	) : null;
 }
 
 // One entry: hover, focus, marks ---------------------------------------------
@@ -857,8 +842,7 @@ function Ent({
 				change !== null && `p-${change}`,
 				entry.pending && "pending",
 				entry.removed && "p-removed",
-				entry.outside && "outside",
-				entry.archived && "arch",
+				entry.faded && "arch",
 				entry.claudeMark && "by-claude",
 			)}
 			onMouseEnter={() => sheet.hover(entry.id)}
@@ -933,7 +917,7 @@ function Editable({
 			label={`${field} of ${entry.slug}`}
 			multiline={multiline}
 			placeholder={placeholder}
-			disabled={sheet.readOnly || entry.outside}
+			disabled={sheet.readOnly}
 			display={display ?? <Marked entry={entry} field={field} />}
 			onStart={() => sheet.setEditing(entry.id)}
 			onStop={() => sheet.setEditing(null)}

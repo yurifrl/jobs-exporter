@@ -30,7 +30,6 @@ export type EntryActions = {
 	revert?: (entry: SheetEntry) => Promise<string | null>;
 	remove?: (entry: SheetEntry) => Promise<string | null>;
 	swap?: (entry: SheetEntry, poolId: number) => Promise<string | null>;
-	addToVersion?: (entry: SheetEntry) => Promise<string | null>;
 	archive?: (entry: SheetEntry, archived: boolean) => Promise<string | null>;
 	/** Yuri has read the text Claude wrote in this pool entry. */
 	markRead?: (entry: SheetEntry) => Promise<string | null>;
@@ -62,6 +61,8 @@ const CHANGE_LABEL: Record<string, string> = {
 	moved: "moved",
 	fromPool: "pool text changed",
 	editKept: "your edit kept",
+	archived: "archived",
+	shown: "shown",
 };
 
 /** A line that says what an entry is, for lists. */
@@ -181,9 +182,7 @@ export function EntryCard({
 			tone: entry.change,
 		});
 	}
-	if (inVersion && entry.outside) {
-		states.push({ label: "not in this CV", tone: "plain" });
-	} else if (inVersion && !entry.pending && entry.change === null) {
+	if (inVersion && !entry.pending && entry.change === null) {
 		states.push(
 			entry.overridden.length > 0
 				? { label: "edited here", tone: "edited" }
@@ -193,7 +192,10 @@ export function EntryCard({
 		);
 	}
 	if (entry.archived) {
-		states.push({ label: "archived in the pool", tone: "archived" });
+		states.push({
+			label: inVersion ? "archived in this CV" : "archived by default",
+			tone: "archived",
+		});
 	}
 	if (entry.claudeMark) {
 		states.push({
@@ -341,6 +343,13 @@ export function EntryCard({
 						</span>
 					)}
 
+					{inVersion && entry.poolArchived && (
+						<span className="cvc-note plain">
+							The pool has this entry archived by default; that only sets how it
+							starts in a CV.
+						</span>
+					)}
+
 					{entry.note !== null && entry.note !== "" && (
 						<span className="cvc-note">{entry.note}</span>
 					)}
@@ -381,22 +390,10 @@ export function EntryCard({
 						</span>
 					) : (
 						<span className="cvc-menu">
-							{entry.outside && actions.addToVersion && (
-								<button
-									type="button"
-									className="strong"
-									disabled={busy}
-									onClick={() => void run(() => actions.addToVersion?.(entry))}
-								>
-									Add to this CV
-								</button>
-							)}
-							{!(entry.outside && inVersion) && (
-								<button type="button" onClick={() => setView("edit")}>
-									Edit
-								</button>
-							)}
-							{inVersion && !entry.outside && entry.kind !== "header" && (
+							<button type="button" onClick={() => setView("edit")}>
+								Edit
+							</button>
+							{inVersion && entry.kind !== "header" && (
 								<button
 									type="button"
 									disabled={actions.swap === undefined}
@@ -405,7 +402,7 @@ export function EntryCard({
 									Swap for another pool entry
 								</button>
 							)}
-							{actions.ask && !entry.outside && (
+							{actions.ask && (
 								<button
 									type="button"
 									onClick={() => {
@@ -416,17 +413,15 @@ export function EntryCard({
 									Ask Claude to rewrite
 								</button>
 							)}
-							{actions.revert &&
-								!entry.outside &&
-								entry.overridden.length > 0 && (
-									<button
-										type="button"
-										disabled={busy}
-										onClick={() => void run(() => actions.revert?.(entry))}
-									>
-										Revert to pool
-									</button>
-								)}
+							{actions.revert && entry.overridden.length > 0 && (
+								<button
+									type="button"
+									disabled={busy}
+									onClick={() => void run(() => actions.revert?.(entry))}
+								>
+									Revert to pool
+								</button>
+							)}
 							{actions.markRead && entry.claudeMark && (
 								<button
 									type="button"
@@ -437,7 +432,7 @@ export function EntryCard({
 									Mark as read
 								</button>
 							)}
-							{actions.archive && entry.poolId !== null && (
+							{actions.archive && (inVersion || entry.poolId !== null) && (
 								<button
 									type="button"
 									disabled={busy}
@@ -445,12 +440,16 @@ export function EntryCard({
 										void run(() => actions.archive?.(entry, !entry.archived))
 									}
 								>
-									{entry.archived
-										? "Unarchive in the pool"
-										: "Archive in the pool"}
+									{inVersion
+										? entry.archived
+											? "Show in this CV"
+											: "Archive in this CV"
+										: entry.archived
+											? "Show by default"
+											: "Archive by default"}
 								</button>
 							)}
-							{actions.remove && !entry.outside && (
+							{actions.remove && (
 								<button
 									type="button"
 									disabled={busy}

@@ -25,7 +25,7 @@ const sentence = (error: unknown) => failureOf(error).message;
 
 /**
  * The pool as a page (`#cv?view=pool`): every entry of the pool on the sheet,
- * archived ones faded. Editing in place and from the card changes the pool.
+ * those archived by default faded. Editing in place and from the card changes the pool.
  */
 export function CvPool({ demo }: { demo: string | null }) {
 	const [hideArchived, setHideArchived] = useState(false);
@@ -103,16 +103,22 @@ export function CvPool({ demo }: { demo: string | null }) {
 				<span className="muted small">
 					{items.length} entries
 					{items.some((item) => item.archived) &&
-						`, ${items.filter((item) => item.archived).length} archived`}
+						`, ${items.filter((item) => item.archived).length} archived by default`}
 				</span>
 				<span className="cvp-spacer" />
 				<button type="button" onClick={() => setHideArchived(!hideArchived)}>
-					{hideArchived ? "Show archived" : "Hide archived"}
+					{hideArchived
+						? "Show archived by default"
+						: "Hide archived by default"}
 				</button>
 				<a className="cvp-link" href={hashOf("cv", { import: "pool" })}>
 					Import YAML
 				</a>
 			</div>
+			<p className="cvp-strip">
+				Archived by default only sets how an entry starts when it is added to a
+				CV. A CV archives or shows its own entries.
+			</p>
 			<div className="cvp-pool">
 				<LoadGate loaded={loaded} what="the pool">
 					{() => (

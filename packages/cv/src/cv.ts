@@ -51,8 +51,11 @@ export const showPeriod = (period: string) => period.replace(" to ", " – ");
 /** The revision of a version, as a plain object. Highlights are not in a CV. */
 export function toCv(version: Pick<StoredVersion, "revision" | "items">): Cv {
 	const { revision } = version;
-	// An entry Claude proposes to remove is not in the CV until Yuri decides.
-	const items = version.items.filter((item) => !item.removed);
+	// An entry Claude proposes to remove is not in the CV until Yuri decides,
+	// and an archived one is in the version but not in what it generates. The
+	// bullets of an archived parent are never reached: only a shown parent
+	// asks for its bullets.
+	const items = version.items.filter((item) => !item.removed && !item.archived);
 	const bulletsOf = (parent: VersionItem) =>
 		items
 			.filter((item) => item.parentId === parent.id)

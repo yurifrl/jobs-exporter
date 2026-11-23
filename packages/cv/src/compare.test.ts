@@ -129,6 +129,8 @@ describe.skipIf(!databaseUrl)(
 					moved: 1,
 					fromPool: 0,
 					editKept: 0,
+					archived: 0,
+					shown: 0,
 				});
 				const reworded = result.entries.find(
 					(e) => e.slug === "cut-build-time",
@@ -395,7 +397,9 @@ describe.skipIf(!databaseUrl)(
 				await make("C", [ids.go]);
 				await setItems(state.db, [{ id: ids.rust, archived: true }], LATER);
 				const read = await getVersion(state.db, a.id);
-				expect(read?.items.map((i) => [i.slug, i.archived, i.usedIn])).toEqual([
+				expect(
+					read?.items.map((i) => [i.slug, i.poolArchived, i.usedIn]),
+				).toEqual([
 					["skill-go", false, 2],
 					["rust", true, 0],
 				]);
