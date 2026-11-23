@@ -5,6 +5,17 @@
 
 FROM rust:1-bookworm AS build
 ARG FIRECRAWL_LOCAL_VERSION=0.1.1
+# The builder VM can have as little as 2 CPUs and 2 GB RAM, so keep the compile
+# small: one job, no LTO, many codegen units, no debug info, opt-level 1, lld as the linker.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends lld \
+ && rm -rf /var/lib/apt/lists/*
+ENV CARGO_BUILD_JOBS=1 \
+    CARGO_PROFILE_RELEASE_LTO=off \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+    CARGO_PROFILE_RELEASE_DEBUG=0 \
+    CARGO_PROFILE_RELEASE_OPT_LEVEL=1 \
+    RUSTFLAGS="-C link-arg=-fuse-ld=lld"
 RUN cargo install firecrawl-local --version ${FIRECRAWL_LOCAL_VERSION} --locked --root /out
 
 FROM debian:bookworm-slim
