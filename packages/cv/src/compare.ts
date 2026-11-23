@@ -100,6 +100,18 @@ function pairUp(shown: VersionItem[], other: VersionItem[]) {
 }
 
 /**
+ * The entries of `shown` that have a match in `other`, found the way
+ * `compareItems` finds them: by entry key, then by pool item. Maps each
+ * matched entry to its mate.
+ */
+export function matchItems(
+	shown: VersionItem[],
+	other: VersionItem[],
+): Map<VersionItem, VersionItem> {
+	return pairUp(shown, other).mates;
+}
+
+/**
  * The place of each entry among the entries both sides have: its group (kind
  * and parent) and its index there. Skills are in order of weight, then
  * position.

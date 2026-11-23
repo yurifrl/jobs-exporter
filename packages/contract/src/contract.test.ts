@@ -107,6 +107,7 @@ describe("the contract", () => {
 			"cv.compare",
 			"cv.review",
 			"cv.restoreRevision",
+			"cv.merge",
 			"cv.exportYaml",
 			"cv.importYaml",
 			"cv.html",
@@ -696,6 +697,7 @@ describe("cv", () => {
 			["compare", "GET /cv/versions/{id}/compare"],
 			["review", "POST /cv/versions/{id}/review"],
 			["restoreRevision", "POST /cv/versions/{id}/restore"],
+			["merge", "POST /cv/versions/{id}/merge"],
 			["exportYaml", "GET /cv/versions/{id}/yaml"],
 			["importYaml", "POST /cv/yaml"],
 			["html", "GET /cv/versions/{id}/html"],
@@ -941,6 +943,27 @@ describe("cv", () => {
 		expect(
 			contract.cv.restoreRevision["~orpc"].meta.attendedOnly,
 		).toBeUndefined();
+	});
+
+	it("merge takes the target, the source and an optional dry run, and is open to every caller", () => {
+		const merge = zodShape(contract.cv.merge["~orpc"].inputSchema);
+		expect(merge.parse({ id: "3", fromVersionId: "2", dryRun: "yes" })).toEqual(
+			{
+				id: 3,
+				fromVersionId: 2,
+				dryRun: "yes",
+			},
+		);
+		expect(merge.parse({ id: 3, fromVersionId: 2 })).toEqual({
+			id: 3,
+			fromVersionId: 2,
+		});
+		expect(merge.safeParse({ id: 3 }).success).toBe(false);
+		expect(
+			merge.safeParse({ id: 3, fromVersionId: 2, dryRun: "maybe" }).success,
+		).toBe(false);
+		expect(effectOf(contract.cv.merge)).toBe("write");
+		expect(contract.cv.merge["~orpc"].meta.attendedOnly).toBeUndefined();
 	});
 
 	it("importYaml takes text, an optional name, target, versionId, archived and fileName; attachCv takes a version ID or null", () => {

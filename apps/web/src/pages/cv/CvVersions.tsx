@@ -11,6 +11,7 @@ import { hashOf, navigate } from "../../route.ts";
 import { useRefreshWhileRunning } from "../Agents.tsx";
 import { CvImport, type ImportTarget } from "./CvImport.tsx";
 import { describeCounts } from "./HistoryPanel.tsx";
+import { MergeDialog } from "./MergeDialog.tsx";
 import { NewVersionDialog } from "./NewVersionDialog.tsx";
 
 type Filter = "all" | "claude" | "review" | "sent";
@@ -339,6 +340,7 @@ function Row({
 	onChanged: (notice: string | null) => void;
 }) {
 	const [open, setOpen] = useState(false);
+	const [merging, setMerging] = useState<"pull" | "into" | null>(null);
 	const timer = useRef<number | undefined>(undefined);
 	const row = useRef<HTMLElement>(null);
 	useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -357,81 +359,128 @@ function Row({
 	};
 
 	return (
-		<article
-			ref={row}
-			className={open ? "cvv-row open" : "cvv-row"}
-			onMouseEnter={hoverIn}
-			onMouseLeave={hoverOut}
-			onFocus={() => {
-				window.clearTimeout(timer.current);
-				setOpen(true);
-			}}
-			onBlur={() => window.setTimeout(hoverOut, 0)}
-			onKeyDown={(event) => {
-				if (event.key === "Escape") setOpen(false);
-			}}
-		>
-			<div className="cvv-main">
-				<div className="cvv-name">
-					<a className="cvv-name-link" href={`#cvversion/${version.id}`}>
-						{version.name}
-					</a>
-					<span
-						className={`origin ${version.createdBy === "claude" ? "origin-ai" : "origin-yuri"}`}
-					>
-						{version.createdBy === "claude" ? "Claude" : "Yuri"}
-					</span>
+		<>
+			<article
+				ref={row}
+				className={open ? "cvv-row open" : "cvv-row"}
+				onMouseEnter={hoverIn}
+				onMouseLeave={hoverOut}
+				onFocus={() => {
+					window.clearTimeout(timer.current);
+					setOpen(true);
+				}}
+				onBlur={() => window.setTimeout(hoverOut, 0)}
+				onKeyDown={(event) => {
+					if (event.key === "Escape") setOpen(false);
+				}}
+			>
+				<div className="cvv-main">
+					<div className="cvv-name">
+						<a className="cvv-name-link" href={`#cvversion/${version.id}`}>
+							{version.name}
+						</a>
+						<span
+							className={`origin ${version.createdBy === "claude" ? "origin-ai" : "origin-yuri"}`}
+						>
+							{version.createdBy === "claude" ? "Claude" : "Yuri"}
+						</span>
+					</div>
+					<div className="cvv-job">
+						{job === undefined ? (
+							<span className="muted">Not for a job</span>
+						) : (
+							<>
+								for{" "}
+								<a href={`#submission/${job.id}`}>
+									{job.title}, {job.companyName}
+								</a>{" "}
+								<span className="chip">{job.currentStage}</span>
+							</>
+						)}
+					</div>
+					{version.fromVersionName !== null &&
+						version.fromRevisionNumber !== null && (
+							<div className="muted small">
+								made from {version.fromVersionName} r
+								{version.fromRevisionNumber}
+							</div>
+						)}
 				</div>
-				<div className="cvv-job">
-					{job === undefined ? (
-						<span className="muted">Not for a job</span>
-					) : (
-						<>
-							for{" "}
-							<a href={`#submission/${job.id}`}>
-								{job.title}, {job.companyName}
-							</a>{" "}
-							<span className="chip">{job.currentStage}</span>
-						</>
+				<div className="cvv-mid">
+					<div>{changesLine(version)}</div>
+					<div className="muted small">
+						{version.revisionCount}{" "}
+						{version.revisionCount === 1 ? "revision" : "revisions"}, r
+						{version.revisionNumber} in use
+					</div>
+				</div>
+				<div className="cvv-chips">
+					{hasChildren && <span className="chip">base</span>}
+					{version.pending > 0 && (
+						<span className="chip accent">
+							{version.pending} {version.pending === 1 ? "change" : "changes"}{" "}
+							to review
+						</span>
+					)}
+					{version.behindParent !== null && version.behindParent > 0 && (
+						<span
+							className="chip warn"
+							title={`${version.fromVersionName} has ${version.behindParent} ${version.behindParent === 1 ? "change" : "changes"} this version lacks. Pull them from the hover card.`}
+						>
+							{version.behindParent} behind {version.fromVersionName}
+						</span>
+					)}
+					{version.aheadOfParent !== null && version.aheadOfParent > 0 && (
+						<span
+							className="chip"
+							title={`This version has ${version.aheadOfParent} ${version.aheadOfParent === 1 ? "change" : "changes"} that ${version.fromVersionName} lacks. Merge them into it from the hover card.`}
+						>
+							{version.aheadOfParent} ahead of {version.fromVersionName}
+						</span>
+					)}
+					{version.sentRevisionNumber !== null && (
+						<span className="chip">
+							sent, frozen r{version.sentRevisionNumber}
+						</span>
+					)}
+					{version.poolNewer > 0 && (
+						<span className="chip warn">
+							pool has newer text ({version.poolNewer}{" "}
+							{version.poolNewer === 1 ? "entry" : "entries"})
+						</span>
 					)}
 				</div>
-				{version.fromVersionName !== null &&
-					version.fromRevisionNumber !== null && (
-						<div className="muted small">
-							made from {version.fromVersionName} r{version.fromRevisionNumber}
-						</div>
-					)}
-			</div>
-			<div className="cvv-mid">
-				<div>{changesLine(version)}</div>
-				<div className="muted small">
-					{version.revisionCount}{" "}
-					{version.revisionCount === 1 ? "revision" : "revisions"}, r
-					{version.revisionNumber} in use
-				</div>
-			</div>
-			<div className="cvv-chips">
-				{hasChildren && <span className="chip">base</span>}
-				{version.pending > 0 && (
-					<span className="chip accent">
-						{version.pending} {version.pending === 1 ? "change" : "changes"} to
-						review
-					</span>
+				{open && (
+					<RowCard
+						version={version}
+						onChanged={onChanged}
+						onMerge={(mode) => {
+							setOpen(false);
+							setMerging(mode);
+						}}
+					/>
 				)}
-				{version.sentRevisionNumber !== null && (
-					<span className="chip">
-						sent, frozen r{version.sentRevisionNumber}
-					</span>
-				)}
-				{version.poolNewer > 0 && (
-					<span className="chip warn">
-						pool has newer text ({version.poolNewer}{" "}
-						{version.poolNewer === 1 ? "entry" : "entries"})
-					</span>
-				)}
-			</div>
-			{open && <RowCard version={version} onChanged={onChanged} />}
-		</article>
+			</article>
+			{merging !== null && (
+				<MergeDialog
+					here={{ id: version.id, name: version.name }}
+					mode={merging}
+					other={
+						merging === "pull" && version.fromVersionId !== null
+							? {
+									id: version.fromVersionId,
+									name: version.fromVersionName ?? "its parent",
+								}
+							: null
+					}
+					onClose={() => setMerging(null)}
+					onMerged={(targetId) => {
+						setMerging(null);
+						navigate(`#cvversion/${targetId}`);
+					}}
+				/>
+			)}
+		</>
 	);
 }
 
@@ -439,17 +488,17 @@ function Row({
 function RowCard({
 	version,
 	onChanged,
+	onMerge,
 }: {
 	version: CvVersionSummary;
 	onChanged: (notice: string | null) => void;
+	onMerge: (mode: "pull" | "into") => void;
 }) {
 	const loaded = useLoad(
 		useCallback(() => client.cv.getVersion({ id: version.id }), [version.id]),
 	);
-	const [name, setName] = useState(`${version.name}-copy`);
-	const [mode, setMode] = useState<"actions" | "duplicate" | "delete">(
-		"actions",
-	);
+	const [name, setName] = useState(`${version.name}-fork`);
+	const [mode, setMode] = useState<"actions" | "fork" | "delete">("actions");
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const detail: CvVersion | null = loaded.data;
@@ -521,8 +570,16 @@ function RowCard({
 							Compare with {version.fromVersionName}
 						</button>
 					)}
-					<button type="button" onClick={() => setMode("duplicate")}>
-						Duplicate
+					{version.fromVersionId !== null && (
+						<button type="button" onClick={() => onMerge("pull")}>
+							Pull from {version.fromVersionName}
+						</button>
+					)}
+					<button type="button" onClick={() => onMerge("into")}>
+						Merge into…
+					</button>
+					<button type="button" onClick={() => setMode("fork")}>
+						Fork
 					</button>
 					<button
 						type="button"
@@ -533,7 +590,7 @@ function RowCard({
 					</button>
 				</div>
 			)}
-			{mode === "duplicate" && (
+			{mode === "fork" && (
 				<form
 					className="cvv-card-acts"
 					onSubmit={(event) => {
@@ -549,7 +606,7 @@ function RowCard({
 					}}
 				>
 					<input
-						aria-label="Name of the copy"
+						aria-label="Name of the fork"
 						value={name}
 						onChange={(event) => setName(event.target.value)}
 					/>
@@ -558,7 +615,7 @@ function RowCard({
 						className="primary"
 						disabled={busy || name.trim() === ""}
 					>
-						Duplicate
+						Fork
 					</button>
 					<button type="button" onClick={() => setMode("actions")}>
 						Cancel

@@ -302,10 +302,25 @@ export function EntryCard({
 
 					{entry.reason !== null && (
 						<span className="cvc-why">
-							<span className="cvc-why-title">Claude's reason</span>
+							<span className="cvc-why-title">
+								{/* A merge says where a change came from ("From <version>."). */}
+								{entry.reason.startsWith("From ")
+									? "Reason"
+									: "Claude's reason"}
+							</span>
 							{entry.reason}
 						</span>
 					)}
+
+					{entry.pending &&
+						entry.change === "reworded" &&
+						entry.before !== null &&
+						entry.reason?.endsWith("had its own text.") === true && (
+							<span className="cvc-why teal">
+								<span className="cvc-why-title">This version had</span>
+								{lineOf(entry.before)}
+							</span>
+						)}
 
 					{entry.change === "editKept" && entry.base !== null && (
 						<span className="cvc-why teal">

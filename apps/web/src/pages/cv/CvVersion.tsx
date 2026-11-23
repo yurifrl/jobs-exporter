@@ -26,6 +26,7 @@ import {
 } from "./CvSheet.tsx";
 import { type EntryActions, EntryCard } from "./EntryCard.tsx";
 import { describeCounts, HistoryPanel } from "./HistoryPanel.tsx";
+import { MergeDialog } from "./MergeDialog.tsx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 
 const sentence = (error: unknown) => failureOf(error).message;
@@ -79,6 +80,7 @@ export function CvVersion({
 	const [renaming, setRenaming] = useState<string | null>(null);
 	const [moreOpen, setMoreOpen] = useState(false);
 	const [importing, setImporting] = useState(false);
+	const [merging, setMerging] = useState<"pull" | "into" | null>(null);
 	const messageBox = useRef<HTMLTextAreaElement | null>(null);
 	const page = useRef<HTMLDivElement>(null);
 	const barRef = useRef<HTMLDivElement>(null);
@@ -559,6 +561,28 @@ export function CvVersion({
 							>
 								Update from pool
 							</button>
+							{version?.fromVersionId != null && (
+								<button
+									type="button"
+									role="menuitem"
+									onClick={() => {
+										setMoreOpen(false);
+										setMerging("pull");
+									}}
+								>
+									Pull from {version.fromVersionName}
+								</button>
+							)}
+							<button
+								type="button"
+								role="menuitem"
+								onClick={() => {
+									setMoreOpen(false);
+									setMerging("into");
+								}}
+							>
+								Merge into…
+							</button>
 							<button
 								type="button"
 								role="menuitem"
@@ -594,6 +618,34 @@ export function CvVersion({
 				</span>
 			</div>
 
+			{merging !== null && version && (
+				<MergeDialog
+					here={{ id: versionId, name: version.name }}
+					mode={merging}
+					other={
+						merging === "pull" && version.fromVersionId !== null
+							? {
+									id: version.fromVersionId,
+									name: version.fromVersionName ?? "its parent",
+								}
+							: null
+					}
+					onClose={() => setMerging(null)}
+					onMerged={(targetId) => {
+						setMerging(null);
+						if (targetId === versionId) {
+							// The same page: its Review tab, with the merged entries in it.
+							setNotice(
+								"Merged. Each change waits below for you to accept or reject.",
+							);
+							go({ tab: null, revision: null, with: null, withVersion: null });
+							reloadAll();
+						} else {
+							navigate(`#cvversion/${targetId}`);
+						}
+					}}
+				/>
+			)}
 			{importing && version && (
 				<CvImport
 					into={{ id: versionId, name: version.name }}

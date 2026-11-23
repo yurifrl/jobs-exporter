@@ -38,6 +38,8 @@ import {
 	CvItemRefInput,
 	CvItemsOutput,
 	CvListItemsInput,
+	CvMergeInput,
+	CvMergeOutput,
 	CvRefreshOutput,
 	CvRemoveVersionItemInput,
 	CvRenderInput,
@@ -942,6 +944,15 @@ export const contract = {
 			})
 			.input(CvRestoreRevisionInput)
 			.output(CvVersion),
+		merge: write
+			.route({
+				method: "POST",
+				path: "/cv/versions/{id}/merge",
+				summary:
+					'Merge another CV version (fromVersionId, the source) into this one (id, the target): the changes the source made since the merge base (the source revision of the last merge between the two; else the revision one was forked from the other at; else their nearest common ancestor; else every difference) arrive as one new revision of the target with the note "merge of <source> r<n>" and the caller as author. Every entry it changes is a pending change for Yuri, with the reason "From <source>.", whoever runs the merge; nobody accepts it but Yuri, on the CV page. Refused (CONFLICT) while either version has changes waiting for review, so nothing is passed over; dryRun yes reports the entries without writing, or says what blocks it (blocked). Text that differs only by pool text is not brought (poolOnly counts it: use cv.refreshVersion). Returns the new revision number (null when nothing changes), the counts by change, the conflicts (entries both sides changed) and the entries',
+			})
+			.input(CvMergeInput)
+			.output(CvMergeOutput),
 		exportYaml: read
 			.route({
 				method: "GET",

@@ -13,6 +13,7 @@ import { postingClassifications } from "@exporter/classify";
 import { companies, companyPeople } from "@exporter/companies";
 import {
 	cvItems,
+	cvMerges,
 	cvRevisionItems,
 	cvRevisions,
 	cvVersions,
@@ -74,6 +75,7 @@ export const TABLES = {
 	profileEntries,
 	profileEntryValues,
 	cvItems,
+	cvMerges,
 	cvVersions,
 	cvRevisions,
 	cvRevisionItems,

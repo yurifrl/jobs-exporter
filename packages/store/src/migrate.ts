@@ -269,6 +269,15 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"reason",
 		"removed",
 	],
+	// Merges of one CV version into another (SM7, S54): whole table.
+	cv_merges: [
+		"id",
+		"target_version_id",
+		"source_version_id",
+		"source_revision_id",
+		"target_revision_id",
+		"created_at",
+	],
 	// Linked Gmail threads and drafts (SM5, S25): whole tables.
 	submission_threads: [
 		"id",

@@ -35,6 +35,7 @@ import {
 import {
 	type Author,
 	cvItems,
+	cvMerges,
 	cvRevisionItems,
 	cvRevisions,
 	cvVersions,
@@ -122,6 +123,14 @@ export type PoolEntry = Content & {
 	usedIn: number;
 };
 
+/** A merge that made a revision. The source may be gone: then there is no record. */
+export type RevisionMerge = {
+	sourceVersionId: number;
+	sourceVersionName: string;
+	/** The number of the source revision that was merged; null when it is deleted. */
+	sourceRevisionNumber: number | null;
+};
+
 export type RevisionInfo = {
 	id: number;
 	number: number;
@@ -168,6 +177,8 @@ export type StoredVersion = Origin & {
 		author: Author;
 		/** What changed against the revision before (the first: the revision the version was made from); null when there is none. */
 		counts: ChangeCounts | null;
+		/** Set when a merge made the revision: where it came from. */
+		merge: RevisionMerge | null;
 		createdAt: Date;
 	}[];
 	/** In CV order: by kind, position, with bullets after their parent. */
@@ -364,6 +375,26 @@ export async function getVersion(
 			}
 		}
 	}
+	// The merges that made a revision of this version.
+	const merges = new Map<number, RevisionMerge>();
+	for (const row of await db
+		.select({
+			targetRevisionId: cvMerges.targetRevisionId,
+			sourceVersionId: cvMerges.sourceVersionId,
+			sourceVersionName: cvVersions.name,
+			sourceRevisionNumber: cvRevisions.number,
+		})
+		.from(cvMerges)
+		.innerJoin(cvVersions, eq(cvVersions.id, cvMerges.sourceVersionId))
+		.leftJoin(cvRevisions, eq(cvRevisions.id, cvMerges.sourceRevisionId))
+		.where(eq(cvMerges.targetVersionId, id))) {
+		if (row.targetRevisionId === null) continue;
+		merges.set(row.targetRevisionId, {
+			sourceVersionId: row.sourceVersionId,
+			sourceVersionName: row.sourceVersionName,
+			sourceRevisionNumber: row.sourceRevisionNumber,
+		});
+	}
 	const used = await usedInCounts(
 		db,
 		items.flatMap((item) => (item.itemId === null ? [] : [item.itemId])),
@@ -395,6 +426,7 @@ export async function getVersion(
 					before === undefined || before === null
 						? null
 						: compareItems(itemsOf(r.id), itemsOf(before), "compare").counts,
+				merge: merges.get(r.id) ?? null,
 				createdAt: r.createdAt,
 			};
 		}),
@@ -444,7 +476,8 @@ async function poolNotIn(db: Db, items: VersionItem[]): Promise<PoolEntry[]> {
 }
 
 /** The entries of each revision, in CV order. */
-async function loadItemsOf(
+/** Shared with merge.ts. */
+export async function loadItemsOf(
 	db: Db,
 	revisionIds: number[],
 ): Promise<Map<number, VersionItem[]>> {
@@ -739,7 +772,8 @@ export async function revisionIds(
 
 // Writing ----------------------------------------------------------------
 
-async function newestRevision(db: Db, versionId: number) {
+/** Shared with merge.ts. */
+export async function newestRevision(db: Db, versionId: number) {
 	const [revision] = await db
 		.select()
 		.from(cvRevisions)
@@ -750,14 +784,16 @@ async function newestRevision(db: Db, versionId: number) {
 	return revision;
 }
 
-async function touch(db: Db, versionId: number, now: Date) {
+/** Shared with merge.ts. */
+export async function touch(db: Db, versionId: number, now: Date) {
 	await db
 		.update(cvVersions)
 		.set({ updatedAt: now })
 		.where(eq(cvVersions.id, versionId));
 }
 
-async function insertRevision(
+/** Shared with merge.ts. */
+export async function insertRevision(
 	db: Db,
 	revision: {
 		versionId: number;
@@ -801,7 +837,8 @@ async function insertRevision(
  * them). `rewrite` may change the values of a row. Returns the new ID of each
  * old one.
  */
-async function copyItems(
+/** Shared with merge.ts. */
+export async function copyItems(
 	db: Db,
 	fromRevisionId: number,
 	toRevisionId: number,
@@ -847,9 +884,26 @@ async function copyItems(
 	return ids;
 }
 
+/** A revision some version was forked from, or that a merge brought in. */
+async function isPinned(db: Db, revisionId: number): Promise<boolean> {
+	const [forked] = await db
+		.select({ id: cvVersions.id })
+		.from(cvVersions)
+		.where(eq(cvVersions.fromRevisionId, revisionId))
+		.limit(1);
+	if (forked) return true;
+	const [merged] = await db
+		.select({ id: cvMerges.id })
+		.from(cvMerges)
+		.where(eq(cvMerges.sourceRevisionId, revisionId))
+		.limit(1);
+	return merged !== undefined;
+}
+
 /**
- * The revision an edit applies to. The newest, when it is not frozen and was
- * written by the same author as the edit; else a copy of it, written by the
+ * The revision an edit applies to. The newest, when it is not frozen, not
+ * pinned (forked from, or merged into another version) and was written by the
+ * same author as the edit; else a copy of it, written by the
  * author of the edit, with the keys, review marks and review bases of its
  * entries. A revision of Claude's records the revision it was copied from.
  * `ids` maps the item IDs the caller saw (the old revision's) to the copy's;
@@ -864,12 +918,16 @@ async function editableRevision(
 	newRevisionNote?: string,
 ): Promise<{ revision: RevisionRow; ids: Map<number, number> | null }> {
 	const newest = await newestRevision(db, versionId);
+	// A revision another version was forked from, or that was merged into
+	// another, is what a later merge measures from: it does not change.
+	const pinned = await isPinned(db, newest.id);
 	// Claude's changes are measured against a revision, so a revision of
 	// Claude's that was not copied from one (it picked items) is not changed in
 	// place either.
 	const inPlace =
 		newRevisionNote === undefined &&
 		newest.frozenAt === null &&
+		!pinned &&
 		newest.author === author &&
 		(author === "yuri" || newest.reviewBaseRevisionId !== null);
 	if (inPlace) return { revision: newest, ids: null };
@@ -878,7 +936,7 @@ async function editableRevision(
 		number: newest.number + 1,
 		note:
 			newRevisionNote ??
-			(newest.frozenAt !== null
+			(newest.frozenAt !== null || (pinned && newest.author === author)
 				? `copy of revision ${newest.number} before edit`
 				: `${possessive(author)} edit of revision ${newest.number}`),
 		author,
@@ -2006,6 +2064,57 @@ export async function restoreRevision(
 	});
 }
 
+/**
+ * Puts a row back where it stood in `baseRows` (the revision it is compared
+ * with), by order: after the nearest earlier sibling of the base that is
+ * still a sibling of the row (found by entry key), or first. The group is
+ * numbered again from 0.
+ */
+async function restoreOrder(
+	db: Db,
+	revisionId: number,
+	rowId: number,
+	was: RevisionItemRow,
+	baseRows: readonly RevisionItemRow[],
+	parentId: number | null,
+) {
+	const byOrder = (a: RevisionItemRow, b: RevisionItemRow) =>
+		a.position - b.position || a.id - b.id;
+	const group = (
+		await db
+			.select()
+			.from(cvRevisionItems)
+			.where(eq(cvRevisionItems.revisionId, revisionId))
+	)
+		.filter((o) => o.kind === was.kind && o.parentId === parentId)
+		.sort(byOrder);
+	const others = group.filter((o) => o.id !== rowId);
+	const earlier = baseRows
+		.filter((b) => b.kind === was.kind && b.parentId === was.parentId)
+		.sort(byOrder)
+		.filter((b) => byOrder(b, was) < 0)
+		.reverse();
+	let at = 0;
+	for (const before of earlier) {
+		const found = others.findIndex((o) => o.entryKey === before.entryKey);
+		if (found >= 0) {
+			at = found + 1;
+			break;
+		}
+	}
+	const row = group.find((o) => o.id === rowId);
+	if (!row) return;
+	others.splice(at, 0, row);
+	for (const [index, o] of others.entries()) {
+		if (o.position !== index) {
+			await db
+				.update(cvRevisionItems)
+				.set({ position: index })
+				.where(eq(cvRevisionItems.id, o.id));
+		}
+	}
+}
+
 /** What Yuri decides about an entry of Claude's that waits for him. */
 export type ReviewInput =
 	| { decisions: { entry: Ref; decision: "accept" | "reject" }[] }
@@ -2240,12 +2349,26 @@ export async function reviewVersion(
 									baseWeight: was.baseWeight,
 								}
 							: {}),
-						position: was.position,
 						...(parent === undefined ? {} : { parentId: parent }),
 						...settled,
 						removed: false,
 					})
 					.where(eq(cvRevisionItems.id, rowId));
+				// Back in its old place among its siblings. A number would not do: a
+				// merge or an edit may have numbered them again since.
+				if (
+					row.position !== was.position ||
+					row.parentId !== (parent ?? row.parentId)
+				) {
+					await restoreOrder(
+						tx,
+						revision.id,
+						rowId,
+						was,
+						bases.get(row.reviewBaseRevisionId as number) ?? [],
+						parent ?? row.parentId,
+					);
+				}
 			}
 		}
 		await touch(tx, versionId, now);

@@ -100,6 +100,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"companies BASE TABLE",
 				"company_people BASE TABLE",
 				"cv_items BASE TABLE",
+				"cv_merges BASE TABLE",
 				"cv_revision_items BASE TABLE",
 				"cv_revisions BASE TABLE",
 				"cv_versions BASE TABLE",
@@ -1203,6 +1204,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			["cv_versions", "name"],
 			["cv_revisions", "skills_title"],
 			["cv_revision_items", "override_text"],
+			["cv_merges", "source_revision_id"],
 			["submissions", "cv_revision_id"],
 		] as const) {
 			await expect(

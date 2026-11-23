@@ -24,6 +24,7 @@ import {
 import {
 	createVersion,
 	cvItems,
+	cvMerges,
 	cvRevisionItems,
 	cvRevisions,
 	cvVersions,
@@ -142,6 +143,7 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 				submissionFieldValues,
 				submissionAttempts,
 				cvItems,
+				cvMerges,
 				cvVersions,
 				cvRevisions,
 				cvRevisionItems,

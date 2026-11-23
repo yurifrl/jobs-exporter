@@ -1548,3 +1548,78 @@ button.reject {
 .cvv-dialog .sm-form .cvv-filters {
 	margin: 0;
 }
+
+/* Fork and merge (S54) */
+.cvm-summary {
+	margin: 8px 0;
+	font-size: 13.5px;
+}
+
+.cvm-nothing {
+	margin: 10px 0;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--row-hover);
+	font-size: 13.5px;
+}
+
+.cvm-entries {
+	max-height: 260px;
+	margin: 0 0 8px;
+	padding: 0;
+	overflow-y: auto;
+	list-style: none;
+}
+
+.cvm-entry {
+	display: grid;
+	grid-template-columns: 10px minmax(0, 1fr) auto auto;
+	gap: 8px;
+	align-items: center;
+	padding: 3px 4px;
+}
+
+.cvm-entries .dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--mark, var(--accent));
+}
+
+.cvm-entries .rid {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font:
+		600 12px ui-monospace,
+		Menlo,
+		monospace;
+}
+
+.cvm-entries .stt {
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.cvp-rev-merge {
+	display: block;
+	padding: 0 10px 6px;
+	font-size: 12.5px;
+}
+
+.cvv-merge-into {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 1 1 100%;
+}
+
+.cvv-merge-into select {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.cvm-pick {
+	display: grid;
+	gap: 4px;
+}

@@ -20,6 +20,8 @@ import {
 	importYaml,
 	listItems,
 	listVersions,
+	merge,
+	mergeDistances,
 	type PoolItem,
 	type RevisionInfo,
 	refreshVersion,
@@ -117,6 +119,7 @@ export function toVersion(version: StoredVersion): CvVersion {
 			note: r.note,
 			author: r.author,
 			counts: r.counts,
+			merge: r.merge,
 			createdAt: r.createdAt.toISOString(),
 		})),
 		items: version.items,
@@ -124,8 +127,16 @@ export function toVersion(version: StoredVersion): CvVersion {
 	};
 }
 
-function toSummary(version: VersionSummary): CvVersionSummary {
-	return { ...version, updatedAt: version.updatedAt.toISOString() };
+function toSummary(
+	version: VersionSummary,
+	distance?: { behindParent: number; aheadOfParent: number },
+): CvVersionSummary {
+	return {
+		...version,
+		behindParent: distance?.behindParent ?? null,
+		aheadOfParent: distance?.aheadOfParent ?? null,
+		updatedAt: version.updatedAt.toISOString(),
+	};
 }
 
 /** Turns what the package refuses into the API's errors. */
@@ -206,9 +217,14 @@ export function cvRouter({ db, now }: CvDeps) {
 			return {};
 		}),
 
-		listVersions: os.cv.listVersions.handler(async () => ({
-			versions: (await listVersions(db)).map(toSummary),
-		})),
+		listVersions: os.cv.listVersions.handler(async () => {
+			const distances = await mergeDistances(db);
+			return {
+				versions: (await listVersions(db)).map((version) =>
+					toSummary(version, distances.get(version.id)),
+				),
+			};
+		}),
 
 		getVersion: os.cv.getVersion.handler(async ({ input }) =>
 			toVersion(await load(input.id, input.revision, input.withPool === "yes")),
@@ -362,6 +378,29 @@ export function cvRouter({ db, now }: CvDeps) {
 				);
 				if (!restored) throw notFound("CV version", input.id);
 				return toVersion(restored);
+			}),
+		),
+
+		// Open to every caller: an AI's merge lands as pending changes like its
+		// other edits, and only Yuri accepts them (`cv.review`).
+		merge: os.cv.merge.handler(({ input, context }) =>
+			mapped(async () => {
+				const result = await merge(
+					db,
+					{
+						targetVersionId: input.id,
+						sourceVersionId: input.fromVersionId,
+						dryRun: input.dryRun === "yes",
+					},
+					now(),
+					authorOf(context.startedBy),
+				);
+				const { targetVersionId, targetVersionName, ...rest } = result;
+				return {
+					versionId: targetVersionId,
+					versionName: targetVersionName,
+					...rest,
+				};
 			}),
 		),
 

@@ -7,6 +7,13 @@ export {
 	importYaml,
 } from "./import.ts";
 export {
+	type MergeEntry,
+	type MergeInput,
+	type MergeResult,
+	merge,
+	mergeDistances,
+} from "./merge.ts";
+export {
 	type Content,
 	type ContentField,
 	CvConflictError,
@@ -32,6 +39,7 @@ export {
 	AUTHORS,
 	type Author,
 	cvItems,
+	cvMerges,
 	cvRevisionItems,
 	cvRevisions,
 	cvVersions,
@@ -58,6 +66,7 @@ export {
 	type Refreshed,
 	type ReviewInput,
 	type RevisionInfo,
+	type RevisionMerge,
 	refreshVersion,
 	removeVersionItem,
 	restoreRevision,

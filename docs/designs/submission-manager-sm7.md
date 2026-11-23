@@ -249,6 +249,20 @@ Agreed by Yuri on 2026-11-23, after the first build. Not built yet.
 - **Preview.** `cv.merge` with `dryRun: "yes"` returns the counts without changing anything. The versions list shows on a fork how many changes its parent has that it lacks, and how many it has that its parent lacks.
 - **Attach.** Unchanged: a version with pending changes cannot be attached.
 
+## Archived per CV (S56)
+
+Agreed by Yuri on 2026-11-23: "archived means that it is there but when I generate the HTML it will not appear; a CV is a complete thing; when we fork we fork archived as well, and we can decide to show or hide differently." Not built yet. It replaces S50's reading of archived on a version's page.
+
+- **The setting.** Every entry of a revision is shown or archived (`cv_revision_items.archived`, a new migration). An archived entry stays in the CV. The page shows it faded in its place, and "Hide archived" hides it.
+- **Outputs.** An archived entry, and the bullets of an archived parent, are left out of `toCv`: the HTML, the plain text, the YAML export and the snapshot sent with a submission.
+- **Fork, restore, update, merge.** Every copy keeps the setting. `cv.compare` reports a change of it as `archived` or `shown`, and a merge carries it like any other change.
+- **Changing it.** The card says "Archive in this CV" or "Show in this CV" (`archived` on an entry of `cv.setVersionItems`). Yuri's change applies at once. Claude's is a pending change with a reason, since it changes what is sent; reject puts the setting back.
+- **The base CV is complete.** A version gets the action "Bring in the rest of the pool": every pool entry it lacks is added as archived, so what the CV generates does not change. (The question to Yuri said entries archived in the pool come in archived; the build archives every entry brought in, because an entry that was left out must not start appearing in the CV.) This replaces the "Show the rest of the pool" switch.
+- **The pool's own flag.** `cv_items.archived` stays as the starting state of an entry added to a CV one at a time, and is called "archived by default" on the pool page.
+- **Import.** "Add new pool entries as archived" also adds them archived to the version, when the import goes into a version.
+- **`cv-tailor`.** To leave an entry out for a job it archives it in the version instead of removing it, and it may show an archived entry that fits the job. Removing stays possible.
+- **The list.** A version's row counts shown and archived entries apart.
+
 ## Not in SM7
 
 - A second render template, and PDF other than the browser's print.

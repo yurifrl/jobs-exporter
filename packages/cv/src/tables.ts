@@ -294,3 +294,37 @@ export const cvRevisionItems = pgTable(
 		),
 	],
 );
+
+/**
+ * A merge of one version (the source) into another (the target): one row per
+ * merge that changed anything. It gives the next merge of the same pair its
+ * base (`source_revision_id`) and lets History name the target's revision as
+ * a merge. A row goes with either version.
+ */
+export const cvMerges = pgTable(
+	"cv_merges",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		targetVersionId: integer("target_version_id")
+			.notNull()
+			.references(() => cvVersions.id, { onDelete: "cascade" }),
+		sourceVersionId: integer("source_version_id")
+			.notNull()
+			.references(() => cvVersions.id, { onDelete: "cascade" }),
+		/** The source's newest revision when it was merged; null when that revision is deleted. */
+		sourceRevisionId: integer("source_revision_id").references(
+			() => cvRevisions.id,
+			{ onDelete: "set null" },
+		),
+		/** The target's revision the merge made; null when that revision is deleted. */
+		targetRevisionId: integer("target_revision_id").references(
+			() => cvRevisions.id,
+			{ onDelete: "set null" },
+		),
+		createdAt: at("created_at").notNull().defaultNow(),
+	},
+	(t) => [
+		index("cv_merges_pair_idx").on(t.targetVersionId, t.sourceVersionId),
+		index("cv_merges_target_revision_id_idx").on(t.targetRevisionId),
+	],
+);

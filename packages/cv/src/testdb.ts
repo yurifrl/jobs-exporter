@@ -11,7 +11,13 @@ import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach } from "vitest";
-import { cvItems, cvRevisionItems, cvRevisions, cvVersions } from "./tables.ts";
+import {
+	cvItems,
+	cvMerges,
+	cvRevisionItems,
+	cvRevisions,
+	cvVersions,
+} from "./tables.ts";
 
 export const databaseUrl = process.env.TEST_DATABASE_URL ?? "";
 
@@ -46,6 +52,7 @@ export function useDatabase() {
 			generateDrizzleJson({}),
 			generateDrizzleJson({
 				cvItems,
+				cvMerges,
 				cvVersions,
 				cvRevisions,
 				cvRevisionItems,
@@ -65,7 +72,7 @@ export function useDatabase() {
 
 	beforeEach(async () => {
 		await state.client.unsafe(
-			"truncate cv_revision_items, cv_revisions, cv_versions, cv_items restart identity cascade",
+			"truncate cv_merges, cv_revision_items, cv_revisions, cv_versions, cv_items restart identity cascade",
 		);
 	});
 

@@ -192,15 +192,27 @@ export function HistoryPanel({
 											{formatDate(revision.createdAt)}
 										</span>
 									</span>
-									{revision.note !== null && revision.note !== "" && (
-										<span className="cvp-rev-note">{revision.note}</span>
-									)}
+									{revision.merge === null &&
+										revision.note !== null &&
+										revision.note !== "" && (
+											<span className="cvp-rev-note">{revision.note}</span>
+										)}
 									<span className="cvp-rev-counts">
 										{revision.frozen && revision.counts === null
 											? "Exact copy of what was sent."
 											: describeCounts(revision.counts)}
 									</span>
 								</button>
+								{revision.merge !== null && (
+									<span className="cvp-rev-note cvp-rev-merge">
+										merge of{" "}
+										<a href={`#cvversion/${revision.merge.sourceVersionId}`}>
+											{revision.merge.sourceVersionName}
+										</a>
+										{revision.merge.sourceRevisionNumber !== null &&
+											` r${revision.merge.sourceRevisionNumber}`}
+									</span>
+								)}
 								{selected && changed.length > 0 && (
 									<ul className="cvp-rev-entries">
 										{changed.slice(0, 12).map((entry) => (

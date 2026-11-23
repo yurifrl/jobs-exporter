@@ -2027,6 +2027,15 @@ export const CvVersion = CvOrigin.extend({
 			 * revision the version was copied from); null when there is none.
 			 */
 			counts: CvChangeCounts.nullable(),
+			/** Set when a merge made the revision: the version it came from. */
+			merge: z
+				.object({
+					sourceVersionId: Id,
+					sourceVersionName: z.string(),
+					/** The number of the source revision that was merged; null when it is deleted. */
+					sourceRevisionNumber: z.number().int().min(1).nullable(),
+				})
+				.nullable(),
 			createdAt: Timestamp,
 		}),
 	),
@@ -2059,6 +2068,13 @@ export const CvVersionSummary = CvOrigin.extend({
 			moved: z.number().int().nonnegative(),
 		})
 		.nullable(),
+	/**
+	 * For a version with a parent: how many changes merging the parent into it
+	 * would bring. Null when it has no parent.
+	 */
+	behindParent: z.number().int().nonnegative().nullable(),
+	/** How many changes merging this version into its parent would bring; null when it has no parent. */
+	aheadOfParent: z.number().int().nonnegative().nullable(),
 	frozen: z.boolean(),
 	itemCount: z.number().int().nonnegative(),
 	updatedAt: Timestamp,
@@ -2232,6 +2248,58 @@ export const CvRestoreRevisionInput = z.object({
 	revision: z.coerce.number().int().min(1),
 });
 export type CvRestoreRevisionInput = z.input<typeof CvRestoreRevisionInput>;
+
+export const CvMergeInput = z.object({
+	/** The version that receives the changes (the target). */
+	id: IdInput,
+	/** The version the changes come from (the source). */
+	fromVersionId: IdInput,
+	/** `yes` reports what would change and writes nothing. */
+	dryRun: z.enum(["yes", "no"]).optional(),
+});
+export type CvMergeInput = z.input<typeof CvMergeInput>;
+
+export const CvMergeOutput = z.object({
+	/** The target version. */
+	versionId: Id,
+	versionName: z.string(),
+	sourceVersionId: Id,
+	sourceVersionName: z.string(),
+	/** The source revision that was read: its newest. */
+	sourceRevisionNumber: z.number().int().min(1),
+	/** What the source's changes were measured from. */
+	base: z.object({
+		kind: z.enum(["merge", "fork", "ancestor", "none"]),
+		revisionNumber: z.number().int().min(1).nullable(),
+		versionName: z.string().nullable(),
+	}),
+	/** The target's new revision; null for a dry run, and when nothing changes. */
+	revisionNumber: z.number().int().min(1).nullable(),
+	dryRun: z.boolean(),
+	counts: z.object({
+		reworded: z.number().int().nonnegative(),
+		added: z.number().int().nonnegative(),
+		removed: z.number().int().nonnegative(),
+		moved: z.number().int().nonnegative(),
+	}),
+	/** Entries where the target had its own text too. */
+	conflicts: z.number().int().nonnegative(),
+	/** Entries left alone: the target dropped them, or has no place for them. */
+	skipped: z.number().int().nonnegative(),
+	/** Entries whose only difference is pool text (the source updated from the pool): "Update from pool" brings that, a merge does not. */
+	poolOnly: z.number().int().nonnegative(),
+	/** Set on a dry run when the merge would be refused: a version has changes waiting for review. */
+	blocked: z.string().nullable(),
+	entries: z.array(
+		z.object({
+			slug: z.string(),
+			change: z.enum(["reworded", "added", "removed", "moved"]),
+			conflict: z.boolean(),
+		}),
+	),
+	message: z.string(),
+});
+export type CvMergeOutput = z.infer<typeof CvMergeOutput>;
 
 export const CvRefreshOutput = z.object({
 	version: CvVersion,

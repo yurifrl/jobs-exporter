@@ -881,6 +881,20 @@ describe("cv", () => {
 				"/api/cv/versions/3/review",
 			],
 			[
+				[
+					"cv",
+					"merge",
+					"--id",
+					"3",
+					"--from-version-id",
+					"2",
+					"--dry-run",
+					"yes",
+				],
+				"POST",
+				"/api/cv/versions/3/merge",
+			],
+			[
 				["cv", "restoreRevision", "--id", "3", "--revision", "2"],
 				"POST",
 				"/api/cv/versions/3/restore",

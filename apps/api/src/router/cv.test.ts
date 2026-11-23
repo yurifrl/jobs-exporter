@@ -263,6 +263,8 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 					sentRevisionNumber: null,
 					poolNewer: 0,
 					changes: null,
+					behindParent: null,
+					aheadOfParent: null,
 					frozen: false,
 					itemCount: 4,
 					updatedAt: clock.toISOString(),
@@ -1283,6 +1285,133 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 		});
 	});
 
+	describe("merging", () => {
+		const page = as("page");
+
+		/** "Main" with Go, Rust and the job, and a fork of it with one bullet reworded. */
+		async function forked() {
+			const { go, rust, job } = await seed();
+			const main = await makeVersion("Main", [go.id, rust.id, job.id]);
+			const fork = await call(
+				router().cv.createVersion,
+				{ name: "Tailored", fromVersionId: main.id },
+				page,
+			);
+			await call(
+				router().cv.setVersionItems,
+				{
+					id: fork.id,
+					items: [{ id: "cut-build-time", text: "Cut it in half" }],
+				},
+				page,
+			);
+			return { main, fork };
+		}
+
+		test("brings the fork's change into the parent as a pending change, and listVersions says how far the fork is", async () => {
+			const { main, fork } = await forked();
+			const before = await call(router().cv.listVersions, {}, page);
+			expect(before.versions.find((v) => v.id === fork.id)).toMatchObject({
+				behindParent: 0,
+				aheadOfParent: 1,
+			});
+			expect(before.versions.find((v) => v.id === main.id)).toMatchObject({
+				behindParent: null,
+				aheadOfParent: null,
+			});
+			const dry = await call(
+				router().cv.merge,
+				{ id: main.id, fromVersionId: fork.id, dryRun: "yes" },
+				page,
+			);
+			expect(dry).toMatchObject({
+				versionId: main.id,
+				revisionNumber: null,
+				dryRun: true,
+				counts: { reworded: 1, added: 0, removed: 0, moved: 0 },
+				entries: [
+					{ slug: "cut-build-time", change: "reworded", conflict: false },
+				],
+			});
+			const merged = await call(
+				router().cv.merge,
+				{ id: main.id, fromVersionId: fork.id },
+				page,
+			);
+			expect(merged).toMatchObject({
+				versionId: main.id,
+				versionName: "Main",
+				sourceVersionName: "Tailored",
+				revisionNumber: 2,
+				base: { kind: "fork", revisionNumber: 1 },
+			});
+			const read = await call(router().cv.getVersion, { id: main.id }, page);
+			expect(read.pending).toBe(1);
+			expect(read.revisions.map((r) => r.merge)).toEqual([
+				null,
+				{
+					sourceVersionId: fork.id,
+					sourceVersionName: "Tailored",
+					sourceRevisionNumber: 1,
+				},
+			]);
+			const after = await call(router().cv.listVersions, {}, page);
+			expect(after.versions.find((v) => v.id === fork.id)).toMatchObject({
+				behindParent: 0,
+				aheadOfParent: 0,
+			});
+		});
+
+		test("an AI's merge lands as pending changes written by Claude, and a version is not merged into itself", async () => {
+			const { main, fork } = await forked();
+			const byAi = await call(
+				router().cv.merge,
+				{ id: main.id, fromVersionId: fork.id },
+				as("mcp"),
+			);
+			expect(byAi.revisionNumber).toBe(2);
+			const read = await call(router().cv.getVersion, { id: main.id }, page);
+			expect(read.revision).toMatchObject({ author: "claude" });
+			expect(read.pending).toBe(1);
+			// Changes wait in Main now: another merge is refused, and the dry run says why.
+			const refused = await failure(
+				call(router().cv.merge, { id: main.id, fromVersionId: fork.id }, page),
+			);
+			expect(refused.code).toBe("CONFLICT");
+			const dry = await call(
+				router().cv.merge,
+				{ id: main.id, fromVersionId: fork.id, dryRun: "yes" },
+				page,
+			);
+			expect(dry.blocked).toBe("Review the 1 change waiting in Main first.");
+			const self = await failure(
+				call(router().cv.merge, { id: main.id, fromVersionId: main.id }, page),
+			);
+			expect(self.code).toBe("BAD_REQUEST");
+			const missing = await failure(
+				call(router().cv.merge, { id: main.id, fromVersionId: 999 }, page),
+			);
+			expect(missing.code).toBe("NOT_FOUND");
+		});
+
+		test("has a route", async () => {
+			const app = createApp({ ...deps(), allowedHosts: allowedHosts(4400) });
+			const { main, fork } = await forked();
+			const response = await app.fetch(
+				new Request(`${BASE}/api/cv/versions/${main.id}/merge`, {
+					method: "POST",
+					headers: { ...HOST, "content-type": "application/json" },
+					body: JSON.stringify({ fromVersionId: fork.id, dryRun: "yes" }),
+				}),
+			);
+			expect(response.status).toBe(200);
+			expect(
+				((await response.json()) as { counts: { reworded: number } }).counts
+					.reworded,
+			).toBe(1);
+		});
+	});
+
 	describe("comparing", () => {
 		const page = as("page");
 
@@ -1729,6 +1858,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 					"cv_removeVersionItem",
 					"cv_refreshVersion",
 					"cv_restoreRevision",
+					"cv_merge",
 					"cv_compare",
 					"cv_exportYaml",
 					"cv_importYaml",
