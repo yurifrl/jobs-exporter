@@ -26,6 +26,23 @@ export type Config = {
 	chatModel: string | null;
 	/** `AGENTS_DIR`: the folder of agent files; default `agents/` at the repository root. */
 	agentsDir: string;
+	/**
+	 * `SUBMIT_DRIVER`: the browser driver of the submit step (SM4, S45). `off`
+	 * (the default) means attempts fail at once, saying so.
+	 */
+	submitDriver: "off" | "playwright" | "firecrawl";
+	/** `PLAYWRIGHT_WS_URL`: the Playwright container's address; null when unset. */
+	playwrightWsUrl: string | null;
+	/** `FIRECRAWL_URL` and `FIRECRAWL_TOKEN`: for the firecrawl driver. Never print the token. */
+	firecrawlUrl: string | null;
+	firecrawlToken: string | null;
+	/**
+	 * `FIRECRAWL_ACTIONS`: whether this Firecrawl can click and type. Off by
+	 * default; Firecrawl Local cannot.
+	 */
+	firecrawlActions: boolean;
+	/** `EVIDENCE_DIR`: where the screenshots of attempts are written. */
+	evidenceDir: string;
 };
 
 export const DEFAULT_API_URL = "http://127.0.0.1:4400";
@@ -33,6 +50,11 @@ export const DEFAULT_API_URL = "http://127.0.0.1:4400";
 /** `agents/` at the repository root, found from this file's location. */
 export const DEFAULT_AGENTS_DIR = fileURLToPath(
 	new URL("../../../agents", import.meta.url),
+);
+
+/** `.tmp/evidence` at the repository root, found from this file's location. */
+export const DEFAULT_EVIDENCE_DIR = fileURLToPath(
+	new URL("../../../.tmp/evidence", import.meta.url),
 );
 
 /** Thrown when a variable is missing or invalid. The message names it. */
@@ -50,6 +72,30 @@ export class ConfigError extends Error {
 export function loadConfig(
 	env: Record<string, string | undefined> = process.env,
 ): Config {
+	const driver = (env.SUBMIT_DRIVER?.trim() || "off").toLowerCase();
+	if (driver !== "off" && driver !== "playwright" && driver !== "firecrawl") {
+		throw new ConfigError(
+			`Invalid environment variable SUBMIT_DRIVER: "${driver}" is not one of off, playwright, firecrawl`,
+		);
+	}
+	const playwrightWsUrl = env.PLAYWRIGHT_WS_URL?.trim() || null;
+	const firecrawlUrl = env.FIRECRAWL_URL?.trim().replace(/\/+$/, "") || null;
+	if (driver === "playwright" && playwrightWsUrl === null) {
+		throw new ConfigError(
+			"Missing environment variable PLAYWRIGHT_WS_URL (needed by SUBMIT_DRIVER=playwright)",
+		);
+	}
+	if (driver === "firecrawl" && firecrawlUrl === null) {
+		throw new ConfigError(
+			"Missing environment variable FIRECRAWL_URL (needed by SUBMIT_DRIVER=firecrawl)",
+		);
+	}
+	const actions = (env.FIRECRAWL_ACTIONS?.trim() || "0").toLowerCase();
+	if (!["0", "1", "true", "false"].includes(actions)) {
+		throw new ConfigError(
+			`Invalid environment variable FIRECRAWL_ACTIONS: "${actions}" is not 1, 0, true or false`,
+		);
+	}
 	return {
 		temporalAddress: required(env, "TEMPORAL_ADDRESS"),
 		databaseUrl: required(env, "DATABASE_URL"),
@@ -60,6 +106,14 @@ export function loadConfig(
 		agentsDir: env.AGENTS_DIR?.trim()
 			? resolve(env.AGENTS_DIR.trim())
 			: DEFAULT_AGENTS_DIR,
+		submitDriver: driver,
+		playwrightWsUrl,
+		firecrawlUrl,
+		firecrawlToken: env.FIRECRAWL_TOKEN?.trim() || null,
+		firecrawlActions: actions === "1" || actions === "true",
+		evidenceDir: env.EVIDENCE_DIR?.trim()
+			? resolve(env.EVIDENCE_DIR.trim())
+			: DEFAULT_EVIDENCE_DIR,
 	};
 }
 

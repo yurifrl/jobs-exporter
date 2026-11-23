@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
 	ConfigError,
 	DEFAULT_AGENTS_DIR,
+	DEFAULT_EVIDENCE_DIR,
 	isRegionZone,
 	readAgentSettings,
+	readApplySettings,
 	readFormSettings,
 	readMailSettings,
 	readRunSettings,
@@ -129,6 +131,57 @@ describe("form settings", () => {
 				"FIRECRAWL_URL",
 			);
 		}
+	});
+});
+
+describe("readApplySettings", () => {
+	test("is off by default, with the evidence in .tmp/evidence and the page at the API's port", () => {
+		expect(readApplySettings({})).toEqual({
+			submitDriver: "off",
+			evidenceDir: DEFAULT_EVIDENCE_DIR,
+			appUrl: "http://127.0.0.1:4400",
+		});
+		expect(DEFAULT_EVIDENCE_DIR.endsWith("/.tmp/evidence")).toBe(true);
+		expect(readApplySettings({ API_PORT: "4500" }).appUrl).toBe(
+			"http://127.0.0.1:4500",
+		);
+	});
+
+	test("takes the driver, the evidence folder and the page's address", () => {
+		expect(
+			readApplySettings({
+				SUBMIT_DRIVER: "Playwright",
+				PLAYWRIGHT_WS_URL: "ws://127.0.0.1:3000/",
+				EVIDENCE_DIR: "/data/evidence",
+				APP_URL: "https://exporter.example.test/",
+			}),
+		).toEqual({
+			submitDriver: "playwright",
+			evidenceDir: "/data/evidence",
+			appUrl: "https://exporter.example.test",
+		});
+		expect(
+			readApplySettings({
+				SUBMIT_DRIVER: "firecrawl",
+				FIRECRAWL_URL: "http://127.0.0.1:3002",
+			}).submitDriver,
+		).toBe("firecrawl");
+	});
+
+	test("name the variable when the driver is unknown or what it needs is missing", () => {
+		expect(() => readApplySettings({ SUBMIT_DRIVER: "selenium" })).toThrow(
+			"SUBMIT_DRIVER",
+		);
+		expect(() => readApplySettings({ SUBMIT_DRIVER: "playwright" })).toThrow(
+			"PLAYWRIGHT_WS_URL",
+		);
+		expect(() => readApplySettings({ SUBMIT_DRIVER: "firecrawl" })).toThrow(
+			"FIRECRAWL_URL",
+		);
+		expect(() => readApplySettings({ APP_URL: "app.test" })).toThrow("APP_URL");
+		expect(() => readApplySettings({ SUBMIT_DRIVER: "selenium" })).toThrow(
+			ConfigError,
+		);
 	});
 });
 

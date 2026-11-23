@@ -18,6 +18,7 @@ import type {
 	CancelAgentRun,
 	RunPing,
 	StartAgentRun,
+	StartApplyRun,
 	StartSearchRun,
 } from "./temporal.ts";
 
@@ -61,6 +62,17 @@ export function recordingAgentStarter(): StartAgentRun & {
 	return Object.assign(start, { started });
 }
 
+/** An apply-run starter that records each start instead of calling Temporal. */
+export function recordingApplyStarter(): StartApplyRun & {
+	started: Parameters<StartApplyRun>[0][];
+} {
+	const started: Parameters<StartApplyRun>[0][] = [];
+	const start: StartApplyRun = async (args) => {
+		started.push(args);
+	};
+	return Object.assign(start, { started });
+}
+
 /** An agent-run canceller that records each workflow it was asked to cancel. */
 export function recordingAgentCanceller(): CancelAgentRun & {
 	cancelled: string[];
@@ -87,6 +99,7 @@ export function testDeps(
 			alreadyRunning: false,
 		}),
 		startAgentRun: recordingAgentStarter(),
+		startApplyRun: recordingApplyStarter(),
 		cancelAgentRun: async () => {},
 		describeClassify: async () => ({
 			state: "none",

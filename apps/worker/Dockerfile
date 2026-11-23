@@ -16,6 +16,7 @@ COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
 COPY packages/agents/package.json packages/agents/
+COPY packages/apply/package.json packages/apply/
 COPY packages/classify/package.json packages/classify/
 COPY packages/companies/package.json packages/companies/
 COPY packages/contract/package.json packages/contract/
@@ -37,6 +38,9 @@ COPY apps/worker apps/worker
 # The agent files (SM6): the worker reads them when a run starts, from
 # ../../../agents relative to apps/worker/src.
 COPY agents agents
+
+# The screenshots of attempts (SM4): a volume mounted here starts owned by bun.
+RUN mkdir -p /data/evidence && chown bun:bun /data/evidence
 
 USER bun
 WORKDIR /app/apps/worker

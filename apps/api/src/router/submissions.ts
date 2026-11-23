@@ -1,3 +1,4 @@
+import { readEvidence } from "@exporter/apply/evidence";
 import {
 	companyNameKey,
 	EmptyCompanyNameError,
@@ -13,6 +14,7 @@ import {
 	type StageRow,
 	type StartedBy,
 	type Submission,
+	type SubmissionAttempt,
 	type SubmissionSummary,
 } from "@exporter/contract";
 import {
@@ -30,19 +32,27 @@ import {
 	suggestFor,
 	valueText,
 } from "@exporter/profile";
+import { isLinkedInHost } from "@exporter/sources";
 import {
 	addStage,
+	createAttempt,
 	createSubmission,
 	deleteField,
 	deleteStage,
 	deleteSubmission,
 	FieldInputError,
+	finishAttempt,
+	getAttempt,
 	getSubmission,
+	hasRunningAttempt,
+	listAttempts,
 	listSubmissions,
 	type Origin,
 	readPipelineRows,
 	renderText,
+	requestApproval,
 	StageDateError,
+	type StoredAttempt,
 	type StoredField,
 	type StoredStage,
 	type StoredSubmission,
@@ -50,11 +60,13 @@ import {
 	setFields,
 	summarise,
 	updateSubmission,
+	valuesFingerprint,
 } from "@exporter/submissions";
 import { ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import type { FormSettings } from "../config.ts";
+import type { ApplySettings, FormSettings } from "../config.ts";
+import { type StartApplyRun, StartFailed } from "../temporal.ts";
 import { os } from "./base.ts";
 
 export type SubmissionsDeps = {
@@ -64,6 +76,10 @@ export type SubmissionsDeps = {
 	timeZone: string;
 	/** Firecrawl's address and the HTTP the form readers use (SM4). */
 	forms: { settings: FormSettings; http: Http };
+	/** The submit driver, the evidence folder and the page's address (SM4). */
+	apply: ApplySettings;
+	/** Starts the apply-run workflow of a recorded attempt (SM4). */
+	startApplyRun: StartApplyRun;
 };
 
 /** Who wrote a value: everyone but the page and the CLI is AI (an agent too). */
@@ -98,10 +114,39 @@ function toSummary(row: StoredSummary): SubmissionSummary {
 	};
 }
 
+function toAttempt(row: StoredAttempt): SubmissionAttempt {
+	return {
+		id: row.id,
+		submissionId: row.submissionId,
+		kind: row.kind,
+		driver: row.driver,
+		outcome: row.outcome,
+		reason: row.reason,
+		finalUrl: row.finalUrl,
+		pageText: row.pageText,
+		hasBefore: row.beforePath !== null,
+		hasAfter: row.afterPath !== null,
+		fingerprint: row.fingerprint,
+		workflowId: row.workflowId,
+		startedAt: row.startedAt.toISOString(),
+		finishedAt: row.finishedAt?.toISOString() ?? null,
+	};
+}
+
+/** Whether a form link is on LinkedIn (or a LinkedIn short link). */
+function onLinkedIn(link: string): boolean {
+	try {
+		return isLinkedInHost(new URL(link).hostname);
+	} catch {
+		return false;
+	}
+}
+
 function toSubmission(
 	row: StoredSubmission,
 	company: { id: number; name: string } | null,
 	cvVersionName: string | null,
+	canSubmit: Submission["canSubmit"],
 ): Submission {
 	return {
 		id: row.id,
@@ -111,6 +156,8 @@ function toSubmission(
 		companyName: row.companyName,
 		formUrl: row.formUrl,
 		applyAction: row.applyAction,
+		fingerprint: valuesFingerprint(row),
+		canSubmit,
 		cvText: row.cvText,
 		cvRevisionId: row.cvRevisionId,
 		cvVersionName,
@@ -141,7 +188,26 @@ export function submissionsRouter({
 	now,
 	timeZone,
 	forms,
+	apply,
+	startApplyRun,
 }: SubmissionsDeps) {
+	/**
+	 * Why the submission cannot be sent through the app now, or null when it
+	 * can. The first reason that holds, in the order a person would fix them.
+	 */
+	async function whyNotSubmit(row: StoredSubmission): Promise<string | null> {
+		if (apply.submitDriver === "off") {
+			return "Sending through the app is turned off (SUBMIT_DRIVER). Use the copy-and-paste page (Copy all).";
+		}
+		if (row.formUrl === null) return "The submission has no form link.";
+		if (onLinkedIn(row.formUrl)) {
+			return "LinkedIn links are applied by hand: open the page yourself and use Copy all. The app never opens LinkedIn.";
+		}
+		if (row.applyAction === "submitted") return "It is already submitted.";
+		if (await hasRunningAttempt(db, row.id)) return "An attempt is running.";
+		return null;
+	}
+
 	/** The submission as the contract shows it, with its company's name. */
 	async function present(id: number): Promise<Submission> {
 		const stored = await getSubmission(db, id);
@@ -152,10 +218,12 @@ export function submissionsRouter({
 			stored.cvRevisionId === null
 				? null
 				: await versionOfRevision(db, stored.cvRevisionId);
+		const reason = await whyNotSubmit(stored);
 		return toSubmission(
 			stored,
 			company ? { id: company.id, name: company.name } : null,
 			cvVersion?.name ?? null,
+			{ allowed: reason === null, reason },
 		);
 	}
 
@@ -233,6 +301,82 @@ export function submissionsRouter({
 			unfilled.push({ item: rest, reason });
 		}
 		return { items: resolved, unfilled };
+	}
+
+	/** The attempt of `preview` and `submit`: checks, records, starts the workflow. */
+	async function startAttempt(
+		id: number,
+		fingerprint: string,
+		kind: "preview" | "submit",
+	): Promise<SubmissionAttempt> {
+		const name = `submissions.${kind}`;
+		const stored = await getSubmission(db, id);
+		if (!stored) throw notFound("submission", id);
+		if (apply.submitDriver === "off") {
+			throw new ORPCError("PRECONDITION_FAILED", {
+				message: `Refused "${name}": sending through the app is turned off (SUBMIT_DRIVER)`,
+				data: { reason: "driver_off" },
+			});
+		}
+		if (stored.formUrl === null) {
+			throw new ORPCError("PRECONDITION_FAILED", {
+				message: `Refused "${name}": the submission has no form link`,
+				data: { reason: "no_form_link" },
+			});
+		}
+		if (onLinkedIn(stored.formUrl)) {
+			throw new ORPCError("PRECONDITION_FAILED", {
+				message: `Refused "${name}": LinkedIn is applied by hand; the app never opens it`,
+				data: { reason: "linkedin" },
+			});
+		}
+		const created = await createAttempt(db, {
+			submissionId: id,
+			kind,
+			driver: apply.submitDriver,
+			fingerprint,
+			now: now(),
+		});
+		if (!created.ok) {
+			if (created.reason === "missing") throw notFound("submission", id);
+			throw new ORPCError("CONFLICT", {
+				message: `Refused "${name}": ${
+					created.reason === "changed"
+						? "the values changed since you reviewed them"
+						: created.reason === "submitted"
+							? "the submission is already submitted"
+							: "an attempt is already running"
+				}`,
+				data: { reason: created.reason },
+			});
+		}
+		const { attempt } = created;
+		try {
+			await startApplyRun({
+				workflowId: attempt.workflowId,
+				attemptId: attempt.id,
+			});
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			// The workflow did not start, so nothing was sent.
+			await finishAttempt(
+				db,
+				attempt.id,
+				{
+					outcome: "failed",
+					reason: `The run did not start: ${message}`,
+				},
+				now(),
+			);
+			throw new ORPCError("SERVICE_UNAVAILABLE", {
+				message: `Refused "${name}": workflow_not_started: ${message}`,
+				data: {
+					reason: "workflow_not_started",
+					...(error instanceof StartFailed ? { sent: error.sent } : {}),
+				},
+			});
+		}
+		return toAttempt(attempt);
 	}
 
 	return {
@@ -507,6 +651,70 @@ export function submissionsRouter({
 					message: `Reading the form failed: ${error instanceof Error ? error.message : String(error)}`,
 				});
 			}
+		}),
+
+		requestApproval: os.submissions.requestApproval.handler(
+			async ({ input }) => {
+				const stored = await getSubmission(db, input.id);
+				if (!stored) throw notFound("submission", input.id);
+				const refusal = await whyNotSubmit(stored);
+				// A running attempt or a submitted one is the same answer here.
+				if (refusal !== null) {
+					throw new ORPCError("PRECONDITION_FAILED", {
+						message: `Refused "submissions.requestApproval": ${refusal}`,
+						data: { reason: "cannot_submit" },
+					});
+				}
+				const result = await requestApproval(db, input.id, now());
+				if (!result.ok) {
+					throw result.reason === "missing"
+						? notFound("submission", input.id)
+						: new ORPCError("CONFLICT", {
+								message: `Refused "submissions.requestApproval": the submission is ${result.reason === "submitted" ? "already submitted" : "being submitted"}`,
+							});
+				}
+				return {
+					submission: await present(input.id),
+					link: `${apply.appUrl}/#submission/${input.id}/apply`,
+				};
+			},
+		),
+
+		preview: os.submissions.preview.handler(async ({ input }) =>
+			startAttempt(input.id, input.fingerprint, "preview"),
+		),
+
+		submit: os.submissions.submit.handler(async ({ input }) =>
+			startAttempt(input.id, input.fingerprint, "submit"),
+		),
+
+		listAttempts: os.submissions.listAttempts.handler(async ({ input }) => {
+			if (!(await getSubmission(db, input.id))) {
+				throw notFound("submission", input.id);
+			}
+			return {
+				attempts: (await listAttempts(db, input.id)).map(toAttempt),
+			};
+		}),
+
+		attemptImage: os.submissions.attemptImage.handler(async ({ input }) => {
+			const attempt = await getAttempt(db, input.attemptId);
+			if (!attempt || attempt.submissionId !== input.id) {
+				throw notFound(`attempt of submission ${input.id}`, input.attemptId);
+			}
+			const file =
+				input.which === "before" ? attempt.beforePath : attempt.afterPath;
+			const bytes =
+				file === null ? null : await readEvidence(apply.evidenceDir, file);
+			if (bytes === null) {
+				throw new ORPCError("NOT_FOUND", {
+					message: `Attempt ${attempt.id} has no "${input.which}" screenshot`,
+				});
+			}
+			return {
+				mime: "image/png" as const,
+				base64: Buffer.from(bytes).toString("base64"),
+			};
 		}),
 
 		suggestions: os.submissions.suggestions.handler(async ({ input }) => {

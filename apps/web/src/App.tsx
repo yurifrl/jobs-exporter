@@ -89,7 +89,7 @@ export function App() {
 				)}
 				{route.view === "submissions" && <Submissions params={route.params} />}
 				{route.view === "submission" && (
-					<SubmissionDetail key={route.id} id={route.id} />
+					<SubmissionDetail key={route.id} id={route.id} sub={route.sub} />
 				)}
 				{route.view === "companies" && <Companies />}
 				{route.view === "company" && <Company key={route.id} id={route.id} />}

@@ -14,6 +14,7 @@
 		"@a2ui/web_core": "0.15.0",
 		"@ai-sdk/anthropic": "4.0.105",
 		"@exporter/agents": "workspace:*",
+		"@exporter/apply": "workspace:*",
 		"@exporter/classify": "workspace:*",
 		"@exporter/companies": "workspace:*",
 		"@exporter/contract": "workspace:*",

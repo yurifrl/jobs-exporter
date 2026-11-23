@@ -40,6 +40,12 @@ export const WORKFLOWS = {
 	 * an agent that calls another starts it as a child workflow.
 	 */
 	agentRun: "agentRunWorkflow",
+	/**
+	 * One preview or submit of a submission through a browser driver (SM4).
+	 * The API inserts the `submission_attempts` row, then starts this workflow
+	 * under the workflow ID stored in that row (`apply-run-<id>`).
+	 */
+	applyRun: "applyRunWorkflow",
 } as const;
 
 /** The fixed workflow ID of the classifier sweep: one at a time. */
@@ -104,6 +110,18 @@ export type AgentRunResult = {
 	/** The model's last text; kept on a failed run that had one. */
 	answer: string | null;
 	error: string | null;
+};
+
+/**
+ * The apply-run workflow's one argument. The attempt row (its kind, driver
+ * and the fingerprint reviewed) is already in the `submission_attempts` table.
+ */
+export type ApplyRunWorkflowArgs = { attemptId: number };
+
+/** What the apply-run workflow returns: how the attempt ended. */
+export type ApplyRunResult = {
+	outcome: "submitted" | "previewed" | "failed";
+	reason: string | null;
 };
 
 /** What the classifier counts; the sweep returns the totals. */

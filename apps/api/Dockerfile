@@ -13,6 +13,7 @@ COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
 COPY packages/agents/package.json packages/agents/
+COPY packages/apply/package.json packages/apply/
 COPY packages/classify/package.json packages/classify/
 COPY packages/companies/package.json packages/companies/
 COPY packages/contract/package.json packages/contract/
@@ -67,6 +68,9 @@ COPY apps/api apps/api
 COPY agents agents
 # Where static.ts looks by default: ../../web/dist from apps/api/src.
 COPY --from=web /app/apps/web/dist apps/web/dist
+
+# The screenshots of attempts (SM4): a volume mounted here starts owned by bun.
+RUN mkdir -p /data/evidence && chown bun:bun /data/evidence
 
 USER bun
 WORKDIR /app/apps/api

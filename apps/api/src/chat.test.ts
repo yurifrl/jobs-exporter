@@ -152,6 +152,23 @@ describe("the prompts that describe form reading", () => {
 	});
 });
 
+describe("the prompts that describe submitting", () => {
+	const shared = [
+		"submissions_requestApproval",
+		"give him the link",
+		"you cannot submit an application, preview it or see its screenshots",
+		"Copy all",
+		"submissions_listAttempts",
+	];
+
+	test("the chat's prompt and the MCP instructions say to ask for approval, hand Yuri the link and never submit", () => {
+		for (const text of shared) {
+			expect(INSTRUCTIONS).toContain(text);
+			expect(MCP_INSTRUCTIONS).toContain(text);
+		}
+	});
+});
+
 describe("the prompts that describe mail", () => {
 	const shared = [
 		"mail_search",

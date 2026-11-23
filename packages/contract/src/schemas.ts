@@ -1106,8 +1106,17 @@ export const FIELD_TYPES = [
 ] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
-/** One allowed value in SM1. */
-export const APPLY_ACTIONS = ["not_started"] as const;
+/**
+ * Where applying through the app stands: `awaiting_approval` is an AI asking
+ * Yuri to review, `in_progress` an attempt running (SM4, submitting half).
+ */
+export const APPLY_ACTIONS = [
+	"not_started",
+	"awaiting_approval",
+	"in_progress",
+	"submitted",
+	"failed",
+] as const;
 export type ApplyAction = (typeof APPLY_ACTIONS)[number];
 
 /** Who wrote a value, or set a stage. */
@@ -1248,6 +1257,13 @@ export type Skipped = z.infer<typeof Skipped>;
 export const CompanySummary = z.object({ id: Id, name: z.string() });
 export type CompanySummary = z.infer<typeof CompanySummary>;
 
+/** Whether the Submit button works for a submission now, and if not, why. */
+export const CanSubmit = z.object({
+	allowed: z.boolean(),
+	reason: z.string().nullable(),
+});
+export type CanSubmit = z.infer<typeof CanSubmit>;
+
 export const Submission = z.object({
 	id: Id,
 	postingId: Id.nullable(),
@@ -1256,6 +1272,13 @@ export const Submission = z.object({
 	companyName: z.string(),
 	formUrl: z.string().nullable(),
 	applyAction: z.enum(APPLY_ACTIONS),
+	/**
+	 * SHA-256 of the form link, every field's ID, label, type and value, and the
+	 * attached CV revision: what Yuri reviewed. `submissions.preview` and
+	 * `submissions.submit` take it and refuse when the values have changed.
+	 */
+	fingerprint: z.string(),
+	canSubmit: CanSubmit,
 	cvText: z.string().nullable(),
 	/** The frozen CV revision attached to the submission. */
 	cvRevisionId: Id.nullable(),
@@ -2309,3 +2332,69 @@ export const AgentListRunsOutput = z.object({
 	runs: z.array(AgentRun),
 });
 export type AgentListRunsOutput = z.infer<typeof AgentListRunsOutput>;
+
+// Applying through the app (SM4, the submitting half) --------------------
+
+/** What an attempt does: fill and stop, or fill and press submit. */
+export const ATTEMPT_KINDS = ["preview", "submit"] as const;
+/** The browser driver an attempt used. */
+export const ATTEMPT_DRIVERS = ["playwright", "firecrawl"] as const;
+/** How an attempt ended; null while it runs. */
+export const ATTEMPT_OUTCOMES = ["submitted", "previewed", "failed"] as const;
+
+/** One preview or submit: what happened, with the evidence kept. */
+export const SubmissionAttempt = z.object({
+	id: Id,
+	submissionId: Id,
+	kind: z.enum(ATTEMPT_KINDS),
+	driver: z.enum(ATTEMPT_DRIVERS),
+	/** Null while it runs. */
+	outcome: z.enum(ATTEMPT_OUTCOMES).nullable(),
+	/** Why it failed, or what was left out of the form. */
+	reason: z.string().nullable(),
+	finalUrl: z.string().nullable(),
+	/** The page's text after the run, at most 20,000 characters. */
+	pageText: z.string().nullable(),
+	/** Whether a screenshot is kept: `submissions.attemptImage` returns it. */
+	hasBefore: z.boolean(),
+	hasAfter: z.boolean(),
+	fingerprint: z.string(),
+	workflowId: z.string(),
+	startedAt: Timestamp,
+	finishedAt: Timestamp.nullable(),
+});
+export type SubmissionAttempt = z.infer<typeof SubmissionAttempt>;
+
+export const ApprovalOutput = z.object({
+	submission: Submission,
+	/** The page's approval screen for this submission: give it to Yuri. */
+	link: z.string(),
+});
+export type ApprovalOutput = z.infer<typeof ApprovalOutput>;
+
+/** What `submissions.preview` and `submissions.submit` take. */
+export const SubmitInput = z.object({
+	id: IdInput,
+	/** `fingerprint` of the submission as Yuri saw it. */
+	fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type SubmitInput = z.input<typeof SubmitInput>;
+
+export const AttemptsOutput = z.object({
+	/** The newest first. */
+	attempts: z.array(SubmissionAttempt),
+});
+export type AttemptsOutput = z.infer<typeof AttemptsOutput>;
+
+export const AttemptImageInput = z.object({
+	id: IdInput,
+	attemptId: IdInput,
+	which: z.enum(["before", "after"]),
+});
+export type AttemptImageInput = z.input<typeof AttemptImageInput>;
+
+export const AttemptImageOutput = z.object({
+	mime: z.literal("image/png"),
+	base64: z.string(),
+});
+export type AttemptImageOutput = z.infer<typeof AttemptImageOutput>;

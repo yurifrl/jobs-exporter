@@ -2,6 +2,7 @@ import type { AnyContractRouter } from "@orpc/contract";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 import {
+	APPLY_ACTIONS,
 	contract,
 	costly,
 	EFFECTS,
@@ -69,6 +70,11 @@ describe("the contract", () => {
 			"submissions.suggestions",
 			"submissions.attachCv",
 			"submissions.pipeline",
+			"submissions.requestApproval",
+			"submissions.preview",
+			"submissions.submit",
+			"submissions.listAttempts",
+			"submissions.attemptImage",
 			"submissions.readForm",
 			"companies.create",
 			"companies.get",
@@ -1183,6 +1189,119 @@ describe("submissions.readForm (SM4)", () => {
 		};
 		expect(output.parse(answer)).toEqual(answer);
 		expect(output.safeParse({ ...answer, reader: "other" }).success).toBe(
+			false,
+		);
+	});
+});
+
+describe("applying through the app (SM4, the submitting half)", () => {
+	const { requestApproval, preview, submit, listAttempts, attemptImage } =
+		contract.submissions;
+	const hash = "a".repeat(64);
+
+	it("the three attended operations are preview, submit and attemptImage; the other two are open", () => {
+		const attended = procedures
+			.filter((p) => p.name.startsWith("submissions."))
+			.filter((p) => p.procedure["~orpc"].meta.attendedOnly === true)
+			.map((p) => p.name);
+		expect(attended).toEqual([
+			"submissions.preview",
+			"submissions.submit",
+			"submissions.attemptImage",
+		]);
+		expect(requestApproval["~orpc"].meta.attendedOnly).toBeUndefined();
+		expect(listAttempts["~orpc"].meta.attendedOnly).toBeUndefined();
+		expect(effectOf(requestApproval)).toBe("write");
+		expect(effectOf(preview)).toBe("write");
+		expect(effectOf(submit)).toBe("write");
+		expect(effectOf(listAttempts)).toBe("read");
+		expect(effectOf(attemptImage)).toBe("read");
+	});
+
+	it("routes", () => {
+		const route = (p: {
+			"~orpc": { route: { method?: string; path?: string } };
+		}) => `${p["~orpc"].route.method} ${p["~orpc"].route.path}`;
+		expect(route(requestApproval)).toBe("POST /submissions/{id}/approval");
+		expect(route(preview)).toBe("POST /submissions/{id}/preview");
+		expect(route(submit)).toBe("POST /submissions/{id}/submit");
+		expect(route(listAttempts)).toBe("GET /submissions/{id}/attempts");
+		expect(route(attemptImage)).toBe(
+			"GET /submissions/{id}/attempts/{attemptId}/image",
+		);
+	});
+
+	it("preview and submit take an ID and the fingerprint reviewed, nothing else", () => {
+		for (const op of [preview, submit]) {
+			const input = zodShape(op["~orpc"].inputSchema);
+			expect(input.parse({ id: "4", fingerprint: hash })).toEqual({
+				id: 4,
+				fingerprint: hash,
+			});
+			expect(input.safeParse({ id: 4 }).success).toBe(false);
+			expect(input.safeParse({ id: 4, fingerprint: "abc" }).success).toBe(
+				false,
+			);
+		}
+	});
+
+	it("attemptImage takes which screenshot, and no boolean is on a GET", () => {
+		const input = zodShape(attemptImage["~orpc"].inputSchema);
+		expect(input.parse({ id: "4", attemptId: "9", which: "after" })).toEqual({
+			id: 4,
+			attemptId: 9,
+			which: "after",
+		});
+		expect(
+			input.safeParse({ id: 4, attemptId: 9, which: "middle" }).success,
+		).toBe(false);
+		for (const op of [listAttempts, attemptImage]) {
+			const shape = JSON.stringify(
+				z.toJSONSchema(op["~orpc"].inputSchema as z.ZodType, { io: "input" }),
+			);
+			expect(shape).not.toContain('"boolean"');
+		}
+	});
+
+	it("a submission carries the fingerprint and whether it can be submitted", () => {
+		const schema = zodShape(contract.submissions.get["~orpc"].outputSchema);
+		const keys = Object.keys(
+			(schema as unknown as { shape: Record<string, unknown> }).shape,
+		);
+		expect(keys).toContain("fingerprint");
+		expect(keys).toContain("canSubmit");
+		expect(APPLY_ACTIONS).toEqual([
+			"not_started",
+			"awaiting_approval",
+			"in_progress",
+			"submitted",
+			"failed",
+		]);
+	});
+
+	it("an attempt is running while it has no outcome", () => {
+		const output = zodShape(submit["~orpc"].outputSchema);
+		const running = {
+			id: 1,
+			submissionId: 4,
+			kind: "submit",
+			driver: "playwright",
+			outcome: null,
+			reason: null,
+			finalUrl: null,
+			pageText: null,
+			hasBefore: false,
+			hasAfter: false,
+			fingerprint: hash,
+			workflowId: "apply-run-1",
+			startedAt: "2026-11-22T10:00:00.000Z",
+			finishedAt: null,
+		};
+		expect(output.parse(running)).toEqual(running);
+		expect(output.safeParse({ ...running, outcome: "done" }).success).toBe(
+			false,
+		);
+		expect(output.safeParse({ ...running, driver: "puppeteer" }).success).toBe(
 			false,
 		);
 	});

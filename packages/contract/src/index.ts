@@ -11,7 +11,11 @@ import {
 	AgentRunDetail,
 	AgentRunInput,
 	AgentsListOutput,
+	ApprovalOutput,
 	AttachCvInput,
+	AttemptImageInput,
+	AttemptImageOutput,
+	AttemptsOutput,
 	Budget,
 	ById,
 	CalendarUpcomingInput,
@@ -106,11 +110,13 @@ import {
 	StatsTopSkillsInput,
 	StatsTopSkillsOutput,
 	Submission,
+	SubmissionAttempt,
 	SubmissionCreateInput,
 	SubmissionsListInput,
 	SubmissionsListOutput,
 	SubmissionText,
 	SubmissionUpdateInput,
+	SubmitInput,
 	SuggestionsOutput,
 } from "./schemas.ts";
 
@@ -583,6 +589,55 @@ export const contract = {
 			})
 			.input(NoInput)
 			.output(Pipeline),
+		requestApproval: write
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/approval",
+				summary:
+					"Ask Yuri to review a submission and send it through the app: sets its state to awaiting approval and returns the link of the page's approval screen. Give him the link; you cannot submit, preview or see screenshots yourself. Refused when the form link is on LinkedIn (he applies by hand), when there is no form link, when sending through the app is turned off (SUBMIT_DRIVER; use the copy-and-paste page), and when the submission is submitted or being submitted. A later change to any value takes it back out of awaiting approval",
+			})
+			.input(ById)
+			.output(ApprovalOutput),
+		// Only a person previews or submits, on the page: not a chat, MCP or agent tool.
+		preview: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/preview",
+				summary:
+					"Open the employer's form in a browser, fill it from the submission's fields and stop before the submit button; keeps a screenshot and lists what could not be filled. Needs the fingerprint of the values as reviewed",
+			})
+			.input(SubmitInput)
+			.output(SubmissionAttempt),
+		submit: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/submit",
+				summary:
+					"Fill the employer's form in a browser and press its submit button, keeping evidence (the final address, the page text and two screenshots). Started by Yuri's click on the page; cannot be undone. Needs the fingerprint of the values as reviewed",
+			})
+			.input(SubmitInput)
+			.output(SubmissionAttempt),
+		listAttempts: read
+			.route({
+				method: "GET",
+				path: "/submissions/{id}/attempts",
+				summary:
+					"List the previews and submits of a submission, the newest first: outcome, reason, final address and page text (the screenshots are for Yuri only)",
+			})
+			.input(ById)
+			.output(AttemptsOutput),
+		attemptImage: read
+			.meta({ effect: "read", attendedOnly: true })
+			.route({
+				method: "GET",
+				path: "/submissions/{id}/attempts/{attemptId}/image",
+				summary:
+					"One screenshot of an attempt (before or after the click), as base64 PNG; for the page only, because a screenshot shows personal data",
+			})
+			.input(AttemptImageInput)
+			.output(AttemptImageOutput),
 		readForm: read
 			.route({
 				method: "POST",

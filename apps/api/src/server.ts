@@ -20,6 +20,7 @@ import { createApp } from "./app.ts";
 import {
 	ConfigError,
 	readAgentSettings,
+	readApplySettings,
 	readFormSettings,
 	readMailSettings,
 	readRunSettings,
@@ -51,6 +52,8 @@ const settings = orExit(() => readRunSettings());
 const mailSettings = orExit(() => readMailSettings());
 // Agent runs; off unless AGENTS_ENABLED (the files are readable either way).
 const agentSettings = orExit(() => readAgentSettings());
+// Submitting through a browser driver; off unless SUBMIT_DRIVER is set.
+const applySettings = orExit(() => readApplySettings());
 // Form reading; Firecrawl Local's address is optional (the Greenhouse reader
 // works without it).
 const formSettings = orExit(() => readFormSettings());
@@ -101,6 +104,8 @@ const app = createApp({
 	startFeedSync: temporal.startFeedSync,
 	startClassify: temporal.startClassify,
 	startAgentRun: temporal.startAgentRun,
+	startApplyRun: temporal.startApplyRun,
+	apply: applySettings,
 	cancelAgentRun: temporal.cancelAgentRun,
 	describeClassify: temporal.describeClassify,
 	agents: agentSettings,

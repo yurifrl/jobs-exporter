@@ -109,6 +109,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"raw_retention BASE TABLE",
 				"runs BASE TABLE",
 				"sources BASE TABLE",
+				"submission_attempts BASE TABLE",
 				"submission_field_options BASE TABLE",
 				"submission_field_values BASE TABLE",
 				"submission_fields BASE TABLE",
@@ -1310,6 +1311,87 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		).toHaveLength(0);
 		expect(
 			await owner`SELECT id FROM agent_run_steps WHERE run_id = ${run.id}`,
+		).toHaveLength(0);
+	});
+
+	it("refuse the read-only role the attempts of the submit step, every column", async () => {
+		for (const column of [
+			"id",
+			"submission_id",
+			"kind",
+			"driver",
+			"outcome",
+			"reason",
+			"final_url",
+			"page_text",
+			"before_path",
+			"after_path",
+			"fingerprint",
+			"workflow_id",
+			"started_at",
+			"finished_at",
+		]) {
+			await expect(
+				readonly.unsafe(`SELECT ${column} FROM submission_attempts`),
+				column,
+			).rejects.toMatchObject({ code: "42501" });
+		}
+	});
+
+	it("keep the attempts of a submission in order, allow one running, tie the end to the outcome and delete them with the submission", async () => {
+		const submission = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submissions (title, company_name) VALUES ('Engineer', 'Acme')
+			RETURNING id`,
+		);
+		for (const state of [
+			"awaiting_approval",
+			"in_progress",
+			"submitted",
+			"failed",
+			"not_started",
+		]) {
+			await owner`UPDATE submissions SET apply_action = ${state} WHERE id = ${submission.id}`;
+		}
+		await expect(
+			owner`UPDATE submissions SET apply_action = 'done' WHERE id = ${submission.id}`,
+		).rejects.toMatchObject({ code: "23514" });
+
+		await owner`INSERT INTO submission_attempts (submission_id, kind, driver, fingerprint, workflow_id)
+			VALUES (${submission.id}, 'submit', 'playwright', 'f', 'apply-run-1')`;
+		// A second running attempt for the submission.
+		await expect(
+			owner`INSERT INTO submission_attempts (submission_id, kind, driver, fingerprint, workflow_id)
+				VALUES (${submission.id}, 'preview', 'playwright', 'f', 'apply-run-2')`,
+		).rejects.toMatchObject({ code: "23505" });
+		// An outcome without an end, an end without an outcome, a text too long.
+		await expect(
+			owner`UPDATE submission_attempts SET outcome = 'failed' WHERE submission_id = ${submission.id}`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`UPDATE submission_attempts SET finished_at = now() WHERE submission_id = ${submission.id}`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`UPDATE submission_attempts SET outcome = 'failed', finished_at = now(), page_text = ${"x".repeat(20001)} WHERE submission_id = ${submission.id}`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`UPDATE submission_attempts SET outcome = 'done', finished_at = now() WHERE submission_id = ${submission.id}`,
+		).rejects.toMatchObject({ code: "23514" });
+		await owner`UPDATE submission_attempts SET outcome = 'failed', finished_at = now() WHERE submission_id = ${submission.id}`;
+		// Finished: the next may run.
+		await owner`INSERT INTO submission_attempts (submission_id, kind, driver, fingerprint, workflow_id)
+			VALUES (${submission.id}, 'preview', 'firecrawl', 'f', 'apply-run-2')`;
+		await expect(
+			owner`INSERT INTO submission_attempts (submission_id, kind, driver, fingerprint, workflow_id)
+				VALUES (${submission.id}, 'x', 'playwright', 'f', 'w')`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`INSERT INTO submission_attempts (submission_id, kind, driver, fingerprint, workflow_id)
+				VALUES (9999999, 'submit', 'playwright', 'f', 'w')`,
+		).rejects.toMatchObject({ code: "23503" });
+		await owner`DELETE FROM submissions WHERE id = ${submission.id}`;
+		expect(
+			await owner`SELECT id FROM submission_attempts WHERE submission_id = ${submission.id}`,
 		).toHaveLength(0);
 	});
 

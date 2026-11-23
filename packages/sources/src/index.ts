@@ -21,6 +21,7 @@ export {
 	type FetchLike,
 	feedFetch,
 	firecrawlFetch,
+	isLinkedInHost,
 } from "./http.ts";
 
 /**

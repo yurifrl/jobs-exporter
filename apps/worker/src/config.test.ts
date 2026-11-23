@@ -1,6 +1,11 @@
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ConfigError, DEFAULT_AGENTS_DIR, loadConfig } from "./config.ts";
+import {
+	ConfigError,
+	DEFAULT_AGENTS_DIR,
+	DEFAULT_EVIDENCE_DIR,
+	loadConfig,
+} from "./config.ts";
 
 const DATABASE_URL = "postgres://exporter:secret@localhost:5432/exporter";
 
@@ -16,7 +21,55 @@ describe("loadConfig", () => {
 			anthropicApiKey: null,
 			chatModel: null,
 			agentsDir: DEFAULT_AGENTS_DIR,
+			submitDriver: "off",
+			playwrightWsUrl: null,
+			firecrawlUrl: null,
+			firecrawlToken: null,
+			firecrawlActions: false,
+			evidenceDir: DEFAULT_EVIDENCE_DIR,
 		});
+	});
+
+	it("reads the submit driver and what it needs, and names the variable when one is wrong or missing", () => {
+		const base = { TEMPORAL_ADDRESS: "localhost:7233", DATABASE_URL };
+		expect(
+			loadConfig({
+				...base,
+				SUBMIT_DRIVER: "Playwright",
+				PLAYWRIGHT_WS_URL: " ws://playwright:3000/ ",
+				EVIDENCE_DIR: "/data/evidence",
+			}),
+		).toMatchObject({
+			submitDriver: "playwright",
+			playwrightWsUrl: "ws://playwright:3000/",
+			evidenceDir: "/data/evidence",
+		});
+		expect(
+			loadConfig({
+				...base,
+				SUBMIT_DRIVER: "firecrawl",
+				FIRECRAWL_URL: "http://127.0.0.1:3002/",
+				FIRECRAWL_TOKEN: " t ",
+				FIRECRAWL_ACTIONS: "1",
+			}),
+		).toMatchObject({
+			submitDriver: "firecrawl",
+			firecrawlUrl: "http://127.0.0.1:3002",
+			firecrawlToken: "t",
+			firecrawlActions: true,
+		});
+		expect(() => loadConfig({ ...base, SUBMIT_DRIVER: "selenium" })).toThrow(
+			"SUBMIT_DRIVER",
+		);
+		expect(() => loadConfig({ ...base, SUBMIT_DRIVER: "playwright" })).toThrow(
+			"PLAYWRIGHT_WS_URL",
+		);
+		expect(() => loadConfig({ ...base, SUBMIT_DRIVER: "firecrawl" })).toThrow(
+			"FIRECRAWL_URL",
+		);
+		expect(() => loadConfig({ ...base, FIRECRAWL_ACTIONS: "maybe" })).toThrow(
+			"FIRECRAWL_ACTIONS",
+		);
 	});
 
 	it("reads the chat's model settings for agent runs, and AGENTS_DIR", () => {

@@ -19,3 +19,4 @@ coverage/
 # recorded provider payloads (real postings; never committed)
 fixtures/*
 !fixtures/README.md
+docker/firecrawl-local/bin/

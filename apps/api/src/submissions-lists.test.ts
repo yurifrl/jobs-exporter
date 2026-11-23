@@ -12,4 +12,7 @@ test("the contract's submission values are the submissions package's", () => {
 	expect(contract.APPLY_ACTIONS).toEqual(submissions.APPLY_ACTIONS);
 	expect(contract.ORIGINS).toEqual(submissions.ORIGINS);
 	expect(contract.MONEY_PERIODS).toEqual(submissions.MONEY_PERIODS);
+	expect(contract.ATTEMPT_KINDS).toEqual(submissions.ATTEMPT_KINDS);
+	expect(contract.ATTEMPT_DRIVERS).toEqual(submissions.ATTEMPT_DRIVERS);
+	expect(contract.ATTEMPT_OUTCOMES).toEqual(submissions.ATTEMPT_OUTCOMES);
 });

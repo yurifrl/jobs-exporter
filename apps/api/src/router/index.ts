@@ -11,7 +11,9 @@ import { type AnyProcedure, isProcedure } from "@orpc/server";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
 	type AgentSettings,
+	type ApplySettings,
 	DEFAULT_AGENTS_DIR,
+	DEFAULT_EVIDENCE_DIR,
 	type FormSettings,
 	type MailSettings,
 	type RunSettings,
@@ -22,6 +24,7 @@ import type {
 	DescribeClassify,
 	RunPing,
 	StartAgentRun,
+	StartApplyRun,
 	StartClassify,
 	StartFeedSync,
 	StartSearchRun,
@@ -70,6 +73,13 @@ export type RouterDeps = {
 	startAgentRun: StartAgentRun;
 	/** Asks Temporal to cancel an agent run's workflow. */
 	cancelAgentRun: CancelAgentRun;
+	/** Starts the apply-run workflow of a recorded attempt (SM4, submitting). */
+	startApplyRun: StartApplyRun;
+	/**
+	 * The submit driver, the evidence folder and the page's address (SM4): without
+	 * it the driver is off and the page has no Submit button.
+	 */
+	apply?: ApplySettings;
 	/**
 	 * The agents' switch and folder (SM6): without it running agents is off,
 	 * and the files are read from the default folder.
@@ -123,6 +133,11 @@ export function createRouter(deps: RouterDeps) {
 			throw new Error("no HTTP is configured for the form readers");
 		},
 	};
+	const applySettings: ApplySettings = deps.apply ?? {
+		submitDriver: "off",
+		evidenceDir: DEFAULT_EVIDENCE_DIR,
+		appUrl: "http://127.0.0.1:4400",
+	};
 	const agentSettings = deps.agents ?? {
 		agentsEnabled: false,
 		agentsDir: DEFAULT_AGENTS_DIR,
@@ -171,6 +186,8 @@ export function createRouter(deps: RouterDeps) {
 			now,
 			timeZone: settings.timeZone,
 			forms: formsDeps,
+			apply: applySettings,
+			startApplyRun: deps.startApplyRun,
 		}),
 		companies: companiesRouter({ db, now }),
 		profile: profileRouter({ db, now }),

@@ -1817,3 +1817,101 @@ button.primary {
 .agent-answer {
 	max-height: none;
 }
+
+.apply-banner {
+	margin: 0 0 8px;
+	padding: 8px 10px;
+	border: 1px solid var(--warn);
+	border-left-width: 4px;
+	border-radius: 4px;
+}
+
+.apply-state-awaiting_approval,
+.apply-state-in_progress {
+	color: var(--warn);
+}
+
+.apply-state-submitted {
+	color: var(--good);
+}
+
+.apply-state-failed {
+	color: var(--bad);
+}
+
+.apply-state-not_started {
+	color: var(--muted);
+}
+
+.apply-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 8px 0;
+}
+
+.apply-submit {
+	border-color: var(--bad);
+	color: var(--bad);
+}
+
+.apply-values {
+	margin: 6px 0;
+}
+
+.apply-values div {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 10px;
+	padding: 2px 0;
+}
+
+.apply-values dt {
+	font-weight: 600;
+}
+
+.apply-values dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.apply-attempts {
+	list-style: none;
+	margin: 8px 0 0;
+	padding: 0;
+}
+
+.apply-attempt {
+	padding: 8px 0;
+	border-top: 1px solid var(--border);
+}
+
+.apply-attempt-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+}
+
+.apply-reason {
+	margin: 4px 0;
+	overflow-wrap: anywhere;
+}
+
+.apply-reason.failed {
+	color: var(--bad);
+}
+
+.apply-shot img {
+	max-width: 100%;
+	border: 1px solid var(--border);
+}
+
+.apply-text {
+	margin: 4px 0 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 280px;
+	overflow-y: auto;
+}

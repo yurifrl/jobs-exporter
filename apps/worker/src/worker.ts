@@ -1,10 +1,16 @@
 import { fileURLToPath } from "node:url";
+import {
+	type BrowserDriver,
+	createFirecrawlDriver,
+	createPlaywrightDriver,
+} from "@exporter/apply";
 import { createJev } from "@exporter/classify";
 import { TASK_QUEUE } from "@exporter/contract/workflows";
-import { loadPlugins } from "@exporter/sources";
+import { firecrawlFetch, loadPlugins } from "@exporter/sources";
 import { type Connection, openReadWrite } from "@exporter/store";
 import { NativeConnection, Worker } from "@temporalio/worker";
 import { anthropicModels, createAgentActivities } from "./activities/agent.ts";
+import { createApplyActivities } from "./activities/apply.ts";
 import { createClassifyActivities } from "./activities/classify.ts";
 import { createFeedSyncActivities } from "./activities/feedSync.ts";
 import { describeWorker } from "./activities/index.ts";
@@ -12,6 +18,27 @@ import { createScheduledRunActivities } from "./activities/scheduledRun.ts";
 import { createSearchRunActivities } from "./activities/searchRun.ts";
 import { type Config, loadConfig } from "./config.ts";
 import { recordPlugins } from "./plugins.ts";
+
+/**
+ * The driver `SUBMIT_DRIVER` names, or null when it is off. The firecrawl
+ * driver sends only through `firecrawlFetch` (the access rule), and its
+ * capabilities are what `FIRECRAWL_ACTIONS` says: Firecrawl Local cannot
+ * click or type, so it is off unless set.
+ */
+function submitDriver(config: Config): BrowserDriver | null {
+	if (config.submitDriver === "playwright" && config.playwrightWsUrl) {
+		return createPlaywrightDriver({ wsUrl: config.playwrightWsUrl });
+	}
+	if (config.submitDriver === "firecrawl" && config.firecrawlUrl) {
+		return createFirecrawlDriver({
+			url: config.firecrawlUrl,
+			token: config.firecrawlToken,
+			http: (input, init) => firecrawlFetch(input, init),
+			capabilities: async () => ({ actions: config.firecrawlActions }),
+		});
+	}
+	return null;
+}
 
 async function run(config: Config): Promise<void> {
 	// One pool for the worker's life. Nothing connects until the first query.
@@ -82,6 +109,11 @@ async function run(config: Config): Promise<void> {
 						agentsDir: config.agentsDir,
 						model: anthropicModels(config),
 					}),
+					...createApplyActivities({
+						db: database.db,
+						driver: submitDriver(config),
+						evidenceDir: config.evidenceDir,
+					}),
 					...createClassifyActivities({
 						db: database.db,
 						jev: config.openrouterApiKey
@@ -92,7 +124,7 @@ async function run(config: Config): Promise<void> {
 			});
 
 			console.log(
-				`Worker started: task queue "${TASK_QUEUE}", Temporal at ${config.temporalAddress}, ${await describeWorker()}, classifier: ${config.openrouterApiKey ? "rules and Jev (OpenRouter)" : "rules only (OPENROUTER_API_KEY unset)"}, agents: ${config.anthropicApiKey ? "model configured" : "no model (ANTHROPIC_API_KEY unset)"}, plugins: ${
+				`Worker started: task queue "${TASK_QUEUE}", Temporal at ${config.temporalAddress}, ${await describeWorker()}, classifier: ${config.openrouterApiKey ? "rules and Jev (OpenRouter)" : "rules only (OPENROUTER_API_KEY unset)"}, agents: ${config.anthropicApiKey ? "model configured" : "no model (ANTHROPIC_API_KEY unset)"}, submit driver: ${config.submitDriver}, plugins: ${
 					loaded.plugins.map((p) => p.name).join(", ") || "none"
 				}`,
 			);

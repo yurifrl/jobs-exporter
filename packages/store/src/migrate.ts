@@ -304,6 +304,24 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"child_run_id",
 		"created_at",
 	],
+	// What the submit step did and saw (SM4, S20): the pages' text and the
+	// paths of the screenshots hold the personal data of applications.
+	submission_attempts: [
+		"id",
+		"submission_id",
+		"kind",
+		"driver",
+		"outcome",
+		"reason",
+		"final_url",
+		"page_text",
+		"before_path",
+		"after_path",
+		"fingerprint",
+		"workflow_id",
+		"started_at",
+		"finished_at",
+	],
 	submission_field_options: ["id", "field_id", "label", "position"],
 	submission_field_values: [
 		"id",

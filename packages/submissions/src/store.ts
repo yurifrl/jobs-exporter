@@ -35,6 +35,22 @@ import {
 /** A connection or a transaction handle. */
 type Db = PgDatabase<PostgresJsQueryResultHKT>;
 
+/**
+ * A value of the submission changed: what an AI asked Yuri to review (state
+ * `awaiting_approval`, SM4) is not what is there now, so the state is left.
+ */
+async function leaveApproval(db: Db, submissionId: number) {
+	await db
+		.update(submissions)
+		.set({ applyAction: "not_started" })
+		.where(
+			and(
+				eq(submissions.id, submissionId),
+				eq(submissions.applyAction, "awaiting_approval"),
+			),
+		);
+}
+
 /** A stage date is not allowed: not a date, or after today. */
 export class StageDateError extends Error {
 	constructor(message: string) {
@@ -360,6 +376,8 @@ export async function updateSubmission(
 		.set({ ...set, updatedAt: now })
 		.where(eq(submissions.id, id))
 		.returning();
+	// The link and the CV are part of what Yuri reviews (the fingerprint).
+	if ("formUrl" in set || "cvRevisionId" in set) await leaveApproval(db, id);
 	return updated ?? current;
 }
 
@@ -722,6 +740,7 @@ export async function setFields(
 				.update(submissions)
 				.set({ updatedAt: now })
 				.where(eq(submissions.id, submissionId));
+			await leaveApproval(tx, submissionId);
 		}
 		return { fields: await loadFields(tx, submissionId), skipped };
 	});
@@ -749,6 +768,7 @@ export async function deleteField(
 			.update(submissions)
 			.set({ updatedAt: now })
 			.where(eq(submissions.id, submissionId));
+		await leaveApproval(tx, submissionId);
 		return true;
 	});
 }

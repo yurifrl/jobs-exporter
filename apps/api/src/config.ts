@@ -11,6 +11,8 @@
  *   `MONTHLY_RECORD_CEILING` means no monthly limit.
  * - the mail and calendar switches (`readMailSettings`), off unless set.
  * - the agents' switch and folder (`readAgentSettings`), off unless set.
+ * - the submit driver and the evidence folder (`readApplySettings`), off
+ *   unless set.
  * - the chat's (`readChatConfig`), checked only when the chat route is
  *   called, so the server starts and serves `ping` without a model key.
  */
@@ -266,6 +268,74 @@ export function readFormSettings(env: Env = process.env): FormSettings {
 	return {
 		firecrawlUrl,
 		firecrawlToken: value(env, "FIRECRAWL_TOKEN") ?? null,
+	};
+}
+
+export const SUBMIT_DRIVERS = ["off", "playwright", "firecrawl"] as const;
+export type SubmitDriverName = (typeof SUBMIT_DRIVERS)[number];
+
+export type ApplySettings = {
+	/**
+	 * `SUBMIT_DRIVER`: which browser fills and submits a form (S45). `off`, the
+	 * default, means the page has no Submit button; the copy-and-paste page is
+	 * the way to apply.
+	 */
+	submitDriver: SubmitDriverName;
+	/** `EVIDENCE_DIR`: where the screenshots of attempts are kept. */
+	evidenceDir: string;
+	/** `APP_URL`: the address of the page, for the link given to Yuri. */
+	appUrl: string;
+};
+
+/** `.tmp/evidence` at the repository root, found from this file's location. */
+export const DEFAULT_EVIDENCE_DIR = fileURLToPath(
+	new URL("../../../.tmp/evidence", import.meta.url),
+);
+
+/**
+ * Submitting through the app (SM4, the submitting half). Off unless
+ * `SUBMIT_DRIVER` says otherwise. `playwright` needs `PLAYWRIGHT_WS_URL` and
+ * `firecrawl` needs `FIRECRAWL_URL`: the worker uses them, and a missing one
+ * stops the process here rather than at the first click. Checked once at
+ * start; the worker checks the same variables.
+ */
+export function readApplySettings(env: Env = process.env): ApplySettings {
+	const raw = value(env, "SUBMIT_DRIVER")?.toLowerCase() ?? "off";
+	if (!(SUBMIT_DRIVERS as readonly string[]).includes(raw)) {
+		throw new ConfigError(
+			`Invalid environment variable SUBMIT_DRIVER: "${raw}" is not one of ${SUBMIT_DRIVERS.join(", ")}`,
+		);
+	}
+	const submitDriver = raw as SubmitDriverName;
+	if (
+		submitDriver === "playwright" &&
+		value(env, "PLAYWRIGHT_WS_URL") === undefined
+	) {
+		throw new ConfigError(
+			"Missing environment variable PLAYWRIGHT_WS_URL (needed by SUBMIT_DRIVER=playwright)",
+		);
+	}
+	if (
+		submitDriver === "firecrawl" &&
+		value(env, "FIRECRAWL_URL") === undefined
+	) {
+		throw new ConfigError(
+			"Missing environment variable FIRECRAWL_URL (needed by SUBMIT_DRIVER=firecrawl)",
+		);
+	}
+	const app = value(env, "APP_URL");
+	if (app !== undefined && !/^https?:\/\//.test(app)) {
+		throw new ConfigError(
+			`Invalid environment variable APP_URL: "${app}" is not an http or https address`,
+		);
+	}
+	const port = value(env, "API_PORT") ?? String(DEFAULT_PORT);
+	return {
+		submitDriver,
+		evidenceDir: value(env, "EVIDENCE_DIR")
+			? resolve(value(env, "EVIDENCE_DIR") as string)
+			: DEFAULT_EVIDENCE_DIR,
+		appUrl: (app ?? `http://127.0.0.1:${port}`).replace(/\/+$/, ""),
 	};
 }
 

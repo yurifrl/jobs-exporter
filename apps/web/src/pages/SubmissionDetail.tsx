@@ -21,6 +21,7 @@ import {
 } from "../components/ui.tsx";
 import { navigate } from "../route.ts";
 import { SubmissionAgents } from "./SubmissionAgents.tsx";
+import { SubmissionApply } from "./SubmissionApply.tsx";
 import { ReadForm } from "./SubmissionForm.tsx";
 import { SubmissionMail } from "./SubmissionMail.tsx";
 import { lastSubmissionsHash } from "./Submissions.tsx";
@@ -52,7 +53,14 @@ function useAction(onDone: () => void) {
 	return { failure, busy, run, clear: () => setFailure(null) };
 }
 
-export function SubmissionDetail({ id }: { id: number | null }) {
+export function SubmissionDetail({
+	id,
+	sub,
+}: {
+	id: number | null;
+	/** `apply` in `#submission/<id>/apply`: the approval screen. */
+	sub: string | null;
+}) {
 	const load = useCallback(() => {
 		if (id === null) {
 			return Promise.reject(new Error("No submission ID in the address."));
@@ -77,7 +85,12 @@ export function SubmissionDetail({ id }: { id: number | null }) {
 			</div>
 			<LoadGate loaded={loaded} what="the submission">
 				{(submission) => (
-					<Body key={submission.id} submission={submission} onSaved={refresh} />
+					<Body
+						key={submission.id}
+						submission={submission}
+						onSaved={refresh}
+						sub={sub}
+					/>
 				)}
 			</LoadGate>
 		</section>
@@ -87,13 +100,27 @@ export function SubmissionDetail({ id }: { id: number | null }) {
 function Body({
 	submission,
 	onSaved,
+	sub,
 }: {
 	submission: Submission;
 	onSaved: () => void;
+	sub: string | null;
 }) {
+	// The approval screen: at the top when an AI asked for it, or when the
+	// address names it; otherwise under the fields.
+	const onTop =
+		submission.applyAction === "awaiting_approval" || sub === "apply";
+	const apply = (
+		<SubmissionApply
+			submission={submission}
+			onSaved={onSaved}
+			focus={sub === "apply"}
+		/>
+	);
 	return (
 		<article className="sm-edit">
 			<Header submission={submission} onSaved={onSaved} />
+			{onTop && apply}
 			<PostingPanel postingId={submission.postingId} />
 
 			<Suggestions submission={submission} onSaved={onSaved} />
@@ -129,6 +156,7 @@ function Body({
 			</div>
 
 			<CvAttach submission={submission} onSaved={onSaved} />
+			{!onTop && apply}
 			<div className="sm-section">
 				<SavedText
 					label="CV text"

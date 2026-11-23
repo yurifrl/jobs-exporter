@@ -59,6 +59,9 @@ describe("the agent files in agents/", () => {
 	test("none can submit, send, attach a CV, delete or edit what Yuri owns outside its job", () => {
 		const forbidden = [
 			"mail.send",
+			"submissions.preview",
+			"submissions.submit",
+			"submissions.attemptImage",
 			"submissions.attachCv",
 			"submissions.delete",
 			"submissions.deleteField",
