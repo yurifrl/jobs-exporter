@@ -236,10 +236,22 @@ Each slice passes `bun run typecheck`, `bun run lint` and `bun run test` before 
 
 Slice 6 is the first point where Yuri can use the page for what he needs now.
 
+## Fork and merge (S54)
+
+Agreed by Yuri on 2026-11-23, after the first build. Not built yet.
+
+- **Fork.** "Duplicate" is renamed "Fork" on the page. It is `cv.createVersion` with `fromVersionId`, as built.
+- **Merge.** `cv.merge` brings the changes of one version (the source) into another (the target). The page offers it two ways: "Pull from <parent>" on a fork, and "Merge into <other>" on any version. Both are the same operation with the versions swapped.
+- **What is brought.** The changes the source made since the merge base: entries reworded, added, removed or moved. The merge base is the source revision of the last merge between these two versions; before any merge, the revision at which one was forked from the other; for two versions with neither, their nearest common ancestor through "made from"; with none, there is no base and every difference is brought.
+- **How it lands.** One new revision of the target, with the note "merge of <source> r<n>" and the caller as author. Every entry the merge changes is a pending change with the reason "From <source>.", whoever runs the merge, so Yuri accepts or rejects each one on the Review screen and reject gives back the target's own state. Where the target changed the same entry itself, the incoming text is still applied as pending and the reason says the target had its own text; the card shows both. An entry already equal in both is left alone.
+- **Matching.** By entry key, then by pool item, as in `cv.compare`.
+- **Record.** A table `cv_merges` (target version, source version, source revision, the target revision made, when) in a new migration. It gives the next merge its base and lets History name a revision as a merge.
+- **Preview.** `cv.merge` with `dryRun: "yes"` returns the counts without changing anything. The versions list shows on a fork how many changes its parent has that it lacks, and how many it has that its parent lacks.
+- **Attach.** Unchanged: a version with pending changes cannot be attached.
+
 ## Not in SM7
 
 - A second render template, and PDF other than the browser's print.
 - Links from a line of the posting to the entry that answers it (S52).
 - Showing replies per CV version beyond the submission's stage on the list.
 - The tree of ids beside the page (mock B). It can be added later as a panel.
-- Merging two versions.

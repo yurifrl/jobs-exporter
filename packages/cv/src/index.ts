@@ -1,6 +1,11 @@
 export type { Before, Change, ChangeCounts } from "./compare.ts";
 export { type Cv, toCv } from "./cv.ts";
-export { type Imported, importYaml } from "./import.ts";
+export {
+	type Imported,
+	type ImportOptions,
+	type ImportTarget,
+	importYaml,
+} from "./import.ts";
 export {
 	type Content,
 	type ContentField,

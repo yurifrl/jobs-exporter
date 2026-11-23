@@ -860,12 +860,15 @@ async function editableRevision(
 	versionId: number,
 	now: Date,
 	author: Author,
+	/** Always make a new revision, with this note (an import is one step). */
+	newRevisionNote?: string,
 ): Promise<{ revision: RevisionRow; ids: Map<number, number> | null }> {
 	const newest = await newestRevision(db, versionId);
 	// Claude's changes are measured against a revision, so a revision of
 	// Claude's that was not copied from one (it picked items) is not changed in
 	// place either.
 	const inPlace =
+		newRevisionNote === undefined &&
 		newest.frozenAt === null &&
 		newest.author === author &&
 		(author === "yuri" || newest.reviewBaseRevisionId !== null);
@@ -874,9 +877,10 @@ async function editableRevision(
 		versionId,
 		number: newest.number + 1,
 		note:
-			newest.frozenAt !== null
+			newRevisionNote ??
+			(newest.frozenAt !== null
 				? `copy of revision ${newest.number} before edit`
-				: `${possessive(author)} edit of revision ${newest.number}`,
+				: `${possessive(author)} edit of revision ${newest.number}`),
 		author,
 		now,
 		from: newest,
@@ -1397,6 +1401,8 @@ async function editRow(
  * Adds, changes and edits items of a version's newest revision (a copy of it
  * when frozen), in one transaction. Item IDs are those of the newest revision
  * as the caller read it. Returns the version, or null when it is missing.
+ * With `newRevisionNote` the edit always goes into a new revision with that
+ * note, a copy of the newest.
  */
 export async function setVersionItems(
 	db: Db,
@@ -1404,6 +1410,7 @@ export async function setVersionItems(
 	items: readonly VersionItemInput[],
 	now: Date,
 	author: Author,
+	options: { newRevisionNote?: string } = {},
 ): Promise<StoredVersion | null> {
 	return db.transaction(async (tx) => {
 		// The row lock: an edit and a freeze of this version do not interleave.
@@ -1418,6 +1425,7 @@ export async function setVersionItems(
 			versionId,
 			now,
 			author,
+			options.newRevisionNote,
 		);
 		/**
 		 * The ID in the revision being edited of an entry the caller named: a

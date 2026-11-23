@@ -943,11 +943,32 @@ describe("cv", () => {
 		).toBeUndefined();
 	});
 
-	it("importYaml takes text and an optional name, attachCv takes a version ID or null", () => {
+	it("importYaml takes text, an optional name, target, versionId, archived and fileName; attachCv takes a version ID or null", () => {
 		expect(input("importYaml").parse({ text: "title: x" })).toEqual({
 			text: "title: x",
 		});
 		expect(input("importYaml").safeParse({}).success).toBe(false);
+		expect(
+			input("importYaml").parse({
+				text: "title: x",
+				target: "version",
+				versionId: "4",
+				archived: "yes",
+				fileName: "cv.yml",
+			}),
+		).toEqual({
+			text: "title: x",
+			target: "version",
+			versionId: 4,
+			archived: "yes",
+			fileName: "cv.yml",
+		});
+		expect(
+			input("importYaml").safeParse({ text: "x", target: "branch" }).success,
+		).toBe(false);
+		expect(
+			input("importYaml").safeParse({ text: "x", archived: "maybe" }).success,
+		).toBe(false);
 		const attach = zodShape(contract.submissions.attachCv["~orpc"].inputSchema);
 		expect(attach.parse({ id: "3", versionId: 5 })).toEqual({
 			id: 3,

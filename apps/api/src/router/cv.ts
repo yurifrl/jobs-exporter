@@ -373,14 +373,21 @@ export function cvRouter({ db, now }: CvDeps) {
 
 		importYaml: os.cv.importYaml.handler(({ input, context }) =>
 			mapped(async () => {
-				const { itemsAdded, version } = await importYaml(
+				const { version, ...counts } = await importYaml(
 					db,
 					input.text,
-					{ name: input.name, author: authorOf(context.startedBy) },
+					{
+						name: input.name,
+						target: input.target,
+						versionId: input.versionId,
+						archived: input.archived === "yes",
+						fileName: input.fileName,
+						author: authorOf(context.startedBy),
+					},
 					now(),
 				);
 				return {
-					itemsAdded,
+					...counts,
 					version: version === null ? null : toVersion(version),
 				};
 			}),

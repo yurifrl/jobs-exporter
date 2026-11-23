@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { readFileSync } from "node:fs";
 /**
  * The `jobs` command. There is one command per procedure in the contract,
  * made when the program starts by walking the contract: `filters.run`
@@ -228,6 +229,15 @@ export function flagsOf(inputSchema: unknown): Flag[] {
 			} satisfies Flag;
 		},
 	);
+	// A json flag also has `--<flag>-file`, which reads the JSON from a file.
+	for (const flag of flags.filter((f) => f.kind === "json")) {
+		const clash = flags.find((f) => f.flag === `${flag.flag}-file`);
+		if (clash) {
+			throw new UnsupportedInputError(
+				`The input field "${clash.key}" has the same flag name as --${flag.flag}-file, which reads "${flag.key}" from a file.`,
+			);
+		}
+	}
 	for (const flag of flags.filter((f) => f.nullable)) {
 		const clash = flags.find((f) => f.flag === `no-${flag.flag}`);
 		if (clash) {
@@ -338,6 +348,28 @@ export function parseFlags(
 				throw new UsageError(givenTwice(cleared));
 			}
 			input[cleared.key] = null;
+			continue;
+		}
+		const fromFile = flag
+			? undefined
+			: flags.find((f) => f.kind === "json" && `${f.flag}-file` === name);
+		if (fromFile) {
+			if (fromFile.key in input) throw new UsageError(givenTwice(fromFile));
+			const path = equals === -1 ? rest.shift() : arg.slice(equals + 1);
+			if (path === undefined) {
+				throw new UsageError(`--${name} needs a file path.`);
+			}
+			let text: string;
+			try {
+				text = readFileSync(path, "utf8");
+			} catch {
+				throw new UsageError(`--${name} could not read the file "${path}".`);
+			}
+			try {
+				input[fromFile.key] = JSON.parse(text);
+			} catch {
+				throw new UsageError(`--${name}: the file "${path}" is not JSON.`);
+			}
 			continue;
 		}
 		if (!flag) {
@@ -518,6 +550,13 @@ function commandHelp(listed: ListedProcedure, flags: Flag[]): string {
 		];
 		return [flagUsage(flag), notes.filter(Boolean).join("; ")];
 	});
+	// A json flag can also be read from a file.
+	for (const flag of flags.filter((f) => f.kind === "json")) {
+		rows.push([
+			`--${flag.flag}-file <path>`,
+			`the same as --${flag.flag}, read from a file of JSON`,
+		]);
+	}
 	return [
 		`Usage: jobs ${[...listed.path, ...usage].join(" ")}${flags.length > usage.length ? " [flags]" : ""}`,
 		"",

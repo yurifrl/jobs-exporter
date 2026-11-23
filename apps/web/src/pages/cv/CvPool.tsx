@@ -109,7 +109,7 @@ export function CvPool({ demo }: { demo: string | null }) {
 				<button type="button" onClick={() => setHideArchived(!hideArchived)}>
 					{hideArchived ? "Show archived" : "Hide archived"}
 				</button>
-				<a className="cvp-link" href={hashOf("cv", { import: 1 })}>
+				<a className="cvp-link" href={hashOf("cv", { import: "pool" })}>
 					Import YAML
 				</a>
 			</div>

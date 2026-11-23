@@ -5,7 +5,12 @@ import { importYaml } from "./import.ts";
 import { listItems, setItems as setItemsBy } from "./pool.ts";
 import type { Author } from "./tables.ts";
 import { databaseUrl, useDatabase } from "./testdb.ts";
-import { getVersion, listVersions } from "./versions.ts";
+import {
+	freezeVersion,
+	getVersion,
+	listVersions,
+	setVersionItems,
+} from "./versions.ts";
 import { exportYaml, parseCvYaml } from "./yaml.ts";
 
 // Most pool writes in these tests are Yuri's: the author goes last, "yuri" when not given.
@@ -28,11 +33,11 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 
 	describe("the CV shape", () => {
 		it("adds the pieces to the pool and makes a version that picks them in file order", async () => {
-			const { itemsAdded, version } = await load(CV_YAML, "Sam CV");
+			const { poolCreated, version } = await load(CV_YAML, "Sam CV");
 			// 6 header lines, 1 summary, 6 skills, 4 experiences with 5 bullets,
 			// 3 projects with 3 bullets.
-			expect(itemsAdded).toBe(6 + 1 + 6 + 4 + 5 + 3 + 3);
-			expect(await pool()).toHaveLength(itemsAdded);
+			expect(poolCreated).toBe(6 + 1 + 6 + 4 + 5 + 3 + 3);
+			expect(await pool()).toHaveLength(poolCreated);
 			expect(version).toMatchObject({
 				name: "Sam CV",
 				revision: {
@@ -89,7 +94,7 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 			const first = await load(CV_YAML, "One");
 			const before = await pool();
 			const second = await load(CV_YAML, "Two", LATER);
-			expect(second.itemsAdded).toBe(0);
+			expect(second.poolCreated).toBe(0);
 			// The same items, now in two versions.
 			expect(await pool()).toEqual(
 				before.map((item) => ({ ...item, usedIn: item.usedIn + 1 })),
@@ -109,7 +114,7 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 			expect(parseCvYaml(text)).toEqual(parseCvYaml(CV_YAML));
 			// And importing the export again is no change to the pool.
 			const again = await load(text, "Round trip", LATER);
-			expect(again.itemsAdded).toBe(0);
+			expect(again.poolCreated).toBe(0);
 		});
 
 		it("keeps the file's link, period and weight as edits where the pool differs", async () => {
@@ -131,9 +136,9 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 				],
 				NOW,
 			);
-			const { version, itemsAdded } = await load(CV_YAML, "Sam CV", LATER);
+			const { version, poolCreated } = await load(CV_YAML, "Sam CV", LATER);
 			// Three pieces matched the pool, the rest was added.
-			expect(itemsAdded).toBe(6 + 1 + 6 + 4 + 5 + 3 + 3 - 3);
+			expect(poolCreated).toBe(6 + 1 + 6 + 4 + 5 + 3 + 3 - 3);
 			const items = version?.items ?? [];
 			expect(items.find((i) => i.title === "Go")).toMatchObject({
 				weight: 9,
@@ -200,7 +205,7 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 		it("adds to the pool only: highlights, bullets under their experience, projects, declined drafts archived", async () => {
 			await load(CV_YAML, "Sam CV");
 			const before = (await pool()).length;
-			const { itemsAdded, version } = await load(
+			const { poolCreated, version } = await load(
 				ARCHIVE_YAML,
 				"ignored",
 				LATER,
@@ -208,8 +213,8 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 			expect(version).toBeNull();
 			// 1 summary, 1 highlight, 3 bullets under existing experiences + 1 new
 			// experience with 1 bullet, 2 projects, the holder + 2 drafts.
-			expect(itemsAdded).toBe(1 + 1 + 3 + 1 + 1 + 2 + 1 + 2);
-			expect(await pool()).toHaveLength(before + itemsAdded);
+			expect(poolCreated).toBe(1 + 1 + 3 + 1 + 1 + 2 + 1 + 2);
+			expect(await pool()).toHaveLength(before + poolCreated);
 			expect(await listVersions(state.db)).toHaveLength(1);
 
 			const all = await pool();
@@ -249,10 +254,10 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 
 		it("is idempotent, and hides the archived items by default", async () => {
 			const first = await load(ARCHIVE_YAML);
-			expect(first.itemsAdded).toBeGreaterThan(0);
+			expect(first.poolCreated).toBeGreaterThan(0);
 			const before = await pool();
 			const second = await load(ARCHIVE_YAML, undefined, LATER);
-			expect(second.itemsAdded).toBe(0);
+			expect(second.poolCreated).toBe(0);
 			expect(await pool()).toEqual(before);
 			const visible = await pool("no");
 			expect(visible.some((i) => i.title === "Declined drafts")).toBe(false);
@@ -302,7 +307,7 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 				"truncate cv_revision_items, cv_revisions, cv_versions, cv_items restart identity cascade",
 			);
 			const again = await load(withIds, "With ids", LATER);
-			expect(again.itemsAdded).toBe(6 + 1 + 6 + 4 + 5 + 3 + 3);
+			expect(again.poolCreated).toBe(6 + 1 + 6 + 4 + 5 + 3 + 3);
 			expect((again.version?.items ?? []).map((i) => i.slug)).toEqual(
 				(version?.items ?? []).map((i) => i.slug),
 			);
@@ -360,6 +365,482 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 			expect((await pool()).map((i) => i.slug)).toEqual(
 				expect.arrayContaining(["big-win", "dev-one"]),
 			);
+		});
+	});
+
+	describe("the target", () => {
+		const loadTo = (
+			text: string,
+			options: Omit<Parameters<typeof importYaml>[2], "author">,
+			now = LATER,
+			author: Author = "yuri",
+		) => importYaml(state.db, text, { ...options, author }, now);
+		const SMALL = `title: Dev
+proficiencies:
+  title: Skills
+  items:
+    - id: go-skill
+      title: Go
+      weight: 5
+    - id: rust-skill
+      title: Rust
+      weight: 4
+`;
+		const skills = (version: {
+			items: { kind: string; title: string | null }[];
+		}) => version.items.filter((i) => i.kind === "skill").map((i) => i.title);
+
+		describe("newVersion", () => {
+			it("makes an orphan version and counts what it did", async () => {
+				const first = await load(CV_YAML, "One");
+				const total = 6 + 1 + 6 + 4 + 5 + 3 + 3;
+				expect(first).toMatchObject({
+					poolCreated: total,
+					poolReused: 0,
+					entriesAdded: total,
+					entriesChanged: 0,
+					revision: 1,
+				});
+				expect(first.version).toMatchObject({
+					fromVersionId: null,
+					fromVersionName: null,
+					fromRevisionNumber: null,
+				});
+				const second = await loadTo(CV_YAML, {
+					name: "Two",
+					target: "newVersion",
+				});
+				expect(second).toMatchObject({
+					poolCreated: 0,
+					poolReused: total,
+					entriesAdded: total,
+				});
+				expect(second.version?.fromVersionId).toBeNull();
+			});
+
+			it("creates the new pool entries archived with archived, and leaves the existing ones", async () => {
+				await setItems(
+					state.db,
+					[{ kind: "skill", title: "Go", weight: 5 }],
+					NOW,
+				);
+				const done = await loadTo(CV_YAML, { name: "Old", archived: true });
+				expect(done.poolReused).toBe(1);
+				const all = await pool();
+				expect(all.filter((i) => i.archived)).toHaveLength(done.poolCreated);
+				expect(all.find((i) => i.title === "Go")?.archived).toBe(false);
+				expect(
+					done.version?.items.find((i) => i.title === "Kubernetes")?.archived,
+				).toBe(true);
+			});
+		});
+
+		describe("pool", () => {
+			it("adds the pieces of a CV file to the pool only, with no name", async () => {
+				const done = await loadTo(CV_YAML, { target: "pool" });
+				expect(done).toMatchObject({
+					poolCreated: 6 + 1 + 6 + 4 + 5 + 3 + 3,
+					entriesAdded: 0,
+					version: null,
+					revision: null,
+				});
+				expect(await pool()).toHaveLength(done.poolCreated);
+				expect(await listVersions(state.db)).toEqual([]);
+				const bullet = (await pool()).find((i) =>
+					i.text?.startsWith("Built the sync"),
+				);
+				expect(
+					(await pool()).find((i) => i.id === bullet?.parentId)?.title,
+				).toBe("Senior Software Engineer - Quillbyte");
+			});
+
+			it("takes the archived option, for a CV file and for the archive shape", async () => {
+				const done = await loadTo(CV_YAML, { target: "pool", archived: true });
+				expect((await pool()).every((i) => i.archived)).toBe(true);
+				expect(await pool("no")).toEqual([]);
+				const archive = await loadTo(ARCHIVE_YAML, { archived: true });
+				expect(archive.poolCreated).toBeGreaterThan(0);
+				expect((await pool()).every((i) => i.archived)).toBe(true);
+				expect(done.poolCreated).toBeGreaterThan(0);
+			});
+
+			it("keeps the archive shape in the pool whatever the target says, and refuses it for a version", async () => {
+				const done = await loadTo(ARCHIVE_YAML, {
+					name: "x",
+					target: "newVersion",
+				});
+				expect(done.version).toBeNull();
+				expect(await listVersions(state.db)).toEqual([]);
+				const { version } = await load(SMALL, "Base");
+				await expect(
+					loadTo(ARCHIVE_YAML, { target: "version", versionId: version?.id }),
+				).rejects.toThrow("only adds to the pool");
+			});
+
+			it("refuses a target that does not fit the other options", async () => {
+				await expect(loadTo(SMALL, { target: "version" })).rejects.toThrow(
+					"needs versionId",
+				);
+				await expect(
+					loadTo(SMALL, { name: "x", target: "pool", versionId: 1 }),
+				).rejects.toThrow("goes with target version");
+				await expect(
+					loadTo(SMALL, { target: "version", versionId: 999 }),
+				).rejects.toThrow("No CV version 999");
+			});
+		});
+
+		describe("version", () => {
+			const into = async (
+				text: string,
+				versionId: number | undefined,
+				extra: Partial<Parameters<typeof importYaml>[2]> = {},
+				author: Author = "yuri",
+			) =>
+				loadTo(text, { target: "version", versionId, ...extra }, LATER, author);
+
+			it("adds what the version lacks in the file's place, as one new revision with the note, and removes nothing", async () => {
+				const { version } = await load(SMALL, "Base");
+				const done = await into(
+					SMALL.replace(
+						"    - id: rust-skill",
+						"    - title: Zig\n      weight: 6\n    - id: rust-skill",
+					).replace(
+						"    - id: go-skill",
+						"    - title: Ada\n      weight: 2\n    - id: go-skill",
+					),
+					version?.id,
+					{ fileName: "cv.yml" },
+				);
+				expect(done).toMatchObject({
+					poolCreated: 2,
+					poolReused: 3,
+					entriesAdded: 2,
+					entriesChanged: 0,
+					revision: 2,
+				});
+				const after = done.version as NonNullable<typeof done.version>;
+				expect(skills(after)).toEqual(["Ada", "Go", "Zig", "Rust"]);
+				expect(after.revision).toMatchObject({
+					number: 2,
+					note: "import of YAML (cv.yml)",
+					author: "yuri",
+					frozen: false,
+				});
+				// The first revision is as it was.
+				const first = await getVersion(state.db, version?.id as number, 1);
+				expect(skills(first as NonNullable<typeof first>)).toEqual([
+					"Go",
+					"Rust",
+				]);
+				expect(after.items.every((i) => i.review === null)).toBe(true);
+
+				// Another file that lacks entries the version has: nothing is removed.
+				const fewer = await into(
+					"title: Dev\nproficiencies:\n  items:\n    - id: go-skill\n      title: Go\n      weight: 5\n",
+					version?.id,
+				);
+				expect(fewer.revision).toBeNull();
+				expect(
+					skills(fewer.version as NonNullable<typeof fewer.version>),
+				).toEqual(["Ada", "Go", "Zig", "Rust"]);
+			});
+
+			it("makes no revision when the file adds and changes nothing, and none for the version's own export", async () => {
+				const { version } = await load(CV_YAML, "Base");
+				const exported = exportYaml(version as NonNullable<typeof version>, {
+					withIds: true,
+				});
+				for (const text of [CV_YAML, exported]) {
+					const done = await into(text, version?.id);
+					expect(done).toMatchObject({
+						poolCreated: 0,
+						entriesAdded: 0,
+						entriesChanged: 0,
+						sectionTitlesSet: 0,
+						revision: null,
+					});
+					expect(done.poolReused).toBeGreaterThan(0);
+					expect(done.version?.revision.number).toBe(1);
+				}
+			});
+
+			it("puts an added bullet between its siblings and an added experience with its bullets in its place", async () => {
+				const { version } = await load(CV_YAML, "Base");
+				const file = CV_YAML.replace(
+					"        - Cut the deploy pipeline",
+					"        - Mentored two new tech leads\n        - Cut the deploy pipeline",
+				).replace(
+					"    - title: Freelance Developer",
+					"    - title: Intern - Nowhere Labs\n      period: 2008\n      contents:\n        - Wrote the lab inventory script\n    - title: Freelance Developer",
+				);
+				const done = await into(file, version?.id);
+				expect(done).toMatchObject({ entriesAdded: 3, poolCreated: 3 });
+				const items = done.version?.items ?? [];
+				const staff = items.findIndex((i) => i.title?.startsWith("Staff"));
+				expect(
+					items.slice(staff + 1, staff + 5).map((i) => i.text?.slice(0, 12)),
+				).toEqual([
+					"Tech lead of",
+					"Mentored two",
+					"Cut the depl",
+					'Wrote the "l',
+				]);
+				const titles = items
+					.filter((i) => i.kind === "experience")
+					.map((i) => i.title);
+				expect(titles.slice(-3)).toEqual([
+					"Software Engineer - Ink & Co",
+					"Intern - Nowhere Labs",
+					"Freelance Developer",
+				]);
+				const intern = items.find((i) => i.title?.startsWith("Intern"));
+				expect(
+					items.find((i) => i.text?.startsWith("Wrote the lab"))?.parentId,
+				).toBe(intern?.id);
+			});
+
+			it("reuses a pool entry the file names by id or by content, and adds it to the version", async () => {
+				const { version } = await load(SMALL, "Base");
+				await setItems(
+					state.db,
+					[
+						{ slug: "perl-skill", kind: "skill", title: "Perl", weight: 2 },
+						{ kind: "skill", title: "Zig", weight: 6 },
+					],
+					NOW,
+				);
+				const before = (await pool()).length;
+				const done = await into(
+					"title: Dev\nproficiencies:\n  items:\n    - id: perl-skill\n      title: Perl\n      weight: 2\n    - title: Zig\n      weight: 6\n",
+					version?.id,
+				);
+				expect(done).toMatchObject({
+					poolCreated: 0,
+					poolReused: 3,
+					entriesAdded: 2,
+				});
+				expect(await pool()).toHaveLength(before);
+				expect(
+					skills(done.version as NonNullable<typeof done.version>),
+				).toEqual(["Perl", "Zig", "Go", "Rust"]);
+			});
+
+			it("gives the file's content as an edit to an entry it names by id, and leaves the pool alone", async () => {
+				const { version } = await load(SMALL, "Base");
+				const done = await into(
+					SMALL.replace("weight: 5", "weight: 9").replace(
+						"title: Rust",
+						"title: Rust Lang",
+					),
+					version?.id,
+				);
+				expect(done).toMatchObject({
+					entriesChanged: 2,
+					entriesAdded: 0,
+					poolCreated: 0,
+					revision: 2,
+				});
+				const items = done.version?.items ?? [];
+				expect(items.find((i) => i.slug === "go-skill")).toMatchObject({
+					weight: 9,
+					overridden: ["weight"],
+					base: { weight: 5 },
+				});
+				expect(items.find((i) => i.slug === "rust-skill")).toMatchObject({
+					title: "Rust Lang",
+					overridden: ["title"],
+					base: { title: "Rust" },
+				});
+				expect((await pool()).find((i) => i.slug === "go-skill")?.weight).toBe(
+					5,
+				);
+			});
+
+			it("gives link, period and weight of an entry the file says again as an edit", async () => {
+				const { version } = await load(CV_YAML, "Base");
+				const done = await into(
+					CV_YAML.replace(
+						"period: 02/2024 Present",
+						"period: 02/2024 to 06/2026",
+					)
+						.replace(
+							"link: https://example.com/quill",
+							"link: https://example.com/q2",
+						)
+						.replace(
+							'title: "Go"\n      weight: 9',
+							'title: "Go"\n      weight: 7',
+						),
+					version?.id,
+				);
+				expect(done).toMatchObject({ entriesChanged: 3, entriesAdded: 0 });
+				const items = done.version?.items ?? [];
+				expect(items.find((i) => i.title === "Go")).toMatchObject({
+					weight: 7,
+				});
+				expect(items.find((i) => i.title === "Quill")).toMatchObject({
+					link: "https://example.com/q2",
+				});
+				expect(items.find((i) => i.title?.startsWith("Staff"))).toMatchObject({
+					period: "02/2024 to 06/2026",
+					overridden: ["period"],
+				});
+			});
+
+			it("changes an entry that exists only in the version, by its id", async () => {
+				const { version } = await load(SMALL, "Base");
+				await setVersionItems(
+					state.db,
+					version?.id as number,
+					[{ kind: "skill", slug: "own-skill", title: "Own", weight: 3 }],
+					LATER,
+					"yuri",
+				);
+				const done = await into(
+					"title: Dev\nproficiencies:\n  items:\n    - id: own-skill\n      title: Own\n      weight: 8\n",
+					version?.id,
+				);
+				expect(done).toMatchObject({
+					poolCreated: 0,
+					entriesAdded: 0,
+					entriesChanged: 1,
+				});
+				expect(
+					done.version?.items.find((i) => i.slug === "own-skill"),
+				).toMatchObject({
+					itemId: null,
+					weight: 8,
+				});
+			});
+
+			it("is no error when an id of the file is taken by an entry of another kind: the new entry gets a generated one", async () => {
+				const { version } = await load(SMALL, "Base");
+				const done = await into(
+					"title: Dev\nprevious:\n  items:\n    - id: go-skill\n      title: Go Team\n      period: 2020\n",
+					version?.id,
+				);
+				expect(done).toMatchObject({ poolCreated: 1, entriesAdded: 1 });
+				expect(
+					done.version?.items.find((i) => i.title === "Go Team")?.slug,
+				).toBe("go-team");
+			});
+
+			it("applies the section titles for Yuri only", async () => {
+				const { version } = await load(SMALL, "Base");
+				const file = SMALL.replace(
+					"title: Skills",
+					"title: Core Skills\n  min_weight: 2",
+				);
+				const byClaude = await into(file, version?.id, {}, "claude");
+				expect(byClaude).toMatchObject({ sectionTitlesSet: 0, revision: null });
+				expect(byClaude.version?.revision.skillsTitle).toBe("Skills");
+				const byYuri = await into(file, version?.id);
+				expect(byYuri).toMatchObject({ sectionTitlesSet: 2, revision: 2 });
+				expect(byYuri.version?.revision).toMatchObject({
+					skillsTitle: "Core Skills",
+					skillsMinWeight: 2,
+				});
+				await expect(
+					into(SMALL.replace("title: Skills", "min_weight: 11"), version?.id),
+				).rejects.toThrow("whole number from 1 to 10");
+			});
+
+			it("copies a frozen revision, and a revision of Claude's, as usual", async () => {
+				const { version } = await load(SMALL, "Base");
+				await freezeVersion(state.db, version?.id as number, NOW);
+				const add = SMALL.concat("    - title: Zig\n      weight: 6\n");
+				const first = await into(add, version?.id);
+				expect(first.version?.revision).toMatchObject({
+					number: 2,
+					frozen: false,
+					author: "yuri",
+					note: "import of YAML",
+				});
+				const frozen = await getVersion(state.db, version?.id as number, 1);
+				expect(frozen?.revision.frozen).toBe(true);
+				// Claude's import after Yuri's revision: a revision of Claude's.
+				const second = await into(
+					add.concat("    - title: Nim\n      weight: 4\n"),
+					version?.id,
+					{},
+					"claude",
+				);
+				expect(second.version?.revision).toMatchObject({
+					number: 3,
+					author: "claude",
+				});
+			});
+
+			it("marks what Claude adds or changes as pending with a reason, and leaves the rest", async () => {
+				const { version } = await load(SMALL, "Base");
+				const done = await into(
+					SMALL.replace("weight: 5", "weight: 9").concat(
+						"    - title: Zig\n      weight: 6\n",
+					),
+					version?.id,
+					{},
+					"claude",
+				);
+				expect(done).toMatchObject({
+					entriesAdded: 1,
+					entriesChanged: 1,
+					revision: 2,
+				});
+				const items = done.version?.items ?? [];
+				expect(items.find((i) => i.slug === "zig")).toMatchObject({
+					review: "pending",
+					reason: "Imported from YAML.",
+					before: null,
+				});
+				expect(items.find((i) => i.slug === "go-skill")).toMatchObject({
+					review: "pending",
+					reason: "Imported from YAML.",
+					weight: 9,
+					change: expect.anything(),
+				});
+				expect(items.find((i) => i.slug === "rust-skill")?.review).toBeNull();
+				expect(done.version?.pending).toBe(2);
+				expect(done.version?.revision).toMatchObject({
+					author: "claude",
+					note: "import of YAML",
+				});
+			});
+
+			it("writes nothing when the file is not valid", async () => {
+				const { version } = await load(SMALL, "Base");
+				const count = (await pool()).length;
+				await expect(
+					into(
+						SMALL.concat(
+							"    - title: Zig\n      weight: 6\n    - title: Nim\n      weight: 11\n",
+						),
+						version?.id,
+					),
+				).rejects.toThrow("from 1 to 10");
+				expect(await pool()).toHaveLength(count);
+				expect(
+					(await getVersion(state.db, version?.id as number))?.revision.number,
+				).toBe(1);
+			});
+
+			it("adds the new pool entries archived with archived", async () => {
+				const { version } = await load(SMALL, "Base");
+				const done = await into(
+					SMALL.concat("    - title: Zig\n      weight: 6\n"),
+					version?.id,
+					{
+						archived: true,
+					},
+				);
+				expect(done.poolCreated).toBe(1);
+				expect((await pool()).find((i) => i.title === "Zig")?.archived).toBe(
+					true,
+				);
+				expect((await pool()).find((i) => i.title === "Go")?.archived).toBe(
+					false,
+				);
+			});
 		});
 	});
 });

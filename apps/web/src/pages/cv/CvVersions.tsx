@@ -9,7 +9,7 @@ import { client, failureOf } from "../../client.ts";
 import { formatDate, LoadGate, useLoad } from "../../components/ui.tsx";
 import { hashOf, navigate } from "../../route.ts";
 import { useRefreshWhileRunning } from "../Agents.tsx";
-import { CvImport } from "./CvImport.tsx";
+import { CvImport, type ImportTarget } from "./CvImport.tsx";
 import { describeCounts } from "./HistoryPanel.tsx";
 import { NewVersionDialog } from "./NewVersionDialog.tsx";
 
@@ -72,7 +72,13 @@ export function CvVersions({ params }: { params: URLSearchParams }) {
 	);
 	const [filter, setFilter] = useState<Filter>("all");
 	const [dialog, setDialog] = useState(false);
-	const [importing, setImporting] = useState(params.get("import") === "1");
+	const [importing, setImporting] = useState<ImportTarget | null>(
+		params.get("import") === "pool"
+			? "pool"
+			: params.get("import") === "1"
+				? "newVersion"
+				: null,
+	);
 	const [notice, setNotice] = useState<string | null>(null);
 
 	const reloadRuns = runs.reload;
@@ -130,11 +136,7 @@ export function CvVersions({ params }: { params: URLSearchParams }) {
 					)}
 					<span className="cvv-head-links">
 						<a href={hashOf("cv", { view: "pool" })}>The pool, as a page</a>
-						<button
-							type="button"
-							aria-pressed={importing}
-							onClick={() => setImporting(!importing)}
-						>
+						<button type="button" onClick={() => setImporting("newVersion")}>
 							Import YAML
 						</button>
 						<button
@@ -216,11 +218,12 @@ export function CvVersions({ params }: { params: URLSearchParams }) {
 				</LoadGate>
 			</section>
 
-			{importing && (
+			{importing !== null && (
 				<CvImport
-					onImported={() => {
-						reloadVersions({ quiet: true });
-					}}
+					versions={all}
+					start={importing}
+					onClose={() => setImporting(null)}
+					onImported={() => reloadVersions({ quiet: true })}
 				/>
 			)}
 

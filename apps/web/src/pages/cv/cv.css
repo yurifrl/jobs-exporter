@@ -1532,3 +1532,19 @@ button.reject {
 	border-color: #be185d;
 	color: #be185d;
 }
+
+.cvv-check {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+}
+
+.cvv-check input {
+	width: auto;
+	margin: 0;
+}
+
+.cvv-dialog .sm-form .cvv-filters {
+	margin: 0;
+}

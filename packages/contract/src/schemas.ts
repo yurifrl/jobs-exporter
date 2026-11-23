@@ -1861,7 +1861,11 @@ export const CvItemsOutput = z.object({ items: z.array(CvItem) });
 export type CvItemsOutput = z.infer<typeof CvItemsOutput>;
 
 export const CvSetItemsInput = z.object({
-	items: z.array(CvItemInput).min(1).max(MAX_CV_ITEMS_PER_CALL),
+	items: z.array(CvItemInput).min(1).max(MAX_CV_ITEMS_PER_CALL).meta({
+		flag: "json",
+		description:
+			'The items, as a JSON list: [{"id":"skill-go","weight":8},{"kind":"skill","title":"Rust","weight":4}]',
+	}),
 });
 export type CvSetItemsInput = z.input<typeof CvSetItemsInput>;
 
@@ -2145,7 +2149,11 @@ export type CvVersionItemInput = z.input<typeof CvVersionItemInput>;
 
 export const CvSetVersionItemsInput = z.object({
 	id: IdInput,
-	items: z.array(CvVersionItemInput).min(1).max(MAX_CV_ITEMS_PER_CALL),
+	items: z.array(CvVersionItemInput).min(1).max(MAX_CV_ITEMS_PER_CALL).meta({
+		flag: "json",
+		description:
+			'The entries, as a JSON list: [{"id":"skill-go","weight":8,"reason":"..."},{"itemId":"skill-rust"},{"kind":"skill","title":"Zig","weight":4}]',
+	}),
 });
 export type CvSetVersionItemsInput = z.input<typeof CvSetVersionItemsInput>;
 
@@ -2262,17 +2270,44 @@ export type CvHtmlInput = z.input<typeof CvHtmlInput>;
 export const CvText = z.object({ text: z.string() });
 export type CvText = z.infer<typeof CvText>;
 
+export const CV_IMPORT_TARGETS = ["newVersion", "version", "pool"] as const;
+
 export const CvImportInput = z.object({
 	text: z.string(),
-	/** The new version's name; required for the CV shape, ignored for the archive. */
+	/** The new version's name; needed for the CV shape with target newVersion. */
 	name: z.string().optional(),
+	/**
+	 * Where the file goes. `newVersion` (the default): the CV shape makes a
+	 * new version with no parent. `version`: it is added to the version
+	 * `versionId` as one new revision, additively (nothing is removed).
+	 * `pool`: its entries go to the pool only. The archive shape always goes
+	 * to the pool.
+	 */
+	target: z.enum(CV_IMPORT_TARGETS).optional(),
+	/** The version target `version` imports into. */
+	versionId: IdInput.optional(),
+	/** `yes`: every pool entry the import creates is archived. */
+	archived: z.enum(["yes", "no"]).optional(),
+	/** The file's name, kept in the note of the revision target `version` makes. */
+	fileName: z.string().optional(),
 });
 export type CvImportInput = z.input<typeof CvImportInput>;
 
 export const CvImportOutput = z.object({
-	itemsAdded: z.number().int().nonnegative(),
-	/** The version the CV shape made; null for the archive shape. */
+	/** Pool entries the import created. */
+	poolCreated: z.number().int().nonnegative(),
+	/** Pool entries the file matched, so none was created. */
+	poolReused: z.number().int().nonnegative(),
+	/** Entries the version got (all of them, for a new version). */
+	entriesAdded: z.number().int().nonnegative(),
+	/** Entries of the version that got the file's content as an edit. */
+	entriesChanged: z.number().int().nonnegative(),
+	/** Section titles the file set (target version, Yuri only). */
+	sectionTitlesSet: z.number().int().nonnegative(),
+	/** The version the file went into; null for the pool and the archive shape. */
 	version: CvVersion.nullable(),
+	/** The revision the import made (1 for a new version); null when none. */
+	revision: z.number().int().positive().nullable(),
 });
 export type CvImportOutput = z.infer<typeof CvImportOutput>;
 

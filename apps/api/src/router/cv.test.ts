@@ -1502,13 +1502,13 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			expect(noName.code).toBe("BAD_REQUEST");
 			expect(noName.message).toContain("name is required");
 
-			const { itemsAdded, version } = await call(
+			const { poolCreated, version } = await call(
 				router().cv.importYaml,
 				{ text: CV_YAML, name: "Sam CV" },
 				cli,
 			);
 			// 3 header lines, 1 summary, 2 skills, 1 experience, 2 bullets.
-			expect(itemsAdded).toBe(9);
+			expect(poolCreated).toBe(9);
 			expect(version).toMatchObject({
 				name: "Sam CV",
 				revision: { skillsTitle: "Skills", skillsMinWeight: 2 },
@@ -1518,7 +1518,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				{ text: CV_YAML, name: "Sam CV 2" },
 				cli,
 			);
-			expect(again.itemsAdded).toBe(0);
+			expect(again.poolCreated).toBe(0);
 			expect(
 				(
 					await failure(
@@ -1540,7 +1540,15 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				},
 				cli,
 			);
-			expect(archive).toEqual({ itemsAdded: 3, version: null });
+			expect(archive).toEqual({
+				poolCreated: 3,
+				poolReused: 0,
+				entriesAdded: 0,
+				entriesChanged: 0,
+				sectionTitlesSet: 0,
+				version: null,
+				revision: null,
+			});
 			expect(
 				(await call(router().cv.listItems, {}, cli)).items.map((i) => i.kind),
 			).toEqual(["summary"]);
@@ -1549,6 +1557,70 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			);
 			expect(error.code).toBe("BAD_REQUEST");
 			expect(error.message).toContain("not valid YAML");
+		});
+
+		test("importYaml targets: a new version, one existing version (as the caller), or the pool; archived creates archived entries", async () => {
+			const first = await call(
+				router().cv.importYaml,
+				{ text: CV_YAML, name: "Sam CV" },
+				cli,
+			);
+			expect(first).toMatchObject({
+				revision: 1,
+				entriesAdded: 9,
+				poolReused: 0,
+			});
+			const versionId = first.version?.id as number;
+			const extra =
+				"title: Platform Engineer\nproficiencies:\n  items:\n    - title: Zig\n      weight: 6\n";
+			const into = await call(
+				router().cv.importYaml,
+				{
+					text: extra,
+					target: "version",
+					versionId,
+					fileName: "extra.yml",
+					archived: "yes",
+				},
+				as("mcp"),
+			);
+			expect(into).toMatchObject({
+				poolCreated: 1,
+				entriesAdded: 1,
+				revision: 2,
+			});
+			expect(into.version?.revision).toMatchObject({
+				number: 2,
+				author: "claude",
+				note: "import of YAML (extra.yml)",
+			});
+			expect(into.version?.items.find((i) => i.title === "Zig")).toMatchObject({
+				review: "pending",
+				reason: "Imported from YAML.",
+				archived: true,
+			});
+			const pool = await call(
+				router().cv.importYaml,
+				{ text: CV_YAML, target: "pool" },
+				cli,
+			);
+			expect(pool).toMatchObject({
+				poolCreated: 0,
+				version: null,
+				revision: null,
+			});
+			const noVersion = await failure(
+				call(router().cv.importYaml, { text: CV_YAML, target: "version" }, cli),
+			);
+			expect(noVersion.code).toBe("BAD_REQUEST");
+			const missing = await failure(
+				call(
+					router().cv.importYaml,
+					{ text: CV_YAML, target: "version", versionId: 999 },
+					cli,
+				),
+			);
+			expect(missing.code).toBe("NOT_FOUND");
 		});
 
 		test("exportYaml writes the version in the site's shape, and it imports back to the same pool", async () => {
@@ -1570,7 +1642,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				{ text, name: "Round trip" },
 				cli,
 			);
-			expect(back.itemsAdded).toBe(0);
+			expect(back.poolCreated).toBe(0);
 			expect(
 				(await failure(call(router().cv.exportYaml, { id: 99 }, cli))).code,
 			).toBe("NOT_FOUND");

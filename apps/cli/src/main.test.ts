@@ -1,4 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	costly,
 	listProcedures,
@@ -249,8 +252,6 @@ describe("flags", () => {
 		const unsupported: Record<string, string> = {
 			"submissions.setFields": '"fields"',
 			"profile.set": '"entries"',
-			"cv.setItems": '"items"',
-			"cv.setVersionItems": '"items"',
 		};
 		for (const { name, procedure } of listProcedures(realContract)) {
 			const schema = procedure["~orpc"].inputSchema;
@@ -777,17 +778,67 @@ describe("profile", () => {
 describe("cv", () => {
 	const real = { contract: realContract };
 
-	it("cannot set pool items or version items from the command line, but can read, refresh, import, export and render", async () => {
-		for (const name of ["setItems", "setVersionItems"]) {
-			const result = await jobs(["cv", name], real);
-			expect(result.code).toBe(1);
-			expect(result.err).toContain(
-				`jobs cv ${name} cannot be run from the command line`,
-			);
-			expect(result.err).toContain('"items"');
+	it("takes the items of setItems and setVersionItems as JSON text or from a file, and refuses a missing or bad one", async () => {
+		const items = [{ id: "skill-go", weight: 8 }];
+		const folder = mkdtempSync(join(tmpdir(), "jobs-cli-"));
+		const file = join(folder, "items.json");
+		writeFileSync(file, JSON.stringify(items));
+		const bad = join(folder, "bad.json");
+		writeFileSync(bad, "{nope");
+		try {
+			for (const [args, method, path, body] of [
+				[
+					["cv", "setItems", "--items", JSON.stringify(items)],
+					"POST",
+					"/api/cv/items",
+					{ items },
+				],
+				[
+					["cv", "setItems", "--items-file", file],
+					"POST",
+					"/api/cv/items",
+					{ items },
+				],
+				[
+					["cv", "setVersionItems", "--id", "3", `--items-file=${file}`],
+					"POST",
+					"/api/cv/versions/3/items",
+					{ items },
+				],
+			] as const) {
+				seen.length = 0;
+				const result = await jobs([...args], real);
+				// The test server has no answer for these routes; the request is what counts.
+				expect(result.code, args.join(" ")).not.toBe(2);
+				expect(seen[0], args.join(" ")).toMatchObject({ method, path, body });
+			}
+			seen.length = 0;
+			for (const [args, message] of [
+				[["cv", "setItems"], "Missing required flag: --items"],
+				[
+					["cv", "setItems", "--items-file", join(folder, "none.json")],
+					"could not read the file",
+				],
+				[["cv", "setItems", "--items-file", bad], "is not JSON"],
+				[["cv", "setItems", "--items-file"], "needs a file path"],
+				[
+					["cv", "setItems", "--items", "[]", "--items-file", file],
+					"--items was given twice",
+				],
+			] as const) {
+				const result = await jobs([...args], real);
+				expect(result.code, args.join(" ")).toBe(2);
+				expect(result.err, args.join(" ")).toContain(message);
+			}
+			expect(seen).toHaveLength(0);
+			const help = await jobs(["cv", "setItems", "--help"], real);
+			expect(help.out).toContain("--items-file <path>");
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
 		}
-		expect(seen).toHaveLength(0);
+	});
 
+	it("can read, refresh, import, export and render from the command line", async () => {
 		for (const [args, method, path] of [
 			[
 				["cv", "listItems", "--kind", "skill", "--archived", "all"],
@@ -842,6 +893,24 @@ describe("cv", () => {
 			[["cv", "exportYaml", "--id", "3"], "GET", "/api/cv/versions/3/yaml"],
 			[
 				["cv", "importYaml", "--text", "title: x", "--name", "Sam"],
+				"POST",
+				"/api/cv/yaml",
+			],
+			[
+				[
+					"cv",
+					"importYaml",
+					"--text",
+					"title: x",
+					"--target",
+					"version",
+					"--version-id",
+					"3",
+					"--archived",
+					"yes",
+					"--file-name",
+					"cv.yml",
+				],
 				"POST",
 				"/api/cv/yaml",
 			],

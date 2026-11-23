@@ -16,6 +16,7 @@ import {
 	useLoad,
 } from "../../components/ui.tsx";
 import { hashOf, intParam, navigate } from "../../route.ts";
+import { CvImport } from "./CvImport.tsx";
 import {
 	CvSheet,
 	entriesOfVersion,
@@ -77,6 +78,7 @@ export function CvVersion({
 	const [yaml, setYaml] = useState<string | null>(null);
 	const [renaming, setRenaming] = useState<string | null>(null);
 	const [moreOpen, setMoreOpen] = useState(false);
+	const [importing, setImporting] = useState(false);
 	const messageBox = useRef<HTMLTextAreaElement | null>(null);
 	const page = useRef<HTMLDivElement>(null);
 	const barRef = useRef<HTMLDivElement>(null);
@@ -577,11 +579,28 @@ export function CvVersion({
 							>
 								{yaml === null ? "Export YAML" : "Close YAML"}
 							</button>
+							<button
+								type="button"
+								role="menuitem"
+								onClick={() => {
+									setMoreOpen(false);
+									setImporting(true);
+								}}
+							>
+								Import YAML into this version
+							</button>
 						</span>
 					)}
 				</span>
 			</div>
 
+			{importing && version && (
+				<CvImport
+					into={{ id: versionId, name: version.name }}
+					onClose={() => setImporting(false)}
+					onImported={reloadAll}
+				/>
+			)}
 			{barError !== null && (
 				<p className="cvp-strip error" role="alert">
 					{barError}
