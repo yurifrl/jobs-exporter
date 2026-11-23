@@ -35,6 +35,22 @@ import {
 /** A connection or a transaction handle. */
 type Db = PgDatabase<PostgresJsQueryResultHKT>;
 
+/**
+ * A value of the submission changed: what an AI asked Yuri to review (state
+ * `awaiting_approval`, SM4) is not what is there now, so the state is left.
+ */
+async function leaveApproval(db: Db, submissionId: number) {
+	await db
+		.update(submissions)
+		.set({ applyAction: "not_started" })
+		.where(
+			and(
+				eq(submissions.id, submissionId),
+				eq(submissions.applyAction, "awaiting_approval"),
+			),
+		);
+}
+
 /** A stage date is not allowed: not a date, or after today. */
 export class StageDateError extends Error {
 	constructor(message: string) {
@@ -55,6 +71,8 @@ export type StoredField = {
 	value: FieldValue | null;
 	valueOrigin: Origin | null;
 	originNote: string | null;
+	/** The key of the profile entry the value was copied from (S17). */
+	profileKey: string | null;
 	updatedAt: Date;
 };
 
@@ -186,6 +204,7 @@ async function loadFields(
 		),
 		valueOrigin: field.valueOrigin,
 		originNote: field.originNote,
+		profileKey: field.profileKey,
 		updatedAt: field.updatedAt,
 	}));
 }
@@ -312,6 +331,8 @@ export type SubmissionChanges = {
 	formUrl?: string | null;
 	companyId?: number | null;
 	cvText?: string | null;
+	/** The `@exporter/cv` revision attached; the router sets it, with `cvText`. */
+	cvRevisionId?: number | null;
 	note?: string | null;
 };
 
@@ -336,7 +357,13 @@ export async function updateSubmission(
 		const value = changes[key]?.trim();
 		if (value !== undefined && value !== current[key]) set[key] = value;
 	}
-	for (const key of ["formUrl", "companyId", "cvText", "note"] as const) {
+	for (const key of [
+		"formUrl",
+		"companyId",
+		"cvText",
+		"cvRevisionId",
+		"note",
+	] as const) {
 		const value = changes[key];
 		if (value !== undefined && value !== current[key]) {
 			Object.assign(set, { [key]: value });
@@ -349,6 +376,8 @@ export async function updateSubmission(
 		.set({ ...set, updatedAt: now })
 		.where(eq(submissions.id, id))
 		.returning();
+	// The link and the CV are part of what Yuri reviews (the fingerprint).
+	if ("formUrl" in set || "cvRevisionId" in set) await leaveApproval(db, id);
 	return updated ?? current;
 }
 
@@ -372,6 +401,11 @@ export type FieldItem = {
 	options?: string[];
 	value?: FieldValue | null;
 	originNote?: string | null;
+	/**
+	 * The key of the profile entry the value was copied from. A new value
+	 * without it clears the link; a cleared value clears it too.
+	 */
+	profileKey?: string | null;
 	overwrite?: boolean;
 };
 
@@ -588,6 +622,7 @@ export async function setFields(
 						hint: item.hint ?? null,
 						valueOrigin: rows.length > 0 ? origin : null,
 						originNote: rows.length > 0 ? (item.originNote ?? null) : null,
+						profileKey: item.profileKey ?? null,
 						updatedAt: now,
 					})
 					.returning({ id: submissionFields.id });
@@ -648,6 +683,7 @@ export async function setFields(
 					await replaceValue(tx, target.id, []);
 					set.valueOrigin = null;
 					set.originNote = null;
+					set.profileKey = item.profileKey ?? null;
 					fieldChanged = true;
 				}
 			} else if (item.value !== undefined) {
@@ -664,6 +700,7 @@ export async function setFields(
 					await replaceValue(tx, target.id, rows);
 					set.valueOrigin = origin;
 					set.originNote = item.originNote ?? null;
+					set.profileKey = item.profileKey ?? null;
 					fieldChanged = true;
 				} else if (
 					item.originNote !== undefined &&
@@ -677,6 +714,16 @@ export async function setFields(
 				item.originNote !== target.originNote
 			) {
 				set.originNote = item.originNote;
+			}
+
+			// A link given without a new value: record or clear it.
+			if (
+				!skip &&
+				set.profileKey === undefined &&
+				item.profileKey !== undefined &&
+				item.profileKey !== target.profileKey
+			) {
+				set.profileKey = item.profileKey;
 			}
 
 			if (fieldChanged || Object.keys(set).length > 0) {
@@ -693,6 +740,7 @@ export async function setFields(
 				.update(submissions)
 				.set({ updatedAt: now })
 				.where(eq(submissions.id, submissionId));
+			await leaveApproval(tx, submissionId);
 		}
 		return { fields: await loadFields(tx, submissionId), skipped };
 	});
@@ -720,6 +768,7 @@ export async function deleteField(
 			.update(submissions)
 			.set({ updatedAt: now })
 			.where(eq(submissions.id, submissionId));
+		await leaveApproval(tx, submissionId);
 		return true;
 	});
 }

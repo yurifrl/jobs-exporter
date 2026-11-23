@@ -4,6 +4,7 @@ import {
 	FEED_USER_AGENT,
 	type FetchLike,
 	feedFetch,
+	firecrawlFetch,
 	isLinkedInHost,
 	MAX_FEED_BYTES,
 	providerFetch,
@@ -259,5 +260,155 @@ describe("feedFetch", () => {
 		);
 		controller.abort(new Error("stopped"));
 		await expect(pending).rejects.toThrow(/stopped/);
+	});
+});
+
+describe("firecrawlFetch", () => {
+	const scrape = "http://127.0.0.1:3002/v2/scrape";
+	const post = (url: string) => ({
+		method: "POST",
+		body: JSON.stringify({ url, formats: ["rawHtml"] }),
+	});
+
+	it("posts a scrape of a job site to a Firecrawl host", async () => {
+		const { calls, fake } = recorder(() => new Response('{"success":true}'));
+		for (const base of [
+			"http://127.0.0.1:3002",
+			"http://localhost:3002",
+			"http://firecrawl:3002",
+			"http://[::1]:3002",
+		]) {
+			const response = await firecrawlFetch(
+				`${base}/v2/scrape`,
+				post("https://careers.acmewidgets.test/apply"),
+				{ fetch: fake },
+			);
+			expect(await response.text()).toBe('{"success":true}');
+		}
+		expect(calls).toHaveLength(4);
+		expect(calls[0]?.init?.redirect).toBe("manual");
+		expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
+	});
+
+	it.each([
+		"https://api.firecrawl.dev/v2/scrape",
+		"http://firecrawl.example.test:3002/v2/scrape",
+		"http://127.0.0.1.example.test:3002/v2/scrape",
+		"http://user:pw@127.0.0.1:3002/v2/scrape",
+		"http://127.0.0.1:3002/v2/crawl",
+		"http://127.0.0.1:3002/v2/scrape?x=1",
+		"http://127.0.0.1:3002/",
+		"ftp://127.0.0.1/v2/scrape",
+		"not an address",
+	])("refuses the address %s", async (target) => {
+		const { calls, fake } = recorder();
+		await expect(
+			firecrawlFetch(target, post("https://acmewidgets.test/"), {
+				fetch: fake,
+			}),
+		).rejects.toThrow(AccessRefusedError);
+		expect(calls).toHaveLength(0);
+	});
+
+	it.each([
+		"https://www.linkedin.com/jobs/view/1",
+		"https://linkedin.com/jobs",
+		"https://lnkd.in/abc",
+		"https://br.linkedin.com/jobs",
+		"https://WWW.LinkedIn.com./jobs/view/1",
+		"https://www.lnkd.in/x",
+		// An address, not a name: loopback, private, link-local, any spelling.
+		"http://127.0.0.2/",
+		"http://0.0.0.0/",
+		"http://2130706433/",
+		"http://0x7f.1/",
+		"http://10.0.0.5/admin",
+		"http://169.254.169.254/latest/meta-data",
+		"http://[::1]/",
+		"http://[::ffff:7f00:1]/",
+		"http://[fd00::1]/",
+		"https://8.8.8.8/",
+		// localhost in any spelling, and names with no dot (compose services).
+		"http://localhost./",
+		"http://LOCALHOST/",
+		"http://app.localhost/",
+		"http://postgres:5432/",
+		"http://temporal:7233/",
+		"http://playwright:3000/",
+		"http://example./",
+		"http://printer.local/",
+		"http://db.internal/",
+		"http://127.0.0.1:4400/api/ping",
+		"http://api:4400/api/ping",
+		"http://firecrawl:3002/health",
+		"https://user:pw@acmewidgets.test/",
+		"file:///etc/passwd",
+		"not an address",
+	])("refuses to scrape %s", async (page) => {
+		const { calls, fake } = recorder();
+		await expect(
+			firecrawlFetch(scrape, post(page), { fetch: fake }),
+		).rejects.toThrow(AccessRefusedError);
+		expect(calls).toHaveLength(0);
+	});
+
+	it("scrapes a public name, with a dot, a port and a trailing dot or capitals", async () => {
+		const { calls, fake } = recorder(() => new Response("{}"));
+		for (const page of [
+			"https://careers.acmewidgets.test/apply",
+			"https://Jobs.AcmeWidgets.test./apply",
+			"http://acmewidgets.test:8080/x",
+			"https://boards.greenhouse.io/acme/jobs/1",
+		]) {
+			await firecrawlFetch(scrape, post(page), { fetch: fake });
+		}
+		expect(calls).toHaveLength(4);
+	});
+
+	it("refuses another method and a body that is not a scrape request", async () => {
+		const { calls, fake } = recorder();
+		for (const init of [
+			{},
+			{ method: "GET" },
+			{ method: "POST" },
+			{ method: "POST", body: "not json" },
+			{ method: "POST", body: "{}" },
+			{ method: "POST", body: JSON.stringify({ url: 5 }) },
+			{ method: "POST", body: new Uint8Array([1]) },
+		]) {
+			await expect(
+				firecrawlFetch(scrape, init, { fetch: fake }),
+			).rejects.toThrow(AccessRefusedError);
+		}
+		expect(calls).toHaveLength(0);
+	});
+
+	it("does not follow a redirect", async () => {
+		const { fake } = recorder(
+			() =>
+				new Response(null, {
+					status: 302,
+					headers: { location: "https://www.linkedin.com/" },
+				}),
+		);
+		await expect(
+			firecrawlFetch(scrape, post("https://acmewidgets.test/"), {
+				fetch: fake,
+			}),
+		).rejects.toThrow(/redirect/);
+	});
+
+	it("refuses an answer over the cap", async () => {
+		const { fake } = recorder(
+			() =>
+				new Response("small", {
+					headers: { "content-length": String(MAX_FEED_BYTES + 1) },
+				}),
+		);
+		await expect(
+			firecrawlFetch(scrape, post("https://acmewidgets.test/"), {
+				fetch: fake,
+			}),
+		).rejects.toThrow(/firecrawlFetch.*over/);
 	});
 });

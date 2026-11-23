@@ -30,10 +30,90 @@ The whole stack in Compose instead: `task up` (and `task down`). It has not run 
 | Sources | The global filters (title, workplace remote or any, max age, cap, schedule, on/off): Fetch now, Edit, Remove postings, Delete, and the days a raw row may go unseen before it expires, with Sweep now. Below, one card per source: switch it on or off, see what it accepts, its raw, postings and expiring counts, why it cannot run, and (feeds) its last fetch, settings and "accept everything". Open a source's global filters to override its locations (LinkedIn) or cap for one filter, add another search of the same filter, or set values for every filter on that source. Old `#filters` and `#searches` links open this tab. |
 | Runs | Run history with counts and cap hits; unfinished runs refresh. The plugins table shows each source, its last success or error, and "Sync now" for feeds. |
 | Postings | Stored postings with filters: text, source, filter, workplace, posted since, open to Brazil, remote scope, degree, has pay, kept only, minimum yearly USD; sort by date or pay. A posting opens its detail: description, pay, apply link, and other postings of the same job. |
-| Submissions | Job applications. A list by current stage; make one from a title and company, or from a posting's page. A submission opens its detail: the employer's form fields with a value each, a mark for who wrote each value (AI or Yuri), copy buttons, "Copy all", CV text, a note, the stage buttons with the history, the stored posting it came from and its company record. |
+| Submissions | Job applications. A list by current stage; make one from a title and company, or from a posting's page. A submission opens its detail: the employer's form fields with a value each, a mark for who wrote each value (AI or Yuri), copy buttons, "Copy all", CV text, a note, the stage buttons with the history, the stored posting it came from and its company record. Above the fields, the profile entries that fit empty fields, with "Use" and "Use all"; a field with a value has "Save to profile", and a field filled from the profile shows its key. **Read the form** (beside the form link) lists the fields the page behind the link asks for, ticks the ones the submission lacks and adds them with "Add ticked fields"; nothing is saved until you add (see "Reading a form"). |
 | Companies | Company records and the people at each: role, LinkedIn link and a draft message. A company's page lists its submissions. Nothing is sent from here. |
+| Profile | Your personal data and saved answers, one entry per fact or answer ("Full name", "Notice period", "Why do you want to work in SRE?"), grouped by section. Each shows its key, value, where it came from and a "not reviewed" mark; an entry an AI wrote stays unreviewed, and fills no field, until you review it ("Review", "Review all"). Add, edit and delete entries; "Export YAML" and "Import YAML". `docs/profile-starter.yaml` lists the usual fields with no values. |
+| CV | Two views. **Pool**: every line of every CV you wrote (header lines, summaries, skills with a weight, experiences and projects with their bullets, highlights); add, edit, archive, delete; "Show archived"; "Import YAML". **Versions**: named CVs made by picking pool items or by copying another version. A version's page lists its items in CV order with inline editing (an edit is kept in the version and marked, with "Reset to pool"; "The pool text changed since your edit" shows after an update), "Add from pool", "Add item only here", "Update from pool" (a new revision with the pool's current text under your edits), a revision picker (older revisions are read-only), "Preview", "Download HTML", "Copy text" and "Export YAML". A submission's page attaches a version: the newest revision is frozen and its text is written to the CV text. |
+| Mail and calendar (on a submission, and the Submissions list) | Off until `MAIL_ENABLED` and `CALENDAR_ENABLED` are set (they need `gws`, below). The Submissions list starts with a **Pipeline** panel (counts per stage, the median days in each, conversion from applied to reply, interview and offer, replies by CV version, and what has waited over 14 days) and, with the calendar on, **Upcoming** (calendar events that name a company or person of a submission in play). A submission's **Mail** panel: "Find mail" (the Gmail search, editable; the app builds one from the company name and the people's addresses), the found threads with "Link", the linked threads (AI-made links are marked; "Read", "Unlink") and drafts (to, cc, subject, text, "Save", "Delete", **Send**, which asks once). A draft an AI wrote is marked. Nothing is sent until you click Send. |
+| Agents | The agent files in `agents/` (description, inputs, tools, the agents each may call, and any error that stops one from running), a form to run one, and the recent runs. A run opens its page: inputs, every step in order (the model's text, each operation it called with a short request and result, the runs of agents it called as links), the answer, and "Cancel" while it runs; it refreshes until it ends. A submission's page has "Agents": the agents that take a submission, and the runs made for it. Off until `AGENTS_ENABLED` is set; the files stay readable. |
+| Apply through the app (on a submission) | **Apply through the app**: the state, "Preview the filled form", **Submit application** (which asks once: "Send this application to <company>? This cannot be undone.") and the attempts with their outcome, reason, final address, the two screenshots and the page's text. It is also the approval screen, `#submission/<id>/apply`: when an AI has asked you to review, it is at the top with "An AI asked you to review this". With `SUBMIT_DRIVER` off, or a LinkedIn link, it says why and points to **Copy all**. |
 | Insights | For the same filters: pay by normalised title (count, coverage, median and 75th percentile in yearly USD) and the most mentioned skills. |
 | Tools | Every operation as a form, and the AI chat (needs `ANTHROPIC_API_KEY`). |
+
+### Profile operations
+
+`profile.list`, `profile.get`, `profile.set` (up to 200 entries by key), `profile.delete`, `profile.review` (the page and the CLI only; not an MCP or chat tool), `profile.exportYaml` and `profile.importYaml`, and `submissions.suggestions`. `submissions.setFields` takes `fromProfile: "<key>"` on a field to copy a reviewed entry's value. All are API routes, MCP tools (`profile_list`, ...), chat tools and CLI commands (`jobs profile list`); `profile set` and `submissions setFields` take lists of objects, which flags cannot carry, so the CLI cannot run them. An entry written from the page or the CLI is reviewed at once; one written through MCP or the chat is not, and an AI cannot replace a reviewed entry without `overwrite`. The profile tables are not readable through `sql.query`.
+
+### CV operations
+
+`cv.listItems`, `cv.setItems` (up to 200 items), `cv.deleteItem`, `cv.listVersions`, `cv.getVersion`, `cv.createVersion` (pick pool items, or copy a version with `fromVersionId`), `cv.updateVersion`, `cv.deleteVersion` (refused while a submission has one of its revisions), `cv.setVersionItems`, `cv.removeVersionItem`, `cv.refreshVersion` ("Update from pool"), `cv.exportYaml`, `cv.importYaml`, `cv.html`, `cv.text`, and `submissions.attachCv` (freezes the version's newest revision and writes its text to the submission; `versionId: null` detaches and leaves the text). All are API routes, MCP tools (`cv_listVersions`, ...), chat tools and CLI commands (`jobs cv listVersions`); `cv setItems` and `cv setVersionItems` take lists of objects, which flags cannot carry, so the CLI cannot run them. The deletes carry `destructiveHint` in MCP. The CV tables are not readable through `sql.query`. The page `cv.html` returns is one standalone HTML file (no outside file); PDF is the browser's print button on it.
+
+Import the two data files of the site repository with the CLI (the API must be running; `--text` takes the file's text):
+
+```sh
+jobs cv importYaml --name "General" --text "$(cat _data/cv.yml)"
+jobs cv importYaml --text "$(cat _data/cv_archive.yml)"
+```
+
+The first adds the CV's pieces to the pool and makes the version `General`; the second only adds to the pool (the archive's bullets go under the experience with the same title, and declined drafts become archived bullets under an archived experience "Declined drafts"). Importing the same file again adds nothing to the pool. `jobs cv exportYaml --id <version>` writes a version back in the same shape.
+
+### Mail, calendar and pipeline operations
+
+`submissions.pipeline`, `mail.search`, `mail.link`, `mail.unlink`, `mail.listThreads`, `mail.readThread`, `mail.setDraft`, `mail.listDrafts`, `mail.deleteDraft`, `mail.send`, `mail.resolveDraft` and `calendar.upcoming`. All are API routes and CLI commands (`jobs mail search --id 4`); all but `mail.search`, `mail.link`, `mail.send` and `mail.resolveDraft` are chat and MCP tools (`mail_listThreads`, ...). Mail and calendar go through the Google Workspace CLI `gws` on this machine, which must be logged in (`gws auth login`); nothing watches the mailbox, a search runs when someone asks for one submission. Choices that keep an AI on a short lead: `mail.search` and `mail.link` are page and CLI only, so an AI cannot search your mailbox or link a thread (you link the threads on the submission's page), `mail.readThread` takes a link's ID and not a Gmail thread ID, so only linked threads can be read, and `mail.send` is page and CLI only, as `profile.review` is; an AI writes drafts and hands you the page. A draft you wrote is changed by an AI only with `overwrite`, and an AI cannot delete it. A send runs in three steps (the draft becomes `sending`, then `gws` sends, then it is `sent`): after a timeout or an answer the app cannot trust the draft stays `sending` and the page asks you to look in Gmail and press "It was sent" or "It was not sent" (`mail.resolveDraft`). Message bodies are not stored; a link keeps the subject, the people, the date and Gmail's snippet. The mail tables are not readable through `sql.query`. A person's email address (`companies.addPerson`, `updatePerson`) is what the default search uses.
+
+### Reading a form (SM4, reading half)
+
+`submissions.readForm` (`POST /submissions/{id}/form/read`, `jobs submissions readForm --id 4`, the MCP and chat tool `submissions_readForm`) reads the application form behind a submission's form link, or a `url` you give, and answers with the fields it asks for: label, type, required, hint, options, and `exists` (the submission already has a field with that label). It saves nothing; add the fields with `submissions.setFields` (the page does it with "Add ticked fields"). One page per call. The reader is chosen by the link, first match wins:
+
+| Reader | Links | How |
+| --- | --- | --- |
+| `linkedin` | `linkedin.com`, its subdomains, `lnkd.in` | Never fetches. Answers "link only": open the page yourself. |
+| `greenhouse` | `boards.greenhouse.io` and `job-boards.greenhouse.io` job links, the `embed/job_app` form, a Greenhouse link with `gh_jid` | Greenhouse's public job API with `?questions=true`. No browser, no AI, no Firecrawl. |
+| `html` | any other page | Firecrawl Local loads the page (JavaScript included) and answers with its HTML; the form controls are read from it. A login, a captcha or an applicant system's iframe gives no fields and a note that says so. |
+
+Firecrawl Local cannot click or type, so only a form that is on the page when it loads can be read. The `html` reader needs `FIRECRAWL_URL`; without it the operation answers "Firecrawl is not configured" and the Greenhouse reader still works. With Compose the API gets `FIRECRAWL_URL=http://firecrawl:3002` and the `firecrawl` service's default token (`docker compose up -d firecrawl`). With `task dev`, start the service with `task firecrawl` and set `FIRECRAWL_URL=http://127.0.0.1:3002` and `FIRECRAWL_TOKEN=exporter-local` (the service's default token, or your `FIRECRAWL_LOCAL_TOKEN`). The agent `form-reader` reads the form, adds the missing fields, and calls `field-filler`.
+
+### Submitting through a browser (SM4, submitting half)
+
+After you review a submission's values and click **Submit application** on its page, the app opens the employer's form in a browser, fills it from the submission's fields, presses the form's submit button and keeps the evidence. Nothing else can start it: `submissions.preview`, `submissions.submit` and `submissions.attemptImage` are `attendedOnly` (the page and the CLI only, like `mail.send`), so they are not chat or MCP tools and an agent file cannot name them. An AI asks with `submissions_requestApproval`, which sets the state to `awaiting_approval` and returns the link of the approval screen (`#submission/<id>/apply`); a later change to any value takes the submission out of that state. Your click carries the `fingerprint` of the values the page showed (a SHA-256 of the form link, every field's ID, label, type and value, and the attached CV revision), and the app refuses with "the values changed since you reviewed them" when it differs.
+
+It is **off** by default. Turn it on with `SUBMIT_DRIVER` (API and worker):
+
+| `SUBMIT_DRIVER` | The browser |
+| --- | --- |
+| `off` (default) | No Submit button. The copy-and-paste page (**Copy all**) is the way to apply. |
+| `playwright` | A Playwright browser in its own container (`task playwright`, which runs `playwright run-server --unsafe` from Playwright's image in Compose). Set `PLAYWRIGHT_WS_URL` to its address: `ws://127.0.0.1:3000/` with `task dev`; Compose fixes `ws://playwright:3000/`. The image and `playwright-core` (in `bun.lock`) must be the same version, now 1.65.1. |
+| `firecrawl` | The same step through Firecrawl's `actions`. Written and off: Firecrawl Local cannot click or type, so it answers "this Firecrawl cannot click or type" without calling it. It runs only when `FIRECRAWL_ACTIONS=1` says the service can. Needs `FIRECRAWL_URL`. |
+
+The three settings: `SUBMIT_DRIVER`, `PLAYWRIGHT_WS_URL` and `EVIDENCE_DIR`.
+
+What a run does: the worker loads the form in the browser and works out a fill plan from the page's HTML, the submission's fields and the labels (the same label rules as the form reader). It stops before the click, with the list of what is missing, when a required control has no value, when the form has no or more than one submit button, when a file named in a field is not on this machine, or when the page shows a login form or a captcha. A value that fits no control is listed and the form is still sent without it. A file control matched to a field with no file location, whose label looks like a résumé or CV, gets the attached CV version printed to a PDF in the same browser. After the click it waits up to 30 seconds for the form to go; visible errors on the page, or an HTTP error, make the attempt `failed` with the page's own words. It never opens LinkedIn: the browser is started with Chromium's `--host-resolver-rules` so no LinkedIn name resolves, redirects included (the server must be `--unsafe` for that, and the driver refuses to work with one that ignores it).
+
+Evidence (S20), kept for every attempt: the final address, the page's text (at most 20,000 characters, in `submission_attempts.page_text`) and two PNG screenshots, the filled form before the click and the page after. The screenshots are files in `EVIDENCE_DIR` (default `.tmp/evidence` at the repository root, `/data/evidence` in Compose, a volume shared by the API and the worker), named `<submission id>/<attempt id>-before.png` and `-after.png`, mode 600; the database keeps their names. The table is not readable through `sql.query`. Only the page can load a screenshot (`submissions.attemptImage`), because it shows personal data. A `submitted` result adds the stage `applied` (set by `yuri`, the note "submitted by the app") unless the newest stage is already `applied` or later. A `failed` submission can be previewed and submitted again; if a failure says the form may have been sent, check before trying again.
+
+### Agents
+
+An agent is one YAML file in `agents/`, named like its file (`field-filler.yaml`): its instructions, the operations it may call and the other agents it may call. A run executes the file on the app's own Temporal worker (the workflow `agentRun`) and keeps a record: what it was asked, each step, and its answer. It has no power of its own: it calls the same operations as the chat, over HTTP, as the caller `agent`, so everything the chat cannot do an agent cannot do. What it writes is marked as AI's, it cannot overwrite what you typed, the profile entries it adds wait for your review, and it cannot send or submit (`mail.send` is not a tool it can have; nor are `mail.search` and `mail.link`). Limits: at most 8 tool calls run per model reply, at most 10 child runs in a whole tree, at most 3 top-level runs running at once (`agents.run` then answers `TOO_MANY_REQUESTS`), and a ceiling on the tokens one run uses, `AGENT_MAX_TOKENS` on the worker (default 400000). ax is not used yet.
+
+```yaml
+name: field-filler            # must equal the file name: lower case letters, digits, dashes
+description: Fill a submission's fields from the personal data store
+inputs:                       # types: text, number, yes_no; required defaults to false
+  submissionId: { type: number, description: The submission to fill, required: true }
+model: default                # the chat's model (CHAT_MODEL), or a model ID
+maxSteps: 12                  # model calls, 1 to 40, default 12
+tools:                        # operations of the contract; not attended-only ones, not agents.*
+  - submissions.get
+  - submissions.setFields
+agents:                       # other agent files it may call, each as the tool agent_<name>
+  - answer-writer
+instructions: |
+  You fill the fields of one job application ...
+```
+
+The first message to the model is the inputs as `name: value` lines; the run's answer is the model's last text. An input named `submissionId` (a number) ties the run to a submission. A file that does not validate (bad YAML, an unknown or attended-only tool, an agent that is not there, a call cycle) is listed with its error and cannot run. Limits: agents may call agents three levels deep, no agent may reach itself, a tool result over 20,000 characters goes back to the model cut, and a run that is still asking for tools at `maxSteps` ends failed. Six are shipped: `field-filler`, `answer-writer`, `cv-tailor`, `company-brief`, `follow-up-writer` and `form-reader`.
+
+Operations: `agents.list`, `agents.get`, `agents.run`, `agents.getRun`, `agents.listRuns` and `agents.cancelRun`, as API routes, chat tools, MCP tools (`agents_run`, ...) and CLI commands (`jobs agents run --name field-filler --inputs '[{"name":"submissionId","value":"12"}]'`). With `AGENTS_ENABLED` unset `agents.run` answers `PRECONDITION_FAILED` and `agents.list` and `agents.get` still work, so the chat or Claude Code can read an agent and do the same task itself from its instructions. A run needs `ANTHROPIC_API_KEY` and `CHAT_MODEL` in the worker's environment; the worker reaches the API at `API_URL`. The three agent tables are not readable through `sql.query`.
 
 ## Sources
 
@@ -71,13 +151,24 @@ Secrets come from 1Password: `.env.op` holds `op://` references only, and `task 
 | `POSTGRES_PASSWORD`, `EXPORTER_READONLY_PASSWORD` | Compose, `migrate` | Letters, digits, `-` and `_` only. |
 | `TEMPORAL_ADDRESS` | api, worker | `task dev` defaults to `127.0.0.1:7233`. |
 | `API_PORT`, `API_HOST` | api | Default `4400`, `127.0.0.1`. |
-| `API_URL` | worker | Where scheduled runs call the API. Default `http://127.0.0.1:4400`; Compose sets `http://api:4400`. |
+| `API_URL` | worker | Where scheduled runs and agent runs call the API. Default `http://127.0.0.1:4400`; Compose sets `http://api:4400`. |
 | `BRIGHTDATA_API_TOKEN` | worker | LinkedIn through Bright Data. |
 | `APIFY_TOKEN` | worker | Loads `linkedin.apify` and `wellfound.apify`. Not set yet. |
-| `ANTHROPIC_API_KEY`, `CHAT_MODEL` | api | The chat. Not set yet; everything else works without them. |
+| `ANTHROPIC_API_KEY`, `CHAT_MODEL` | api, worker | The chat (api) and agent runs (worker; Compose passes both). Not set yet; everything else works without them. |
 | `DEFAULT_CAP`, `DEFAULT_MAX_AGE_DAYS` | api | Defaults of a new filter (250, 1). The cap is at most 500. |
 | `LINKEDIN_PRIMARY` | api | Which LinkedIn plugin a filter uses. Default `linkedin.brightdata`. |
 | `APP_TIMEZONE` | api | Zone for schedules and the month. |
+| `AGENT_MAX_TOKENS` | worker | The most tokens (input and output, every model call) one agent run may use before it fails. Default `400000`. |
+| `AGENTS_ENABLED` | api | `1` or `true` lets `agents.run` start runs. Off by default (a run spends model tokens and writes through the API); reading the agent files works either way. |
+| `AGENTS_DIR` | api, worker | The folder of agent files. Default `agents/` at the repository root; the Dockerfiles copy it to `/app/agents`. |
+| `MAIL_ENABLED`, `CALENDAR_ENABLED` | api | `1` or `true` turns on the `mail.*` operations and `calendar.upcoming`. Off by default and off in Compose (the containers have no `gws`). |
+| `FIRECRAWL_URL`, `FIRECRAWL_TOKEN` | api | Where Firecrawl Local is (only loopback, `localhost` and `firecrawl` hosts are accepted) and its bearer token. Unset: the `html` form reader answers "Firecrawl is not configured". Compose sets both for the `firecrawl` service. |
+| `SUBMIT_DRIVER` | api, worker | `off` (default), `playwright` or `firecrawl`: the browser of the submit step. `playwright` needs `PLAYWRIGHT_WS_URL`, `firecrawl` needs `FIRECRAWL_URL`; a missing one stops the process at start. |
+| `PLAYWRIGHT_WS_URL` | api, worker | The address of the Playwright container's server, `ws://127.0.0.1:3000/` or `ws://playwright:3000/` (only this machine and the `playwright` service are accepted). |
+| `EVIDENCE_DIR` | api, worker | Where the screenshots of attempts are kept. Default `.tmp/evidence` at the repository root; Compose uses a shared volume at `/data/evidence`. |
+| `APP_URL` | api | The address the approval link starts with. Default `http://127.0.0.1:<API_PORT>`. |
+| `FIRECRAWL_ACTIONS` | worker | `1` says the Firecrawl service can click and type, so the `firecrawl` driver may run. Default off (Firecrawl Local cannot). |
+| `GWS_PATH` | api | The Google Workspace CLI binary. Default `gws`. |
 | `FEED_SYNC_INTERVAL_HOURS` | api | Feed schedule interval, 1 to 720. Default 24. |
 | `EXPORTER_API_URL` | cli | Default `http://127.0.0.1:4400`. |
 

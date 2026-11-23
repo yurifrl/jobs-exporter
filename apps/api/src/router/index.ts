@@ -2,27 +2,45 @@ import {
 	contract,
 	type ListedProcedure,
 	listProcedures,
+	operationsByName,
 } from "@exporter/contract";
+import type { Http } from "@exporter/forms";
+import type { Run } from "@exporter/mail";
 import type { AnyContractRouter } from "@orpc/contract";
 import { type AnyProcedure, isProcedure } from "@orpc/server";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import type { RunSettings } from "../config.ts";
+import {
+	type AgentSettings,
+	type ApplySettings,
+	DEFAULT_AGENTS_DIR,
+	DEFAULT_EVIDENCE_DIR,
+	type FormSettings,
+	type MailSettings,
+	type RunSettings,
+} from "../config.ts";
 import type { Schedules } from "../schedules.ts";
 import type {
+	CancelAgentRun,
 	DescribeClassify,
 	RunPing,
+	StartAgentRun,
+	StartApplyRun,
 	StartClassify,
 	StartFeedSync,
 	StartSearchRun,
 } from "../temporal.ts";
+import { agentsRouter } from "./agents.ts";
 import { type Admit, effectGate, os } from "./base.ts";
 import { budgetGate } from "./budget.ts";
 import { classifierRouter } from "./classifier.ts";
 import { companiesRouter } from "./companies.ts";
+import { cvRouter } from "./cv.ts";
 import { feedsRouter } from "./feeds.ts";
 import { filtersRouter } from "./filters.ts";
+import { calendarRouter, mailRouter } from "./mail.ts";
 import { ping } from "./ping.ts";
 import { pluginsRouter, postingsRouter } from "./postings.ts";
+import { profileRouter } from "./profile.ts";
 import { retentionRouter } from "./retention.ts";
 import { budgetRouter, runsRouter } from "./runs.ts";
 import { schedulesRouter } from "./schedules.ts";
@@ -51,6 +69,22 @@ export type RouterDeps = {
 	startFeedSync: StartFeedSync;
 	/** Starts the classifier sweep (D70, proposed). */
 	startClassify: StartClassify;
+	/** Starts the agent-run workflow of a recorded agent run (SM6). */
+	startAgentRun: StartAgentRun;
+	/** Asks Temporal to cancel an agent run's workflow. */
+	cancelAgentRun: CancelAgentRun;
+	/** Starts the apply-run workflow of a recorded attempt (SM4, submitting). */
+	startApplyRun: StartApplyRun;
+	/**
+	 * The submit driver, the evidence folder and the page's address (SM4): without
+	 * it the driver is off and the page has no Submit button.
+	 */
+	apply?: ApplySettings;
+	/**
+	 * The agents' switch and folder (SM6): without it running agents is off,
+	 * and the files are read from the default folder.
+	 */
+	agents?: AgentSettings;
 	/** Reads the classifier sweep's state from Temporal. */
 	describeClassify: DescribeClassify;
 	/**
@@ -66,6 +100,17 @@ export type RouterDeps = {
 	 * Schedule.
 	 */
 	schedules?: Schedules;
+	/**
+	 * Gmail and Calendar through `gws` (SM5): the switches and the function that
+	 * runs one `gws` command. Without it both are off, whatever the settings say.
+	 */
+	mail?: { settings: MailSettings; run: Run };
+	/**
+	 * Reading a form's fields (SM4): Firecrawl's address and the HTTP the readers
+	 * use (`formsHttp`). Without it Firecrawl is not configured and no request
+	 * is made.
+	 */
+	forms?: { settings: FormSettings; http: Http };
 };
 
 /**
@@ -76,6 +121,27 @@ export function createRouter(deps: RouterDeps) {
 	const now = deps.now ?? (() => new Date());
 	const { db, settings } = deps;
 	const admit = deps.admit ?? budgetGate({ db, settings, now });
+	const mailDeps = deps.mail ?? {
+		settings: { mailEnabled: false, calendarEnabled: false, gwsPath: "gws" },
+		run: async () => {
+			throw new Error("gws is not configured");
+		},
+	};
+	const formsDeps = deps.forms ?? {
+		settings: { firecrawlUrl: null, firecrawlToken: null },
+		http: async () => {
+			throw new Error("no HTTP is configured for the form readers");
+		},
+	};
+	const applySettings: ApplySettings = deps.apply ?? {
+		submitDriver: "off",
+		evidenceDir: DEFAULT_EVIDENCE_DIR,
+		appUrl: "http://127.0.0.1:4400",
+	};
+	const agentSettings = deps.agents ?? {
+		agentsEnabled: false,
+		agentsDir: DEFAULT_AGENTS_DIR,
+	};
 	return os.use(effectGate(admit)).router({
 		ping: ping(deps.runPing),
 		filters: filtersRouter({
@@ -119,8 +185,23 @@ export function createRouter(deps: RouterDeps) {
 			db,
 			now,
 			timeZone: settings.timeZone,
+			forms: formsDeps,
+			apply: applySettings,
+			startApplyRun: deps.startApplyRun,
 		}),
 		companies: companiesRouter({ db, now }),
+		profile: profileRouter({ db, now }),
+		cv: cvRouter({ db, now }),
+		mail: mailRouter({ db, now, ...mailDeps }),
+		calendar: calendarRouter({ db, now, ...mailDeps }),
+		agents: agentsRouter({
+			db,
+			now,
+			settings: agentSettings,
+			operations: operationsByName(contract),
+			startAgentRun: deps.startAgentRun,
+			cancelAgentRun: deps.cancelAgentRun,
+		}),
 	});
 }
 

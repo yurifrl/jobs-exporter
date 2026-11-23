@@ -970,6 +970,20 @@ main .sm-edit textarea {
 	margin: 4px 0;
 }
 
+.sm-header .sm-form-read {
+	flex: 1 0 100%;
+}
+
+.sm-read-fields {
+	list-style: none;
+	margin: 4px 0 8px;
+	padding: 0;
+}
+
+.sm-read-fields li {
+	padding: 3px 0;
+}
+
 .sm-picker {
 	margin: 6px 0;
 	padding: 8px 12px;
@@ -1212,6 +1226,248 @@ fieldset.sm-field-parts {
 	margin: 0;
 	padding: 0;
 	min-width: 0;
+}
+
+/* Profile and suggestions ---------------------------------------------------- */
+
+.pf-unreviewed {
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	padding: 1px 7px;
+	border-radius: 999px;
+	border: 1px solid currentColor;
+	color: var(--warn);
+}
+
+.pf-value {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.sm-suggestions {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.sm-suggestions li {
+	display: grid;
+	grid-template-columns: minmax(120px, 1fr) minmax(160px, 2fr) auto auto;
+	align-items: baseline;
+	gap: 4px 14px;
+	padding: 6px 0;
+	border-top: 1px solid var(--border);
+}
+
+.sm-suggestions li:first-child {
+	border-top: none;
+}
+
+.sm-suggestion-field {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.sm-suggestion-value {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+/* CV ----------------------------------------------------------------------- */
+
+.cv-views {
+	display: flex;
+	gap: 16px;
+}
+
+.cv-views .tab {
+	color: var(--muted);
+	text-decoration: none;
+	font-weight: 600;
+	padding: 2px 2px 6px;
+	border-bottom: 2px solid transparent;
+}
+
+.cv-views .tab.active {
+	color: var(--text);
+	border-bottom-color: var(--accent);
+}
+
+.cv-item {
+	padding: 8px 0;
+	border-top: 1px solid var(--border);
+}
+
+.cv-item:first-child {
+	border-top: 0;
+}
+
+.cv-bullets {
+	list-style: none;
+	margin: 4px 0 0;
+	padding-left: 22px;
+}
+
+.cv-bullets > li {
+	padding: 3px 0;
+}
+
+.cv-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 10px;
+}
+
+.cv-text {
+	flex: 1 1 320px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.cv-pool-line,
+.cv-changed {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 10px;
+	margin-top: 2px;
+}
+
+.cv-changed {
+	color: var(--bad);
+	font-size: 13px;
+}
+
+.cv-picker {
+	max-height: 360px;
+	overflow-y: auto;
+	display: grid;
+	gap: 8px;
+}
+
+.cv-picker fieldset {
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	padding: 6px 12px;
+}
+
+.cv-picker-bullet {
+	display: block;
+	margin-left: 22px;
+}
+
+.cv-preview {
+	width: 100%;
+	height: 760px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: #fff;
+	margin-top: 8px;
+}
+
+/* Pipeline panel on the Submissions view (SM5). */
+.pipeline-stages {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+	gap: 0.5rem;
+	margin-bottom: 0.75rem;
+}
+
+.pipeline-stage {
+	display: flex;
+	flex-direction: column;
+	gap: 0.2rem;
+	padding: 0.5rem 0.65rem;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	color: var(--text);
+	text-decoration: none;
+}
+
+.pipeline-stage:hover {
+	background: var(--row-hover);
+}
+
+.pipeline-count {
+	font-size: 1.5rem;
+	font-weight: 600;
+}
+
+.pipeline-line {
+	margin: 0.5rem 0;
+}
+
+.pipeline-stale-title {
+	margin: 1rem 0 0.35rem;
+	font-size: 0.95rem;
+}
+
+.pipeline-stale {
+	margin: 0;
+	padding-left: 1.2rem;
+}
+
+/* Mail panel on the submission page (SM5). */
+.mail-threads,
+.mail-drafts {
+	list-style: none;
+	margin: 0 0 0.75rem;
+	padding: 0;
+}
+
+.mail-threads > li,
+.mail-drafts > li {
+	padding: 0.6rem 0;
+	border-top: 1px solid var(--border);
+}
+
+.mail-threads > li:first-child,
+.mail-drafts > li:first-child {
+	border-top: 0;
+}
+
+.mail-thread-head {
+	display: flex;
+	justify-content: space-between;
+	gap: 1rem;
+}
+
+.mail-snippet {
+	color: var(--muted);
+	margin: 0.2rem 0;
+}
+
+.mail-messages {
+	margin-top: 0.5rem;
+	padding-left: 0.75rem;
+	border-left: 3px solid var(--border);
+}
+
+.mail-message {
+	margin-bottom: 0.75rem;
+}
+
+.mail-text {
+	margin: 0.25rem 0;
+	white-space: pre-wrap;
+	word-break: break-word;
+	font: inherit;
+	max-height: 24rem;
+	overflow-y: auto;
+}
+
+.mail-draft {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.mail-send {
+	border-color: var(--accent);
+	color: var(--accent);
 }
 
 /* Sources page (D72) ------------------------------------------------------- */
@@ -1494,5 +1750,168 @@ button.primary {
 	grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
 	gap: 2px 10px;
 	max-height: 11rem;
+	overflow-y: auto;
+}
+
+/* Agents (SM6) -------------------------------------------------------------- */
+
+.agent-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.agent-item {
+	padding: 10px 0;
+	border-top: 1px solid var(--border);
+}
+
+.agent-item:first-child {
+	border-top: none;
+}
+
+.agent-item h3 {
+	font-size: 15px;
+	margin: 0 0 4px;
+}
+
+.agent-field {
+	width: 100%;
+}
+
+.agent-steps {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.agent-step {
+	padding: 8px 0;
+	border-top: 1px solid var(--border);
+}
+
+.agent-step:first-child {
+	border-top: none;
+}
+
+.agent-step.failed {
+	border-left: 3px solid var(--bad);
+	padding-left: 8px;
+}
+
+.agent-step-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+}
+
+.agent-text {
+	margin: 4px 0 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 280px;
+	overflow-y: auto;
+}
+
+.agent-answer {
+	max-height: none;
+}
+
+.apply-banner {
+	margin: 0 0 8px;
+	padding: 8px 10px;
+	border: 1px solid var(--warn);
+	border-left-width: 4px;
+	border-radius: 4px;
+}
+
+.apply-state-awaiting_approval,
+.apply-state-in_progress {
+	color: var(--warn);
+}
+
+.apply-state-submitted {
+	color: var(--good);
+}
+
+.apply-state-failed {
+	color: var(--bad);
+}
+
+.apply-state-not_started {
+	color: var(--muted);
+}
+
+.apply-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 8px 0;
+}
+
+.apply-submit {
+	border-color: var(--bad);
+	color: var(--bad);
+}
+
+.apply-values {
+	margin: 6px 0;
+}
+
+.apply-values div {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 10px;
+	padding: 2px 0;
+}
+
+.apply-values dt {
+	font-weight: 600;
+}
+
+.apply-values dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.apply-attempts {
+	list-style: none;
+	margin: 8px 0 0;
+	padding: 0;
+}
+
+.apply-attempt {
+	padding: 8px 0;
+	border-top: 1px solid var(--border);
+}
+
+.apply-attempt-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+}
+
+.apply-reason {
+	margin: 4px 0;
+	overflow-wrap: anywhere;
+}
+
+.apply-reason.failed {
+	color: var(--bad);
+}
+
+.apply-shot img {
+	max-width: 100%;
+	border: 1px solid var(--border);
+}
+
+.apply-text {
+	margin: 4px 0 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 280px;
 	overflow-y: auto;
 }

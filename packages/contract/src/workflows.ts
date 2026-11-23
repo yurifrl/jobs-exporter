@@ -34,6 +34,18 @@ export const WORKFLOWS = {
 	 * need it, or all of them. Started by `postings.classify`.
 	 */
 	classify: "classifyWorkflow",
+	/**
+	 * One agent run (SM6). The API inserts the `agent_runs` row, then starts
+	 * this workflow under the workflow ID stored in that row (`agent-run-<id>`);
+	 * an agent that calls another starts it as a child workflow.
+	 */
+	agentRun: "agentRunWorkflow",
+	/**
+	 * One preview or submit of a submission through a browser driver (SM4).
+	 * The API inserts the `submission_attempts` row, then starts this workflow
+	 * under the workflow ID stored in that row (`apply-run-<id>`).
+	 */
+	applyRun: "applyRunWorkflow",
 } as const;
 
 /** The fixed workflow ID of the classifier sweep: one at a time. */
@@ -79,6 +91,37 @@ export type ScheduledRunResult = {
 	expired?: number;
 	/** The API's message when it refused. */
 	message?: string;
+};
+
+/**
+ * The agent-run workflow's one argument. The run row (inputs, who started it)
+ * is already in the `agent_runs` table; `depth` is 0 for a run started by a
+ * person or by chat and MCP, and one more for each agent that called it.
+ */
+export type AgentRunWorkflowArgs = {
+	runId: number;
+	agent: string;
+	depth: number;
+};
+
+/** What the agent-run workflow returns: how the run ended. */
+export type AgentRunResult = {
+	status: "done" | "failed" | "cancelled";
+	/** The model's last text; kept on a failed run that had one. */
+	answer: string | null;
+	error: string | null;
+};
+
+/**
+ * The apply-run workflow's one argument. The attempt row (its kind, driver
+ * and the fingerprint reviewed) is already in the `submission_attempts` table.
+ */
+export type ApplyRunWorkflowArgs = { attemptId: number };
+
+/** What the apply-run workflow returns: how the attempt ended. */
+export type ApplyRunResult = {
+	outcome: "submitted" | "previewed" | "failed";
+	reason: string | null;
 };
 
 /** What the classifier counts; the sweep returns the totals. */

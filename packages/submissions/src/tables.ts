@@ -13,6 +13,7 @@ import {
 	text,
 	timestamp,
 	unique,
+	uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
@@ -43,9 +44,31 @@ export const FIELD_TYPES = [
 ] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
-/** One allowed value in SM1 (S36). */
-export const APPLY_ACTIONS = ["not_started"] as const;
+/**
+ * Where applying through the app stands (S15, S36): `not_started` (SM1), and
+ * from SM4's submitting half `awaiting_approval` (an AI asked Yuri to review),
+ * `in_progress` (an attempt is running), `submitted` and `failed`.
+ */
+export const APPLY_ACTIONS = [
+	"not_started",
+	"awaiting_approval",
+	"in_progress",
+	"submitted",
+	"failed",
+] as const;
 export type ApplyAction = (typeof APPLY_ACTIONS)[number];
+
+/** What an attempt does: fill and stop, or fill and press submit. */
+export const ATTEMPT_KINDS = ["preview", "submit"] as const;
+export type AttemptKind = (typeof ATTEMPT_KINDS)[number];
+
+/** The browser driver of an attempt (S45). */
+export const ATTEMPT_DRIVERS = ["playwright", "firecrawl"] as const;
+export type AttemptDriver = (typeof ATTEMPT_DRIVERS)[number];
+
+/** How an attempt ended; null while it runs. */
+export const ATTEMPT_OUTCOMES = ["submitted", "previewed", "failed"] as const;
+export type AttemptOutcome = (typeof ATTEMPT_OUTCOMES)[number];
 
 /** Who wrote a value, or set a stage. */
 export const ORIGINS = ["yuri", "ai"] as const;
@@ -94,6 +117,12 @@ export const submissions = pgTable(
 			.default("not_started"),
 		/** The CV as plain text (S30). */
 		cvText: text("cv_text"),
+		/**
+		 * Refers to `cv_revisions.id` in `@exporter/cv`: the frozen revision
+		 * attached to this submission. A plain integer, the key is in the
+		 * store's migrations.
+		 */
+		cvRevisionId: integer("cv_revision_id"),
 		note: text("note"),
 		/** Never changed. */
 		createdAt: at("created_at").notNull().defaultNow(),
@@ -169,6 +198,11 @@ export const submissionFields = pgTable(
 		valueOrigin: text("value_origin").$type<Origin>(),
 		/** For example "from the CV"; null while the field has no value. */
 		originNote: text("origin_note"),
+		/**
+		 * The key of the profile entry the value was copied from (S17). A plain
+		 * text, not a foreign key: deleting or renaming an entry leaves it.
+		 */
+		profileKey: text("profile_key"),
 		updatedAt: at("updated_at").notNull().defaultNow(),
 	},
 	(t) => [
@@ -247,6 +281,65 @@ export const submissionFieldValues = pgTable(
 		check(
 			"submission_field_values_one_value_check",
 			sql`num_nonnulls(${t.valueText}, ${t.valueNumber}, ${t.valueDate}, ${t.valueBoolean}) = 1`,
+		),
+	],
+);
+
+/**
+ * One preview or submit through a browser driver, with the evidence of what
+ * happened (S20). The screenshots are files under `EVIDENCE_DIR`; the row
+ * keeps their paths, relative to that folder. A row with no `finished_at` is
+ * running: at most one for each submission.
+ */
+export const submissionAttempts = pgTable(
+	"submission_attempts",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		submissionId: integer("submission_id")
+			.notNull()
+			.references(() => submissions.id, { onDelete: "cascade" }),
+		kind: text("kind").$type<AttemptKind>().notNull(),
+		driver: text("driver").$type<AttemptDriver>().notNull(),
+		/** Null while the attempt runs. */
+		outcome: text("outcome").$type<AttemptOutcome>(),
+		/** Why it failed, or what was left out of the form. */
+		reason: text("reason"),
+		finalUrl: text("final_url"),
+		/** The page's text after the run, at most 20,000 characters. */
+		pageText: text("page_text"),
+		/** Paths under `EVIDENCE_DIR`; null when there is none. */
+		beforePath: text("before_path"),
+		afterPath: text("after_path"),
+		/** `valuesFingerprint` of what Yuri reviewed. */
+		fingerprint: text("fingerprint").notNull(),
+		workflowId: text("workflow_id").notNull(),
+		startedAt: at("started_at").notNull().defaultNow(),
+		finishedAt: at("finished_at"),
+	},
+	(t) => [
+		index("submission_attempts_submission_id_idx").on(t.submissionId, t.id),
+		uniqueIndex("submission_attempts_one_running_idx")
+			.on(t.submissionId)
+			.where(sql`${t.finishedAt} is null`),
+		check(
+			"submission_attempts_kind_check",
+			sql`${t.kind} in (${quoted(ATTEMPT_KINDS)})`,
+		),
+		check(
+			"submission_attempts_driver_check",
+			sql`${t.driver} in (${quoted(ATTEMPT_DRIVERS)})`,
+		),
+		check(
+			"submission_attempts_outcome_check",
+			sql`${t.outcome} is null or ${t.outcome} in (${quoted(ATTEMPT_OUTCOMES)})`,
+		),
+		check(
+			"submission_attempts_finished_check",
+			sql`(${t.outcome} is null) = (${t.finishedAt} is null)`,
+		),
+		check(
+			"submission_attempts_page_text_check",
+			sql`${t.pageText} is null or length(${t.pageText}) <= 20000`,
 		),
 	],
 );

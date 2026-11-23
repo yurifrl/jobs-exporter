@@ -8,23 +8,33 @@
  * the migration), and drops it afterwards.
  * Used by tests only.
  */
+import { agentRunInputs, agentRunSteps, agentRuns } from "@exporter/agents";
 import { postingClassifications } from "@exporter/classify";
 import { companies, companyPeople } from "@exporter/companies";
+import {
+	cvItems,
+	cvRevisionItems,
+	cvRevisions,
+	cvVersions,
+} from "@exporter/cv";
 import {
 	filterDismissals,
 	filterPostings,
 	filterSourceSets,
 	filters,
 } from "@exporter/filters";
+import { mailDrafts, submissionThreads } from "@exporter/mail";
 import {
 	jobs,
 	postingOrigins,
 	rawPostings,
 	rawRetention,
 } from "@exporter/postings";
+import { profileEntries, profileEntryValues } from "@exporter/profile";
 import { plugins, runBudget, runs, sources } from "@exporter/runs";
 import { POSTINGS_VIEWS_SQL } from "@exporter/store";
 import {
+	submissionAttempts,
 	submissionFieldOptions,
 	submissionFields,
 	submissionFieldValues,
@@ -58,8 +68,20 @@ export const TABLES = {
 	submissions,
 	submissionStages,
 	submissionFields,
+	submissionAttempts,
 	submissionFieldOptions,
 	submissionFieldValues,
+	profileEntries,
+	profileEntryValues,
+	cvItems,
+	cvVersions,
+	cvRevisions,
+	cvRevisionItems,
+	submissionThreads,
+	mailDrafts,
+	agentRuns,
+	agentRunInputs,
+	agentRunSteps,
 };
 
 /** Creates the tables, then the views over them, in an empty database. */
@@ -107,7 +129,7 @@ export async function createTestDatabase(
 		async reset() {
 			await db.execute(
 				sql.raw(
-					"truncate runs, run_budget, plugins, sources, filter_source_sets, filters, filter_postings, filter_dismissals, jobs, raw_postings, raw_retention, posting_origins, posting_classifications, companies, company_people, submissions, submission_stages, submission_fields, submission_field_options, submission_field_values restart identity cascade",
+					"truncate runs, run_budget, plugins, sources, filter_source_sets, filters, filter_postings, filter_dismissals, jobs, raw_postings, raw_retention, posting_origins, posting_classifications, companies, company_people, submissions, submission_stages, submission_fields, submission_attempts, submission_field_options, submission_field_values, profile_entries, profile_entry_values, cv_items, cv_versions, cv_revisions, cv_revision_items, submission_threads, mail_drafts, agent_runs, agent_run_inputs, agent_run_steps restart identity cascade",
 				),
 			);
 		},

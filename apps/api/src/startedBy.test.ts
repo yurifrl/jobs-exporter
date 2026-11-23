@@ -19,6 +19,11 @@ describe("reading who started an HTTP request", () => {
 		expect(read("schedule")).toBe("schedule");
 	});
 
+	test("takes agent, an AI caller held to every protection (the worker's agent runs)", () => {
+		expect(read("agent")).toBe("agent");
+		expect(read(" Agent ")).toBe("agent");
+	});
+
 	test("does not take a value only the app's own code may set", () => {
 		for (const value of ["chat", "mcp", "admin", ""]) {
 			expect(read(value)).toBe("cli");

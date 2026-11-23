@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
 import { Chat } from "./Chat.tsx";
 import { Operations } from "./Operations.tsx";
+import { AgentRunDetail } from "./pages/AgentRunDetail.tsx";
+import { Agents } from "./pages/Agents.tsx";
 import { Classifier } from "./pages/Classifier.tsx";
 import { Companies } from "./pages/Companies.tsx";
 import { Company } from "./pages/Company.tsx";
+import { Cv } from "./pages/Cv.tsx";
+import { CvVersionDetail } from "./pages/CvVersionDetail.tsx";
 import { Insights } from "./pages/Insights.tsx";
 import { PostingDetail } from "./pages/PostingDetail.tsx";
 import { Postings } from "./pages/Postings.tsx";
+import { Profile } from "./pages/Profile.tsx";
 import { Runs } from "./pages/Runs.tsx";
 import { Sources } from "./pages/Sources.tsx";
 import { SubmissionDetail } from "./pages/SubmissionDetail.tsx";
@@ -22,6 +27,9 @@ const TABS: { view: View; label: string }[] = [
 	{ view: "postings", label: "Postings" },
 	{ view: "submissions", label: "Submissions" },
 	{ view: "companies", label: "Companies" },
+	{ view: "profile", label: "Profile" },
+	{ view: "cv", label: "CV" },
+	{ view: "agents", label: "Agents" },
 	{ view: "insights", label: "Insights" },
 	{ view: "classifier", label: "Classifier" },
 	{ view: "tools", label: "Tools" },
@@ -31,6 +39,8 @@ const DETAIL_TABS: Partial<Record<View, View>> = {
 	posting: "postings",
 	submission: "submissions",
 	company: "companies",
+	cvversion: "cv",
+	agentrun: "agents",
 };
 
 export function App() {
@@ -79,10 +89,19 @@ export function App() {
 				)}
 				{route.view === "submissions" && <Submissions params={route.params} />}
 				{route.view === "submission" && (
-					<SubmissionDetail key={route.id} id={route.id} />
+					<SubmissionDetail key={route.id} id={route.id} sub={route.sub} />
 				)}
 				{route.view === "companies" && <Companies />}
 				{route.view === "company" && <Company key={route.id} id={route.id} />}
+				{route.view === "profile" && <Profile />}
+				{route.view === "cv" && <Cv params={route.params} />}
+				{route.view === "cvversion" && (
+					<CvVersionDetail key={route.id} id={route.id} params={route.params} />
+				)}
+				{route.view === "agents" && <Agents />}
+				{route.view === "agentrun" && (
+					<AgentRunDetail key={route.id} id={route.id} />
+				)}
 				{(tab === "tools" || toolsOpened) && (
 					<div className="stack" hidden={tab !== "tools"}>
 						<Status />

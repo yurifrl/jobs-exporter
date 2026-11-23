@@ -1,7 +1,7 @@
 /**
  * The environment variables the API reads.
  *
- * Three groups, validated separately:
+ * Four groups, validated separately:
  * - the server's (`readServerConfig`), checked once at start. A missing
  *   required variable stops the process with a message naming it.
  *   `DATABASE_URL` is read at start too, by `openReadWrite` in
@@ -9,9 +9,16 @@
  * - the runs' (`readRunSettings`): the time zone and the defaults of a new
  *   filter, also checked once at start. All are optional. (The monthly record
  *   ceiling is not here: it is a setting in the database, `budget.update`.)
+ * - the mail and calendar switches (`readMailSettings`), off unless set.
+ * - the agents' switch and folder (`readAgentSettings`), off unless set.
+ * - the submit driver and the evidence folder (`readApplySettings`), off
+ *   unless set.
  * - the chat's (`readChatConfig`), checked only when the chat route is
  *   called, so the server starts and serves `ping` without a model key.
  */
+
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export type Env = Record<string, string | undefined>;
 
@@ -164,6 +171,168 @@ export function readRunSettings(env: Env = process.env): RunSettings {
 		primaryPlugins: { linkedin: linkedinPrimary },
 		blockedPlugins:
 			value(env, "EXPORTER_FAKE_PLUGIN") === "1" ? [] : ["fake.local"],
+	};
+}
+
+export type MailSettings = {
+	/** `MAIL_ENABLED`: the `mail.*` operations work; off they answer "mail is turned off". */
+	mailEnabled: boolean;
+	/** `CALENDAR_ENABLED`: `calendar.upcoming` works. */
+	calendarEnabled: boolean;
+	/** `GWS_PATH`: the Google Workspace CLI binary, default `gws`. */
+	gwsPath: string;
+};
+
+export const DEFAULT_GWS_PATH = "gws";
+
+function flag(env: Env, name: string): boolean {
+	const raw = value(env, name)?.toLowerCase();
+	if (raw === undefined || raw === "0" || raw === "false") return false;
+	if (raw === "1" || raw === "true") return true;
+	throw new ConfigError(
+		`Invalid environment variable ${name}: "${value(env, name)}" is not 1, 0, true or false`,
+	);
+}
+
+/**
+ * Mail and calendar (SM5, S14): both switches are off unless set, because the
+ * containers have no `gws`. Checked once at start.
+ */
+export function readMailSettings(env: Env = process.env): MailSettings {
+	return {
+		mailEnabled: flag(env, "MAIL_ENABLED"),
+		calendarEnabled: flag(env, "CALENDAR_ENABLED"),
+		gwsPath: value(env, "GWS_PATH") ?? DEFAULT_GWS_PATH,
+	};
+}
+
+export type AgentSettings = {
+	/** `AGENTS_ENABLED`: `agents.run` works; off it answers "agents are turned off". */
+	agentsEnabled: boolean;
+	/** `AGENTS_DIR`: the folder of agent files, default `agents/` at the repository root. */
+	agentsDir: string;
+};
+
+/** `agents/` at the repository root, found from this file's location. */
+export const DEFAULT_AGENTS_DIR = fileURLToPath(
+	new URL("../../../agents", import.meta.url),
+);
+
+/**
+ * Agent runs (SM6, S14): the switch is off unless set, because a run spends
+ * model tokens and writes through the API. Reading the files works either
+ * way. Checked once at start.
+ */
+export function readAgentSettings(env: Env = process.env): AgentSettings {
+	return {
+		agentsEnabled: flag(env, "AGENTS_ENABLED"),
+		agentsDir: value(env, "AGENTS_DIR")
+			? resolve(value(env, "AGENTS_DIR") as string)
+			: DEFAULT_AGENTS_DIR,
+	};
+}
+
+export type FormSettings = {
+	/** `FIRECRAWL_URL`: where Firecrawl Local is, without a trailing slash; null when not set. */
+	firecrawlUrl: string | null;
+	/** `FIRECRAWL_TOKEN`: sent as a bearer token when set. */
+	firecrawlToken: string | null;
+};
+
+/**
+ * Form reading (SM4): Firecrawl Local's address and token. Without the
+ * address the `html` reader answers "Firecrawl is not configured"; the
+ * Greenhouse reader works either way. Only the address's shape is checked
+ * here; `firecrawlFetch` accepts only Firecrawl's own hosts.
+ */
+export function readFormSettings(env: Env = process.env): FormSettings {
+	const raw = value(env, "FIRECRAWL_URL");
+	let firecrawlUrl: string | null = null;
+	if (raw !== undefined) {
+		let parsed: URL | undefined;
+		try {
+			parsed = new URL(raw);
+		} catch {
+			parsed = undefined;
+		}
+		if (parsed === undefined || !/^https?:$/.test(parsed.protocol)) {
+			throw new ConfigError(
+				`Invalid environment variable FIRECRAWL_URL: "${raw}" is not an http or https address`,
+			);
+		}
+		firecrawlUrl = raw.replace(/\/+$/, "");
+	}
+	return {
+		firecrawlUrl,
+		firecrawlToken: value(env, "FIRECRAWL_TOKEN") ?? null,
+	};
+}
+
+export const SUBMIT_DRIVERS = ["off", "playwright", "firecrawl"] as const;
+export type SubmitDriverName = (typeof SUBMIT_DRIVERS)[number];
+
+export type ApplySettings = {
+	/**
+	 * `SUBMIT_DRIVER`: which browser fills and submits a form (S45). `off`, the
+	 * default, means the page has no Submit button; the copy-and-paste page is
+	 * the way to apply.
+	 */
+	submitDriver: SubmitDriverName;
+	/** `EVIDENCE_DIR`: where the screenshots of attempts are kept. */
+	evidenceDir: string;
+	/** `APP_URL`: the address of the page, for the link given to Yuri. */
+	appUrl: string;
+};
+
+/** `.tmp/evidence` at the repository root, found from this file's location. */
+export const DEFAULT_EVIDENCE_DIR = fileURLToPath(
+	new URL("../../../.tmp/evidence", import.meta.url),
+);
+
+/**
+ * Submitting through the app (SM4, the submitting half). Off unless
+ * `SUBMIT_DRIVER` says otherwise. `playwright` needs `PLAYWRIGHT_WS_URL` and
+ * `firecrawl` needs `FIRECRAWL_URL`: the worker uses them, and a missing one
+ * stops the process here rather than at the first click. Checked once at
+ * start; the worker checks the same variables.
+ */
+export function readApplySettings(env: Env = process.env): ApplySettings {
+	const raw = value(env, "SUBMIT_DRIVER")?.toLowerCase() ?? "off";
+	if (!(SUBMIT_DRIVERS as readonly string[]).includes(raw)) {
+		throw new ConfigError(
+			`Invalid environment variable SUBMIT_DRIVER: "${raw}" is not one of ${SUBMIT_DRIVERS.join(", ")}`,
+		);
+	}
+	const submitDriver = raw as SubmitDriverName;
+	if (
+		submitDriver === "playwright" &&
+		value(env, "PLAYWRIGHT_WS_URL") === undefined
+	) {
+		throw new ConfigError(
+			"Missing environment variable PLAYWRIGHT_WS_URL (needed by SUBMIT_DRIVER=playwright)",
+		);
+	}
+	if (
+		submitDriver === "firecrawl" &&
+		value(env, "FIRECRAWL_URL") === undefined
+	) {
+		throw new ConfigError(
+			"Missing environment variable FIRECRAWL_URL (needed by SUBMIT_DRIVER=firecrawl)",
+		);
+	}
+	const app = value(env, "APP_URL");
+	if (app !== undefined && !/^https?:\/\//.test(app)) {
+		throw new ConfigError(
+			`Invalid environment variable APP_URL: "${app}" is not an http or https address`,
+		);
+	}
+	const port = value(env, "API_PORT") ?? String(DEFAULT_PORT);
+	return {
+		submitDriver,
+		evidenceDir: value(env, "EVIDENCE_DIR")
+			? resolve(value(env, "EVIDENCE_DIR") as string)
+			: DEFAULT_EVIDENCE_DIR,
+		appUrl: (app ?? `http://127.0.0.1:${port}`).replace(/\/+$/, ""),
 	};
 }
 

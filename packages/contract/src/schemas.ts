@@ -1115,8 +1115,17 @@ export const FIELD_TYPES = [
 ] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
-/** One allowed value in SM1. */
-export const APPLY_ACTIONS = ["not_started"] as const;
+/**
+ * Where applying through the app stands: `awaiting_approval` is an AI asking
+ * Yuri to review, `in_progress` an attempt running (SM4, submitting half).
+ */
+export const APPLY_ACTIONS = [
+	"not_started",
+	"awaiting_approval",
+	"in_progress",
+	"submitted",
+	"failed",
+] as const;
 export type ApplyAction = (typeof APPLY_ACTIONS)[number];
 
 /** Who wrote a value, or set a stage. */
@@ -1146,6 +1155,9 @@ const HttpUrl = z
 		},
 		{ message: "expected an absolute http or https URL" },
 	);
+
+/** An email address, trimmed. */
+const Email = z.string().trim().pipe(z.email());
 
 /** A text that is not blank, trimmed. */
 const NonBlank = z.string().trim().min(1);
@@ -1203,6 +1215,14 @@ export const FieldInput = z.strictObject({
 	originNote: z.string().nullable().optional(),
 	/** Replace a value Yuri typed. Without it that value is skipped. */
 	overwrite: z.boolean().optional(),
+	/**
+	 * Fill the field from the profile entry with this key, instead of `value`
+	 * (the two together are refused). Copies the entry's value if it is
+	 * reviewed and fits the field.
+	 */
+	fromProfile: z.string().optional(),
+	/** The key of the profile entry the value came from; null clears it. */
+	profileKey: z.string().nullable().optional(),
 });
 export type FieldInput = z.input<typeof FieldInput>;
 
@@ -1218,6 +1238,8 @@ export const Field = z.object({
 	value: FieldValue.nullable(),
 	valueOrigin: z.enum(ORIGINS).nullable(),
 	originNote: z.string().nullable(),
+	/** The key of the profile entry the value was copied from. */
+	profileKey: z.string().nullable(),
 	updatedAt: Timestamp,
 });
 export type Field = z.infer<typeof Field>;
@@ -1244,6 +1266,13 @@ export type Skipped = z.infer<typeof Skipped>;
 export const CompanySummary = z.object({ id: Id, name: z.string() });
 export type CompanySummary = z.infer<typeof CompanySummary>;
 
+/** Whether the Submit button works for a submission now, and if not, why. */
+export const CanSubmit = z.object({
+	allowed: z.boolean(),
+	reason: z.string().nullable(),
+});
+export type CanSubmit = z.infer<typeof CanSubmit>;
+
 export const Submission = z.object({
 	id: Id,
 	postingId: Id.nullable(),
@@ -1252,7 +1281,18 @@ export const Submission = z.object({
 	companyName: z.string(),
 	formUrl: z.string().nullable(),
 	applyAction: z.enum(APPLY_ACTIONS),
+	/**
+	 * SHA-256 of the form link, every field's ID, label, type and value, and the
+	 * attached CV revision: what Yuri reviewed. `submissions.preview` and
+	 * `submissions.submit` take it and refuse when the values have changed.
+	 */
+	fingerprint: z.string(),
+	canSubmit: CanSubmit,
 	cvText: z.string().nullable(),
+	/** The frozen CV revision attached to the submission. */
+	cvRevisionId: Id.nullable(),
+	/** The name of the CV version that revision belongs to. */
+	cvVersionName: z.string().nullable(),
 	note: z.string().nullable(),
 	/** Null when `companyId` is null. */
 	company: CompanySummary.nullable(),
@@ -1363,6 +1403,128 @@ export type DeleteStageInput = z.input<typeof DeleteStageInput>;
 export const SubmissionText = z.object({ text: z.string() });
 export type SubmissionText = z.infer<typeof SubmissionText>;
 
+/** A profile entry that fits a field with no value. */
+export const Suggestion = z.object({
+	fieldId: Id,
+	fieldLabel: z.string(),
+	entryId: Id,
+	entryKey: z.string(),
+	entryLabel: z.string(),
+	/** The entry's value as text. */
+	valueText: z.string(),
+	/** The field already names the entry's key, or the labels are equal. */
+	matchedBy: z.enum(["key", "label"]),
+});
+export type Suggestion = z.infer<typeof Suggestion>;
+
+export const SuggestionsOutput = z.object({
+	/** One for each field at most. */
+	suggestions: z.array(Suggestion),
+});
+export type SuggestionsOutput = z.infer<typeof SuggestionsOutput>;
+
+export const AttachCvInput = z.object({
+	id: IdInput,
+	/** The version to attach (its newest revision is frozen); null detaches. */
+	versionId: Id.nullable(),
+});
+export type AttachCvInput = z.input<typeof AttachCvInput>;
+
+/** A field the form behind a submission's link asks for, not yet added. */
+export const FormReadField = z.object({
+	label: z.string(),
+	type: z.enum(FIELD_TYPES),
+	required: z.boolean(),
+	hint: z.string().nullable(),
+	/** For choice and multi_choice; empty otherwise. */
+	options: z.array(z.string()),
+	/** A field with the same label (trimmed, lower case) is already on the submission. */
+	exists: z.boolean(),
+});
+export type FormReadField = z.infer<typeof FormReadField>;
+
+export const FormReadInput = z.object({
+	id: IdInput,
+	/** The page to read. Default: the submission's form link. */
+	url: HttpUrl.optional(),
+});
+export type FormReadInput = z.input<typeof FormReadInput>;
+
+export const FormReadOutput = z.object({
+	/** The page that was read. */
+	url: z.string(),
+	/** `greenhouse` asks Greenhouse, `html` loads the page in Firecrawl Local, `linkedin` never fetches. */
+	reader: z.enum(["greenhouse", "html", "linkedin"]),
+	mode: z.enum(["api", "browser", "link_only"]),
+	fields: z.array(FormReadField),
+	/** Why there are no fields, or what was skipped. */
+	note: z.string().nullable(),
+});
+export type FormReadOutput = z.infer<typeof FormReadOutput>;
+
+/** One stage of the pipeline view. */
+export const PipelineStage = z.object({
+	stage: z.enum(STAGES),
+	/** Submissions whose newest stage it is. */
+	current: z.number().int().nonnegative(),
+	/** Submissions that ever entered it. */
+	reached: z.number().int().nonnegative(),
+	/**
+	 * Median days from entering it to entering the next row, over the
+	 * submissions that left it; null when none did.
+	 */
+	medianDays: z.number().nonnegative().nullable(),
+});
+export type PipelineStage = z.infer<typeof PipelineStage>;
+
+/** Over the submissions that ever entered `applied`. */
+export const PipelineConversion = z.object({
+	applied: z.number().int().nonnegative(),
+	/** Ever entered screening, interviewing or offer. */
+	replied: z.number().int().nonnegative(),
+	/** Ever entered interviewing or offer. */
+	interviewed: z.number().int().nonnegative(),
+	offers: z.number().int().nonnegative(),
+	rejected: z.number().int().nonnegative(),
+	withdrawn: z.number().int().nonnegative(),
+});
+export type PipelineConversion = z.infer<typeof PipelineConversion>;
+
+export const PipelineCv = z.object({
+	/** Null for the submissions with no CV version. */
+	versionId: Id.nullable(),
+	versionName: z.string().nullable(),
+	/** Submissions with this version, whatever their stage. */
+	submissions: z.number().int().nonnegative(),
+	/** Of those, the ones that ever entered `applied`, and how far they went. */
+	applied: z.number().int().nonnegative(),
+	replied: z.number().int().nonnegative(),
+	interviewed: z.number().int().nonnegative(),
+	offers: z.number().int().nonnegative(),
+});
+export type PipelineCv = z.infer<typeof PipelineCv>;
+
+export const PipelineStale = z.object({
+	id: Id,
+	title: z.string(),
+	company: z.string(),
+	stage: z.enum(STAGES),
+	/** Whole days in the current stage. */
+	days: z.number().int().nonnegative(),
+});
+export type PipelineStale = z.infer<typeof PipelineStale>;
+
+export const Pipeline = z.object({
+	/** The seven stages, in order. */
+	stages: z.array(PipelineStage),
+	conversion: PipelineConversion,
+	/** By version ID, then the submissions with no version. */
+	byCv: z.array(PipelineCv),
+	/** In applied or screening for over 14 days: oldest first, at most 50. */
+	stale: z.array(PipelineStale),
+});
+export type Pipeline = z.infer<typeof Pipeline>;
+
 // Companies --------------------------------------------------------------
 //
 // See "Operations" and "Output shapes" in docs/designs/submission-manager-sm1.md.
@@ -1385,6 +1547,8 @@ export const Person = z.object({
 	name: z.string(),
 	role: z.string().nullable(),
 	linkedinUrl: z.string().nullable(),
+	/** Used to find the mail of a submission. */
+	email: z.string().nullable(),
 	/** The message Yuri may send himself; the app never sends it. */
 	message: z.string().nullable(),
 	notes: z.string().nullable(),
@@ -1450,6 +1614,7 @@ export const PersonCreateInput = z.object({
 	/** Recruiter, CTO, engineer on the team. */
 	role: z.string().optional(),
 	linkedinUrl: HttpUrl.optional(),
+	email: Email.optional(),
 	message: z.string().optional(),
 	notes: z.string().optional(),
 });
@@ -1463,6 +1628,7 @@ export const PersonUpdateInput = z.object({
 	/** Null clears it. */
 	role: z.string().nullable().optional(),
 	linkedinUrl: HttpUrl.nullable().optional(),
+	email: Email.nullable().optional(),
 	message: z.string().nullable().optional(),
 	notes: z.string().nullable().optional(),
 });
@@ -1470,3 +1636,784 @@ export type PersonUpdateInput = z.input<typeof PersonUpdateInput>;
 
 export const PersonRefInput = z.object({ id: IdInput, personId: IdInput });
 export type PersonRefInput = z.input<typeof PersonRefInput>;
+
+// Profile ----------------------------------------------------------------
+//
+// Yuri's personal data and the answer bank. The field types and origins are
+// the ones above. See "Operations" in docs/designs/submission-manager-sm2.md.
+
+/** The most entries one `profile.set` call takes. */
+export const MAX_ENTRIES_PER_CALL = 200;
+/** The most entries one `profile.review` call takes. */
+export const MAX_REVIEW_IDS = 1000;
+
+/** `section.name`; more parts nest further. */
+const ProfileKey = z.string().regex(/^[a-z0-9_]+(\.[a-z0-9_]+)+$/, {
+	message: "expected a key like section.name: a-z, 0-9 and _",
+});
+
+export const ProfileEntry = z.object({
+	id: Id,
+	key: z.string(),
+	/** The part of the key before the first dot. */
+	section: z.string(),
+	label: z.string(),
+	type: z.enum(FIELD_TYPES),
+	/** The order inside the section. */
+	position: z.number().int(),
+	value: FieldValue.nullable(),
+	/** The value as one piece of text; null when there is none. */
+	valueText: z.string().nullable(),
+	/** Who wrote the current value. */
+	origin: z.enum(ORIGINS),
+	originNote: z.string().nullable(),
+	/** The submission it was saved from. */
+	sourceSubmissionId: Id.nullable(),
+	/** Only a reviewed entry fills fields. */
+	reviewed: z.boolean(),
+	reviewedAt: Timestamp.nullable(),
+	createdAt: Timestamp,
+	updatedAt: Timestamp,
+});
+export type ProfileEntry = z.infer<typeof ProfileEntry>;
+
+/** One item of `profile.set`. Unknown keys are refused. */
+export const ProfileEntryInput = z.strictObject({
+	/** Found by key, or created. */
+	key: ProfileKey,
+	/** Required to create an entry. */
+	label: NonBlank.optional(),
+	/** Required to create an entry; never changes after. */
+	type: z.enum(FIELD_TYPES).optional(),
+	/** 0 or more; left out on a new entry means last in its section. */
+	position: z.number().int().min(0).optional(),
+	/** Null clears the value; left out leaves it. */
+	value: FieldValue.nullable().optional(),
+	/** For example "typed on the Acme form". */
+	originNote: z.string().nullable().optional(),
+	/** The submission the entry was saved from; null clears it. */
+	sourceSubmissionId: Id.nullable().optional(),
+	/** Replace an entry Yuri reviewed. Without it that entry is skipped. */
+	overwrite: z.boolean().optional(),
+});
+export type ProfileEntryInput = z.input<typeof ProfileEntryInput>;
+
+export const ProfileListInput = z.object({
+	/** Keeps the entries whose key starts with this section. */
+	section: z.string().optional(),
+	/** `yes` keeps the reviewed entries, `no` the others. */
+	reviewed: z.enum(["yes", "no"]).optional(),
+});
+export type ProfileListInput = z.input<typeof ProfileListInput>;
+
+export const ProfileListOutput = z.object({
+	/** By section, then position. */
+	entries: z.array(ProfileEntry),
+});
+export type ProfileListOutput = z.infer<typeof ProfileListOutput>;
+
+export const ProfileSetInput = z.object({
+	entries: z.array(ProfileEntryInput).min(1).max(MAX_ENTRIES_PER_CALL),
+});
+export type ProfileSetInput = z.input<typeof ProfileSetInput>;
+
+/** An entry `profile.set` or `profile.importYaml` left alone, and why. */
+export const SkippedEntry = z.object({ key: z.string(), reason: z.string() });
+export type SkippedEntry = z.infer<typeof SkippedEntry>;
+
+export const ProfileSetOutput = z.object({
+	/** The entries of the items that were not skipped, in item order. */
+	entries: z.array(ProfileEntry),
+	skipped: z.array(SkippedEntry),
+});
+export type ProfileSetOutput = z.infer<typeof ProfileSetOutput>;
+
+export const ProfileReviewInput = z.object({
+	ids: z.array(Id).min(1).max(MAX_REVIEW_IDS),
+});
+export type ProfileReviewInput = z.input<typeof ProfileReviewInput>;
+
+export const ProfileReviewOutput = z.object({ entries: z.array(ProfileEntry) });
+export type ProfileReviewOutput = z.infer<typeof ProfileReviewOutput>;
+
+export const ProfileYaml = z.object({ text: z.string() });
+export type ProfileYaml = z.infer<typeof ProfileYaml>;
+
+// CV ----------------------------------------------------------------------
+//
+// The pool of CV items, named versions made of them, and the renders. See
+// "Operations" in docs/designs/submission-manager-sm3.md.
+
+/** What a CV item is. The `@exporter/cv` package repeats this list. */
+export const CV_KINDS = [
+	"header",
+	"summary",
+	"highlight",
+	"skill",
+	"experience",
+	"project",
+	"bullet",
+] as const;
+export type CvKind = (typeof CV_KINDS)[number];
+
+/** The page templates. The `@exporter/cv` package repeats this list. */
+export const CV_TEMPLATES = ["site"] as const;
+export type CvTemplate = (typeof CV_TEMPLATES)[number];
+
+/** The most items one `cv.setItems` or `cv.setVersionItems` call takes. */
+export const MAX_CV_ITEMS_PER_CALL = 200;
+
+export const CvItem = z.object({
+	id: Id,
+	kind: z.enum(CV_KINDS),
+	/** The experience or project of a bullet. */
+	parentId: Id.nullable(),
+	/** For a header, the line (name, role, location, email, linkedin, github, languages). */
+	title: z.string().nullable(),
+	text: z.string().nullable(),
+	link: z.string().nullable(),
+	period: z.string().nullable(),
+	/** 1 to 10, for a skill. */
+	weight: z.number().int().nullable(),
+	position: z.number().int(),
+	note: z.string().nullable(),
+	archived: z.boolean(),
+	createdAt: Timestamp,
+	updatedAt: Timestamp,
+});
+export type CvItem = z.infer<typeof CvItem>;
+
+/** One item of `cv.setItems`. Unknown keys are refused. */
+export const CvItemInput = z.strictObject({
+	/** The item to change; without it one is created. */
+	id: Id.optional(),
+	/** Required to create; never changes after. */
+	kind: z.enum(CV_KINDS).optional(),
+	/** The experience or project a bullet belongs to. */
+	parentId: Id.nullable().optional(),
+	title: z.string().nullable().optional(),
+	text: z.string().nullable().optional(),
+	link: z.string().nullable().optional(),
+	period: z.string().nullable().optional(),
+	/** 1 to 10; a skill needs one. */
+	weight: z.number().int().nullable().optional(),
+	/** 0 or more; left out on a new item means last among its siblings. */
+	position: z.number().int().min(0).optional(),
+	note: z.string().nullable().optional(),
+	archived: z.boolean().optional(),
+});
+export type CvItemInput = z.input<typeof CvItemInput>;
+
+export const CvListItemsInput = z.object({
+	kind: z.enum(CV_KINDS).optional(),
+	/** `no` (the default) hides archived items, `yes` shows only them. */
+	archived: z.enum(["yes", "no", "all"]).optional(),
+});
+export type CvListItemsInput = z.input<typeof CvListItemsInput>;
+
+export const CvItemsOutput = z.object({ items: z.array(CvItem) });
+export type CvItemsOutput = z.infer<typeof CvItemsOutput>;
+
+export const CvSetItemsInput = z.object({
+	items: z.array(CvItemInput).min(1).max(MAX_CV_ITEMS_PER_CALL),
+});
+export type CvSetItemsInput = z.input<typeof CvSetItemsInput>;
+
+const CvContent = z.object({
+	title: z.string().nullable(),
+	text: z.string().nullable(),
+	link: z.string().nullable(),
+	period: z.string().nullable(),
+	weight: z.number().int().nullable(),
+});
+
+export const CvVersionItem = z.object({
+	/** The ID in this revision; a new revision has new IDs. */
+	id: Id,
+	/** The pool item; null for one that exists only in this version. */
+	itemId: Id.nullable(),
+	parentId: Id.nullable(),
+	kind: z.enum(CV_KINDS),
+	position: z.number().int(),
+	/** The values the CV shows: the edit when there is one, else the base. */
+	title: z.string().nullable(),
+	text: z.string().nullable(),
+	link: z.string().nullable(),
+	period: z.string().nullable(),
+	weight: z.number().int().nullable(),
+	/** The names of the fields Yuri edited. */
+	overridden: z.array(z.enum(["title", "text", "link", "period", "weight"])),
+	/** What the pool said when the revision was made or last updated. */
+	base: CvContent,
+	/** The pool's text changed under an edit and nobody looked at it yet. */
+	baseChanged: z.boolean(),
+});
+export type CvVersionItem = z.infer<typeof CvVersionItem>;
+
+export const CvRevision = z.object({
+	id: Id,
+	number: z.number().int().min(1),
+	frozen: z.boolean(),
+	frozenAt: Timestamp.nullable(),
+	note: z.string().nullable(),
+	skillsTitle: z.string(),
+	skillsMinWeight: z.number().int(),
+	projectsTitle: z.string(),
+	experienceTitle: z.string(),
+	createdAt: Timestamp,
+});
+export type CvRevision = z.infer<typeof CvRevision>;
+
+export const CvVersion = z.object({
+	id: Id,
+	name: z.string(),
+	/** The submission the version was made for. */
+	submissionId: Id.nullable(),
+	/** The revision `items` belongs to: the newest unless asked for another. */
+	revision: CvRevision,
+	/** Every revision, oldest first. */
+	revisions: z.array(
+		z.object({
+			/** The ID a submission's `cvRevisionId` refers to. */
+			id: Id,
+			number: z.number().int().min(1),
+			frozen: z.boolean(),
+			note: z.string().nullable(),
+			createdAt: Timestamp,
+		}),
+	),
+	/** In CV order, a bullet after its parent. */
+	items: z.array(CvVersionItem),
+});
+export type CvVersion = z.infer<typeof CvVersion>;
+
+export const CvVersionSummary = z.object({
+	id: Id,
+	name: z.string(),
+	submissionId: Id.nullable(),
+	/** The newest revision's number. */
+	revisionNumber: z.number().int().min(1),
+	frozen: z.boolean(),
+	itemCount: z.number().int().nonnegative(),
+	updatedAt: Timestamp,
+});
+export type CvVersionSummary = z.infer<typeof CvVersionSummary>;
+
+export const CvVersionsOutput = z.object({
+	versions: z.array(CvVersionSummary),
+});
+export type CvVersionsOutput = z.infer<typeof CvVersionsOutput>;
+
+export const CvVersionGetInput = z.object({
+	id: IdInput,
+	/** A revision number; left out means the newest. */
+	revision: z.coerce.number().int().min(1).optional(),
+});
+export type CvVersionGetInput = z.input<typeof CvVersionGetInput>;
+
+export const CvCreateVersionInput = z.object({
+	/** Not used by another version. */
+	name: NonBlank,
+	/** Pool items to pick, in this order. */
+	itemIds: z.array(Id).max(1000).optional(),
+	/** Also pick the bullets of a picked experience or project. Default true. */
+	withBullets: z.boolean().optional(),
+	/** Copy the newest revision of this version instead of picking items. */
+	fromVersionId: Id.optional(),
+	/** The submission the version is for. */
+	submissionId: Id.optional(),
+});
+export type CvCreateVersionInput = z.input<typeof CvCreateVersionInput>;
+
+export const CvUpdateVersionInput = z.object({
+	id: IdInput,
+	name: NonBlank.optional(),
+	/** Null clears the link. */
+	submissionId: Id.nullable().optional(),
+	skillsTitle: NonBlank.optional(),
+	/** 1 to 10: lighter skills are left out of the CV. */
+	skillsMinWeight: z.number().int().min(1).max(10).optional(),
+	projectsTitle: NonBlank.optional(),
+	experienceTitle: NonBlank.optional(),
+});
+export type CvUpdateVersionInput = z.input<typeof CvUpdateVersionInput>;
+
+/**
+ * One entry of `cv.setVersionItems`. Exactly one of `id`, `itemId` or `kind`
+ * says what it does: change an item of the revision, add a pool item, or add
+ * an item that exists only in this version.
+ */
+export const CvVersionItemInput = z.strictObject({
+	/** A revision item to change: an edit, or for an item only here its text. */
+	id: Id.optional(),
+	/** A pool item to add. */
+	itemId: Id.optional(),
+	/** The kind of an item that exists only in this version. */
+	kind: z.enum(CV_KINDS).optional(),
+	/** For a bullet only here: the revision item of its experience or project. */
+	parentId: Id.optional(),
+	position: z.number().int().min(0).optional(),
+	/** A value is an edit; null removes the edit. */
+	title: z.string().nullable().optional(),
+	text: z.string().nullable().optional(),
+	link: z.string().nullable().optional(),
+	period: z.string().nullable().optional(),
+	weight: z.number().int().nullable().optional(),
+});
+export type CvVersionItemInput = z.input<typeof CvVersionItemInput>;
+
+export const CvSetVersionItemsInput = z.object({
+	id: IdInput,
+	items: z.array(CvVersionItemInput).min(1).max(MAX_CV_ITEMS_PER_CALL),
+});
+export type CvSetVersionItemsInput = z.input<typeof CvSetVersionItemsInput>;
+
+export const CvRemoveVersionItemInput = z.object({
+	id: IdInput,
+	/** The revision item to remove (its ID in the newest revision). */
+	itemId: IdInput,
+});
+export type CvRemoveVersionItemInput = z.input<typeof CvRemoveVersionItemInput>;
+
+export const CvRefreshOutput = z.object({
+	version: CvVersion,
+	/** Items whose base text changed to the pool's. */
+	refreshed: z.number().int().nonnegative(),
+	/** Items of the new revision with an edit whose base text changed. */
+	changedUnderOverride: z.array(Id),
+});
+export type CvRefreshOutput = z.infer<typeof CvRefreshOutput>;
+
+export const CvRenderInput = z.object({
+	id: IdInput,
+	/** A revision number; left out means the newest. */
+	revision: z.coerce.number().int().min(1).optional(),
+});
+export type CvRenderInput = z.input<typeof CvRenderInput>;
+
+export const CvHtmlInput = CvRenderInput.extend({
+	template: z.enum(CV_TEMPLATES).optional(),
+});
+export type CvHtmlInput = z.input<typeof CvHtmlInput>;
+
+export const CvText = z.object({ text: z.string() });
+export type CvText = z.infer<typeof CvText>;
+
+export const CvImportInput = z.object({
+	text: z.string(),
+	/** The new version's name; required for the CV shape, ignored for the archive. */
+	name: z.string().optional(),
+});
+export type CvImportInput = z.input<typeof CvImportInput>;
+
+export const CvImportOutput = z.object({
+	itemsAdded: z.number().int().nonnegative(),
+	/** The version the CV shape made; null for the archive shape. */
+	version: CvVersion.nullable(),
+});
+export type CvImportOutput = z.infer<typeof CvImportOutput>;
+
+// Mail and calendar -------------------------------------------------------
+//
+// Gmail and Google Calendar through `gws`. See "Operations" in
+// docs/designs/submission-manager-sm5.md.
+
+/** Threads a search returns at most. */
+export const MAX_MAIL_SEARCH_LIMIT = 25;
+/** Days ahead `calendar.upcoming` looks at most. */
+export const MAX_CALENDAR_DAYS = 90;
+
+/** A thread Gmail found, not yet linked or already linked. */
+export const FoundThread = z.object({
+	gmailThreadId: z.string(),
+	subject: z.string(),
+	/** The newest message's From header as written. */
+	from: z.string(),
+	/** The newest message's To header as written. */
+	to: z.string(),
+	lastMessageAt: Timestamp.nullable(),
+	snippet: z.string(),
+	messageCount: z.number().int().nonnegative(),
+	/** Every address in the thread's From, To and Cc, lower case. */
+	participants: z.array(z.string()),
+	/** True when the submission already has the thread linked. */
+	linked: z.boolean(),
+});
+export type FoundThread = z.infer<typeof FoundThread>;
+
+export const MailSearchInput = z.object({
+	/** The submission's ID. */
+	id: IdInput,
+	/**
+	 * A Gmail search query instead of the one the app builds from the
+	 * submission. `mail.search` is for the page and the CLI only.
+	 */
+	query: NonBlank.optional(),
+	/** 1 to 25, 10 when not given. */
+	limit: z.coerce.number().int().min(1).max(MAX_MAIL_SEARCH_LIMIT).default(10),
+});
+export type MailSearchInput = z.input<typeof MailSearchInput>;
+
+export const MailSearchOutput = z.object({
+	/** The query that was run. */
+	query: z.string(),
+	/** Newest first. */
+	threads: z.array(FoundThread),
+});
+export type MailSearchOutput = z.infer<typeof MailSearchOutput>;
+
+/** A Gmail thread linked to a submission. Message bodies are not stored. */
+export const LinkedThread = z.object({
+	id: Id,
+	submissionId: Id,
+	gmailThreadId: z.string(),
+	subject: z.string(),
+	participants: z.array(z.string()),
+	lastMessageAt: Timestamp.nullable(),
+	snippet: z.string(),
+	/** Who linked it. */
+	linkedBy: z.enum(ORIGINS),
+	createdAt: Timestamp,
+});
+export type LinkedThread = z.infer<typeof LinkedThread>;
+
+export const MailLinkInput = z.object({
+	/** The submission's ID. */
+	id: IdInput,
+	/** Gmail's ID of the thread, from `mail.search`. */
+	gmailThreadId: NonBlank,
+});
+export type MailLinkInput = z.input<typeof MailLinkInput>;
+
+export const MailThreadRefInput = z.object({
+	/** The submission's ID. */
+	id: IdInput,
+	/** The link's ID (`LinkedThread.id`), not Gmail's thread ID. */
+	threadId: IdInput,
+});
+export type MailThreadRefInput = z.input<typeof MailThreadRefInput>;
+
+export const MailThreadsOutput = z.object({
+	/** Newest message first. */
+	threads: z.array(LinkedThread),
+});
+export type MailThreadsOutput = z.infer<typeof MailThreadsOutput>;
+
+export const MailMessage = z.object({
+	id: z.string(),
+	from: z.string(),
+	to: z.string(),
+	cc: z.string(),
+	date: Timestamp.nullable(),
+	/** The plain-text part, or the HTML part with its tags removed. */
+	text: z.string(),
+	/** Names of attached files; they are not downloaded. */
+	attachments: z.array(z.string()),
+});
+export type MailMessage = z.infer<typeof MailMessage>;
+
+export const MailThreadRead = z.object({
+	subject: z.string(),
+	/** Oldest first. Message text is written by third parties. */
+	messages: z.array(MailMessage),
+});
+export type MailThreadRead = z.infer<typeof MailThreadRead>;
+
+/** `sending`: the send ended without a trusted answer; Yuri settles it with `mail.resolveDraft`. */
+export const DRAFT_STATUSES = ["draft", "sending", "sent"] as const;
+
+/** A message written in the app; it is in Gmail only after Yuri sends it. */
+export const MailDraft = z.object({
+	id: Id,
+	submissionId: Id,
+	/** The linked thread it replies in; null starts a new conversation. */
+	threadId: Id.nullable(),
+	to: z.array(z.string()),
+	cc: z.array(z.string()),
+	subject: z.string(),
+	/** Plain text. */
+	body: z.string(),
+	/** Who last wrote it. */
+	origin: z.enum(ORIGINS),
+	status: z.enum(DRAFT_STATUSES),
+	gmailMessageId: z.string().nullable(),
+	sentAt: Timestamp.nullable(),
+	createdAt: Timestamp,
+	updatedAt: Timestamp,
+});
+export type MailDraft = z.infer<typeof MailDraft>;
+
+export const MailSetDraftInput = z.object({
+	/** The submission's ID. */
+	id: IdInput,
+	/** The draft to change; without it a new draft is made. */
+	draftId: Id.optional(),
+	/** A linked thread's ID (`LinkedThread.id`) to reply in; null starts a new conversation. */
+	threadId: Id.nullable().optional(),
+	/** Addresses; each must be a bare address such as sam@example.com. */
+	to: z.array(z.string()).max(50).optional(),
+	cc: z.array(z.string()).max(50).optional(),
+	subject: z.string().optional(),
+	/** Plain text. */
+	body: z.string().optional(),
+	/** An AI changing a draft Yuri wrote must send true. */
+	overwrite: z.boolean().optional(),
+});
+export type MailSetDraftInput = z.input<typeof MailSetDraftInput>;
+
+export const MailDraftsOutput = z.object({
+	/** Oldest first. */
+	drafts: z.array(MailDraft),
+});
+export type MailDraftsOutput = z.infer<typeof MailDraftsOutput>;
+
+export const MailDraftRefInput = z.object({
+	/** The submission's ID. */
+	id: IdInput,
+	draftId: IdInput,
+});
+export type MailDraftRefInput = z.input<typeof MailDraftRefInput>;
+
+export const MailResolveDraftInput = z.object({
+	/** The submission's ID. */
+	id: IdInput,
+	draftId: IdInput,
+	/** What Yuri found in Gmail: the message went out (`sent`) or it did not (`draft`). */
+	outcome: z.enum(["sent", "draft"]),
+});
+export type MailResolveDraftInput = z.input<typeof MailResolveDraftInput>;
+
+export const CalendarUpcomingInput = z.object({
+	/** 1 to 90, 30 when not given. */
+	days: z.coerce.number().int().min(1).max(MAX_CALENDAR_DAYS).default(30),
+});
+export type CalendarUpcomingInput = z.input<typeof CalendarUpcomingInput>;
+
+export const CalendarEvent = z.object({
+	id: z.string(),
+	title: z.string(),
+	/** A time with an offset, or a day for an all-day event. */
+	start: z.string(),
+	end: z.string(),
+	attendees: z.array(z.string()),
+	link: z.string().nullable(),
+	location: z.string(),
+	/** The submission the event belongs to. */
+	submissionId: Id,
+	submissionTitle: z.string(),
+	company: z.string(),
+});
+export type CalendarEvent = z.infer<typeof CalendarEvent>;
+
+export const CalendarUpcomingOutput = z.object({
+	/** In start order. */
+	events: z.array(CalendarEvent),
+});
+export type CalendarUpcomingOutput = z.infer<typeof CalendarUpcomingOutput>;
+
+// Agents (SM6) -----------------------------------------------------------
+
+export const AGENT_INPUT_TYPES = ["text", "number", "yes_no"] as const;
+export const AGENT_RUN_STATUSES = [
+	"running",
+	"done",
+	"failed",
+	"cancelled",
+] as const;
+export const AGENT_STEP_KINDS = ["model", "tool", "agent"] as const;
+
+/** One input an agent file declares. */
+export const AgentInput = z.object({
+	name: z.string(),
+	type: z.enum(AGENT_INPUT_TYPES),
+	description: z.string(),
+	required: z.boolean(),
+});
+export type AgentInput = z.infer<typeof AgentInput>;
+
+/** An agent file without its instructions, for lists. */
+export const AgentSummary = z.object({
+	/** The file's name without `.yaml`. */
+	name: z.string(),
+	description: z.string(),
+	inputs: z.array(AgentInput),
+	/** The operations it may call, e.g. `submissions.get`. */
+	tools: z.array(z.string()),
+	/** The agents it may call. */
+	agents: z.array(z.string()),
+	/** `default` (the chat's model) or a model ID. */
+	model: z.string(),
+	maxSteps: z.number().int().positive(),
+	/** False when the file does not validate; then `error` says why and it cannot run. */
+	valid: z.boolean(),
+	error: z.string().nullable(),
+});
+export type AgentSummary = z.infer<typeof AgentSummary>;
+
+/** Everything in an agent file. */
+export const AgentDefinition = AgentSummary.extend({
+	instructions: z.string(),
+});
+export type AgentDefinition = z.infer<typeof AgentDefinition>;
+
+export const AgentsListOutput = z.object({
+	/** Whether `agents.run` works (`AGENTS_ENABLED`); the rest works either way. */
+	enabled: z.boolean(),
+	/** By name. */
+	agents: z.array(AgentSummary),
+});
+export type AgentsListOutput = z.infer<typeof AgentsListOutput>;
+
+export const AgentNameInput = z.object({
+	/** The agent's name, as `agents.list` shows it. */
+	name: NonBlank,
+});
+export type AgentNameInput = z.input<typeof AgentNameInput>;
+
+/** One input of a run: its name in the file and its value as text. */
+export const AgentRunInputPair = z.object({
+	name: NonBlank,
+	/** A number as its digits, a yes_no input as yes or no. */
+	value: z.string(),
+});
+export type AgentRunInputPair = z.infer<typeof AgentRunInputPair>;
+
+export const AgentRunInput = z.object({
+	/** The agent's name. */
+	name: NonBlank,
+	inputs: z.array(AgentRunInputPair).max(30).default([]).meta({
+		flag: "json",
+		description:
+			'The inputs, as a JSON list: [{"name":"submissionId","value":"12"}]',
+	}),
+});
+export type AgentRunInput = z.input<typeof AgentRunInput>;
+
+/** One step of a run, with short text summaries (at most 2,000 characters each). */
+export const AgentRunStep = z.object({
+	/** 1, 2, 3 ... in the order the steps happened. */
+	number: z.number().int().positive(),
+	kind: z.enum(AGENT_STEP_KINDS),
+	/** The operation or agent called; null for a model step. */
+	name: z.string().nullable(),
+	/** The tool's input as text; empty for a model step. */
+	request: z.string(),
+	/** The model's text, the tool's outcome, or the error. */
+	result: z.string(),
+	ok: z.boolean(),
+	/** The run of the agent called, for an `agent` step. */
+	childRunId: Id.nullable(),
+	createdAt: Timestamp,
+});
+export type AgentRunStep = z.infer<typeof AgentRunStep>;
+
+export const AgentRun = z.object({
+	id: Id,
+	agent: z.string(),
+	status: z.enum(AGENT_RUN_STATUSES),
+	/** The model's last text; null while running. */
+	answer: z.string().nullable(),
+	error: z.string().nullable(),
+	/** The run of the agent that called this one. */
+	parentRunId: Id.nullable(),
+	/** Set when an input is named `submissionId`. */
+	submissionId: Id.nullable(),
+	startedBy: z.enum(STARTED_BY),
+	workflowId: z.string(),
+	/** How many times the model was called. */
+	stepCount: z.number().int().nonnegative(),
+	inputTokens: z.number().int().nonnegative(),
+	outputTokens: z.number().int().nonnegative(),
+	startedAt: Timestamp,
+	finishedAt: Timestamp.nullable(),
+	inputs: z.array(AgentRunInputPair),
+});
+export type AgentRun = z.infer<typeof AgentRun>;
+
+/** A run with its steps, oldest first. */
+export const AgentRunDetail = AgentRun.extend({
+	steps: z.array(AgentRunStep),
+});
+export type AgentRunDetail = z.infer<typeof AgentRunDetail>;
+
+export const AgentListRunsInput = z.object({
+	/** Only the runs of this agent. */
+	agent: NonBlank.optional(),
+	/** Only the runs for this submission. */
+	submissionId: IdInput.optional(),
+	/** 1 to 200, 50 when not given. */
+	limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+export type AgentListRunsInput = z.input<typeof AgentListRunsInput>;
+
+export const AgentListRunsOutput = z.object({
+	/** Newest first. */
+	runs: z.array(AgentRun),
+});
+export type AgentListRunsOutput = z.infer<typeof AgentListRunsOutput>;
+
+// Applying through the app (SM4, the submitting half) --------------------
+
+/** What an attempt does: fill and stop, or fill and press submit. */
+export const ATTEMPT_KINDS = ["preview", "submit"] as const;
+/** The browser driver an attempt used. */
+export const ATTEMPT_DRIVERS = ["playwright", "firecrawl"] as const;
+/** How an attempt ended; null while it runs. */
+export const ATTEMPT_OUTCOMES = ["submitted", "previewed", "failed"] as const;
+
+/** One preview or submit: what happened, with the evidence kept. */
+export const SubmissionAttempt = z.object({
+	id: Id,
+	submissionId: Id,
+	kind: z.enum(ATTEMPT_KINDS),
+	driver: z.enum(ATTEMPT_DRIVERS),
+	/** Null while it runs. */
+	outcome: z.enum(ATTEMPT_OUTCOMES).nullable(),
+	/** Why it failed, or what was left out of the form. */
+	reason: z.string().nullable(),
+	finalUrl: z.string().nullable(),
+	/** The page's text after the run, at most 20,000 characters. */
+	pageText: z.string().nullable(),
+	/** Whether a screenshot is kept: `submissions.attemptImage` returns it. */
+	hasBefore: z.boolean(),
+	hasAfter: z.boolean(),
+	fingerprint: z.string(),
+	workflowId: z.string(),
+	startedAt: Timestamp,
+	finishedAt: Timestamp.nullable(),
+});
+export type SubmissionAttempt = z.infer<typeof SubmissionAttempt>;
+
+export const ApprovalOutput = z.object({
+	submission: Submission,
+	/** The page's approval screen for this submission: give it to Yuri. */
+	link: z.string(),
+});
+export type ApprovalOutput = z.infer<typeof ApprovalOutput>;
+
+/** What `submissions.preview` and `submissions.submit` take. */
+export const SubmitInput = z.object({
+	id: IdInput,
+	/** `fingerprint` of the submission as Yuri saw it. */
+	fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type SubmitInput = z.input<typeof SubmitInput>;
+
+export const AttemptsOutput = z.object({
+	/** The newest first. */
+	attempts: z.array(SubmissionAttempt),
+});
+export type AttemptsOutput = z.infer<typeof AttemptsOutput>;
+
+export const AttemptImageInput = z.object({
+	id: IdInput,
+	attemptId: IdInput,
+	which: z.enum(["before", "after"]),
+});
+export type AttemptImageInput = z.input<typeof AttemptImageInput>;
+
+export const AttemptImageOutput = z.object({
+	mime: z.literal("image/png"),
+	base64: z.string(),
+});
+export type AttemptImageOutput = z.infer<typeof AttemptImageOutput>;

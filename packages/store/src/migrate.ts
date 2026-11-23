@@ -22,9 +22,13 @@ const MIGRATIONS_FOLDER = fileURLToPath(new URL("../drizzle", import.meta.url));
  * hold rows of those postings only (`views.ts`). Every column of every
  * granted table or view, except `postings.description` and
  * `postings.expired_at` (see `sql.query` in docs/designs/exporter-v1.md), and
- * the seven submission and company tables, which hold Yuri's answers on
- * employers' forms and his contacts and are listed in `READONLY_EXCLUDED` with
- * every column (docs/designs/submission-manager-sm1.md, S25).
+ * the seven submission and company tables, the two profile tables, the four
+ * CV tables and the two mail tables, which hold Yuri's answers on employers'
+ * forms, his contacts, his personal data, his CV and his mail threads and
+ * drafts, and the three agent-run tables (what an agent was asked, did and
+ * answered), and are listed in `READONLY_EXCLUDED` with every column
+ * (docs/designs/submission-manager-sm1.md, -sm2.md, -sm3.md, -sm5.md and
+ * -sm6.md, S25).
  * `migrate.test.ts` fails when a column in the database is in none of
  * `READONLY_GRANTS`, `READONLY_EXCLUDED` and `READONLY_HIDDEN`.
  */
@@ -166,10 +170,159 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"name",
 		"role",
 		"linkedin_url",
+		"email",
 		"message",
 		"notes",
 		"created_at",
 		"updated_at",
+	],
+	// Personal data and the answer bank (SM2, S25): whole tables.
+	profile_entries: [
+		"id",
+		"key",
+		"label",
+		"type",
+		"position",
+		"origin",
+		"origin_note",
+		"source_submission_id",
+		"reviewed_at",
+		"created_at",
+		"updated_at",
+	],
+	profile_entry_values: [
+		"id",
+		"entry_id",
+		"part",
+		"position",
+		"value_text",
+		"value_number",
+		"value_date",
+		"value_boolean",
+	],
+	// The CV pool, versions and revisions (SM3, S25): whole tables.
+	cv_items: [
+		"id",
+		"kind",
+		"parent_id",
+		"title",
+		"text",
+		"link",
+		"period",
+		"weight",
+		"position",
+		"note",
+		"archived",
+		"created_at",
+		"updated_at",
+	],
+	cv_versions: ["id", "name", "submission_id", "created_at", "updated_at"],
+	cv_revisions: [
+		"id",
+		"version_id",
+		"number",
+		"skills_title",
+		"skills_min_weight",
+		"projects_title",
+		"experience_title",
+		"frozen_at",
+		"note",
+		"created_at",
+	],
+	cv_revision_items: [
+		"id",
+		"revision_id",
+		"item_id",
+		"parent_id",
+		"kind",
+		"position",
+		"base_title",
+		"base_text",
+		"base_link",
+		"base_period",
+		"base_weight",
+		"override_title",
+		"override_text",
+		"override_link",
+		"override_period",
+		"override_weight",
+		"base_changed",
+	],
+	// Linked Gmail threads and drafts (SM5, S25): whole tables.
+	submission_threads: [
+		"id",
+		"submission_id",
+		"gmail_thread_id",
+		"subject",
+		"participants",
+		"last_message_at",
+		"snippet",
+		"linked_by",
+		"created_at",
+	],
+	mail_drafts: [
+		"id",
+		"submission_id",
+		"thread_id",
+		"to_addresses",
+		"cc_addresses",
+		"subject",
+		"body",
+		"origin",
+		"status",
+		"gmail_message_id",
+		"sent_at",
+		"created_at",
+		"updated_at",
+	],
+	// Agent runs (SM6, S25): whole tables. What an agent was asked and
+	// answered holds the same personal data as the tables it read.
+	agent_runs: [
+		"id",
+		"agent",
+		"status",
+		"answer",
+		"error",
+		"parent_run_id",
+		"submission_id",
+		"started_by",
+		"workflow_id",
+		"steps",
+		"input_tokens",
+		"output_tokens",
+		"started_at",
+		"finished_at",
+	],
+	agent_run_inputs: ["id", "run_id", "name", "value"],
+	agent_run_steps: [
+		"id",
+		"run_id",
+		"number",
+		"kind",
+		"name",
+		"request",
+		"result",
+		"ok",
+		"child_run_id",
+		"created_at",
+	],
+	// What the submit step did and saw (SM4, S20): the pages' text and the
+	// paths of the screenshots hold the personal data of applications.
+	submission_attempts: [
+		"id",
+		"submission_id",
+		"kind",
+		"driver",
+		"outcome",
+		"reason",
+		"final_url",
+		"page_text",
+		"before_path",
+		"after_path",
+		"fingerprint",
+		"workflow_id",
+		"started_at",
+		"finished_at",
 	],
 	submission_field_options: ["id", "field_id", "label", "position"],
 	submission_field_values: [
@@ -192,6 +345,7 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"hint",
 		"value_origin",
 		"origin_note",
+		"profile_key",
 		"updated_at",
 	],
 	submission_stages: [
@@ -213,6 +367,7 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"form_url",
 		"apply_action",
 		"cv_text",
+		"cv_revision_id",
 		"note",
 		"created_at",
 		"updated_at",

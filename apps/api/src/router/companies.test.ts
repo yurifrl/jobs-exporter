@@ -294,6 +294,46 @@ describe.skipIf(!TEST_DATABASE_URL)("companies operations (Postgres)", () => {
 			);
 		});
 
+		test("a person's email address is stored trimmed, cleared with null and refused when it is not an address", async () => {
+			const company = await addCompany("Acme");
+			const r = router();
+			const added = await call(
+				r.companies.addPerson,
+				{ id: company.id, name: "Sam", email: " sam@acme.test " },
+				cli,
+			);
+			expect(added.email).toBe("sam@acme.test");
+			const none = await call(
+				r.companies.addPerson,
+				{ id: company.id, name: "Kim" },
+				cli,
+			);
+			expect(none.email).toBeNull();
+			const changed = await call(
+				r.companies.updatePerson,
+				{ id: company.id, personId: none.id, email: "kim@acme.test" },
+				mcp,
+			);
+			expect(changed.email).toBe("kim@acme.test");
+			const cleared = await call(
+				r.companies.updatePerson,
+				{ id: company.id, personId: none.id, email: null },
+				cli,
+			);
+			expect(cleared.email).toBeNull();
+			expect(
+				(
+					await failure(
+						call(
+							r.companies.addPerson,
+							{ id: company.id, name: "Lee", email: "not an address" },
+							cli,
+						),
+					)
+				).code,
+			).toBe("BAD_REQUEST");
+		});
+
 		test("a person of another company, or of none, is not found", async () => {
 			const a = await addCompany("Acme");
 			const b = await addCompany("Bravo");

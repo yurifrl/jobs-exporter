@@ -97,6 +97,124 @@ describe("the prompts that describe submissions", () => {
 	});
 });
 
+describe("the prompts that describe the profile", () => {
+	const shared = [
+		"profile_list",
+		'fromProfile: "<key>"',
+		"profile_set",
+		"unreviewed",
+		"Profile page",
+		"Never pass overwrite on a profile entry",
+	];
+
+	test("the chat's prompt and the MCP instructions say to read the profile, fill with fromProfile, save with profile_set and not to overwrite", () => {
+		for (const text of shared) {
+			expect(INSTRUCTIONS).toContain(text);
+			expect(MCP_INSTRUCTIONS).toContain(text);
+		}
+	});
+});
+
+describe("the prompts that describe the CV", () => {
+	const shared = [
+		"cv_createVersion",
+		"fromVersionId",
+		"cv_setVersionItems",
+		"CV page",
+		"Do not edit the pool",
+		"submissions_attachCv",
+		"only when he says it is ready",
+	];
+
+	test("the chat's prompt and the MCP instructions say to copy a version, edit the copy, leave the pool alone and attach only when told", () => {
+		for (const text of shared) {
+			expect(INSTRUCTIONS).toContain(text);
+			expect(MCP_INSTRUCTIONS).toContain(text);
+		}
+	});
+});
+
+describe("the prompts that describe form reading", () => {
+	const shared = [
+		"submissions_readForm",
+		"Firecrawl Local",
+		"saves nothing",
+		"submissions_setFields",
+		"never read",
+		"Never open an application form in a browser tool",
+	];
+
+	test("the chat's prompt and the MCP instructions say to read a form with submissions_readForm, add the fields with setFields, never read LinkedIn and never use a browser tool", () => {
+		for (const text of shared) {
+			expect(INSTRUCTIONS).toContain(text);
+			expect(MCP_INSTRUCTIONS).toContain(text);
+		}
+	});
+});
+
+describe("the prompts that describe submitting", () => {
+	const shared = [
+		"submissions_requestApproval",
+		"give him the link",
+		"you cannot submit an application, preview it or see its screenshots",
+		"Copy all",
+		"submissions_listAttempts",
+	];
+
+	test("the chat's prompt and the MCP instructions say to ask for approval, hand Yuri the link and never submit", () => {
+		for (const text of shared) {
+			expect(INSTRUCTIONS).toContain(text);
+			expect(MCP_INSTRUCTIONS).toContain(text);
+		}
+	});
+});
+
+describe("the prompts that describe mail", () => {
+	const shared = [
+		"you cannot search the mailbox or link threads",
+		"ask Yuri to link the threads on the submission's page",
+		"mail_readThread",
+		"link's ID",
+		"mail_setDraft",
+		"you cannot send",
+		"calendar_upcoming",
+		"submissions_pipeline",
+	];
+
+	test("the chat's prompt and the MCP instructions say to ask Yuri to link threads, read by the link's ID, draft and never send, and name no search or link tool", () => {
+		for (const text of shared) {
+			expect(INSTRUCTIONS).toContain(text);
+			expect(MCP_INSTRUCTIONS).toContain(text);
+		}
+		for (const prompt of [INSTRUCTIONS, MCP_INSTRUCTIONS]) {
+			expect(prompt).not.toContain("mail_search");
+			expect(prompt).not.toContain("mail_link");
+		}
+	});
+});
+
+describe("the prompts that describe agents", () => {
+	const shared = [
+		"agents_list",
+		"agents_run",
+		"Agents tab",
+		"#agents",
+		"agents_getRun",
+		"cannot overwrite what Yuri typed",
+		"cannot send or submit",
+		"agents_get",
+		"do the task yourself",
+		"using only its tools",
+	];
+
+	test("the chat's prompt and the MCP instructions say to list agents, run one when on, watch it on the Agents tab, and read it and do the task when off", () => {
+		for (const text of shared) {
+			expect(INSTRUCTIONS).toContain(text);
+			expect(MCP_INSTRUCTIONS).toContain(text);
+		}
+	});
+});
+
 describe("GET /chat/status", () => {
 	test("names the variables to set when the chat is not configured", async () => {
 		const off = await chatStatus({}, {}).json();

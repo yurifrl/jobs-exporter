@@ -4,7 +4,9 @@ import { useSyncExternalStore } from "react";
  * The page's place, kept in the URL hash so a reload or a shared link opens
  * the same view: `#sources`, `#runs?filter=3&status=running`,
  * `#postings?page=2`, `#posting/12`, `#submissions?stage=applied`,
- * `#submission/12`, `#companies`, `#company/5`, `#tools`. No router library.
+ * `#submission/12`, `#companies`, `#company/5`, `#profile`, `#cv?view=versions`,
+ * `#cvversion/3?revision=2`, `#submission/12/apply` (the approval screen),
+ * `#agents`, `#agentrun/7`, `#tools`. No router library.
  */
 export const VIEWS = [
 	"sources",
@@ -15,6 +17,11 @@ export const VIEWS = [
 	"submission",
 	"companies",
 	"company",
+	"profile",
+	"cv",
+	"cvversion",
+	"agents",
+	"agentrun",
 	"insights",
 	"classifier",
 	"tools",
@@ -25,6 +32,8 @@ export type Route = {
 	view: View;
 	/** The ID after the slash, e.g. 12 in `#posting/12`. */
 	id: number | null;
+	/** What follows the ID, e.g. `apply` in `#submission/12/apply`. */
+	sub: string | null;
 	params: URLSearchParams;
 };
 
@@ -41,12 +50,13 @@ const RENAMED: Record<string, View> = {
 export function parseHash(hash: string): Route {
 	const text = hash.replace(/^#/, "");
 	const [path = "", query = ""] = text.split("?", 2);
-	const [name = "", idText] = path.split("/", 2);
+	const [name = "", idText, sub] = path.split("/", 3);
 	const id =
 		idText !== undefined && /^\d+$/.test(idText) ? Number(idText) : null;
 	return {
 		view: isView(name) ? name : (RENAMED[name] ?? "sources"),
 		id,
+		sub: sub === undefined || sub === "" ? null : sub,
 		params: new URLSearchParams(query),
 	};
 }

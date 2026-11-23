@@ -3,6 +3,8 @@
 // `@temporalio/workflow`, `@exporter/contract/workflows` (plain values) and
 // types.
 
+export { agentRunWorkflow } from "./agentRun.ts";
+export { applyRunWorkflow } from "./applyRun.ts";
 export { classifyWorkflow } from "./classify.ts";
 export { feedSyncWorkflow } from "./feedSync.ts";
 export { pingWorkflow } from "./ping.ts";

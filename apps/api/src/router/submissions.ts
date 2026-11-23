@@ -1,3 +1,4 @@
+import { readEvidence } from "@exporter/apply/evidence";
 import {
 	companyNameKey,
 	EmptyCompanyNameError,
@@ -5,36 +6,67 @@ import {
 	getCompany,
 	getPerson,
 } from "@exporter/companies";
-import type {
-	Field,
-	StageRow,
-	StartedBy,
-	Submission,
-	SubmissionSummary,
+import {
+	AI_CALLERS,
+	type Field,
+	type FieldInput,
+	type Skipped,
+	type StageRow,
+	type StartedBy,
+	type Submission,
+	type SubmissionAttempt,
+	type SubmissionSummary,
 } from "@exporter/contract";
+import {
+	freezeVersion,
+	renderText as renderCvText,
+	toCv,
+	versionOfRevision,
+} from "@exporter/cv";
+import { FormReadError, type Http, labelKey, readForm } from "@exporter/forms";
 import { postings } from "@exporter/postings";
 import {
+	copyValue,
+	getEntryByKey,
+	listEntries,
+	suggestFor,
+	valueText,
+} from "@exporter/profile";
+import { isLinkedInHost, isNonPublicPageHost } from "@exporter/sources";
+import {
 	addStage,
+	createAttempt,
 	createSubmission,
 	deleteField,
 	deleteStage,
 	deleteSubmission,
 	FieldInputError,
+	finishAttempt,
+	getAttempt,
 	getSubmission,
+	hasRunningAttempt,
+	listAttempts,
 	listSubmissions,
 	type Origin,
+	readPipelineRows,
 	renderText,
+	requestApproval,
 	StageDateError,
+	type StoredAttempt,
 	type StoredField,
 	type StoredStage,
 	type StoredSubmission,
 	type SubmissionSummary as StoredSummary,
 	setFields,
+	summarise,
 	updateSubmission,
+	valuesFingerprint,
 } from "@exporter/submissions";
 import { ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import type { ApplySettings, FormSettings } from "../config.ts";
+import { type StartApplyRun, StartFailed } from "../temporal.ts";
 import { os } from "./base.ts";
 
 export type SubmissionsDeps = {
@@ -42,9 +74,15 @@ export type SubmissionsDeps = {
 	now: () => Date;
 	/** The app's time zone, which decides what "today" is for a stage date. */
 	timeZone: string;
+	/** Firecrawl's address and the HTTP the form readers use (SM4). */
+	forms: { settings: FormSettings; http: Http };
+	/** The submit driver, the evidence folder and the page's address (SM4). */
+	apply: ApplySettings;
+	/** Starts the apply-run workflow of a recorded attempt (SM4). */
+	startApplyRun: StartApplyRun;
 };
 
-/** Who wrote a value: the callers the API sets itself, and a schedule, are AI. */
+/** Who wrote a value: everyone but the page and the CLI is AI (an agent too). */
 function originOf(startedBy: StartedBy): Origin {
 	return startedBy === "page" || startedBy === "cli" ? "yuri" : "ai";
 }
@@ -76,9 +114,48 @@ function toSummary(row: StoredSummary): SubmissionSummary {
 	};
 }
 
+function toAttempt(row: StoredAttempt): SubmissionAttempt {
+	return {
+		id: row.id,
+		submissionId: row.submissionId,
+		kind: row.kind,
+		driver: row.driver,
+		outcome: row.outcome,
+		reason: row.reason,
+		finalUrl: row.finalUrl,
+		pageText: row.pageText,
+		hasBefore: row.beforePath !== null,
+		hasAfter: row.afterPath !== null,
+		fingerprint: row.fingerprint,
+		workflowId: row.workflowId,
+		startedAt: row.startedAt.toISOString(),
+		finishedAt: row.finishedAt?.toISOString() ?? null,
+	};
+}
+
+/** Whether a form link is on LinkedIn (or a LinkedIn short link). */
+function onLinkedIn(link: string): boolean {
+	try {
+		return isLinkedInHost(new URL(link).hostname);
+	} catch {
+		return false;
+	}
+}
+
+/** Whether a form link is an address, localhost or a name with no dot: not a page to open. */
+function notPublic(link: string): boolean {
+	try {
+		return isNonPublicPageHost(new URL(link).hostname);
+	} catch {
+		return false;
+	}
+}
+
 function toSubmission(
 	row: StoredSubmission,
 	company: { id: number; name: string } | null,
+	cvVersionName: string | null,
+	canSubmit: Submission["canSubmit"],
 ): Submission {
 	return {
 		id: row.id,
@@ -88,7 +165,11 @@ function toSubmission(
 		companyName: row.companyName,
 		formUrl: row.formUrl,
 		applyAction: row.applyAction,
+		fingerprint: valuesFingerprint(row),
+		canSubmit,
 		cvText: row.cvText,
+		cvRevisionId: row.cvRevisionId,
+		cvVersionName,
 		note: row.note,
 		company,
 		currentStage: row.currentStage,
@@ -106,17 +187,214 @@ function formLink(...candidates: (string | null)[]): string | undefined {
 	);
 }
 
-export function submissionsRouter({ db, now, timeZone }: SubmissionsDeps) {
+const lower = (text: string) => text.trim().toLowerCase();
+
+/** A `fromProfile` item that cannot be filled: the field, and why. */
+type Unfilled = { item: FieldInput; reason: string };
+
+export function submissionsRouter({
+	db,
+	now,
+	timeZone,
+	forms,
+	apply,
+	startApplyRun,
+}: SubmissionsDeps) {
+	/**
+	 * Why the submission cannot be sent through the app now, or null when it
+	 * can. The first reason that holds, in the order a person would fix them.
+	 */
+	async function whyNotSubmit(row: StoredSubmission): Promise<string | null> {
+		if (apply.submitDriver === "off") {
+			return "Sending through the app is turned off (SUBMIT_DRIVER). Use the copy-and-paste page (Copy all).";
+		}
+		if (row.formUrl === null) return "The submission has no form link.";
+		if (onLinkedIn(row.formUrl)) {
+			return "LinkedIn links are applied by hand: open the page yourself and use Copy all. The app never opens LinkedIn.";
+		}
+		if (notPublic(row.formUrl)) {
+			return "The form link is not a public address (an IP address, localhost or a name with no dot), so the app does not open it. Use the copy-and-paste page (Copy all).";
+		}
+		if (row.applyAction === "submitted") return "It is already submitted.";
+		if (await hasRunningAttempt(db, row.id)) return "An attempt is running.";
+		return null;
+	}
+
 	/** The submission as the contract shows it, with its company's name. */
 	async function present(id: number): Promise<Submission> {
 		const stored = await getSubmission(db, id);
 		if (!stored) throw notFound("submission", id);
 		const company =
 			stored.companyId === null ? null : await getCompany(db, stored.companyId);
+		const cvVersion =
+			stored.cvRevisionId === null
+				? null
+				: await versionOfRevision(db, stored.cvRevisionId);
+		const reason = await whyNotSubmit(stored);
 		return toSubmission(
 			stored,
 			company ? { id: company.id, name: company.name } : null,
+			cvVersion?.name ?? null,
+			{ allowed: reason === null, reason },
 		);
+	}
+
+	/**
+	 * Turns each `fromProfile` item into a plain one: the entry's value, its key
+	 * as `profileKey` and `profile: <key>` as the note. An item that cannot be
+	 * filled loses `fromProfile` and is listed in `unfilled`. The `submissions`
+	 * package never sees the profile.
+	 */
+	async function resolveProfile(
+		submissionId: number,
+		items: readonly FieldInput[],
+	): Promise<{ items: FieldInput[]; unfilled: Unfilled[] }> {
+		if (!items.some((item) => item.fromProfile !== undefined)) {
+			return { items: [...items], unfilled: [] };
+		}
+		const stored = await getSubmission(db, submissionId);
+		if (!stored) throw notFound("submission", submissionId);
+
+		const unfilled: Unfilled[] = [];
+		const resolved: FieldInput[] = [];
+		for (const [index, item] of items.entries()) {
+			const { fromProfile: key, ...rest } = item;
+			if (key === undefined) {
+				resolved.push(item);
+				continue;
+			}
+			const name = item.label ? `Field "${item.label}"` : `Item ${index + 1}`;
+			if (item.value !== undefined) {
+				throw new ORPCError("BAD_REQUEST", {
+					message: `${name}: send either value or fromProfile, not both`,
+				});
+			}
+			if (item.profileKey !== undefined) {
+				throw new ORPCError("BAD_REQUEST", {
+					message: `${name}: send either profileKey or fromProfile, not both`,
+				});
+			}
+
+			// The field the item names, as `setFields` finds it, or the new one.
+			const label = item.label === undefined ? undefined : lower(item.label);
+			const matches = stored.fields.filter((field) =>
+				item.id !== undefined
+					? field.id === item.id
+					: label !== undefined && lower(field.label) === label,
+			);
+			const target = matches.length === 1 ? matches[0] : undefined;
+			const type = target?.type ?? item.type;
+			if (type === undefined) {
+				throw new ORPCError("BAD_REQUEST", {
+					message: `${name}: a type is required to fill a new field from the profile`,
+				});
+			}
+			const options = target?.options ?? item.options ?? [];
+
+			const entry = await getEntryByKey(db, key);
+			let reason: string | undefined;
+			if (!entry) reason = `no profile entry with key ${key}`;
+			else if (entry.reviewedAt === null) {
+				reason = `profile entry ${key} is not reviewed`;
+			} else {
+				const copy = copyValue({ type, options }, entry);
+				if (copy.ok) {
+					resolved.push({
+						...rest,
+						value: copy.value,
+						profileKey: key,
+						originNote: item.originNote ?? `profile: ${key}`,
+					});
+					continue;
+				}
+				reason = copy.reason;
+			}
+			resolved.push(rest);
+			unfilled.push({ item: rest, reason });
+		}
+		return { items: resolved, unfilled };
+	}
+
+	/** The attempt of `preview` and `submit`: checks, records, starts the workflow. */
+	async function startAttempt(
+		id: number,
+		fingerprint: string,
+		kind: "preview" | "submit",
+	): Promise<SubmissionAttempt> {
+		const name = `submissions.${kind}`;
+		const stored = await getSubmission(db, id);
+		if (!stored) throw notFound("submission", id);
+		if (apply.submitDriver === "off") {
+			throw new ORPCError("PRECONDITION_FAILED", {
+				message: `Refused "${name}": sending through the app is turned off (SUBMIT_DRIVER)`,
+				data: { reason: "driver_off" },
+			});
+		}
+		if (stored.formUrl === null) {
+			throw new ORPCError("PRECONDITION_FAILED", {
+				message: `Refused "${name}": the submission has no form link`,
+				data: { reason: "no_form_link" },
+			});
+		}
+		if (onLinkedIn(stored.formUrl)) {
+			throw new ORPCError("PRECONDITION_FAILED", {
+				message: `Refused "${name}": LinkedIn is applied by hand; the app never opens it`,
+				data: { reason: "linkedin" },
+			});
+		}
+		if (notPublic(stored.formUrl)) {
+			throw new ORPCError("PRECONDITION_FAILED", {
+				message: `Refused "${name}": the form link is not a public address, so the app does not open it`,
+				data: { reason: "not_public" },
+			});
+		}
+		const created = await createAttempt(db, {
+			submissionId: id,
+			kind,
+			driver: apply.submitDriver,
+			fingerprint,
+			now: now(),
+		});
+		if (!created.ok) {
+			if (created.reason === "missing") throw notFound("submission", id);
+			throw new ORPCError("CONFLICT", {
+				message: `Refused "${name}": ${
+					created.reason === "changed"
+						? "the values changed since you reviewed them"
+						: created.reason === "submitted"
+							? "the submission is already submitted"
+							: "an attempt is already running"
+				}`,
+				data: { reason: created.reason },
+			});
+		}
+		const { attempt } = created;
+		try {
+			await startApplyRun({
+				workflowId: attempt.workflowId,
+				attemptId: attempt.id,
+			});
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			// The workflow did not start, so nothing was sent.
+			await finishAttempt(
+				db,
+				attempt.id,
+				{
+					outcome: "failed",
+					reason: `The run did not start: ${message}`,
+				},
+				now(),
+			);
+			throw new ORPCError("SERVICE_UNAVAILABLE", {
+				message: `Refused "${name}": workflow_not_started: ${message}`,
+				data: {
+					reason: "workflow_not_started",
+					...(error instanceof StartFailed ? { sent: error.sent } : {}),
+				},
+			});
+		}
+		return toAttempt(attempt);
 	}
 
 	return {
@@ -204,16 +482,33 @@ export function submissionsRouter({ db, now, timeZone }: SubmissionsDeps) {
 		setFields: os.submissions.setFields.handler(async ({ input, context }) => {
 			const { startedBy } = context;
 			try {
+				const { items, unfilled } = await resolveProfile(
+					input.id,
+					input.fields,
+				);
 				const result = await setFields(db, {
 					submissionId: input.id,
-					items: input.fields,
+					items,
 					origin: originOf(startedBy),
-					// Only callers the API sets itself are held to S40.
-					protectYuriValues: startedBy === "mcp" || startedBy === "chat",
+					// Chat, MCP and agents are held to S40; they only narrow what is
+					// allowed, so the API takes the claim "agent" from a request.
+					protectYuriValues: AI_CALLERS.includes(startedBy),
 					now: now(),
 				});
 				if (!result) throw notFound("submission", input.id);
-				return { fields: result.fields.map(toField), skipped: result.skipped };
+				// A field that could not be filled is skipped, with the reason.
+				const notFilled = unfilled.flatMap(({ item, reason }): Skipped[] => {
+					const label =
+						item.label === undefined ? undefined : lower(item.label);
+					const field = result.fields.find((f) =>
+						item.id !== undefined ? f.id === item.id : lower(f.label) === label,
+					);
+					return field ? [{ id: field.id, label: field.label, reason }] : [];
+				});
+				return {
+					fields: result.fields.map(toField),
+					skipped: [...result.skipped, ...notFilled],
+				};
 			} catch (error) {
 				if (error instanceof FieldInputError) {
 					throw new ORPCError("BAD_REQUEST", { message: error.message });
@@ -275,6 +570,195 @@ export function submissionsRouter({ db, now, timeZone }: SubmissionsDeps) {
 			const stored = await getSubmission(db, input.id);
 			if (!stored) throw notFound("submission", input.id);
 			return { text: renderText(stored) };
+		}),
+
+		attachCv: os.submissions.attachCv.handler(async ({ input }) => {
+			if (input.versionId === null) {
+				// Detaching leaves the text.
+				const updated = await updateSubmission(
+					db,
+					input.id,
+					{ cvRevisionId: null },
+					now(),
+				);
+				if (!updated) throw notFound("submission", input.id);
+				return present(input.id);
+			}
+			const { versionId } = input;
+			await db.transaction(async (tx) => {
+				if (!(await getSubmission(tx, input.id))) {
+					throw notFound("submission", input.id);
+				}
+				// The newest revision is frozen, so what Yuri attached stays.
+				const version = await freezeVersion(tx, versionId, now());
+				if (!version) throw notFound("CV version", versionId);
+				await updateSubmission(
+					tx,
+					input.id,
+					{
+						cvRevisionId: version.revision.id,
+						cvText: renderCvText(toCv(version)),
+					},
+					now(),
+				);
+			});
+			return present(input.id);
+		}),
+
+		pipeline: os.submissions.pipeline.handler(async () => {
+			const rows = await readPipelineRows(db);
+			// The CV version names come from `cv`, one lookup for each revision.
+			const versions = new Map<number, { id: number; name: string }>();
+			for (const revisionId of new Set(rows.map((row) => row.cvRevisionId))) {
+				if (revisionId === null) continue;
+				const version = await versionOfRevision(db, revisionId);
+				if (version) {
+					versions.set(revisionId, {
+						id: version.versionId,
+						name: version.name,
+					});
+				}
+			}
+			return summarise(rows, versions, now());
+		}),
+
+		readForm: os.submissions.readForm.handler(async ({ input }) => {
+			const stored = await getSubmission(db, input.id);
+			if (!stored) throw notFound("submission", input.id);
+			const link = input.url ?? stored.formUrl;
+			if (link === null) {
+				throw new ORPCError("BAD_REQUEST", {
+					message: `Submission ${input.id} has no form link; give a url`,
+				});
+			}
+			let url: URL;
+			try {
+				url = new URL(link);
+			} catch {
+				throw new ORPCError("BAD_REQUEST", {
+					message: `"${link}" is not an address`,
+				});
+			}
+			const { firecrawlUrl, firecrawlToken } = forms.settings;
+			try {
+				const read = await readForm(url, {
+					http: forms.http,
+					firecrawl:
+						firecrawlUrl === null
+							? null
+							: { url: firecrawlUrl, token: firecrawlToken },
+				});
+				const have = new Set(stored.fields.map((f) => labelKey(f.label)));
+				return {
+					url: link,
+					...read,
+					fields: read.fields.map((field) => ({
+						...field,
+						exists: have.has(labelKey(field.label)),
+					})),
+				};
+			} catch (error) {
+				if (error instanceof FormReadError && error.kind === "not_configured") {
+					throw new ORPCError("PRECONDITION_FAILED", {
+						message: `${error.message} (FIRECRAWL_URL). Add the fields by hand or paste them to the AI`,
+					});
+				}
+				// Firecrawl or Greenhouse did not answer as expected, or the access
+				// rule refused the address.
+				throw new ORPCError("BAD_GATEWAY", {
+					message: `Reading the form failed: ${error instanceof Error ? error.message : String(error)}`,
+				});
+			}
+		}),
+
+		requestApproval: os.submissions.requestApproval.handler(
+			async ({ input }) => {
+				const stored = await getSubmission(db, input.id);
+				if (!stored) throw notFound("submission", input.id);
+				const refusal = await whyNotSubmit(stored);
+				// A running attempt or a submitted one is the same answer here.
+				if (refusal !== null) {
+					throw new ORPCError("PRECONDITION_FAILED", {
+						message: `Refused "submissions.requestApproval": ${refusal}`,
+						data: { reason: "cannot_submit" },
+					});
+				}
+				const result = await requestApproval(db, input.id, now());
+				if (!result.ok) {
+					throw result.reason === "missing"
+						? notFound("submission", input.id)
+						: new ORPCError("CONFLICT", {
+								message: `Refused "submissions.requestApproval": the submission is ${result.reason === "submitted" ? "already submitted" : "being submitted"}`,
+							});
+				}
+				return {
+					submission: await present(input.id),
+					link: `${apply.appUrl}/#submission/${input.id}/apply`,
+				};
+			},
+		),
+
+		preview: os.submissions.preview.handler(async ({ input }) =>
+			startAttempt(input.id, input.fingerprint, "preview"),
+		),
+
+		submit: os.submissions.submit.handler(async ({ input }) =>
+			startAttempt(input.id, input.fingerprint, "submit"),
+		),
+
+		listAttempts: os.submissions.listAttempts.handler(async ({ input }) => {
+			if (!(await getSubmission(db, input.id))) {
+				throw notFound("submission", input.id);
+			}
+			return {
+				attempts: (await listAttempts(db, input.id)).map(toAttempt),
+			};
+		}),
+
+		attemptImage: os.submissions.attemptImage.handler(async ({ input }) => {
+			const attempt = await getAttempt(db, input.attemptId);
+			if (!attempt || attempt.submissionId !== input.id) {
+				throw notFound(`attempt of submission ${input.id}`, input.attemptId);
+			}
+			const file =
+				input.which === "before" ? attempt.beforePath : attempt.afterPath;
+			const bytes =
+				file === null ? null : await readEvidence(apply.evidenceDir, file);
+			if (bytes === null) {
+				throw new ORPCError("NOT_FOUND", {
+					message: `Attempt ${attempt.id} has no "${input.which}" screenshot`,
+				});
+			}
+			return {
+				mime: "image/png" as const,
+				base64: Buffer.from(bytes).toString("base64"),
+			};
+		}),
+
+		suggestions: os.submissions.suggestions.handler(async ({ input }) => {
+			const stored = await getSubmission(db, input.id);
+			if (!stored) throw notFound("submission", input.id);
+			const entries = await listEntries(db, { reviewed: true });
+			return {
+				suggestions: suggestFor(stored.fields, entries).flatMap(
+					({ fieldId, entry, matchedBy }) => {
+						const field = stored.fields.find((f) => f.id === fieldId);
+						const text = valueText(entry.type, entry.value);
+						if (!field || text === null) return [];
+						return [
+							{
+								fieldId,
+								fieldLabel: field.label,
+								entryId: entry.id,
+								entryKey: entry.key,
+								entryLabel: entry.label,
+								valueText: text,
+								matchedBy,
+							},
+						];
+					},
+				),
+			};
 		}),
 	};
 }

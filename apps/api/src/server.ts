@@ -17,7 +17,17 @@ import {
 } from "@exporter/store";
 import { sql } from "drizzle-orm";
 import { createApp } from "./app.ts";
-import { ConfigError, readRunSettings, readServerConfig } from "./config.ts";
+import {
+	ConfigError,
+	readAgentSettings,
+	readApplySettings,
+	readFormSettings,
+	readMailSettings,
+	readRunSettings,
+	readServerConfig,
+} from "./config.ts";
+import { formsHttp } from "./forms.ts";
+import { GWS_TIMEOUT_MS, runGws } from "./gws.ts";
 import { allowedHosts, serverHosts } from "./origin.ts";
 import { createSchedules, readFeedSyncIntervalHours } from "./schedules.ts";
 import { staticDirFromEnv } from "./static.ts";
@@ -38,6 +48,15 @@ function orExit<T>(read: () => T): T {
 
 const config = orExit(() => readServerConfig());
 const settings = orExit(() => readRunSettings());
+// Gmail and Calendar through `gws`; both off unless MAIL_ENABLED / CALENDAR_ENABLED.
+const mailSettings = orExit(() => readMailSettings());
+// Agent runs; off unless AGENTS_ENABLED (the files are readable either way).
+const agentSettings = orExit(() => readAgentSettings());
+// Submitting through a browser driver; off unless SUBMIT_DRIVER is set.
+const applySettings = orExit(() => readApplySettings());
+// Form reading; Firecrawl Local's address is optional (the Greenhouse reader
+// works without it).
+const formSettings = orExit(() => readFormSettings());
 // `DATABASE_URL`, required. The pool connects on the first query.
 const database = orExit(() => openReadWrite());
 // `DATABASE_READONLY_URL`, optional: `sql.query` answers 503 without it.
@@ -84,11 +103,22 @@ const app = createApp({
 	startSearchRun: temporal.startSearchRun,
 	startFeedSync: temporal.startFeedSync,
 	startClassify: temporal.startClassify,
+	startAgentRun: temporal.startAgentRun,
+	startApplyRun: temporal.startApplyRun,
+	apply: applySettings,
+	cancelAgentRun: temporal.cancelAgentRun,
 	describeClassify: temporal.describeClassify,
+	agents: agentSettings,
 	schedules,
 	db: database.db,
 	readonlyDb: readonly?.db,
 	settings,
+	mail: {
+		settings: mailSettings,
+		run: (args) =>
+			runGws(args, { timeoutMs: GWS_TIMEOUT_MS, path: mailSettings.gwsPath }),
+	},
+	forms: { settings: formSettings, http: formsHttp(formSettings) },
 	allowedHosts: allowedHosts(config.port),
 	serverHosts: serverHosts(config.port),
 	staticDir: staticDirFromEnv(),

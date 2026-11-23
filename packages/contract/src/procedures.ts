@@ -31,3 +31,18 @@ export function effectOf(procedure: AnyContractProcedure): Effect | undefined {
 	const effect: unknown = procedure["~orpc"].meta.effect;
 	return isEffect(effect) ? effect : undefined;
 }
+
+/**
+ * Every operation by name, and whether only a person may call it
+ * (`attendedOnly`). What an agent file's tools are checked against.
+ */
+export function operationsByName(
+	router: AnyContractRouter,
+): Map<string, { attendedOnly: boolean }> {
+	return new Map(
+		listProcedures(router).map(({ name, procedure }) => {
+			const meta: { attendedOnly?: boolean } = procedure["~orpc"].meta;
+			return [name, { attendedOnly: meta.attendedOnly === true }];
+		}),
+	);
+}

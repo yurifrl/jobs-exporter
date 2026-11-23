@@ -308,7 +308,7 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 			expect(noCeiling.message).toContain("budget.update");
 
 			await ceiling(100);
-			for (const who of ["chat", "mcp", "schedule"] as const) {
+			for (const who of ["chat", "mcp", "schedule", "agent"] as const) {
 				const refused = await failure(
 					call(
 						router().sources.update,
@@ -720,7 +720,7 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 				),
 			);
 			expect(free.message).toContain("does not bill per record");
-			for (const who of ["chat", "mcp"] as const) {
+			for (const who of ["chat", "mcp", "agent"] as const) {
 				const refused = await failure(
 					call(
 						r.sources.putSets,

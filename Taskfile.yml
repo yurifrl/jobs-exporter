@@ -51,6 +51,17 @@ tasks:
       - mkdir -p .tmp/temporal
       - docker compose up -d --wait temporal
 
+  firecrawl:
+    desc: Build and start Firecrawl Local only (port 3002, token header; docker/firecrawl-local/README.md)
+    cmds:
+      - test -x docker/firecrawl-local/bin/bin/firecrawl-local || docker/firecrawl-local/build.sh
+      - docker compose up -d --build --wait firecrawl
+
+  playwright:
+    desc: Start the Playwright container only (the submit step's browser, port 3000; set SUBMIT_DRIVER=playwright)
+    cmds:
+      - docker compose up -d --wait playwright
+
   dev:
     desc: Run the API and the worker on this machine, detached (needs Postgres and Temporal; reads .env)
     cmds:

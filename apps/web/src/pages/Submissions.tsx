@@ -1,9 +1,15 @@
-import { STAGES, type Stage, type SubmissionSummary } from "@exporter/contract";
+import {
+	type Pipeline as PipelineData,
+	STAGES,
+	type Stage,
+	type SubmissionSummary,
+} from "@exporter/contract";
 import { type FormEvent, useCallback, useState } from "react";
 import { client, type Failure, failureOf } from "../client.ts";
 import {
 	ErrorNote,
 	formatDate,
+	formatDateTime,
 	formatNumber,
 	LoadGate,
 	useLoad,
@@ -35,6 +41,8 @@ export function Submissions({ params }: { params: URLSearchParams }) {
 
 	return (
 		<>
+			<PipelinePanel />
+			<UpcomingPanel />
 			<section className="panel">
 				<div className="panel-head">
 					<h2>Submissions</h2>
@@ -88,6 +96,172 @@ export function Submissions({ params }: { params: URLSearchParams }) {
 				</LoadGate>
 			</section>
 			<NewSubmission />
+		</>
+	);
+}
+
+/** Where every submission stands (SM5): counts, conversion, CV versions, waiting. */
+function PipelinePanel() {
+	const load = useCallback(() => client.submissions.pipeline({}), []);
+	const pipeline = useLoad(load);
+	return (
+		<section className="panel">
+			<div className="panel-head">
+				<h2>Pipeline</h2>
+				<span className="muted">
+					Median days is the time in a stage before the next one.
+				</span>
+			</div>
+			<LoadGate loaded={pipeline} what="the pipeline">
+				{(data) => <PipelineBody data={data} />}
+			</LoadGate>
+		</section>
+	);
+}
+
+/** The next calendar events of submissions in play. Hidden when the calendar is off. */
+function UpcomingPanel() {
+	const load = useCallback(() => client.calendar.upcoming({}), []);
+	const upcoming = useLoad(load);
+	if (upcoming.failure?.code === "PRECONDITION_FAILED") return null;
+	return (
+		<section className="panel">
+			<div className="panel-head">
+				<h2>Upcoming</h2>
+				<span className="muted">Calendar events in the next 30 days.</span>
+			</div>
+			<LoadGate loaded={upcoming} what="the calendar">
+				{(data) =>
+					data.events.length === 0 ? (
+						<p className="empty">
+							No event in the next 30 days belongs to a submission.
+						</p>
+					) : (
+						<ul className="pipeline-stale">
+							{data.events.map((event) => (
+								<li key={event.id}>
+									<span className="nowrap">
+										{event.start.includes("T")
+											? formatDateTime(event.start)
+											: formatDate(event.start)}
+									</span>{" "}
+									{event.link !== null && /^https?:\/\//i.test(event.link) ? (
+										<a href={event.link} target="_blank" rel="noreferrer">
+											{event.title || "(no title)"}
+										</a>
+									) : (
+										event.title || "(no title)"
+									)}{" "}
+									<span className="muted">
+										for{" "}
+										<a href={`#submission/${event.submissionId}`}>
+											{event.company}
+										</a>
+									</span>
+								</li>
+							))}
+						</ul>
+					)
+				}
+			</LoadGate>
+		</section>
+	);
+}
+
+const percent = (part: number, whole: number) =>
+	whole === 0 ? "-" : `${Math.round((part / whole) * 100)}%`;
+
+function PipelineBody({ data }: { data: PipelineData }) {
+	const { conversion } = data;
+	return (
+		<>
+			<div className="pipeline-stages">
+				{data.stages.map((stage) => (
+					<a
+						key={stage.stage}
+						className="pipeline-stage"
+						href={hashOf("submissions", { stage: stage.stage })}
+					>
+						<span className="pipeline-count">
+							{formatNumber(stage.current)}
+						</span>
+						<span className={`badge stage-${stage.stage}`}>{stage.stage}</span>
+						<span className="muted">
+							{formatNumber(stage.reached)} reached
+							{stage.medianDays !== null && `, median ${stage.medianDays} days`}
+						</span>
+					</a>
+				))}
+			</div>
+			<p className="pipeline-line">
+				Of {formatNumber(conversion.applied)} applied:{" "}
+				{formatNumber(conversion.replied)} replied (
+				{percent(conversion.replied, conversion.applied)}),{" "}
+				{formatNumber(conversion.interviewed)} interviewed (
+				{percent(conversion.interviewed, conversion.applied)}),{" "}
+				{formatNumber(conversion.offers)} offers,{" "}
+				{formatNumber(conversion.rejected)} rejected,{" "}
+				{formatNumber(conversion.withdrawn)} withdrawn.
+			</p>
+			{data.byCv.length > 0 && (
+				<div className="table-wrap">
+					<table>
+						<thead>
+							<tr>
+								<th>CV version</th>
+								<th>Submissions</th>
+								<th>Applied</th>
+								<th>Replied</th>
+								<th>Interviewed</th>
+								<th>Offers</th>
+							</tr>
+						</thead>
+						<tbody>
+							{data.byCv.map((row) => (
+								<tr key={row.versionId ?? "none"}>
+									<td>
+										{row.versionId === null ? (
+											<span className="muted">no version</span>
+										) : (
+											<a href={`#cvversion/${row.versionId}`}>
+												{row.versionName}
+											</a>
+										)}
+									</td>
+									<td>{formatNumber(row.submissions)}</td>
+									<td>{formatNumber(row.applied)}</td>
+									<td>
+										{formatNumber(row.replied)}{" "}
+										<span className="muted">
+											{percent(row.replied, row.applied)}
+										</span>
+									</td>
+									<td>{formatNumber(row.interviewed)}</td>
+									<td>{formatNumber(row.offers)}</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
+			)}
+			{data.stale.length > 0 && (
+				<>
+					<h3 className="pipeline-stale-title">
+						Waiting more than 14 days{" "}
+						<span className="muted">({data.stale.length})</span>
+					</h3>
+					<ul className="pipeline-stale">
+						{data.stale.map((row) => (
+							<li key={row.id}>
+								<a href={`#submission/${row.id}`}>{row.title}</a> at{" "}
+								{row.company}{" "}
+								<span className={`badge stage-${row.stage}`}>{row.stage}</span>{" "}
+								<span className="muted">{row.days} days</span>
+							</li>
+						))}
+					</ul>
+				</>
+			)}
 		</>
 	);
 }

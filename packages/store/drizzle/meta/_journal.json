@@ -103,8 +103,50 @@
     {
       "idx": 14,
       "version": "7",
-      "when": 1795393769374,
-      "tag": "0014_run_budget",
+      "when": 1795389223643,
+      "tag": "0014_profile_cv_mail",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1795389229147,
+      "tag": "0015_profile_cv_mail_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795389937809,
+      "tag": "0016_agents",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795389943836,
+      "tag": "0017_agents_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795395495578,
+      "tag": "0018_submit_attempts",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795396930190,
+      "tag": "0019_mail_draft_sending",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795438536783,
+      "tag": "0020_run_budget",
       "breakpoints": true
     }
   ]

@@ -84,26 +84,38 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		// collation.
 		expect(tables.map((t) => `${t.table_name} ${t.table_type}`).sort()).toEqual(
 			[
+				"agent_run_inputs BASE TABLE",
+				"agent_run_steps BASE TABLE",
+				"agent_runs BASE TABLE",
 				"companies BASE TABLE",
 				"company_people BASE TABLE",
+				"cv_items BASE TABLE",
+				"cv_revision_items BASE TABLE",
+				"cv_revisions BASE TABLE",
+				"cv_versions BASE TABLE",
 				"filter_dismissals BASE TABLE",
 				"filter_postings BASE TABLE",
 				"filter_source_sets BASE TABLE",
 				"filters BASE TABLE",
 				"jobs BASE TABLE",
+				"mail_drafts BASE TABLE",
 				"plugins BASE TABLE",
 				"posting_classifications BASE TABLE",
 				"posting_origins BASE TABLE",
 				"postings VIEW",
+				"profile_entries BASE TABLE",
+				"profile_entry_values BASE TABLE",
 				"raw_postings BASE TABLE",
 				"raw_retention BASE TABLE",
 				"run_budget BASE TABLE",
 				"runs BASE TABLE",
 				"sources BASE TABLE",
+				"submission_attempts BASE TABLE",
 				"submission_field_options BASE TABLE",
 				"submission_field_values BASE TABLE",
 				"submission_fields BASE TABLE",
 				"submission_stages BASE TABLE",
+				"submission_threads BASE TABLE",
 				"submissions BASE TABLE",
 				"visible_classifications VIEW",
 				"visible_jobs VIEW",
@@ -318,6 +330,78 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 					name: "submission_stages_person_id_company_people_id_fk",
 					from: "submission_stages",
 					to: "company_people",
+					on_delete: "n",
+				},
+				{
+					name: "profile_entries_source_submission_id_submissions_id_fk",
+					from: "profile_entries",
+					to: "submissions",
+					on_delete: "n",
+				},
+				{
+					name: "cv_versions_submission_id_submissions_id_fk",
+					from: "cv_versions",
+					to: "submissions",
+					on_delete: "n",
+				},
+				{
+					name: "submissions_cv_revision_id_cv_revisions_id_fk",
+					from: "submissions",
+					to: "cv_revisions",
+					on_delete: "r",
+				},
+				{
+					name: "cv_revision_items_item_id_cv_items_id_fk",
+					from: "cv_revision_items",
+					to: "cv_items",
+					on_delete: "n",
+				},
+				{
+					name: "submission_threads_submission_id_submissions_id_fk",
+					from: "submission_threads",
+					to: "submissions",
+					on_delete: "c",
+				},
+				{
+					name: "mail_drafts_submission_id_submissions_id_fk",
+					from: "mail_drafts",
+					to: "submissions",
+					on_delete: "c",
+				},
+				{
+					name: "mail_drafts_thread_id_submission_threads_id_fk",
+					from: "mail_drafts",
+					to: "submission_threads",
+					on_delete: "n",
+				},
+				{
+					name: "agent_runs_submission_id_submissions_id_fk",
+					from: "agent_runs",
+					to: "submissions",
+					on_delete: "n",
+				},
+				{
+					name: "agent_runs_parent_run_id_agent_runs_id_fk",
+					from: "agent_runs",
+					to: "agent_runs",
+					on_delete: "n",
+				},
+				{
+					name: "agent_run_inputs_run_id_agent_runs_id_fk",
+					from: "agent_run_inputs",
+					to: "agent_runs",
+					on_delete: "c",
+				},
+				{
+					name: "agent_run_steps_run_id_agent_runs_id_fk",
+					from: "agent_run_steps",
+					to: "agent_runs",
+					on_delete: "c",
+				},
+				{
+					name: "agent_run_steps_child_run_id_agent_runs_id_fk",
+					from: "agent_run_steps",
+					to: "agent_runs",
 					on_delete: "n",
 				},
 			]),
@@ -969,7 +1053,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		}
 	});
 
-	it("seed the monthly record ceiling with no limit, kept to one row and 0 or more: data survives 0014", async () => {
+	it("seed the monthly record ceiling with no limit, kept to one row and 0 or more: data survives 0020", async () => {
 		const upgraded = `${database}_up12`;
 		await admin`CREATE DATABASE ${admin(upgraded)}`;
 		const upUrl = new URL(env.DATABASE_URL as string);
@@ -987,7 +1071,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 				}
 			};
 			const tags = journal.entries.map((entry) => entry.tag);
-			const last = tags.indexOf("0014_run_budget");
+			const last = tags.indexOf("0020_run_budget");
 			expect(last).toBeGreaterThan(0);
 			for (const tag of tags.slice(0, last)) await apply(tag);
 
@@ -1000,7 +1084,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 				code: "42P01",
 			});
 
-			await apply("0014_run_budget");
+			await apply("0020_run_budget");
 
 			// One row with no limit, kept to one row and to 0 or more.
 			expect(
@@ -1089,6 +1173,329 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		await expect(readonly`SELECT * FROM companies`).rejects.toMatchObject({
 			code: "42501",
 		});
+	});
+
+	it("refuse the read-only role the profile tables and a field's profile key", async () => {
+		await expect(
+			readonly`SELECT id FROM profile_entries`,
+		).rejects.toMatchObject({ code: "42501" });
+		await expect(
+			readonly`SELECT value_text FROM profile_entry_values`,
+		).rejects.toMatchObject({ code: "42501" });
+		await expect(
+			readonly`SELECT profile_key FROM submission_fields`,
+		).rejects.toMatchObject({ code: "42501" });
+	});
+
+	it("refuse the read-only role the CV tables and a submission's CV revision", async () => {
+		for (const [table, column] of [
+			["cv_items", "text"],
+			["cv_versions", "name"],
+			["cv_revisions", "skills_title"],
+			["cv_revision_items", "override_text"],
+			["submissions", "cv_revision_id"],
+		] as const) {
+			await expect(
+				readonly.unsafe(`SELECT ${column} FROM ${table}`),
+				table,
+			).rejects.toMatchObject({ code: "42501" });
+		}
+	});
+
+	it("null the link of a CV version when its submission is deleted, and refuse to delete a revision a submission uses", async () => {
+		const submission = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submissions (title, company_name) VALUES ('Engineer', 'Acme')
+			RETURNING id`,
+		);
+		const version = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO cv_versions (name, submission_id) VALUES ('Acme CV', ${submission.id})
+			RETURNING id`,
+		);
+		const revision = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO cv_revisions (version_id, number) VALUES (${version.id}, 1)
+			RETURNING id`,
+		);
+		await owner`UPDATE submissions SET cv_revision_id = ${revision.id}
+			WHERE id = ${submission.id}`;
+		await expect(
+			owner`DELETE FROM cv_versions WHERE id = ${version.id}`,
+		).rejects.toMatchObject({ code: "23503" });
+		await expect(
+			owner`DELETE FROM cv_revisions WHERE id = ${revision.id}`,
+		).rejects.toMatchObject({ code: "23503" });
+		await owner`DELETE FROM submissions WHERE id = ${submission.id}`;
+		expect(
+			one(
+				await owner<{ submission_id: number | null }[]>`
+				SELECT submission_id FROM cv_versions WHERE id = ${version.id}`,
+			),
+		).toEqual({ submission_id: null });
+	});
+
+	it("refuse a CV bullet with no parent, a parent on anything else, and a blank or untrimmed version name", async () => {
+		await expect(
+			owner`INSERT INTO cv_items (kind, text, position) VALUES ('bullet', 'x', 0)`,
+		).rejects.toMatchObject({ code: "23514" });
+		const item = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO cv_items (kind, title, position) VALUES ('experience', 'A - B', 0)
+			RETURNING id`,
+		);
+		await expect(
+			owner`INSERT INTO cv_items (kind, title, parent_id, position)
+				VALUES ('project', 'P', ${item.id}, 0)`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`INSERT INTO cv_items (kind, text, position) VALUES ('poem', 'x', 0)`,
+		).rejects.toMatchObject({ code: "23514" });
+		for (const name of ["", "  ", " Acme"]) {
+			await expect(
+				owner`INSERT INTO cv_versions (name) VALUES (${name})`,
+				name,
+			).rejects.toMatchObject({ code: "23514" });
+		}
+	});
+
+	it("refuse the read-only role the mail tables and a person's email", async () => {
+		for (const [table, column] of [
+			["submission_threads", "subject"],
+			["mail_drafts", "body"],
+			["company_people", "email"],
+		] as const) {
+			await expect(
+				readonly.unsafe(`SELECT ${column} FROM ${table}`),
+				table,
+			).rejects.toMatchObject({ code: "42501" });
+		}
+	});
+
+	it("delete a submission's threads and drafts with it, and keep a draft whose thread is unlinked", async () => {
+		const submission = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submissions (title, company_name) VALUES ('Engineer', 'Acme')
+			RETURNING id`,
+		);
+		const thread = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submission_threads (submission_id, gmail_thread_id, linked_by)
+			VALUES (${submission.id}, 't1', 'ai') RETURNING id`,
+		);
+		await expect(
+			owner`INSERT INTO submission_threads (submission_id, gmail_thread_id, linked_by)
+				VALUES (${submission.id}, 't1', 'yuri')`,
+		).rejects.toMatchObject({ code: "23505" });
+		const draft = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO mail_drafts (submission_id, thread_id, origin)
+			VALUES (${submission.id}, ${thread.id}, 'ai') RETURNING id`,
+		);
+		await expect(
+			owner`UPDATE mail_drafts SET status = 'sent' WHERE id = ${draft.id}`,
+		).rejects.toMatchObject({ code: "23514" });
+		// Migration 0019: a draft can be sending, and a send settled by hand is
+		// sent with a time but no Gmail ID.
+		await owner`UPDATE mail_drafts SET status = 'sending' WHERE id = ${draft.id}`;
+		await expect(
+			owner`UPDATE mail_drafts SET status = 'bogus' WHERE id = ${draft.id}`,
+		).rejects.toMatchObject({ code: "23514" });
+		await owner`UPDATE mail_drafts SET status = 'sent', sent_at = now() WHERE id = ${draft.id}`;
+		await owner`UPDATE mail_drafts SET status = 'draft', sent_at = null WHERE id = ${draft.id}`;
+		await owner`DELETE FROM submission_threads WHERE id = ${thread.id}`;
+		expect(
+			one(
+				await owner<{ thread_id: number | null }[]>`
+				SELECT thread_id FROM mail_drafts WHERE id = ${draft.id}`,
+			),
+		).toEqual({ thread_id: null });
+		await expect(
+			owner`INSERT INTO mail_drafts (submission_id, origin) VALUES (9999999, 'ai')`,
+		).rejects.toMatchObject({ code: "23503" });
+		await owner`DELETE FROM submissions WHERE id = ${submission.id}`;
+		expect(
+			await owner`SELECT id FROM mail_drafts WHERE id = ${draft.id}`,
+		).toHaveLength(0);
+	});
+
+	it("refuse the read-only role the agent-run tables", async () => {
+		for (const [table, column] of [
+			["agent_runs", "answer"],
+			["agent_run_inputs", "value"],
+			["agent_run_steps", "result"],
+		] as const) {
+			await expect(
+				readonly.unsafe(`SELECT ${column} FROM ${table}`),
+				table,
+			).rejects.toMatchObject({ code: "42501" });
+		}
+	});
+
+	it("keep an agent run when its submission is deleted, and delete its inputs and steps with it", async () => {
+		const submission = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submissions (title, company_name) VALUES ('Engineer', 'Acme')
+			RETURNING id`,
+		);
+		const run = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO agent_runs (agent, started_by, workflow_id, submission_id)
+			VALUES ('field-filler', 'page', 'agent-run-1', ${submission.id})
+			RETURNING id`,
+		);
+		await owner`INSERT INTO agent_run_inputs (run_id, name, value)
+			VALUES (${run.id}, 'submissionId', ${String(submission.id)})`;
+		await owner`INSERT INTO agent_run_steps (run_id, number, kind, ok)
+			VALUES (${run.id}, 1, 'model', true)`;
+		await expect(
+			owner`INSERT INTO agent_run_steps (run_id, number, kind, ok)
+				VALUES (${run.id}, 1, 'model', true)`,
+		).rejects.toMatchObject({ code: "23505" });
+		await expect(
+			owner`INSERT INTO agent_run_steps (run_id, number, kind, ok, child_run_id)
+				VALUES (${run.id}, 2, 'tool', true, ${run.id})`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`INSERT INTO agent_run_steps (run_id, number, kind, ok, result)
+				VALUES (${run.id}, 3, 'model', true, ${"x".repeat(2001)})`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`INSERT INTO agent_runs (agent, started_by, workflow_id, submission_id)
+				VALUES ('x', 'page', 'w', 9999999)`,
+		).rejects.toMatchObject({ code: "23503" });
+		await owner`DELETE FROM submissions WHERE id = ${submission.id}`;
+		expect(
+			one(
+				await owner<{ submission_id: number | null }[]>`
+				SELECT submission_id FROM agent_runs WHERE id = ${run.id}`,
+			),
+		).toEqual({ submission_id: null });
+		await owner`DELETE FROM agent_runs WHERE id = ${run.id}`;
+		expect(
+			await owner`SELECT id FROM agent_run_inputs WHERE run_id = ${run.id}`,
+		).toHaveLength(0);
+		expect(
+			await owner`SELECT id FROM agent_run_steps WHERE run_id = ${run.id}`,
+		).toHaveLength(0);
+	});
+
+	it("refuse the read-only role the attempts of the submit step, every column", async () => {
+		for (const column of [
+			"id",
+			"submission_id",
+			"kind",
+			"driver",
+			"outcome",
+			"reason",
+			"final_url",
+			"page_text",
+			"before_path",
+			"after_path",
+			"fingerprint",
+			"workflow_id",
+			"started_at",
+			"finished_at",
+		]) {
+			await expect(
+				readonly.unsafe(`SELECT ${column} FROM submission_attempts`),
+				column,
+			).rejects.toMatchObject({ code: "42501" });
+		}
+	});
+
+	it("keep the attempts of a submission in order, allow one running, tie the end to the outcome and delete them with the submission", async () => {
+		const submission = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submissions (title, company_name) VALUES ('Engineer', 'Acme')
+			RETURNING id`,
+		);
+		for (const state of [
+			"awaiting_approval",
+			"in_progress",
+			"submitted",
+			"failed",
+			"not_started",
+		]) {
+			await owner`UPDATE submissions SET apply_action = ${state} WHERE id = ${submission.id}`;
+		}
+		await expect(
+			owner`UPDATE submissions SET apply_action = 'done' WHERE id = ${submission.id}`,
+		).rejects.toMatchObject({ code: "23514" });
+
+		await owner`INSERT INTO submission_attempts (submission_id, kind, driver, fingerprint, workflow_id)
+			VALUES (${submission.id}, 'submit', 'playwright', 'f', 'apply-run-1')`;
+		// A second running attempt for the submission.
+		await expect(
+			owner`INSERT INTO submission_attempts (submission_id, kind, driver, fingerprint, workflow_id)
+				VALUES (${submission.id}, 'preview', 'playwright', 'f', 'apply-run-2')`,
+		).rejects.toMatchObject({ code: "23505" });
+		// An outcome without an end, an end without an outcome, a text too long.
+		await expect(
+			owner`UPDATE submission_attempts SET outcome = 'failed' WHERE submission_id = ${submission.id}`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`UPDATE submission_attempts SET finished_at = now() WHERE submission_id = ${submission.id}`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`UPDATE submission_attempts SET outcome = 'failed', finished_at = now(), page_text = ${"x".repeat(20001)} WHERE submission_id = ${submission.id}`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`UPDATE submission_attempts SET outcome = 'done', finished_at = now() WHERE submission_id = ${submission.id}`,
+		).rejects.toMatchObject({ code: "23514" });
+		await owner`UPDATE submission_attempts SET outcome = 'failed', finished_at = now() WHERE submission_id = ${submission.id}`;
+		// Finished: the next may run.
+		await owner`INSERT INTO submission_attempts (submission_id, kind, driver, fingerprint, workflow_id)
+			VALUES (${submission.id}, 'preview', 'firecrawl', 'f', 'apply-run-2')`;
+		await expect(
+			owner`INSERT INTO submission_attempts (submission_id, kind, driver, fingerprint, workflow_id)
+				VALUES (${submission.id}, 'x', 'playwright', 'f', 'w')`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`INSERT INTO submission_attempts (submission_id, kind, driver, fingerprint, workflow_id)
+				VALUES (9999999, 'submit', 'playwright', 'f', 'w')`,
+		).rejects.toMatchObject({ code: "23503" });
+		await owner`DELETE FROM submissions WHERE id = ${submission.id}`;
+		expect(
+			await owner`SELECT id FROM submission_attempts WHERE submission_id = ${submission.id}`,
+		).toHaveLength(0);
+	});
+
+	it("null the source submission of a profile entry when the submission is deleted", async () => {
+		const submission = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submissions (title, company_name) VALUES ('Engineer', 'Acme')
+			RETURNING id`,
+		);
+		const entry = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO profile_entries (key, label, type, position, origin, source_submission_id)
+			VALUES ('answers.why', 'Why?', 'long_text', 0, 'ai', ${submission.id})
+			RETURNING id`,
+		);
+		await owner`DELETE FROM submissions WHERE id = ${submission.id}`;
+		expect(
+			one(
+				await owner<{ source_submission_id: number | null }[]>`
+				SELECT source_submission_id FROM profile_entries WHERE id = ${entry.id}`,
+			),
+		).toEqual({ source_submission_id: null });
+	});
+
+	it("refuse a profile entry whose key is not section.name, and a repeated key", async () => {
+		for (const key of ["nodot", "Upper.case", "a..b", ".a", "a.", "a b.c"]) {
+			await expect(
+				owner`INSERT INTO profile_entries (key, label, type, position, origin)
+					VALUES (${key}, 'L', 'text', 0, 'yuri')`,
+				key,
+			).rejects.toMatchObject({ code: "23514" });
+		}
+		await owner`INSERT INTO profile_entries (key, label, type, position, origin)
+			VALUES ('a.b.c', 'L', 'text', 0, 'yuri')`;
+		await expect(
+			owner`INSERT INTO profile_entries (key, label, type, position, origin)
+				VALUES ('a.b.c', 'L', 'text', 0, 'yuri')`,
+		).rejects.toMatchObject({ code: "23505" });
 	});
 
 	it("refuse a submission whose form_url is not an http or https link", async () => {

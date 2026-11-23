@@ -7,6 +7,16 @@
 // Inside http.ts, LinkedIn is reached only through `providerFetch` to a
 // Bright Data or Apify host. The second part checks that: the two host lists,
 // the module's exports and its only two calls to the network.
+//
+// The third part is the one other place that opens a connection: the
+// Playwright driver (S45), `packages/apply/src/playwright.ts`. It sends
+// commands to a browser in the Playwright container over Playwright's own
+// protocol, through `playwright-core`. The first part still scans that file
+// (it is not exempt); the third part checks what the scan cannot: the
+// connection target is only the configured address, checked against this
+// machine and the `playwright` service, the library is imported nowhere else,
+// the lint configuration allows it nowhere else, and the driver has no
+// other way to make a request from this process.
 
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -17,7 +27,9 @@ import {
 	appFetch,
 	FEED_HOSTS,
 	type FetchLike,
+	FIRECRAWL_HOSTS,
 	feedFetch,
+	firecrawlFetch,
 	isLinkedInHost,
 	PROVIDER_HOSTS,
 	providerFetch,
@@ -178,7 +190,12 @@ describe("LinkedIn is reached only through a provider", () => {
 	});
 
 	it("has no LinkedIn host on any list", () => {
-		for (const host of [...PROVIDER_HOSTS, ...FEED_HOSTS, ...APP_HOSTS]) {
+		for (const host of [
+			...PROVIDER_HOSTS,
+			...FEED_HOSTS,
+			...APP_HOSTS,
+			...FIRECRAWL_HOSTS,
+		]) {
 			expect(isLinkedInHost(host), host).toBe(false);
 		}
 	});
@@ -205,19 +222,46 @@ describe("LinkedIn is reached only through a provider", () => {
 		expect(calls).toEqual([]);
 	});
 
-	it("keeps http.ts to the global fetch, called only by the two fetchers", () => {
+	it("refuses LinkedIn through Firecrawl too, before any request", async () => {
+		const calls: string[] = [];
+		const fake: FetchLike = async (input) => {
+			calls.push(String(input));
+			return new Response("ok");
+		};
+		for (const page of [
+			"https://www.linkedin.com/jobs/view/1",
+			"https://de.linkedin.com/jobs",
+			"https://lnkd.in/abc",
+		]) {
+			await expect(
+				firecrawlFetch(
+					"http://127.0.0.1:3002/v2/scrape",
+					{ method: "POST", body: JSON.stringify({ url: page }) },
+					{ fetch: fake },
+				),
+			).rejects.toThrow(AccessRefusedError);
+		}
+		expect(calls).toEqual([]);
+	});
+
+	it("keeps http.ts to the global fetch, called only by the four fetchers", () => {
 		const text = code(readFileSync(HTTP_TS, "utf8"));
 		// No import at all: no Node network module, no client library.
 		expect(text).not.toMatch(/(^|\n)\s*import\s/);
 		expect(text).not.toMatch(/(?<![A-Za-z0-9_$.])import\s*\(/);
 		expect(text).not.toMatch(/\brequire\s*\(/);
 		// The network is reached through `globalThis.fetch`, once in each fetcher.
-		expect(text.match(/globalThis\s*\.\s*fetch/g)).toHaveLength(3);
+		expect(text.match(/globalThis\s*\.\s*fetch/g)).toHaveLength(4);
 		expect(text).not.toMatch(/(?<![A-Za-z0-9_$.])fetch\s*\(/);
 		const fetchers = [
 			...text.matchAll(/export\s+async\s+function\s+(\w+)/g),
 		].map((match) => match[1]);
-		expect(fetchers.sort()).toEqual(["appFetch", "feedFetch", "providerFetch"]);
+		expect(fetchers.sort()).toEqual([
+			"appFetch",
+			"feedFetch",
+			"firecrawlFetch",
+			"providerFetch",
+		]);
 		for (const name of fetchers) {
 			const body = text.slice(
 				text.indexOf(`function ${name}`),
@@ -228,16 +272,128 @@ describe("LinkedIn is reached only through a provider", () => {
 		const functions = [...text.matchAll(/export\s+function\s+(\w+)/g)].map(
 			(match) => match[1],
 		);
-		expect(functions).toEqual(["isLinkedInHost"]);
+		// Two pure host checks, no connection: LinkedIn, and a host that is not a public name.
+		expect(functions).toEqual(["isLinkedInHost", "isNonPublicPageHost"]);
 	});
 
 	it("leaves the host lists to http.ts", () => {
 		const users = sourceFiles().filter((file) =>
-			/PROVIDER_HOSTS|FEED_HOSTS/.test(
+			/PROVIDER_HOSTS|FEED_HOSTS|FIRECRAWL_HOSTS/.test(
 				readFileSync(path.join(ROOT, file), "utf8"),
 			),
 		);
 		expect(users).toEqual([]);
+	});
+});
+
+const DRIVER = "packages/apply/src/playwright.ts";
+
+describe("the Playwright driver's connection", () => {
+	const text = code(readFileSync(path.join(ROOT, DRIVER), "utf8"));
+
+	it("is scanned like every other source file, with no exemption", () => {
+		expect(sourceFiles()).toContain(DRIVER);
+		expect(violations(readFileSync(path.join(ROOT, DRIVER), "utf8"))).toEqual(
+			[],
+		);
+	});
+
+	it("imports playwright-core only here, and nothing else that connects", () => {
+		const importers = sourceFiles().filter((file) =>
+			/from\s+["']playwright(-core)?["']|require\(\s*["']playwright/.test(
+				readFileSync(path.join(ROOT, file), "utf8"),
+			),
+		);
+		expect(importers).toEqual([DRIVER]);
+		const imports = [
+			...text.matchAll(/(?:^|\n)\s*import\s[^;]*?from\s+"([^"]+)"/g),
+		]
+			.map((match) => match[1])
+			.filter((from) => !from?.startsWith("./"));
+		expect(imports).toEqual(["playwright-core"]);
+	});
+
+	it("opens one connection, to the configured address, checked first", () => {
+		expect(text.match(/\bchromium\s*\.\s*connect\s*\(/g)).toHaveLength(1);
+		expect(text).toMatch(
+			/chromium\.connect\(\s*checkBrowserAddress\(\s*wsUrl\s*\)/,
+		);
+		// No other way to start or reach a browser or make a request from here.
+		for (const banned of [
+			/\.launch\s*\(/,
+			/launchPersistentContext/,
+			/launchServer/,
+			/connectOverCDP/,
+			/\.request\s*\.\s*newContext/,
+			/APIRequest/,
+			/route\s*\.\s*fetch\s*\(/,
+			/\bexposeNetwork\b/,
+		]) {
+			expect(text, String(banned)).not.toMatch(banned);
+		}
+	});
+
+	it("takes only this machine and the playwright service as the browser's host", () => {
+		const hosts = /PLAYWRIGHT_HOSTS[\s\S]*?\]\)/.exec(text);
+		const list = [...(hosts?.[0] ?? "").matchAll(/"([^"]+)"/g)].map(
+			(m) => m[1],
+		);
+		expect(list.sort()).toEqual([
+			"127.0.0.1",
+			"[::1]",
+			"localhost",
+			"playwright",
+		]);
+		for (const host of list)
+			expect(isLinkedInHost(host ?? ""), host).toBe(false);
+	});
+
+	it("blocks LinkedIn inside the browser, not only in a route", () => {
+		expect(text).toMatch(
+			/--host-resolver-rules=MAP[^`]*\*\.linkedin\.com ~NOTFOUND/,
+		);
+		expect(text).toMatch(/x-playwright-launch-options/);
+		expect(text).toMatch(/context\s*\.\s*route\(/);
+	});
+
+	it("is allowed to import playwright-core by the lint configuration nowhere else", () => {
+		const config = JSON.parse(
+			readFileSync(path.join(ROOT, "biome.json"), "utf8"),
+		) as {
+			overrides: {
+				includes: string[];
+				linter?: {
+					rules?: {
+						style?: {
+							noRestrictedImports?: {
+								options?: { paths?: Record<string, string> };
+							};
+						};
+					};
+				};
+			}[];
+		};
+		const allowing = config.overrides.filter((override) => {
+			const paths =
+				override.linter?.rules?.style?.noRestrictedImports?.options?.paths;
+			return paths !== undefined && !("playwright-core" in paths);
+		});
+		// http.ts is also free of the ban: it imports nothing at all (checked above).
+		expect(allowing.map((override) => override.includes)).toEqual([
+			["packages/sources/src/http.ts"],
+			[DRIVER],
+		]);
+		// The one test that serves a page may import `node:http`, on loopback.
+		const serving = config.overrides.filter((override) => {
+			const paths =
+				override.linter?.rules?.style?.noRestrictedImports?.options?.paths;
+			return paths !== undefined && !("node:http" in paths);
+		});
+		expect(
+			serving
+				.map((override) => override.includes)
+				.filter((includes) => includes.some((i) => i.startsWith("packages/"))),
+		).toEqual([["packages/apply/src/playwright.test.ts"]]);
 	});
 });
 

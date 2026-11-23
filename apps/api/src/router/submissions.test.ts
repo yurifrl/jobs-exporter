@@ -12,7 +12,14 @@ import {
 	test,
 } from "bun:test";
 import { addPerson, createCompany } from "@exporter/companies";
-import type { FieldInput, FieldValue, StartedBy } from "@exporter/contract";
+import type {
+	Field,
+	FieldInput,
+	FieldValue,
+	ProfileEntryInput,
+	Skipped,
+	StartedBy,
+} from "@exporter/contract";
 import { filterPostings, filters } from "@exporter/filters";
 import { jobs, rawPostings } from "@exporter/postings";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -45,6 +52,7 @@ const as = (startedBy: StartedBy) => ({ context: { startedBy } });
 const cli = as("cli");
 const page = as("page");
 const mcp = as("mcp");
+const agent = as("agent");
 const chat = as("chat");
 
 /** What a call failed with. */
@@ -381,7 +389,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			);
 		});
 
-		test("a value Yuri typed is skipped for mcp and chat, replaced for page, cli and overwrite", async () => {
+		test("a value Yuri typed is skipped for mcp, chat and agent, replaced for page, cli and overwrite", async () => {
 			const { id } = await addSubmission();
 			const r = router();
 			const typed = await call(
@@ -419,6 +427,12 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 
 			const viaChat = await call(r.submissions.setFields, again(), chat);
 			expect(viaChat.skipped).toHaveLength(1);
+			const viaAgent = await call(r.submissions.setFields, again(), agent);
+			expect(viaAgent.skipped).toHaveLength(1);
+			expect(viaAgent.fields[0]).toMatchObject({
+				value: { text: "Yuri" },
+				valueOrigin: "yuri",
+			});
 
 			const replaced = await call(r.submissions.setFields, again(true), mcp);
 			expect(replaced.skipped).toEqual([]);
@@ -842,6 +856,641 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 				)
 			).code,
 		).toBe("NOT_FOUND");
+	});
+
+	describe("from the profile", () => {
+		/** Reviewed entries, written by the page. */
+		async function entries(items: ProfileEntryInput[], who = cli) {
+			return call(router().profile.set, { entries: items }, who);
+		}
+
+		const textEntry = (
+			key: string,
+			label: string,
+			value?: string,
+		): ProfileEntryInput => ({
+			key,
+			label,
+			type: "text",
+			...(value === undefined ? {} : { value: { text: value } }),
+		});
+
+		async function fill(
+			id: number,
+			fields: FieldInput[],
+			who = cli,
+		): Promise<{ fields: Field[]; skipped: Skipped[] }> {
+			return call(router().submissions.setFields, { id, fields }, who);
+		}
+
+		test("copies a value of the same type, with the key, the note and the caller as origin", async () => {
+			const { id } = await addSubmission();
+			await entries([
+				textEntry("identity.full_name", "Full name", "Alex Example"),
+				{
+					key: "pay.eur",
+					label: "Pay, EUR",
+					type: "money",
+					value: { amount: 7000, currency: "EUR", period: "month" },
+				},
+			]);
+			const { fields, skipped } = await fill(id, [
+				{
+					label: "Your name",
+					type: "text",
+					fromProfile: "identity.full_name",
+				},
+				{ label: "Expected pay", type: "money", fromProfile: "pay.eur" },
+			]);
+			expect(skipped).toEqual([]);
+			expect(fields[0]).toMatchObject({
+				value: { text: "Alex Example" },
+				valueOrigin: "yuri",
+				profileKey: "identity.full_name",
+				originNote: "profile: identity.full_name",
+			});
+			expect(fields[1]).toMatchObject({
+				value: { amount: 7000, currency: "EUR", period: "month" },
+				profileKey: "pay.eur",
+			});
+
+			// The same copy by an AI is written by an AI.
+			const second = await addSubmission();
+			const byAi = await fill(
+				second.id,
+				[{ label: "Name", type: "text", fromProfile: "identity.full_name" }],
+				mcp,
+			);
+			expect(byAi.fields[0]).toMatchObject({
+				valueOrigin: "ai",
+				profileKey: "identity.full_name",
+			});
+		});
+
+		test("the item's own note wins over the default one", async () => {
+			const { id } = await addSubmission();
+			await entries([textEntry("identity.full_name", "Full name", "Alex")]);
+			const { fields } = await fill(id, [
+				{
+					label: "Name",
+					type: "text",
+					fromProfile: "identity.full_name",
+					originNote: "from the CV header",
+				},
+			]);
+			expect(fields[0]).toMatchObject({
+				originNote: "from the CV header",
+				profileKey: "identity.full_name",
+			});
+		});
+
+		test("fills an existing field found by label or by id", async () => {
+			const { id } = await addSubmission();
+			await entries([textEntry("identity.full_name", "Full name", "Alex")]);
+			const created = await fill(id, [{ label: "Name", type: "text" }]);
+			const fieldId = created.fields[0]?.id as number;
+			const byLabel = await fill(id, [
+				{ label: "name", fromProfile: "identity.full_name" },
+			]);
+			expect(byLabel.fields[0]?.value).toEqual({ text: "Alex" });
+			await fill(id, [{ id: fieldId, value: null }]);
+			const byId = await fill(id, [
+				{ id: fieldId, fromProfile: "identity.full_name" },
+			]);
+			expect(byId.fields[0]).toMatchObject({
+				id: fieldId,
+				value: { text: "Alex" },
+			});
+		});
+
+		test("matches a choice and a multiple choice to the field's options ignoring case, in their spelling", async () => {
+			const { id } = await addSubmission();
+			await entries([
+				{
+					key: "location.country",
+					label: "Country",
+					type: "choice",
+					value: { text: "brazil" },
+				},
+				{
+					key: "tools.clouds",
+					label: "Clouds",
+					type: "multi_choice",
+					value: { choices: ["aws", "GCP"] },
+				},
+				{
+					key: "location.other",
+					label: "Other country",
+					type: "choice",
+					value: { text: "Peru" },
+				},
+				{
+					key: "tools.more",
+					label: "More clouds",
+					type: "multi_choice",
+					value: { choices: ["AWS", "Azure"] },
+				},
+			]);
+			const { fields, skipped } = await fill(id, [
+				{
+					label: "Where do you live?",
+					type: "choice",
+					options: ["Brazil", "Chile"],
+					fromProfile: "location.country",
+				},
+				{
+					label: "Clouds used",
+					type: "multi_choice",
+					options: ["AWS", "GCP"],
+					fromProfile: "tools.clouds",
+				},
+				{
+					label: "Other country?",
+					type: "choice",
+					options: ["Brazil", "Chile"],
+					fromProfile: "location.other",
+				},
+				{
+					label: "More clouds used",
+					type: "multi_choice",
+					options: ["AWS", "GCP"],
+					fromProfile: "tools.more",
+				},
+			]);
+			expect(fields.map((f) => f.value)).toEqual([
+				{ text: "Brazil" },
+				{ choices: ["AWS", "GCP"] },
+				null,
+				null,
+			]);
+			expect(skipped).toEqual([
+				{
+					id: fields[2]?.id as number,
+					label: "Other country?",
+					reason: "no matching option",
+				},
+				{
+					id: fields[3]?.id as number,
+					label: "More clouds used",
+					reason: "no matching option",
+				},
+			]);
+			// The fields exist, empty, and name no entry.
+			expect(fields[2]).toMatchObject({ profileKey: null, valueOrigin: null });
+		});
+
+		test("gives a text or long text field the text form of an entry of another type", async () => {
+			const { id } = await addSubmission();
+			await entries([
+				{
+					key: "pay.eur",
+					label: "Pay, EUR",
+					type: "money",
+					value: { amount: 7000, currency: "eur", period: "month" },
+				},
+				{
+					key: "tools.clouds",
+					label: "Clouds",
+					type: "multi_choice",
+					value: { choices: ["AWS", "GCP"] },
+				},
+				{
+					key: "compliance.consent",
+					label: "Consent",
+					type: "yes_no",
+					value: { yesNo: true },
+				},
+				{
+					key: "answers.why",
+					label: "Why?",
+					type: "long_text",
+					value: { text: "Line one\nLine two" },
+				},
+			]);
+			const { fields, skipped } = await fill(id, [
+				{ label: "Pay as text", type: "text", fromProfile: "pay.eur" },
+				{
+					label: "Clouds as text",
+					type: "long_text",
+					fromProfile: "tools.clouds",
+				},
+				{
+					label: "Consent as text",
+					type: "text",
+					fromProfile: "compliance.consent",
+				},
+				{ label: "Why, short", type: "text", fromProfile: "answers.why" },
+			]);
+			expect(skipped).toEqual([]);
+			expect(fields.map((f) => f.value)).toEqual([
+				{ text: "7000 EUR per month" },
+				{ text: "AWS, GCP" },
+				{ text: "Yes" },
+				{ text: "Line one\nLine two" },
+			]);
+		});
+
+		test("any other pair of types is skipped as a type mismatch", async () => {
+			const { id } = await addSubmission();
+			await entries([
+				textEntry("identity.full_name", "Full name", "Alex"),
+				{
+					key: "availability.start",
+					label: "Start",
+					type: "date",
+					value: { date: "2026-12-14" },
+				},
+			]);
+			const { fields, skipped } = await fill(id, [
+				{
+					label: "Start date",
+					type: "date",
+					fromProfile: "identity.full_name",
+				},
+				{ label: "Amount", type: "money", fromProfile: "availability.start" },
+				{ label: "Home page", type: "link", fromProfile: "identity.full_name" },
+			]);
+			expect(skipped.map((s) => s.reason)).toEqual([
+				"type mismatch",
+				"type mismatch",
+				"type mismatch",
+			]);
+			expect(skipped.map((s) => s.label)).toEqual([
+				"Start date",
+				"Amount",
+				"Home page",
+			]);
+			expect(fields.every((f) => f.value === null)).toBe(true);
+		});
+
+		test("an entry that is missing, not reviewed or without a value is skipped, with the reason", async () => {
+			const { id } = await addSubmission();
+			await entries([textEntry("identity.draft", "Draft", "unreviewed")], mcp);
+			await entries([textEntry("identity.empty", "Empty")]);
+			const { fields, skipped } = await fill(id, [
+				{ label: "A", type: "text", fromProfile: "identity.nobody" },
+				{ label: "B", type: "text", fromProfile: "identity.draft" },
+				{ label: "C", type: "text", fromProfile: "identity.empty" },
+			]);
+			expect(skipped.map((s) => s.reason)).toEqual([
+				"no profile entry with key identity.nobody",
+				"profile entry identity.draft is not reviewed",
+				"entry has no value",
+			]);
+			expect(fields.every((f) => f.value === null)).toBe(true);
+		});
+
+		test("both a value and fromProfile, or a profileKey and fromProfile, is refused", async () => {
+			const { id } = await addSubmission();
+			await entries([textEntry("identity.full_name", "Full name", "Alex")]);
+			const both = await failure(
+				fill(id, [
+					{
+						label: "A",
+						type: "text",
+						value: { text: "x" },
+						fromProfile: "identity.full_name",
+					},
+				]),
+			);
+			expect(both.code).toBe("BAD_REQUEST");
+			expect(both.message).toContain("value or fromProfile");
+			const keyed = await failure(
+				fill(id, [
+					{
+						label: "A",
+						type: "text",
+						profileKey: "identity.full_name",
+						fromProfile: "identity.full_name",
+					},
+				]),
+			);
+			expect(keyed.code).toBe("BAD_REQUEST");
+			const untyped = await failure(
+				fill(id, [{ label: "New", fromProfile: "identity.full_name" }]),
+			);
+			expect(untyped.code).toBe("BAD_REQUEST");
+			expect(untyped.message).toContain("a type is required");
+			expect(
+				(await call(router().submissions.get, { id }, cli)).fields,
+			).toEqual([]);
+		});
+
+		test("a missing submission is not found, with or without fromProfile", async () => {
+			expect(
+				(
+					await failure(
+						fill(99, [{ label: "A", type: "text", fromProfile: "a.b" }]),
+					)
+				).code,
+			).toBe("NOT_FOUND");
+		});
+
+		test("an MCP copy onto a value Yuri typed is skipped; with overwrite it replaces and links", async () => {
+			const { id } = await addSubmission();
+			await entries([
+				textEntry("identity.full_name", "Full name", "From profile"),
+			]);
+			await fill(id, [
+				{ label: "Name", type: "text", value: { text: "Typed by Yuri" } },
+			]);
+			const skippedCopy = await fill(
+				id,
+				[{ label: "Name", fromProfile: "identity.full_name" }],
+				mcp,
+			);
+			expect(skippedCopy.skipped).toHaveLength(1);
+			expect(skippedCopy.fields[0]).toMatchObject({
+				value: { text: "Typed by Yuri" },
+				profileKey: null,
+			});
+
+			const replaced = await fill(
+				id,
+				[
+					{
+						label: "Name",
+						fromProfile: "identity.full_name",
+						overwrite: true,
+					},
+				],
+				mcp,
+			);
+			expect(replaced.skipped).toEqual([]);
+			expect(replaced.fields[0]).toMatchObject({
+				value: { text: "From profile" },
+				valueOrigin: "ai",
+				profileKey: "identity.full_name",
+			});
+		});
+
+		test("profileKey alone records or clears the link without copying", async () => {
+			const { id } = await addSubmission();
+			await fill(id, [
+				{ label: "Name", type: "text", value: { text: "Typed" } },
+			]);
+			const linked = await fill(id, [
+				{ label: "Name", profileKey: "identity.full_name" },
+			]);
+			expect(linked.fields[0]).toMatchObject({
+				value: { text: "Typed" },
+				profileKey: "identity.full_name",
+			});
+			const cleared = await fill(id, [{ label: "Name", profileKey: null }]);
+			expect(cleared.fields[0]).toMatchObject({
+				value: { text: "Typed" },
+				profileKey: null,
+			});
+		});
+
+		test("a later value from Yuri unlinks the field; deleting the entry leaves the field alone", async () => {
+			const { id } = await addSubmission();
+			const { entries: made } = await entries([
+				textEntry("identity.full_name", "Full name", "Alex"),
+				textEntry("identity.phone", "Phone", "123"),
+			]);
+			await fill(id, [
+				{ label: "Name", type: "text", fromProfile: "identity.full_name" },
+				{ label: "Phone", type: "text", fromProfile: "identity.phone" },
+			]);
+			const edited = await fill(id, [
+				{ label: "Name", value: { text: "Alexander" } },
+			]);
+			expect(edited.fields[0]).toMatchObject({
+				value: { text: "Alexander" },
+				profileKey: null,
+			});
+
+			await call(router().profile.delete, { id: made[1]?.id as number }, cli);
+			const stored = await call(router().submissions.get, { id }, cli);
+			expect(stored.fields[1]).toMatchObject({
+				value: { text: "123" },
+				profileKey: "identity.phone",
+			});
+		});
+	});
+
+	describe("suggestions", () => {
+		async function entries(items: ProfileEntryInput[], who = cli) {
+			return call(router().profile.set, { entries: items }, who);
+		}
+
+		async function suggestions(id: number) {
+			return (await call(router().submissions.suggestions, { id }, cli))
+				.suggestions;
+		}
+
+		test("one reviewed entry for each field with no value, by label or by key", async () => {
+			const { id } = await addSubmission();
+			await entries([
+				{
+					key: "identity.full_name",
+					label: "Full name",
+					type: "text",
+					value: { text: "Alex Example" },
+				},
+				{
+					key: "identity.legal",
+					label: "Legal name",
+					type: "text",
+					value: { text: "Alexander Example" },
+				},
+				{
+					key: "pay.eur",
+					label: "Expected pay, EUR",
+					type: "money",
+					value: { amount: 7000, currency: "EUR", period: "month" },
+				},
+			]);
+			await call(
+				router().submissions.setFields,
+				{
+					id,
+					fields: [
+						{ label: "Full name *", type: "text" },
+						{
+							label: "Official name",
+							type: "text",
+							profileKey: "identity.legal",
+						},
+						{ label: "Expected pay, EUR:", type: "money" },
+						{ label: "Phone", type: "text" },
+						{ label: "Full name", type: "text", value: { text: "typed" } },
+					],
+				},
+				cli,
+			);
+			const found = await suggestions(id);
+			expect(found).toEqual([
+				{
+					fieldId: expect.any(Number),
+					fieldLabel: "Full name *",
+					entryId: expect.any(Number),
+					entryKey: "identity.full_name",
+					entryLabel: "Full name",
+					valueText: "Alex Example",
+					matchedBy: "label",
+				},
+				{
+					fieldId: expect.any(Number),
+					fieldLabel: "Official name",
+					entryId: expect.any(Number),
+					entryKey: "identity.legal",
+					entryLabel: "Legal name",
+					valueText: "Alexander Example",
+					matchedBy: "key",
+				},
+				{
+					fieldId: expect.any(Number),
+					fieldLabel: "Expected pay, EUR:",
+					entryId: expect.any(Number),
+					entryKey: "pay.eur",
+					entryLabel: "Expected pay, EUR",
+					valueText: "7000 EUR per month",
+					matchedBy: "label",
+				},
+			]);
+		});
+
+		test("leaves out unreviewed entries, entries without a value and values that do not fit", async () => {
+			const { id } = await addSubmission();
+			await entries(
+				[
+					{
+						key: "identity.draft",
+						label: "Draft",
+						type: "text",
+						value: { text: "d" },
+					},
+				],
+				mcp,
+			);
+			await entries([
+				{ key: "identity.empty", label: "Empty", type: "text" },
+				{
+					key: "location.country",
+					label: "Country",
+					type: "choice",
+					value: { text: "Peru" },
+				},
+				{
+					key: "availability.start",
+					label: "Start",
+					type: "text",
+					value: { text: "soon" },
+				},
+			]);
+			await call(
+				router().submissions.setFields,
+				{
+					id,
+					fields: [
+						{ label: "Draft", type: "text" },
+						{ label: "Empty", type: "text" },
+						{
+							label: "Country",
+							type: "choice",
+							options: ["Brazil", "Chile"],
+						},
+						{ label: "Start", type: "date" },
+					],
+				},
+				cli,
+			);
+			expect(await suggestions(id)).toEqual([]);
+		});
+
+		test("the lowest position wins among labels, and a missing submission is not found", async () => {
+			const { id } = await addSubmission();
+			await entries([
+				{
+					key: "answers.second",
+					label: "Notice period",
+					type: "text",
+					position: 5,
+					value: { text: "60 days" },
+				},
+				{
+					key: "availability.notice",
+					label: "Notice period",
+					type: "text",
+					position: 1,
+					value: { text: "30 days" },
+				},
+			]);
+			await call(
+				router().submissions.setFields,
+				{ id, fields: [{ label: "Notice period", type: "text" }] },
+				cli,
+			);
+			const [only] = await suggestions(id);
+			expect(only).toMatchObject({
+				entryKey: "availability.notice",
+				valueText: "30 days",
+			});
+			expect(
+				(await failure(call(router().submissions.suggestions, { id: 99 }, cli)))
+					.code,
+			).toBe("NOT_FOUND");
+		});
+
+		test("using every suggestion with fromProfile fills the fields and ends the list", async () => {
+			const { id } = await addSubmission();
+			await entries([
+				{
+					key: "identity.full_name",
+					label: "Full name",
+					type: "text",
+					value: { text: "Alex" },
+				},
+				{
+					key: "identity.phone",
+					label: "Phone",
+					type: "text",
+					value: { text: "123" },
+				},
+			]);
+			await call(
+				router().submissions.setFields,
+				{
+					id,
+					fields: [
+						{ label: "Full name", type: "text" },
+						{ label: "Phone", type: "text" },
+					],
+				},
+				cli,
+			);
+			const found = await suggestions(id);
+			const { fields, skipped } = await call(
+				router().submissions.setFields,
+				{
+					id,
+					fields: found.map((s) => ({
+						id: s.fieldId,
+						fromProfile: s.entryKey,
+					})),
+				},
+				cli,
+			);
+			expect(skipped).toEqual([]);
+			expect(fields.map((f) => [f.value, f.profileKey])).toEqual([
+				[{ text: "Alex" }, "identity.full_name"],
+				[{ text: "123" }, "identity.phone"],
+			]);
+			expect(await suggestions(id)).toEqual([]);
+		});
+
+		test("is a tool for MCP and the chat", async () => {
+			const { id } = await addSubmission();
+			const r = router();
+			expect(await call(r.submissions.suggestions, { id }, mcp)).toEqual({
+				suggestions: [],
+			});
+			expect(await call(r.submissions.suggestions, { id }, chat)).toEqual({
+				suggestions: [],
+			});
+		});
 	});
 
 	describe("update", () => {

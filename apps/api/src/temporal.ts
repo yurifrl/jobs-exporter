@@ -1,5 +1,7 @@
 import type { ClassifierSweep } from "@exporter/contract";
 import {
+	type AgentRunWorkflowArgs,
+	type ApplyRunWorkflowArgs,
 	CLASSIFY_PROGRESS_QUERY,
 	CLASSIFY_WORKFLOW_ID,
 	type ClassifyWorkflowArgs,
@@ -55,6 +57,35 @@ export type StartClassify = (
 export type DescribeClassify = () => Promise<ClassifierSweep>;
 
 /**
+ * Starts the agent-run workflow for a recorded agent run, under the run's
+ * workflow ID (`agent-run-<id>`); resolves once Temporal has accepted it.
+ * Rejects with `StartFailed`.
+ */
+export type StartAgentRun = (
+	args: AgentRunWorkflowArgs & { workflowId: string },
+) => Promise<void>;
+
+/**
+ * Asks Temporal to cancel an agent run's workflow. Resolves when the request
+ * was sent, or when the workflow is not there (it already ended); rejects
+ * when Temporal does not answer.
+ */
+export type CancelAgentRun = (workflowId: string) => Promise<void>;
+
+/**
+ * Starts the apply-run workflow for a recorded attempt (SM4, the submitting
+ * half), under the attempt's workflow ID (`apply-run-<id>`); resolves once
+ * Temporal has accepted it. The workflow ends by itself within ten minutes.
+ * Rejects with `StartFailed`.
+ */
+export type StartApplyRun = (
+	args: ApplyRunWorkflowArgs & { workflowId: string },
+) => Promise<void>;
+
+/** The longest an apply run may take, from start to end. */
+export const APPLY_RUN_TIMEOUT = "10 minutes";
+
+/**
  * The workflow did not start. `sent` is false when no request reached
  * Temporal (the connection failed), so the workflow certainly does not
  * exist; true when the start request may have been accepted.
@@ -74,6 +105,9 @@ export type Temporal = {
 	startFeedSync: StartFeedSync;
 	startClassify: StartClassify;
 	describeClassify: DescribeClassify;
+	startAgentRun: StartAgentRun;
+	cancelAgentRun: CancelAgentRun;
+	startApplyRun: StartApplyRun;
 	/**
 	 * A client on the shared connection, connecting first if needed. Rejects
 	 * when Temporal is unreachable. Used by schedules.ts.
@@ -244,6 +278,83 @@ export function createTemporal(
 					sent,
 					error,
 				);
+			}
+		},
+		async startAgentRun({ workflowId, ...args }) {
+			const signal = AbortSignal.timeout(deadlineMs);
+			let sent = false;
+			try {
+				await before(
+					signal,
+					(async () => {
+						const client = new Client({ connection: await connection() });
+						sent = true;
+						await client.withAbortSignal(signal, () =>
+							client.workflow.start(WORKFLOWS.agentRun, {
+								taskQueue: TASK_QUEUE,
+								workflowId,
+								args: [args],
+							}),
+						);
+					})(),
+				);
+			} catch (error) {
+				// Same ID, already started: the run's workflow exists.
+				if (error instanceof WorkflowExecutionAlreadyStartedError) return;
+				const cause = error instanceof Error ? error.message : String(error);
+				throw new StartFailed(
+					`${WORKFLOWS.agentRun} for run ${args.runId} did not start: ${cause}`,
+					sent,
+					error,
+				);
+			}
+		},
+		async startApplyRun({ workflowId, ...args }) {
+			const signal = AbortSignal.timeout(deadlineMs);
+			let sent = false;
+			try {
+				await before(
+					signal,
+					(async () => {
+						const client = new Client({ connection: await connection() });
+						sent = true;
+						await client.withAbortSignal(signal, () =>
+							client.workflow.start(WORKFLOWS.applyRun, {
+								taskQueue: TASK_QUEUE,
+								workflowId,
+								workflowExecutionTimeout: APPLY_RUN_TIMEOUT,
+								args: [args],
+							}),
+						);
+					})(),
+				);
+			} catch (error) {
+				// Same ID, already started: the attempt's workflow exists.
+				if (error instanceof WorkflowExecutionAlreadyStartedError) return;
+				const cause = error instanceof Error ? error.message : String(error);
+				throw new StartFailed(
+					`${WORKFLOWS.applyRun} for attempt ${args.attemptId} did not start: ${cause}`,
+					sent,
+					error,
+				);
+			}
+		},
+		async cancelAgentRun(workflowId) {
+			const signal = AbortSignal.timeout(deadlineMs);
+			try {
+				await before(
+					signal,
+					(async () => {
+						const client = new Client({ connection: await connection() });
+						await client.withAbortSignal(signal, () =>
+							client.workflow.getHandle(workflowId).cancel(),
+						);
+					})(),
+				);
+			} catch (error) {
+				// The workflow is not there, or already closed: nothing to cancel.
+				if (error instanceof WorkflowNotFoundError) return;
+				throw error;
 			}
 		},
 		async describeClassify() {

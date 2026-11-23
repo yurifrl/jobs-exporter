@@ -245,13 +245,19 @@ describe("flags", () => {
 	});
 
 	it("makes a flag for every input field of every procedure in the real contract, except a list of objects", () => {
-		// `setFields` takes a list of objects, which no flag can carry.
-		const unsupported = ["submissions.setFields"];
+		// These take a list of objects, which no flag can carry.
+		const unsupported: Record<string, string> = {
+			"submissions.setFields": '"fields"',
+			"profile.set": '"entries"',
+			"cv.setItems": '"items"',
+			"cv.setVersionItems": '"items"',
+		};
 		for (const { name, procedure } of listProcedures(realContract)) {
 			const schema = procedure["~orpc"].inputSchema;
 			expect(schema, name).toBeInstanceOf(z.ZodObject);
-			if (unsupported.includes(name)) {
-				expect(() => flagsOf(schema), name).toThrow('"fields"');
+			const field = unsupported[name];
+			if (field !== undefined) {
+				expect(() => flagsOf(schema), name).toThrow(field);
 				continue;
 			}
 			const fields = Object.keys((schema as z.ZodObject).shape);
@@ -651,6 +657,36 @@ describe("fields given as JSON", () => {
 	});
 });
 
+describe("agents", () => {
+	const real = { contract: realContract };
+
+	it("runs an agent by name, with its inputs as a JSON list", async () => {
+		await jobs(
+			[
+				"agents",
+				"run",
+				"--name",
+				"field-filler",
+				"--inputs",
+				'[{"name":"submissionId","value":"12"}]',
+			],
+			real,
+		);
+		expect(seen[0]).toMatchObject({
+			method: "POST",
+			path: "/api/agents/field-filler/runs",
+			startedBy: "cli",
+			body: { inputs: [{ name: "submissionId", value: "12" }] },
+		});
+		const bad = await jobs(
+			["agents", "run", "--name", "field-filler", "--inputs", "{nope"],
+			real,
+		);
+		expect(bad.code).toBe(2);
+		expect(bad.err).toContain("--inputs needs JSON");
+	});
+});
+
 describe("submissions", () => {
 	const real = { contract: realContract };
 
@@ -702,5 +738,231 @@ describe("submissions", () => {
 			path: "/api/submissions/2",
 		});
 		expect(seen[1]?.body).toEqual({ companyId: null });
+	});
+});
+
+describe("profile", () => {
+	const real = { contract: realContract };
+
+	it("cannot set profile entries from the command line, but can review, export and import", async () => {
+		const result = await jobs(["profile", "set"], real);
+		expect(result.code).toBe(1);
+		expect(result.err).toContain(
+			"jobs profile set cannot be run from the command line",
+		);
+		expect(result.err).toContain('"entries"');
+		expect(seen).toHaveLength(0);
+
+		for (const [args, method, path] of [
+			[["profile", "list", "--reviewed", "no"], "GET", "/api/profile/entries"],
+			[
+				["profile", "review", "--ids", "1", "--ids", "2"],
+				"POST",
+				"/api/profile/review",
+			],
+			[["profile", "exportYaml"], "GET", "/api/profile/yaml"],
+			[
+				["profile", "importYaml", "--text", "profile:"],
+				"POST",
+				"/api/profile/yaml",
+			],
+		] as const) {
+			seen.length = 0;
+			await jobs([...args], real);
+			expect(seen[0], args.join(" ")).toMatchObject({ method, path });
+		}
+	});
+});
+
+describe("cv", () => {
+	const real = { contract: realContract };
+
+	it("cannot set pool items or version items from the command line, but can read, refresh, import, export and render", async () => {
+		for (const name of ["setItems", "setVersionItems"]) {
+			const result = await jobs(["cv", name], real);
+			expect(result.code).toBe(1);
+			expect(result.err).toContain(
+				`jobs cv ${name} cannot be run from the command line`,
+			);
+			expect(result.err).toContain('"items"');
+		}
+		expect(seen).toHaveLength(0);
+
+		for (const [args, method, path] of [
+			[
+				["cv", "listItems", "--kind", "skill", "--archived", "all"],
+				"GET",
+				"/api/cv/items",
+			],
+			[["cv", "listVersions"], "GET", "/api/cv/versions"],
+			[
+				["cv", "getVersion", "--id", "3", "--revision", "2"],
+				"GET",
+				"/api/cv/versions/3",
+			],
+			[
+				[
+					"cv",
+					"createVersion",
+					"--name",
+					"Acme",
+					"--item-ids",
+					"1",
+					"--item-ids",
+					"2",
+				],
+				"POST",
+				"/api/cv/versions",
+			],
+			[
+				["cv", "refreshVersion", "--id", "3"],
+				"POST",
+				"/api/cv/versions/3/refresh",
+			],
+			[
+				["cv", "removeVersionItem", "--id", "3", "--item-id", "9"],
+				"DELETE",
+				"/api/cv/versions/3/items/9",
+			],
+			[["cv", "exportYaml", "--id", "3"], "GET", "/api/cv/versions/3/yaml"],
+			[
+				["cv", "importYaml", "--text", "title: x", "--name", "Sam"],
+				"POST",
+				"/api/cv/yaml",
+			],
+			[
+				["cv", "html", "--id", "3", "--template", "site"],
+				"GET",
+				"/api/cv/versions/3/html",
+			],
+			[["cv", "text", "--id", "3"], "GET", "/api/cv/versions/3/text"],
+			[
+				["submissions", "attachCv", "--id", "4", "--version-id", "3"],
+				"POST",
+				"/api/submissions/4/cv",
+			],
+		] as const) {
+			seen.length = 0;
+			await jobs([...args], real);
+			expect(seen[0], args.join(" ")).toMatchObject({ method, path });
+		}
+	});
+
+	it("sends the item IDs as a list and the version to attach in the body", async () => {
+		await jobs(
+			[
+				"cv",
+				"createVersion",
+				"--name",
+				"Acme",
+				"--item-ids",
+				"1",
+				"--item-ids",
+				"2",
+			],
+			real,
+		);
+		expect(seen[0]?.body).toEqual({ name: "Acme", itemIds: [1, 2] });
+		await jobs(
+			["submissions", "attachCv", "--id", "4", "--version-id", "3"],
+			real,
+		);
+		expect(seen[1]?.body).toEqual({ versionId: 3 });
+	});
+});
+
+describe("mail, calendar and the pipeline", () => {
+	const real = { contract: realContract };
+
+	it("maps each operation to its route, with lists and the draft to send", async () => {
+		for (const [args, method, path] of [
+			[["submissions", "pipeline"], "GET", "/api/submissions/pipeline"],
+			[
+				[
+					"submissions",
+					"readForm",
+					"--id",
+					"4",
+					"--url",
+					"https://acme.test/a",
+				],
+				"POST",
+				"/api/submissions/4/form/read",
+			],
+			[
+				["mail", "search", "--id", "4", "--query", "from:sam", "--limit", "5"],
+				"POST",
+				"/api/submissions/4/mail/search",
+			],
+			[
+				["mail", "link", "--id", "4", "--gmail-thread-id", "t1"],
+				"POST",
+				"/api/submissions/4/threads",
+			],
+			[
+				["mail", "unlink", "--id", "4", "--thread-id", "2"],
+				"DELETE",
+				"/api/submissions/4/threads/2",
+			],
+			[
+				["mail", "listThreads", "--id", "4"],
+				"GET",
+				"/api/submissions/4/threads",
+			],
+			[
+				["mail", "readThread", "--id", "4", "--thread-id", "2"],
+				"POST",
+				"/api/submissions/4/threads/2/read",
+			],
+			[["mail", "listDrafts", "--id", "4"], "GET", "/api/submissions/4/drafts"],
+			[
+				["mail", "deleteDraft", "--id", "4", "--draft-id", "7"],
+				"DELETE",
+				"/api/submissions/4/drafts/7",
+			],
+			[
+				["mail", "send", "--id", "4", "--draft-id", "7"],
+				"POST",
+				"/api/submissions/4/drafts/7/send",
+			],
+			[
+				["calendar", "upcoming", "--days", "14"],
+				"GET",
+				"/api/calendar/upcoming",
+			],
+		] as const) {
+			seen.length = 0;
+			await jobs([...args], real);
+			expect(seen[0], args.join(" ")).toMatchObject({ method, path });
+		}
+	});
+
+	it("sends the addresses of a draft as lists", async () => {
+		await jobs(
+			[
+				"mail",
+				"setDraft",
+				"--id",
+				"4",
+				"--to",
+				"sam@acme.test",
+				"--to",
+				"kim@acme.test",
+				"--cc",
+				"lee@acme.test",
+				"--subject",
+				"Hi",
+				"--body",
+				"Text",
+			],
+			real,
+		);
+		expect(seen[0]?.body).toEqual({
+			to: ["sam@acme.test", "kim@acme.test"],
+			cc: ["lee@acme.test"],
+			subject: "Hi",
+			body: "Text",
+		});
+		expect(seen[0]?.path).toBe("/api/submissions/4/drafts");
 	});
 });

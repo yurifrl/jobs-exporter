@@ -366,6 +366,12 @@ function PersonCard({
 					save={(value) => update({ linkedinUrl: value })}
 					onSaved={onSaved}
 				/>
+				<Editable
+					label="Email"
+					value={person.email}
+					save={(value) => update({ email: value })}
+					onSaved={onSaved}
+				/>
 				<div className="sm-person-wide">
 					<Editable
 						label="Message"
@@ -428,6 +434,7 @@ function AddPerson({
 	const [name, setName] = useState("");
 	const [role, setRole] = useState("");
 	const [linkedinUrl, setLinkedinUrl] = useState("");
+	const [email, setEmail] = useState("");
 	const [message, setMessage] = useState("");
 	const [notes, setNotes] = useState("");
 	const [problem, setProblem] = useState<string | null>(null);
@@ -448,6 +455,7 @@ function AddPerson({
 				...(linkedinUrl.trim() === ""
 					? {}
 					: { linkedinUrl: linkedinUrl.trim() }),
+				...(email.trim() === "" ? {} : { email: email.trim() }),
 				...(message.trim() === "" ? {} : { message }),
 				...(notes.trim() === "" ? {} : { notes }),
 			}),
@@ -456,6 +464,7 @@ function AddPerson({
 			setName("");
 			setRole("");
 			setLinkedinUrl("");
+			setEmail("");
 			setMessage("");
 			setNotes("");
 		}
@@ -481,6 +490,14 @@ function AddPerson({
 						value={linkedinUrl}
 						onChange={(e) => setLinkedinUrl(e.target.value)}
 						placeholder="https://"
+					/>
+				</label>
+				<label>
+					Email
+					<input
+						value={email}
+						onChange={(e) => setEmail(e.target.value)}
+						placeholder="name@example.com"
 					/>
 				</label>
 			</div>

@@ -57,6 +57,28 @@ export function isLinkedInHost(hostname: string): boolean {
 	);
 }
 
+/**
+ * Whether a page's host is not a public name: an IP address (v4 or v6, in any
+ * spelling the URL parser has already turned into one), `localhost` in any
+ * spelling (a trailing dot, a subdomain), a name with no dot (a service of the
+ * compose network, such as `postgres` or `api`), or a `.local` or `.internal`
+ * name. A browser service must never be pointed at such a host. Takes
+ * `URL.hostname`, so an IPv6 address has its brackets.
+ */
+export function isNonPublicPageHost(hostname: string): boolean {
+	const host = hostname.toLowerCase().replace(/\.+$/, "");
+	return (
+		host === "" ||
+		host.startsWith("[") ||
+		/^[0-9.]+$/.test(host) ||
+		host === "localhost" ||
+		host.endsWith(".localhost") ||
+		!host.includes(".") ||
+		host.endsWith(".local") ||
+		host.endsWith(".internal")
+	);
+}
+
 for (const host of [...PROVIDER_HOSTS, ...FEED_HOSTS]) {
 	if (isLinkedInHost(host)) {
 		throw new Error(`http.ts: ${host} is LinkedIn and cannot be on a list`);
@@ -129,12 +151,16 @@ export const FEED_TIMEOUT_MS = 60_000;
 export const FEED_USER_AGENT = "exporter-feed-reader/1";
 
 /** Reads the body, failing once it is over `MAX_FEED_BYTES`. */
-async function readCapped(url: URL, response: Response): Promise<Uint8Array> {
+async function readCapped(
+	url: URL,
+	response: Response,
+	what = "feedFetch",
+): Promise<Uint8Array> {
 	const declared = Number(response.headers.get("content-length"));
 	if (Number.isFinite(declared) && declared > MAX_FEED_BYTES) {
 		await response.body?.cancel();
 		throw new Error(
-			`feedFetch: the answer from ${url.hostname} is over ${MAX_FEED_BYTES} bytes`,
+			`${what}: the answer from ${url.hostname} is over ${MAX_FEED_BYTES} bytes`,
 		);
 	}
 	if (response.body === null) return new Uint8Array();
@@ -148,7 +174,7 @@ async function readCapped(url: URL, response: Response): Promise<Uint8Array> {
 		if (size > MAX_FEED_BYTES) {
 			await reader.cancel();
 			throw new Error(
-				`feedFetch: the answer from ${url.hostname} is over ${MAX_FEED_BYTES} bytes`,
+				`${what}: the answer from ${url.hostname} is over ${MAX_FEED_BYTES} bytes`,
 			);
 		}
 		chunks.push(value);
@@ -271,4 +297,121 @@ export async function appFetch(
 	const response = await send(url, { ...init, redirect: "manual" });
 	refuseRedirect("appFetch", url, response);
 	return response;
+}
+
+/**
+ * Hosts of Firecrawl Local (S41, S42): the loopback addresses, and `firecrawl`,
+ * the service's name in compose. The address is a setting, but only these
+ * hosts are accepted, so a mistyped or hostile setting cannot send the app's
+ * requests elsewhere.
+ */
+export const FIRECRAWL_HOSTS: ReadonlySet<string> = new Set([
+	"127.0.0.1",
+	"localhost",
+	"[::1]",
+	"firecrawl",
+]);
+
+/** The one Firecrawl route the app uses. */
+export const FIRECRAWL_SCRAPE_PATH = "/v2/scrape";
+/** How long one Firecrawl scrape may take, body included. */
+export const FIRECRAWL_TIMEOUT_MS = 90_000;
+
+/**
+ * Sends one scrape request to Firecrawl Local, which loads a job site's page
+ * on its own and answers with the HTML (the submission manager's form reader).
+ * Refuses any host not on `FIRECRAWL_HOSTS`, any other route, anything but
+ * POST, a body that is not JSON with an http or https `url`, and a `url` that
+ * is LinkedIn's (`linkedin.com`, `lnkd.in`, any subdomain), an IP address,
+ * `localhost` or a name with no dot (see `isNonPublicPageHost`), or the app's
+ * own or Firecrawl's: LinkedIn is reached only through a provider, and no
+ * site is reached through Firecrawl to get around this rule. Never follows a
+ * redirect, gives up after `FIRECRAWL_TIMEOUT_MS`, and reads at most
+ * `MAX_FEED_BYTES`. A redirect that Firecrawl itself follows is outside what
+ * this function can see: the caller reads `data.metadata.url` (the final
+ * address) from the answer and drops the page when it is LinkedIn or not
+ * public, and the firecrawl container resolves LinkedIn names to `0.0.0.0`
+ * (`extra_hosts` in compose.yaml).
+ */
+export async function firecrawlFetch(
+	input: string | URL,
+	init: RequestInit = {},
+	options: { fetch?: FetchLike } = {},
+): Promise<Response> {
+	let url: URL;
+	try {
+		url = new URL(input);
+	} catch {
+		throw new AccessRefusedError("firecrawlFetch: not a valid address");
+	}
+	if (url.protocol !== "http:" && url.protocol !== "https:") {
+		throw new AccessRefusedError(
+			`firecrawlFetch: only http and https are allowed, got ${url.protocol}`,
+		);
+	}
+	if (!FIRECRAWL_HOSTS.has(url.hostname) || url.username !== "") {
+		throw new AccessRefusedError(
+			`firecrawlFetch: ${url.hostname} is not Firecrawl Local`,
+		);
+	}
+	if (url.pathname !== FIRECRAWL_SCRAPE_PATH || url.search !== "") {
+		throw new AccessRefusedError(
+			`firecrawlFetch: only ${FIRECRAWL_SCRAPE_PATH}, got ${url.pathname}`,
+		);
+	}
+	const method = (init.method ?? "GET").toUpperCase();
+	if (method !== "POST") {
+		throw new AccessRefusedError(
+			`firecrawlFetch: only POST is sent to Firecrawl, got ${method}`,
+		);
+	}
+	let target: URL;
+	try {
+		if (typeof init.body !== "string") throw new Error("not a string");
+		const body: unknown = JSON.parse(init.body);
+		const page = (body as { url?: unknown } | null)?.url;
+		if (typeof page !== "string") throw new Error("no url");
+		target = new URL(page);
+	} catch {
+		throw new AccessRefusedError(
+			"firecrawlFetch: the body must be JSON with the page's url",
+		);
+	}
+	if (target.protocol !== "http:" && target.protocol !== "https:") {
+		throw new AccessRefusedError(
+			`firecrawlFetch: only http and https pages, got ${target.protocol}`,
+		);
+	}
+	if (isLinkedInHost(target.hostname)) {
+		throw new AccessRefusedError(
+			`firecrawlFetch: ${target.hostname} is LinkedIn, which is reached only through a provider`,
+		);
+	}
+	if (
+		isNonPublicPageHost(target.hostname) ||
+		FIRECRAWL_HOSTS.has(target.hostname) ||
+		APP_HOSTS.has(target.hostname) ||
+		target.username !== "" ||
+		target.password !== ""
+	) {
+		throw new AccessRefusedError(
+			`firecrawlFetch: ${target.hostname} is not a public job site`,
+		);
+	}
+	const timeout = AbortSignal.timeout(FIRECRAWL_TIMEOUT_MS);
+	const signal = init.signal
+		? AbortSignal.any([init.signal, timeout])
+		: timeout;
+	const send = options.fetch ?? globalThis.fetch;
+	const response = await send(url, { ...init, signal, redirect: "manual" });
+	refuseRedirect("firecrawlFetch", url, response);
+	const body = await readCapped(url, response, "firecrawlFetch");
+	const headers = new Headers(response.headers);
+	headers.delete("content-encoding");
+	headers.delete("content-length");
+	return new Response(body, {
+		status: response.status,
+		statusText: response.statusText,
+		headers,
+	});
 }

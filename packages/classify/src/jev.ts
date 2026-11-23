@@ -78,6 +78,7 @@ export function createJev(options: {
 		compression: false,
 		// A few retries with the SDK's backoff (it honours `retry-after`).
 		retry: { maxRetries: 3 },
+		// biome-ignore lint/style/noRestrictedGlobals: the SDK's HTTP client for OpenRouter; the access rule covers job sites, not this provider call.
 		fetch: rereadable(options.fetch ?? fetch),
 	});
 }

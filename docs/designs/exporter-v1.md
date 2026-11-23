@@ -470,7 +470,7 @@ The package takes postings in its own input format and never reads the `postings
 ### The spending limit
 
 *   **Unit.** Billed records. A record's price is an optional environment value per plugin, used only to show an amount of money beside the count.
-*   **Where it is set.** In the database (`run_budget`, migration 0014), on the Sources page under Config or with `budget.update`; null means no monthly limit. Only a person (page or CLI) may change it; chat, MCP and the schedule are refused. It was the environment variable `MONTHLY_RECORD_CEILING` before D72; that variable is no longer read.
+*   **Where it is set.** In the database (`run_budget`, migration 0020), on the Sources page under Config or with `budget.update`; null means no monthly limit. Only a person (page or CLI) may change it; chat, MCP and the schedule are refused. It was the environment variable `MONTHLY_RECORD_CEILING` before D72; that variable is no longer read.
 *   **What counts.** For the current month: records billed on finished runs, plus the cap of every unfinished run, plus the cap of every `unknown` run.
 *   **What it refuses.** Every run of a plugin that bills per record, whoever started it.
 *   **If a provider ignores the cap.** The milestone 1 fetch shows whether Bright Data bills only up to the limit. A plugin that does not is marked as not enforcing the limit and cannot run unattended. Its runs record the records actually billed, which may exceed the cap.

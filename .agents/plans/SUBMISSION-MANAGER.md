@@ -2,7 +2,7 @@
 
 A feature of the exporter app with its own plan and its own version numbers. It takes over everything about applying that used to sit in `PLAN.md`: the profile, the apply page, CV and cover-letter versions, the tracker, email and the calendar. `PLAN.md` keeps job search (its v1) and points here for the rest.
 
-Status: brainstorm in progress (started 2026-11-22). Nothing here is built except SM1, which is built in a worktree and not merged (see "SM1 built on 2026-11-22"). The architecture is not decided: every architectural decision goes through Yuri before it is written down as agreed.
+Status: brainstorm in progress (started 2026-11-22). Nothing here is built except SM1 (merged and migrated) and SM2 (built in a worktree, not merged; see "SM1 built on 2026-11-22" and "SM2 built on 2026-11-22"). The architecture is not decided: every architectural decision goes through Yuri before it is written down as agreed.
 
 Decisions made here are numbered **S1, S2, ...**, so they cannot collide with `D` numbers in `PLAN.md` or on the `classifier` branch. (The `S` prefix itself is a proposal.) Decisions moved from `PLAN.md` keep their `D` numbers.
 
@@ -86,20 +86,90 @@ The rules in `PLAN.md` and `AGENTS.md` apply. Two matter most here:
 - **S41.** All browser interaction goes through Firecrawl Local (`https://www.firecrawl.dev/changelog/firecrawl-local`, repository `https://github.com/firecrawl/firecrawl`), run as a Docker container. It is the only allowed way to touch a browser, in every version. This replaces S8 (a browser set by a URL in the config, in the manner of `agent-browser`).
   - Checked on 2026-11-22: the announcement describes scrape, crawl and map, and says it works with the Firecrawl MCP and SDKs. It does not mention clicking, typing or filling a form, a logged-in session, or a person taking over for a login or a captcha, and gives no image name, command or port. Reading a form's fields fits what it describes. Filling and submitting a form (SM4) is not confirmed to be possible with it and must be checked against the repository before SM4 is designed.
 
+- **S42.** Firecrawl Local runs inside a Docker container (Yuri, 2026-11-22: "Local running in docker"). Upstream ships it as a program with no image, so the repository builds its own image: the Local program plus Chromium, with the fallback to Firecrawl Cloud turned off. Checked against the repository the same day: Local reads a page and returns its content; it has no clicking, typing or logged-in session ("Local scrapes ... ignore browser `actions`"). What SM4 does about submitting is asked and not yet answered.
+- **S43.** Email (SM5): the app sends a message after Yuri clicks Send on its page. The send operation is page-only (`attendedOnly`), like submit in S27; an AI writes drafts and hands him the link.
+- **S44.** Agent jobs (SM6) run inside the app first: one file per agent, run by the app's own worker (Temporal), and an agent may call another agent. ax comes later. Found the same day: ax runs only on the home cluster, a task cannot call a task, tools come only from the image, and a result is read only as files of a running task.
+
+- **S45.** Submitting (SM4) uses a second browser tool, because Firecrawl Local cannot click or type (Yuri, 2026-11-22: "Use a second tool but make it configurable, leave the infra to allow Firecrawl later, you might as well do the Firecrawl implementation and leave it disabled"). The tool is chosen by a setting. The second tool is Playwright in its own Docker container (the author's pick, so the browser stays in a container). A Firecrawl driver is written too and left off. This amends S41: reading a page stays with Firecrawl Local; filling and submitting goes only through the submit step, started by Yuri's click on the page (S27).
+
 On 2026-11-22 Yuri reviewed four more questions from the design review and said they were not his to decide. They were settled by the design's author and are listed in the design under "Choices made by following the existing code": one flat value shape in the API, choice options in their own table, the company record linked automatically on create and shown with a way to unlink, and delete tools marked destructive for MCP clients.
 
 The SM1 design is `docs/designs/submission-manager-sm1.md`. It was reviewed on 2026-11-22; the result is `docs/designs/reviews/submission-manager-sm1/consolidated_review_report.md`.
 
 ## SM1 built on 2026-11-22
 
-SM1 is built in the git worktree `.worktrees/submission-manager`, on the branch `submission-manager`. It is not merged, and it has not run against the real database. It follows `docs/designs/submission-manager-sm1.md`.
+SM1 was built in the git worktree `.worktrees/submission-manager`, on the branch `submission-manager`; it is merged into main and migrated. It follows `docs/designs/submission-manager-sm1.md`.
 
 - Two packages: `packages/submissions` and `packages/companies` (S32).
 - Migrations 0008 and 0009. The seven new tables are left out of the read-only SQL role, so the AI's free SQL tool cannot read them (S25).
 - 18 operations: 10 `submissions.*` and 8 `companies.*`, through the API, MCP, chat and CLI. Deletes are open to MCP and chat and carry `destructiveHint` in MCP (S39). No operation submits or sends (S27).
 - Four views in the page: Submissions, a submission's detail, Companies and a company's detail. A posting's page lists its submissions, has a button to make one, and links the company record.
 
-SM2 and later are not started.
+## SM2 built on 2026-11-22
+
+SM2 is built in the same worktree and branch, `.worktrees/submission-manager` (`submission-manager`). It is not merged, and it has not run against the real database. It follows `docs/designs/submission-manager-sm2.md`.
+
+- One package: `packages/profile` (S22, S18). Personal data and the answer bank are one table of entries, each with a key (`section.name`), a type, a value, who wrote it (`yuri` or `ai`) and whether Yuri has reviewed it.
+- Migrations (renumbered 0014 and 0015 in the merge with main's Sources work, with SM3 and SM5 in the same two files; first numbered 0010 and 0011): the two profile tables, `submission_fields.profile_key` (S17), and the key from an entry to the submission it was saved from. Both tables and the new column are left out of the read-only SQL role (S25).
+- 8 operations: 7 `profile.*` and `submissions.suggestions`, through the API, MCP, chat and CLI. `profile.review` is `attendedOnly`; `profile.delete` is open to MCP and chat with `destructiveHint` (S39). `submissions.setFields` takes `fromProfile` to copy a reviewed entry's value into a field (S29). An entry written through MCP or chat is unreviewed, and only reviewed entries fill fields.
+- The Profile tab (entries by section, review, edit, YAML export and import) and, in a submission's detail, suggestions with "Use" and "Use all", "Save to profile", and the key shown on a field filled from the profile. `docs/profile-starter.yaml` holds the fifteen modules of real forms as empty entries.
+
+## SM3 built on 2026-11-22
+
+SM3 is built in the same worktree and branch, `.worktrees/submission-manager` (`submission-manager`). It is not merged, it has not run against the real database, and Yuri's real `cv.yml` and `cv_archive.yml` are not imported yet (the CLI does it; see README.md). It follows `docs/designs/submission-manager-sm3.md`.
+
+- One package: `packages/cv` (S19, S26). One pool of CV items of seven kinds; named versions made of revisions; each revision item keeps the pool's text (`base_*`) and Yuri's edits (`override_*`). An edit changes the newest revision in place, unless it is frozen: then it is copied first. "Update from pool" (`cv.refreshVersion`) makes a new revision.
+- Migrations (renumbered 0014 and 0015 in the merge, see SM2; first numbered 0012 and 0013): the four tables and `submissions.cv_revision_id`, then the two keys between packages. All four tables and the column are left out of the read-only SQL role (S25).
+- 16 operations: 15 `cv.*` and `submissions.attachCv`, through the API, MCP, chat and CLI. The deletes are open to MCP and chat with `destructiveHint` (S39). Attaching freezes the newest revision and writes its plain text to `submissions.cv_text` (S30).
+- YAML in the shape of `_data/cv.yml` (a version) and `_data/cv_archive.yml` (the pool only), idempotent for the pool; the renders are one standalone HTML page (`packages/cv/src/templates/site.ts`, ported by hand from the site) and plain text.
+- The CV tab (Pool, Versions, a version's page with preview and downloads) and, in a submission's detail, "Attach a CV version".
+
+## SM5 built on 2026-11-22
+
+SM5 is built in the same worktree and branch, `.worktrees/submission-manager` (`submission-manager`), **before SM4**: nothing in it depends on SM4's submit part, which waits for a decision. It is not merged, it has not run against the real database, and it has never run against a real mailbox: the three real read-only `gws` calls made while building it (one Gmail thread list, two Calendar lists) all failed, and the one whose message was read answered 403 (the OAuth client's Google project refuses this caller), so the Gmail and Calendar JSON shapes are Google's documented ones and are unconfirmed on this machine. It follows `docs/designs/submission-manager-sm5.md` (S43).
+
+- One package: `packages/mail`. It imports no other package: Gmail and Calendar functions that take the `gws` runner as an argument (so tests pass a fake), and the tables for linked threads and drafts. The one function that starts `gws` (`runGws`) is in `apps/api/src/gws.ts`, because the access rule's test allows no child process in a package.
+- Migrations (in 0014 and 0015 after the merge; first numbered 0014 and 0015): `submission_threads`, `mail_drafts`, `company_people.email`, then the two keys to `submissions` (cascade). The tables and the column are left out of the read-only SQL role (S25).
+- 11 operations: `submissions.pipeline`, 9 `mail.*` and `calendar.upcoming`, through the API, chat and CLI; MCP gets all but `mail.send`, `mail.search`, `mail.link` and `mail.resolveDraft`, which are `attendedOnly` (S43; search and link were made so after review: an AI could steer the default search through the company name or a person's address). An AI cannot search the mailbox or link a thread, reads only linked threads (`mail.readThread` takes a link's ID; Yuri links them on the page), and cannot change a draft Yuri wrote without `overwrite`, or delete one (S40).
+- `MAIL_ENABLED`, `CALENDAR_ENABLED` and `GWS_PATH` (S14): both switches are off by default and off in Compose. With a switch off its operations answer `PRECONDITION_FAILED` and the page hides the panels.
+- The page: a Pipeline panel and an Upcoming panel on the Submissions view, a Mail panel on a submission, an email field on a person.
+
+SM4's reading half and later: see below (SM5 above was built first).
+
+## SM6 built on 2026-11-22
+
+SM6 is built in the same worktree and branch, `.worktrees/submission-manager` (`submission-manager`), after SM5 and still before SM4. It is not merged, it has not run against the real database, and no real model was called: the tests use the AI SDK's mock model and a fake API. It follows `docs/designs/submission-manager-sm6.md` (S13, S14, S44); ax is not used.
+
+- One package: `packages/agents` (`@exporter/agents`). It imports no other package: the reading and checking of agent files (`definition.ts`; the caller passes the operations that exist), the three tables and their store, and the pure loop decisions (`loop.ts`, also exported as `@exporter/agents/loop` so the workflow's sandbox can import it).
+- Migrations 0016 (`agent_runs`, `agent_run_inputs`, `agent_run_steps`) and 0017 (the key from `agent_runs.submission_id` to `submissions`, set null on delete). All columns of the three tables are left out of the read-only SQL role (S25).
+- The worker: the workflow `agentRun` and the activities `agentStart`, `agentModelStep`, `agentCallOperation`, `agentStartChild`, `agentRecordStep` and `agentFinish`. Operations are called over HTTP through `appFetch` (the one function allowed to reach the app's own API) with the caller `agent`; a called agent is a child workflow.
+- `startedBy` has a new value, `agent`, an AI caller like `chat` and `mcp` (`AI_CALLERS` in the contract): refused by `attendedOnly`, origin `ai`, S40 and S18 held, no free mail search.
+- 6 operations: `agents.list`, `get`, `run`, `getRun`, `listRuns`, `cancelRun`, through the API, MCP, chat and CLI. `AGENTS_ENABLED` (S14) is off by default; off, `agents.run` answers `PRECONDITION_FAILED` and `list` and `get` still work.
+- Five agent files in `agents/`: `field-filler`, `answer-writer`, `cv-tailor`, `company-brief`, `follow-up-writer`; a test loads the real folder against the real contract.
+- The page: an Agents tab (the files, a run form, recent runs), a run's page that refreshes while it runs, and "Agents" on a submission.
+- Chosen where the design was silent or could not be followed: `company-brief` saves its notes in the submission's note (`submissions.update`), keeping Yuri's text, because no operation changes the note of an existing stage row; `agents.run` is refused for the caller `agent` too, so an agent starts another only through its agents list.
+
+## SM4, reading half, built on 2026-11-22
+
+The reading half of SM4 is built in the same worktree and branch, `.worktrees/submission-manager` (`submission-manager`), after SM6. It is not merged and it has not run against a real Firecrawl Local: the service was not running, so the tests use a fake `http`, and no job page, Greenhouse API or LinkedIn address was requested. It follows `docs/designs/submission-manager-sm4.md` (S5, S6, S7, S23, S41, S42). The submitting half is built after it (next section).
+
+- One package: `packages/forms` (`@exporter/forms`), with the one new dependency `node-html-parser`. It imports no other `@exporter/*` package and makes no connection: each reader gets an `http` function. Three readers, one file each: `greenhouse.ts` (the public job API with `?questions=true`), `html.ts` (Firecrawl Local's `/v2/scrape` with `rawHtml`, then the form controls) and `linkedin.ts` (link only, never fetches).
+- The allowed place for the connection: `packages/sources/src/http.ts` has a fourth function, `firecrawlFetch` (Firecrawl's own hosts only, the one route `/v2/scrape`, POST only, and a page that is not LinkedIn, the app or Firecrawl itself). The Greenhouse call goes through the existing `feedFetch`. The API hands both to the router (`apps/api/src/forms.ts`), so tests pass a fake. The access-rule test was extended for the fourth function, not loosened.
+- One operation: `submissions.readForm` (`POST /submissions/{id}/form/read`, effect read), open to the page, CLI, MCP, chat and agents. It saves nothing; `exists` marks a field the submission already has. No database table and no migration.
+- `FIRECRAWL_URL` and `FIRECRAWL_TOKEN` in the API's settings; unset, the `html` reader answers `PRECONDITION_FAILED` "Firecrawl is not configured" and Greenhouse still works. Compose sets both for the `api` service.
+- The agent file `agents/form-reader.yaml` (reads the form, adds the missing fields, calls `field-filler`); the page's "Read the form" with "Add ticked fields"; the MCP and chat prompts say to use `submissions_readForm` and never a browser tool.
+
+## SM4, submitting half, built on 2026-11-22
+
+The submitting half of SM4 is built in the same worktree and branch, `.worktrees/submission-manager` (`submission-manager`), after the reading half. It is not merged and it has not run against the real database or against any real employer's form. The driver was run against a real browser (Chromium, started by `playwright-core`'s `run-server --unsafe` on this machine, not in the container: the pull of Playwright's image timed out after 15 minutes) and a form the tests serve themselves; no real page, job board or LinkedIn address was opened. It follows `docs/designs/submission-manager-sm4-submit.md` (S4, S7, S15, S20, S27, S36, S41, S42, S45).
+
+- One package: `packages/apply` (`@exporter/apply`). It imports no other `@exporter/*` package and duplicates the small form-parsing rules of `packages/forms`. `plan.ts` (pure: the fill plan from the page's HTML, the fields and the files), `driver.ts` (the contract), `playwright.ts`, `firecrawl.ts`, `evidence.ts` (screenshots on disk, a second export `@exporter/apply/evidence` so the API does not load `playwright-core`).
+- The access rule: `playwright.ts` is the one file besides `packages/sources/src/http.ts` that connects, through `playwright-core` to `PLAYWRIGHT_WS_URL`, whose host must be this machine or the `playwright` service. The first part of `access-rule.test.ts` still scans it with no exemption; a new part checks the one `chromium.connect` call, that the library is imported nowhere else, that `biome.json` allows the import for that file only, and that the driver has no other way to make a request. The browser blocks LinkedIn by its own resolver (`--host-resolver-rules`), because a request route does not see a redirect hop (tried), and the driver refuses a server that did not take the argument.
+- Migration 0018: `submission_attempts` (one running at a time, by a partial unique index) and the new values of `submissions.apply_action`. The table is wholly in the read-only exclusion list.
+- Operations: `submissions.requestApproval` (open to AI callers), `submissions.preview`, `submissions.submit`, `submissions.attemptImage` (the last three `attendedOnly`, tested refused for `mcp`, `chat`, `agent` and `schedule`, hidden from the MCP tool list, and refused in an agent file) and `submissions.listAttempts`. `submissions.get` carries `fingerprint` and `canSubmit`.
+- The workflow `applyRun` on the worker: plan (retried, it only reads), then the driver once (never retried), then the row. A required control with no value, a missing file, a login, a captcha or no single submit button stops a submit before the click.
+- The page: the Apply panel of a submission, and `#submission/<id>/apply` as the approval screen. Settings `SUBMIT_DRIVER`, `PLAYWRIGHT_WS_URL`, `EVIDENCE_DIR`; Compose has a `playwright` service and `task playwright`.
+- `AGENTS.md`'s browser rule now says reading goes through Firecrawl Local and filling goes through the submit step only (S45).
 
 ## Review of 2026-11-22
 
@@ -107,16 +177,16 @@ Seven reviewers read this plan and the code. Their merged findings, the alternat
 
 ## Versions
 
-SM1 to SM3 follow S21 (agreed). SM4 onward is proposed.
+SM1 to SM3 follow S21 (agreed). SM5 was built before SM4 (S43). SM4 is built in two halves (reading, then submitting, S45). SM6 was built after SM5 (S44).
 
 | Version | Usable result |
 | --- | --- |
 | SM1 | Submissions with typed fields, the origin of each value and stage history. Companies and people. The CV as plain text on the submission (S30). The copy-and-paste page. A "set many fields" operation. All through API, MCP and chat. |
 | SM2 | Personal data store (S22) and the answer bank (S18). Values are copied into submissions (S29). |
 | SM3 | CV pool, named versions with overrides and Update, YAML import and export, HTML render (S19, S26). |
-| SM4 | *Proposed.* Reading a form's fields (Greenhouse by API, otherwise a browser) and submitting after Yuri's approval; evidence (S20). Found on 2026-11-22: only Greenhouse gives a form's questions without the employer's key; Ashby and Lever do not, and none of the three accepts a submission without that key, so every submit is a browser action. |
-| SM5 | *Proposed.* Email threads and drafts, pipeline views, calendar. |
-| SM6 | *Proposed.* Agent jobs: one file per agent, chained, on the ax substrate, behind a switch. |
+| SM4 | Built on 2026-11-22 in two halves. Reading: Greenhouse by API, any other public page through Firecrawl Local, LinkedIn link only (`submissions.readForm`). Submitting after Yuri's click (S4, S20, S27, S45): a browser driver chosen by `SUBMIT_DRIVER` (Playwright in its own container, or Firecrawl, written and off), the fill plan, attempts with evidence (final address, page text, two screenshots), approval tied to the values by a fingerprint, `submissions.requestApproval` for an AI to hand Yuri the decision. Found on 2026-11-22: only Greenhouse gives a form's questions without the employer's key; Ashby and Lever do not, and none of the three accepts a submission without that key, so every submit is a browser action. |
+| SM5 | Email threads and drafts, pipeline view, calendar, through `gws` (S43). Built before SM4. |
+| SM6 | Agent jobs: one file per agent, chained, run by the app's own worker, behind a switch (S44). Built on 2026-11-22; ax comes later. |
 
 ## Moved from PLAN.md on 2026-11-22
 

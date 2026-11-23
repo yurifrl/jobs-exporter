@@ -2,12 +2,15 @@ import type { AnyContractRouter } from "@orpc/contract";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 import {
+	APPLY_ACTIONS,
 	contract,
 	costly,
+	DRAFT_STATUSES,
 	EFFECTS,
 	effectOf,
 	listProcedures,
 	NoInput,
+	operationsByName,
 	read,
 	write,
 } from "./index.ts";
@@ -66,6 +69,15 @@ describe("the contract", () => {
 			"submissions.addStage",
 			"submissions.deleteStage",
 			"submissions.text",
+			"submissions.suggestions",
+			"submissions.attachCv",
+			"submissions.pipeline",
+			"submissions.requestApproval",
+			"submissions.preview",
+			"submissions.submit",
+			"submissions.listAttempts",
+			"submissions.attemptImage",
+			"submissions.readForm",
 			"companies.create",
 			"companies.get",
 			"companies.list",
@@ -74,6 +86,45 @@ describe("the contract", () => {
 			"companies.addPerson",
 			"companies.updatePerson",
 			"companies.deletePerson",
+			"profile.list",
+			"profile.get",
+			"profile.set",
+			"profile.delete",
+			"profile.review",
+			"profile.exportYaml",
+			"profile.importYaml",
+			"cv.listItems",
+			"cv.setItems",
+			"cv.deleteItem",
+			"cv.listVersions",
+			"cv.getVersion",
+			"cv.createVersion",
+			"cv.updateVersion",
+			"cv.deleteVersion",
+			"cv.setVersionItems",
+			"cv.removeVersionItem",
+			"cv.refreshVersion",
+			"cv.exportYaml",
+			"cv.importYaml",
+			"cv.html",
+			"cv.text",
+			"mail.search",
+			"mail.link",
+			"mail.unlink",
+			"mail.listThreads",
+			"mail.readThread",
+			"mail.setDraft",
+			"mail.listDrafts",
+			"mail.deleteDraft",
+			"mail.send",
+			"mail.resolveDraft",
+			"calendar.upcoming",
+			"agents.list",
+			"agents.get",
+			"agents.run",
+			"agents.getRun",
+			"agents.listRuns",
+			"agents.cancelRun",
 		]);
 		expect(procedures.find((p) => p.name === "filters.run")?.path).toEqual([
 			"filters",
@@ -501,6 +552,293 @@ describe("submissions", () => {
 	});
 });
 
+describe("submissions and the profile", () => {
+	const setFields = zodShape(
+		contract.submissions.setFields["~orpc"].inputSchema,
+	);
+	const item = { label: "Name", type: "text" };
+
+	it("setFields takes fromProfile and profileKey on an item", () => {
+		expect(
+			setFields.safeParse({
+				id: 1,
+				fields: [
+					{ ...item, fromProfile: "identity.full_name" },
+					{ ...item, value: { text: "x" }, profileKey: null },
+				],
+			}).success,
+		).toBe(true);
+		expect(
+			setFields.safeParse({ id: 1, fields: [{ ...item, fromProfile: 5 }] })
+				.success,
+		).toBe(false);
+	});
+
+	it("suggestions is a read by GET that takes the submission's ID", () => {
+		const { suggestions } = contract.submissions;
+		expect(effectOf(suggestions)).toBe("read");
+		expect(suggestions["~orpc"].route.method).toBe("GET");
+		expect(
+			zodShape(suggestions["~orpc"].inputSchema).parse({ id: "4" }),
+		).toEqual({
+			id: 4,
+		});
+	});
+});
+
+describe("profile", () => {
+	const input = (name: keyof typeof contract.profile) =>
+		zodShape(contract.profile[name]["~orpc"].inputSchema);
+
+	it("list takes yes or no for reviewed, never a boolean, and refuses anything else", () => {
+		const list = input("list");
+		expect(list.parse({})).toEqual({});
+		expect(list.parse({ section: "pay", reviewed: "no" })).toEqual({
+			section: "pay",
+			reviewed: "no",
+		});
+		expect(list.safeParse({ reviewed: true }).success).toBe(false);
+		expect(list.safeParse({ reviewed: "maybe" }).success).toBe(false);
+	});
+
+	it("set takes 1 to 200 entries with a key like section.name and refuses unknown keys", () => {
+		const set = input("set");
+		const entry = {
+			key: "identity.full_name",
+			label: "Full name",
+			type: "text",
+		};
+		expect(set.safeParse({ entries: [] }).success).toBe(false);
+		expect(set.safeParse({ entries: Array(200).fill(entry) }).success).toBe(
+			true,
+		);
+		expect(set.safeParse({ entries: Array(201).fill(entry) }).success).toBe(
+			false,
+		);
+		for (const key of ["nodot", "Identity.name", "a..b", "a.b c", ""]) {
+			expect(set.safeParse({ entries: [{ ...entry, key }] }).success, key).toBe(
+				false,
+			);
+		}
+		expect(
+			set.safeParse({ entries: [{ ...entry, key: "a.b.c" }] }).success,
+		).toBe(true);
+		expect(
+			set.safeParse({ entries: [{ ...entry, reviewed: true }] }).success,
+		).toBe(false);
+		expect(
+			set.safeParse({
+				entries: [
+					{ ...entry, value: null, sourceSubmissionId: null, overwrite: true },
+				],
+			}).success,
+		).toBe(true);
+		expect(
+			set.safeParse({ entries: [{ ...entry, type: "number" }] }).success,
+		).toBe(false);
+	});
+
+	it("review is attended only; every other operation is open to MCP and the chat", () => {
+		const attended = procedures
+			.filter((p) => p.name.startsWith("profile."))
+			.filter((p) => p.procedure["~orpc"].meta.attendedOnly === true)
+			.map((p) => p.name);
+		expect(attended).toEqual(["profile.review"]);
+	});
+
+	it("review takes a list of IDs and exports and imports take text", () => {
+		expect(input("review").safeParse({ ids: [] }).success).toBe(false);
+		expect(input("review").parse({ ids: [1, 2] })).toEqual({ ids: [1, 2] });
+		expect(input("exportYaml").parse({})).toEqual({});
+		expect(input("importYaml").parse({ text: "profile:" })).toEqual({
+			text: "profile:",
+		});
+		expect(input("importYaml").safeParse({}).success).toBe(false);
+	});
+
+	it("routes: get and delete by ID, the rest on /profile", () => {
+		const route = (name: keyof typeof contract.profile) =>
+			`${contract.profile[name]["~orpc"].route.method} ${contract.profile[name]["~orpc"].route.path}`;
+		expect(route("get")).toBe("GET /profile/entries/{id}");
+		expect(route("delete")).toBe("DELETE /profile/entries/{id}");
+		expect(route("exportYaml")).toBe("GET /profile/yaml");
+		expect(route("importYaml")).toBe("POST /profile/yaml");
+	});
+});
+
+describe("cv", () => {
+	const input = (name: keyof typeof contract.cv) =>
+		zodShape(contract.cv[name]["~orpc"].inputSchema);
+	const route = (name: keyof typeof contract.cv) =>
+		`${contract.cv[name]["~orpc"].route.method} ${contract.cv[name]["~orpc"].route.path}`;
+
+	it("routes as the design lists them", () => {
+		expect(
+			Object.keys(contract.cv).map((name) => [
+				name,
+				route(name as keyof typeof contract.cv),
+			]),
+		).toEqual([
+			["listItems", "GET /cv/items"],
+			["setItems", "POST /cv/items"],
+			["deleteItem", "DELETE /cv/items/{id}"],
+			["listVersions", "GET /cv/versions"],
+			["getVersion", "GET /cv/versions/{id}"],
+			["createVersion", "POST /cv/versions"],
+			["updateVersion", "PATCH /cv/versions/{id}"],
+			["deleteVersion", "DELETE /cv/versions/{id}"],
+			["setVersionItems", "POST /cv/versions/{id}/items"],
+			["removeVersionItem", "DELETE /cv/versions/{id}/items/{itemId}"],
+			["refreshVersion", "POST /cv/versions/{id}/refresh"],
+			["exportYaml", "GET /cv/versions/{id}/yaml"],
+			["importYaml", "POST /cv/yaml"],
+			["html", "GET /cv/versions/{id}/html"],
+			["text", "GET /cv/versions/{id}/text"],
+		]);
+		expect(route("deleteItem")).toBe("DELETE /cv/items/{id}");
+	});
+
+	it("reads are GET and read, the rest write, and every one is open to MCP and the chat", () => {
+		const reads = [
+			"listItems",
+			"listVersions",
+			"getVersion",
+			"exportYaml",
+			"html",
+			"text",
+		];
+		for (const name of Object.keys(contract.cv)) {
+			const procedure = contract.cv[name as keyof typeof contract.cv];
+			expect(effectOf(procedure), name).toBe(
+				reads.includes(name) ? "read" : "write",
+			);
+			expect(procedure["~orpc"].route.method === "GET", name).toBe(
+				reads.includes(name),
+			);
+			expect(procedure["~orpc"].meta.attendedOnly, name).toBeUndefined();
+		}
+		expect(effectOf(contract.submissions.attachCv)).toBe("write");
+	});
+
+	it("GET inputs coerce their numbers and take yes, no or all, never a boolean", () => {
+		expect(input("listItems").parse({})).toEqual({});
+		expect(
+			input("listItems").parse({ kind: "skill", archived: "all" }),
+		).toEqual({
+			kind: "skill",
+			archived: "all",
+		});
+		expect(input("listItems").safeParse({ archived: true }).success).toBe(
+			false,
+		);
+		expect(input("listItems").safeParse({ kind: "poem" }).success).toBe(false);
+		expect(input("getVersion").parse({ id: "3", revision: "2" })).toEqual({
+			id: 3,
+			revision: 2,
+		});
+		expect(input("getVersion").safeParse({ id: 3, revision: 0 }).success).toBe(
+			false,
+		);
+		expect(input("html").parse({ id: "1", template: "site" })).toEqual({
+			id: 1,
+			template: "site",
+		});
+		expect(input("html").safeParse({ id: 1, template: "fancy" }).success).toBe(
+			false,
+		);
+		expect(input("text").parse({ id: "5" })).toEqual({ id: 5 });
+	});
+
+	it("setItems takes 1 to 200 items and refuses unknown keys and kinds", () => {
+		const set = input("setItems");
+		const item = { kind: "skill", title: "Go", weight: 9 };
+		expect(set.safeParse({ items: [] }).success).toBe(false);
+		expect(set.safeParse({ items: Array(200).fill(item) }).success).toBe(true);
+		expect(set.safeParse({ items: Array(201).fill(item) }).success).toBe(false);
+		expect(set.safeParse({ items: [{ ...item, colour: "red" }] }).success).toBe(
+			false,
+		);
+		expect(set.safeParse({ items: [{ ...item, kind: "poem" }] }).success).toBe(
+			false,
+		);
+		expect(
+			set.safeParse({
+				items: [
+					{ id: 3, link: null, weight: null, archived: true, note: null },
+				],
+			}).success,
+		).toBe(true);
+	});
+
+	it("createVersion takes a name and either items or a version to copy", () => {
+		const create = input("createVersion");
+		expect(create.safeParse({}).success).toBe(false);
+		expect(create.safeParse({ name: "  " }).success).toBe(false);
+		expect(
+			create.parse({ name: " Acme ", itemIds: [1, 2], withBullets: false }),
+		).toEqual({ name: "Acme", itemIds: [1, 2], withBullets: false });
+		expect(
+			create.parse({ name: "Copy", fromVersionId: 4, submissionId: 9 }),
+		).toEqual({ name: "Copy", fromVersionId: 4, submissionId: 9 });
+	});
+
+	it("updateVersion clears the link with null and bounds the minimum weight", () => {
+		const update = input("updateVersion");
+		expect(update.parse({ id: "2", submissionId: null })).toEqual({
+			id: 2,
+			submissionId: null,
+		});
+		expect(update.safeParse({ id: 2, skillsMinWeight: 0 }).success).toBe(false);
+		expect(update.safeParse({ id: 2, skillsMinWeight: 11 }).success).toBe(
+			false,
+		);
+		expect(update.safeParse({ id: 2, skillsTitle: " " }).success).toBe(false);
+	});
+
+	it("setVersionItems takes entries that are an edit, a pool item or a new item", () => {
+		const set = input("setVersionItems");
+		expect(
+			set.safeParse({
+				id: 1,
+				items: [
+					{ id: 5, title: "x", weight: null },
+					{ itemId: 6, position: 0 },
+					{ kind: "bullet", parentId: 5, text: "y" },
+				],
+			}).success,
+		).toBe(true);
+		expect(set.safeParse({ id: 1, items: [] }).success).toBe(false);
+		expect(
+			set.safeParse({ id: 1, items: [{ id: 5, colour: "x" }] }).success,
+		).toBe(false);
+		expect(input("removeVersionItem").parse({ id: "1", itemId: "7" })).toEqual({
+			id: 1,
+			itemId: 7,
+		});
+	});
+
+	it("importYaml takes text and an optional name, attachCv takes a version ID or null", () => {
+		expect(input("importYaml").parse({ text: "title: x" })).toEqual({
+			text: "title: x",
+		});
+		expect(input("importYaml").safeParse({}).success).toBe(false);
+		const attach = zodShape(contract.submissions.attachCv["~orpc"].inputSchema);
+		expect(attach.parse({ id: "3", versionId: 5 })).toEqual({
+			id: 3,
+			versionId: 5,
+		});
+		expect(attach.parse({ id: 3, versionId: null })).toEqual({
+			id: 3,
+			versionId: null,
+		});
+		expect(attach.safeParse({ id: 3 }).success).toBe(false);
+		expect(contract.submissions.attachCv["~orpc"].route).toMatchObject({
+			method: "POST",
+			path: "/submissions/{id}/cv",
+		});
+	});
+});
+
 describe("companies", () => {
 	const input = (name: keyof typeof contract.companies) =>
 		zodShape(contract.companies[name]["~orpc"].inputSchema);
@@ -588,6 +926,215 @@ describe("ping", () => {
 	});
 });
 
+describe("mail and calendar", () => {
+	const input = (name: keyof typeof contract.mail) =>
+		zodShape(contract.mail[name]["~orpc"].inputSchema);
+	const route = (name: keyof typeof contract.mail) =>
+		`${contract.mail[name]["~orpc"].route.method} ${contract.mail[name]["~orpc"].route.path}`;
+
+	it("routes as the design lists them", () => {
+		expect(
+			Object.keys(contract.mail).map((name) => [
+				name,
+				route(name as keyof typeof contract.mail),
+			]),
+		).toEqual([
+			["search", "POST /submissions/{id}/mail/search"],
+			["link", "POST /submissions/{id}/threads"],
+			["unlink", "DELETE /submissions/{id}/threads/{threadId}"],
+			["listThreads", "GET /submissions/{id}/threads"],
+			["readThread", "POST /submissions/{id}/threads/{threadId}/read"],
+			["setDraft", "POST /submissions/{id}/drafts"],
+			["listDrafts", "GET /submissions/{id}/drafts"],
+			["deleteDraft", "DELETE /submissions/{id}/drafts/{draftId}"],
+			["send", "POST /submissions/{id}/drafts/{draftId}/send"],
+			["resolveDraft", "POST /submissions/{id}/drafts/{draftId}/resolve"],
+		]);
+		expect(contract.calendar.upcoming["~orpc"].route).toMatchObject({
+			method: "GET",
+			path: "/calendar/upcoming",
+		});
+		expect(contract.submissions.pipeline["~orpc"].route).toMatchObject({
+			method: "GET",
+			path: "/submissions/pipeline",
+		});
+	});
+
+	it("every operation is a read or a write; search, link, send and resolveDraft are attended only", () => {
+		const reads = ["search", "listThreads", "readThread", "listDrafts"];
+		for (const name of Object.keys(contract.mail)) {
+			const procedure = contract.mail[name as keyof typeof contract.mail];
+			expect(effectOf(procedure), name).toBe(
+				reads.includes(name) ? "read" : "write",
+			);
+		}
+		const attended = procedures
+			.filter((p) => p.procedure["~orpc"].meta.attendedOnly === true)
+			.map((p) => p.name);
+		expect(attended.filter((name) => name.startsWith("mail."))).toEqual([
+			"mail.search",
+			"mail.link",
+			"mail.send",
+			"mail.resolveDraft",
+		]);
+		expect(effectOf(contract.calendar.upcoming)).toBe("read");
+		expect(effectOf(contract.submissions.pipeline)).toBe("read");
+	});
+
+	it("search takes a limit of 1 to 25 (10 by default) and a query that is not blank", () => {
+		expect(input("search").parse({ id: "4" })).toEqual({ id: 4, limit: 10 });
+		expect(input("search").parse({ id: 4, limit: 25, query: "acme" })).toEqual({
+			id: 4,
+			limit: 25,
+			query: "acme",
+		});
+		expect(input("search").safeParse({ id: 4, limit: 26 }).success).toBe(false);
+		expect(input("search").safeParse({ id: 4, limit: 0 }).success).toBe(false);
+		expect(input("search").safeParse({ id: 4, query: "  " }).success).toBe(
+			false,
+		);
+	});
+
+	it("link needs a Gmail thread ID; the thread routes take the link's ID", () => {
+		expect(input("link").safeParse({ id: 1 }).success).toBe(false);
+		expect(input("link").parse({ id: 1, gmailThreadId: " abc " })).toEqual({
+			id: 1,
+			gmailThreadId: "abc",
+		});
+		expect(input("readThread").parse({ id: "1", threadId: "2" })).toEqual({
+			id: 1,
+			threadId: 2,
+		});
+	});
+
+	it("setDraft takes addresses as lists, a null thread for a new conversation, and refuses unknown shapes", () => {
+		expect(
+			input("setDraft").parse({
+				id: 1,
+				draftId: 3,
+				threadId: null,
+				to: ["sam@acme.test"],
+				cc: [],
+				subject: "Hi",
+				body: "Text",
+				overwrite: true,
+			}),
+		).toMatchObject({ draftId: 3, threadId: null, overwrite: true });
+		expect(
+			input("setDraft").safeParse({ id: 1, to: "sam@acme.test" }).success,
+		).toBe(false);
+		expect(input("setDraft").safeParse({ id: 1, threadId: 0 }).success).toBe(
+			false,
+		);
+	});
+
+	it("resolveDraft takes the outcome sent or draft and a draft's status can be sending", () => {
+		expect(
+			input("resolveDraft").parse({ id: "1", draftId: 2, outcome: "sent" }),
+		).toEqual({ id: 1, draftId: 2, outcome: "sent" });
+		expect(
+			input("resolveDraft").safeParse({ id: 1, draftId: 2, outcome: "sending" })
+				.success,
+		).toBe(false);
+		expect(input("resolveDraft").safeParse({ id: 1, draftId: 2 }).success).toBe(
+			false,
+		);
+		expect(DRAFT_STATUSES).toEqual(["draft", "sending", "sent"]);
+	});
+
+	it("calendar.upcoming takes 1 to 90 days, 30 by default", () => {
+		const upcoming = zodShape(contract.calendar.upcoming["~orpc"].inputSchema);
+		expect(upcoming.parse({})).toEqual({ days: 30 });
+		expect(upcoming.parse({ days: "90" })).toEqual({ days: 90 });
+		expect(upcoming.safeParse({ days: 91 }).success).toBe(false);
+		expect(upcoming.safeParse({ days: 0 }).success).toBe(false);
+	});
+});
+
+describe("agents", () => {
+	const input = (name: keyof typeof contract.agents) =>
+		zodShape(contract.agents[name]["~orpc"].inputSchema);
+
+	it("has the routes of the design", () => {
+		expect(
+			Object.entries(contract.agents).map(([name, procedure]) => [
+				name,
+				`${procedure["~orpc"].route.method} ${procedure["~orpc"].route.path}`,
+			]),
+		).toEqual([
+			["list", "GET /agents"],
+			["get", "GET /agents/{name}"],
+			["run", "POST /agents/{name}/runs"],
+			["getRun", "GET /agents/runs/{id}"],
+			["listRuns", "GET /agents/runs"],
+			["cancelRun", "POST /agents/runs/{id}/cancel"],
+		]);
+	});
+
+	it("is reads and writes only, none attended only: chat, MCP and the page may all start a run", () => {
+		const reads = ["list", "get", "getRun", "listRuns"];
+		for (const [name, procedure] of Object.entries(contract.agents)) {
+			expect(effectOf(procedure), name).toBe(
+				reads.includes(name) ? "read" : "write",
+			);
+			expect(procedure["~orpc"].meta.attendedOnly, name).toBeUndefined();
+		}
+	});
+
+	it("run takes the agent's name and a list of named values, none by default", () => {
+		expect(input("run").parse({ name: " field-filler " })).toEqual({
+			name: "field-filler",
+			inputs: [],
+		});
+		expect(
+			input("run").parse({
+				name: "field-filler",
+				inputs: [{ name: "submissionId", value: "12" }],
+			}),
+		).toMatchObject({ inputs: [{ name: "submissionId", value: "12" }] });
+		expect(
+			input("run").safeParse({ name: "a", inputs: [{ name: "x" }] }).success,
+		).toBe(false);
+		expect(input("run").safeParse({ name: " " }).success).toBe(false);
+		expect(
+			input("run").safeParse({
+				name: "a",
+				inputs: Array.from({ length: 31 }, () => ({ name: "x", value: "1" })),
+			}).success,
+		).toBe(false);
+	});
+
+	it("listRuns takes an agent, a submission and a limit of 1 to 200 (50 by default)", () => {
+		expect(input("listRuns").parse({})).toEqual({ limit: 50 });
+		expect(
+			input("listRuns").parse({
+				agent: "cv-tailor",
+				submissionId: "7",
+				limit: "5",
+			}),
+		).toEqual({ agent: "cv-tailor", submissionId: 7, limit: 5 });
+		expect(input("listRuns").safeParse({ limit: 201 }).success).toBe(false);
+	});
+
+	it("takes the run's ID by path and coerces it", () => {
+		expect(input("getRun").parse({ id: "3" })).toEqual({ id: 3 });
+		expect(input("cancelRun").safeParse({ id: 0 }).success).toBe(false);
+	});
+
+	it("operationsByName names every operation with whether only a person may call it", () => {
+		const known = operationsByName(contract);
+		expect(known.get("submissions.get")).toEqual({ attendedOnly: false });
+		expect(known.get("mail.send")).toEqual({ attendedOnly: true });
+		expect(known.get("mail.search")).toEqual({ attendedOnly: true });
+		expect(known.get("mail.link")).toEqual({ attendedOnly: true });
+		expect(known.get("mail.readThread")).toEqual({ attendedOnly: false });
+		expect(known.get("mail.listThreads")).toEqual({ attendedOnly: false });
+		expect(known.get("agents.run")).toEqual({ attendedOnly: false });
+		expect(known.has("submissions.nothing")).toBe(false);
+		expect(known.size).toBe(procedures.length);
+	});
+});
+
 describe("effectOf", () => {
 	it("returns undefined for a procedure without a label", async () => {
 		const { oc } = await import("@orpc/contract");
@@ -640,5 +1187,169 @@ describe("sources", () => {
 		expect(effectOf(contract.sources.list)).toBe("read");
 		expect(effectOf(contract.sources.update)).toBe("write");
 		expect(effectOf(contract.sources.putSets)).toBe("write");
+	});
+});
+
+describe("submissions.readForm (SM4)", () => {
+	const { readForm } = contract.submissions;
+	const input = zodShape(readForm["~orpc"].inputSchema);
+
+	it("is a read, a POST under the submission", () => {
+		expect(effectOf(readForm)).toBe("read");
+		expect(readForm["~orpc"].route).toMatchObject({
+			method: "POST",
+			path: "/submissions/{id}/form/read",
+		});
+		expect(readForm["~orpc"].meta.attendedOnly).toBeUndefined();
+	});
+
+	it("takes an ID and an optional http or https url", () => {
+		expect(input.parse({ id: "4" })).toEqual({ id: 4 });
+		expect(input.parse({ id: 4, url: " https://acme.test/apply " })).toEqual({
+			id: 4,
+			url: "https://acme.test/apply",
+		});
+		expect(input.safeParse({ id: 4, url: "ftp://acme.test" }).success).toBe(
+			false,
+		);
+		expect(input.safeParse({ id: 4, url: "not a url" }).success).toBe(false);
+		expect(input.safeParse({ url: "https://acme.test" }).success).toBe(false);
+	});
+
+	it("answers with the reader, mode, fields with exists, and a note", () => {
+		const output = zodShape(readForm["~orpc"].outputSchema);
+		const answer = {
+			url: "https://acme.test/apply",
+			reader: "html",
+			mode: "browser",
+			fields: [
+				{
+					label: "Email",
+					type: "text",
+					required: true,
+					hint: null,
+					options: [],
+					exists: false,
+				},
+			],
+			note: null,
+		};
+		expect(output.parse(answer)).toEqual(answer);
+		expect(output.safeParse({ ...answer, reader: "other" }).success).toBe(
+			false,
+		);
+	});
+});
+
+describe("applying through the app (SM4, the submitting half)", () => {
+	const { requestApproval, preview, submit, listAttempts, attemptImage } =
+		contract.submissions;
+	const hash = "a".repeat(64);
+
+	it("the three attended operations are preview, submit and attemptImage; the other two are open", () => {
+		const attended = procedures
+			.filter((p) => p.name.startsWith("submissions."))
+			.filter((p) => p.procedure["~orpc"].meta.attendedOnly === true)
+			.map((p) => p.name);
+		expect(attended).toEqual([
+			"submissions.preview",
+			"submissions.submit",
+			"submissions.attemptImage",
+		]);
+		expect(requestApproval["~orpc"].meta.attendedOnly).toBeUndefined();
+		expect(listAttempts["~orpc"].meta.attendedOnly).toBeUndefined();
+		expect(effectOf(requestApproval)).toBe("write");
+		expect(effectOf(preview)).toBe("write");
+		expect(effectOf(submit)).toBe("write");
+		expect(effectOf(listAttempts)).toBe("read");
+		expect(effectOf(attemptImage)).toBe("read");
+	});
+
+	it("routes", () => {
+		const route = (p: {
+			"~orpc": { route: { method?: string; path?: string } };
+		}) => `${p["~orpc"].route.method} ${p["~orpc"].route.path}`;
+		expect(route(requestApproval)).toBe("POST /submissions/{id}/approval");
+		expect(route(preview)).toBe("POST /submissions/{id}/preview");
+		expect(route(submit)).toBe("POST /submissions/{id}/submit");
+		expect(route(listAttempts)).toBe("GET /submissions/{id}/attempts");
+		expect(route(attemptImage)).toBe(
+			"GET /submissions/{id}/attempts/{attemptId}/image",
+		);
+	});
+
+	it("preview and submit take an ID and the fingerprint reviewed, nothing else", () => {
+		for (const op of [preview, submit]) {
+			const input = zodShape(op["~orpc"].inputSchema);
+			expect(input.parse({ id: "4", fingerprint: hash })).toEqual({
+				id: 4,
+				fingerprint: hash,
+			});
+			expect(input.safeParse({ id: 4 }).success).toBe(false);
+			expect(input.safeParse({ id: 4, fingerprint: "abc" }).success).toBe(
+				false,
+			);
+		}
+	});
+
+	it("attemptImage takes which screenshot, and no boolean is on a GET", () => {
+		const input = zodShape(attemptImage["~orpc"].inputSchema);
+		expect(input.parse({ id: "4", attemptId: "9", which: "after" })).toEqual({
+			id: 4,
+			attemptId: 9,
+			which: "after",
+		});
+		expect(
+			input.safeParse({ id: 4, attemptId: 9, which: "middle" }).success,
+		).toBe(false);
+		for (const op of [listAttempts, attemptImage]) {
+			const shape = JSON.stringify(
+				z.toJSONSchema(op["~orpc"].inputSchema as z.ZodType, { io: "input" }),
+			);
+			expect(shape).not.toContain('"boolean"');
+		}
+	});
+
+	it("a submission carries the fingerprint and whether it can be submitted", () => {
+		const schema = zodShape(contract.submissions.get["~orpc"].outputSchema);
+		const keys = Object.keys(
+			(schema as unknown as { shape: Record<string, unknown> }).shape,
+		);
+		expect(keys).toContain("fingerprint");
+		expect(keys).toContain("canSubmit");
+		expect(APPLY_ACTIONS).toEqual([
+			"not_started",
+			"awaiting_approval",
+			"in_progress",
+			"submitted",
+			"failed",
+		]);
+	});
+
+	it("an attempt is running while it has no outcome", () => {
+		const output = zodShape(submit["~orpc"].outputSchema);
+		const running = {
+			id: 1,
+			submissionId: 4,
+			kind: "submit",
+			driver: "playwright",
+			outcome: null,
+			reason: null,
+			finalUrl: null,
+			pageText: null,
+			hasBefore: false,
+			hasAfter: false,
+			fingerprint: hash,
+			workflowId: "apply-run-1",
+			startedAt: "2026-11-22T10:00:00.000Z",
+			finishedAt: null,
+		};
+		expect(output.parse(running)).toEqual(running);
+		expect(output.safeParse({ ...running, outcome: "done" }).success).toBe(
+			false,
+		);
+		expect(output.safeParse({ ...running, driver: "puppeteer" }).success).toBe(
+			false,
+		);
 	});
 });

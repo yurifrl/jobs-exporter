@@ -11,8 +11,21 @@ export const EFFECTS = ["read", "write", "costly"] as const;
 export type Effect = (typeof EFFECTS)[number];
 
 /** Who started an operation. */
-export const STARTED_BY = ["page", "cli", "chat", "mcp", "schedule"] as const;
+export const STARTED_BY = [
+	"page",
+	"cli",
+	"chat",
+	"mcp",
+	"schedule",
+	"agent",
+] as const;
 export type StartedBy = (typeof STARTED_BY)[number];
+
+/**
+ * The AI callers: chat, MCP and an agent run (SM6). What they write is marked
+ * `ai`, and they may not overwrite what Yuri typed (S40) or reviewed (S18).
+ */
+export const AI_CALLERS: readonly StartedBy[] = ["chat", "mcp", "agent"];
 
 /** The request header the page and the CLI use to say who they are. */
 export const STARTED_BY_HEADER = "x-exporter-started-by";

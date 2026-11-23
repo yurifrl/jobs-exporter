@@ -1,0 +1,234 @@
+import { describe, expect, it } from "vitest";
+import { ARCHIVE_YAML, CV_YAML } from "./fixtures.ts";
+import type { StoredVersion } from "./versions.ts";
+import { exportYaml, parseCvYaml, YamlError } from "./yaml.ts";
+
+describe("reading the CV shape", () => {
+	const file = parseCvYaml(CV_YAML);
+	if (file.shape !== "cv") throw new Error("expected the CV shape");
+
+	it("reads the header, the summary and the section settings", () => {
+		expect(file.header).toEqual([
+			{ line: "role", text: "Platform Engineer" },
+			{ line: "location", text: "Nowhere Land" },
+			{ line: "email", text: "sam@example.com" },
+			{ line: "linkedin", text: "https://www.linkedin.com/in/sam-rivers" },
+			{ line: "github", text: "https://github.com/sam-rivers" },
+			{ line: "languages", text: "English (fluent), Portuguese (native)" },
+		]);
+		expect(file.summary).toMatch(/^Platform engineer with ten years/);
+		expect(file).toMatchObject({
+			skillsTitle: "Skills",
+			skillsMinWeight: 3,
+			projectsTitle: "Projects",
+			experienceTitle: "Professional Experience",
+		});
+	});
+
+	it("reads skills, projects and experiences in file order", () => {
+		expect(file.skills.map((s) => [s.title, s.weight])).toEqual([
+			["Kubernetes", 9],
+			["Go", 9],
+			["Developer Experience", 10],
+			["Terraform", 5],
+			["Perl", 2],
+			["Rust", 3],
+		]);
+		expect(file.projects).toEqual([
+			{
+				title: "Anvil CLI",
+				link: "https://github.com/sam-rivers/anvil",
+				text: "A command line tool that forges build plans.",
+				bullets: [
+					"Parses a plan file: YAML in, a task graph out",
+					"Runs tasks in parallel with a shared cache",
+				],
+			},
+			{
+				title: "dotfiles",
+				link: null,
+				text: "My shell setup, kept in a repo.",
+				bullets: [],
+			},
+			{
+				title: "Quill",
+				link: "https://example.com/quill",
+				text: null,
+				bullets: ["Tiny text editor for the terminal"],
+			},
+		]);
+		expect(file.experiences.map((e) => [e.title, e.period])).toEqual([
+			["Staff Platform Engineer - Brightloom", "02/2024 Present"],
+			["Senior Software Engineer - Quillbyte", "11/2020 to 02/2024"],
+			["Software Engineer - Ink & Co", "2011 to 02/2017"],
+			["Freelance Developer", "2009 to 2011"],
+		]);
+		expect(file.experiences[0]?.bullets).toEqual([
+			"Tech lead of the platform team: set direction, review designs and mentor",
+			"Cut the deploy pipeline from 30 minutes to 6 with remote caching",
+			'Wrote the "lamp-ctl" CLI used by 120 developers',
+		]);
+		expect(file.experiences[2]?.context).toBeNull();
+	});
+
+	it("takes a number as text, and reads a name", () => {
+		const parsed = parseCvYaml(
+			"name: Sam Rivers\nprevious:\n  items:\n    - title: Dev\n      period: 2020\n",
+		);
+		expect(parsed).toMatchObject({
+			header: [{ line: "name", text: "Sam Rivers" }],
+			experiences: [{ title: "Dev", period: "2020" }],
+		});
+	});
+});
+
+describe("reading the archive shape", () => {
+	const file = parseCvYaml(ARCHIVE_YAML);
+	if (file.shape !== "archive") throw new Error("expected the archive shape");
+
+	it("reads summaries, highlights, bullet groups, projects and declined drafts", () => {
+		expect(file.summaries).toEqual([
+			{
+				title: "Staff Engineer",
+				text: "Staff engineer across product and platform, with an eye on cost.",
+			},
+		]);
+		expect(file.highlights).toEqual([
+			{
+				title: "Developer tooling",
+				text: "Open-source author of Anvil CLI, a build planner.",
+			},
+		]);
+		expect(file.bulletGroups.map((g) => [g.role, g.bullets.length])).toEqual([
+			["Staff Platform Engineer - Brightloom", 2],
+			["Senior Software Engineer - Quillbyte", 1],
+			["Intern - Nowhere Labs", 1],
+		]);
+		expect(file.projects.map((p) => p.title)).toEqual(["Tiny Forge", "Notes"]);
+		expect(file.declined).toEqual([
+			{
+				why: "Removed: not backed by notes",
+				text: "Led a security audit with a big consultancy",
+			},
+			{ why: "Declined; too vague", text: "Improved things a lot" },
+		]);
+	});
+});
+
+describe("refusing a file", () => {
+	const bad: [string, string][] = [
+		["title: [", "not valid YAML"],
+		["- a\n- b\n", "mapping at the top level"],
+		["hello: world\n", "neither the CV shape"],
+		["title: x\nbullets: []\n", "mixes the CV shape"],
+		["title: x\nproficiences: {}\n", "file.proficiences: unknown key"],
+		[
+			"proficiencies:\n  items:\n    - title: Go\n      weight: high\n",
+			"proficiencies.items[0].weight: expected a whole number",
+		],
+		[
+			"proficiencies:\n  items:\n    - title: Go\n      wieght: 3\n",
+			"proficiencies.items[0].wieght: unknown key",
+		],
+		[
+			"previous:\n  items:\n    - period: 2020\n",
+			"previous.items[0].title: expected text",
+		],
+		[
+			"previous:\n  items:\n    - title: A\n      contents: nope\n",
+			"previous.items[0].contents: expected a list",
+		],
+		["projects:\n  items:\n    - link: x\n", "projects.items[0].title"],
+		["summaries:\n  - title: A\n", "summaries[0].content: expected text"],
+		["main_items:\n  - content: A\n", "main_items[0].title: expected text"],
+		["title: a\ntitle: b\n", "not valid YAML"],
+	];
+	for (const [source, message] of bad) {
+		it(`refuses ${JSON.stringify(source.slice(0, 30))}`, () => {
+			expect(() => parseCvYaml(source)).toThrow(message);
+			expect(() => parseCvYaml(source)).toThrow(YamlError);
+		});
+	}
+});
+
+describe("writing the CV shape", () => {
+	const revision = {
+		id: 1,
+		number: 1,
+		frozen: false,
+		frozenAt: null,
+		note: null,
+		skillsTitle: "Skills",
+		skillsMinWeight: 2,
+		projectsTitle: "Projects",
+		experienceTitle: "Experience",
+		createdAt: new Date(),
+	};
+	let next = 0;
+	const item = (
+		kind: StoredVersion["items"][number]["kind"],
+		fields: Partial<StoredVersion["items"][number]> = {},
+	): StoredVersion["items"][number] => ({
+		id: ++next,
+		itemId: null,
+		parentId: null,
+		kind,
+		position: 0,
+		title: null,
+		text: null,
+		link: null,
+		period: null,
+		weight: null,
+		overridden: [],
+		base: { title: null, text: null, link: null, period: null, weight: null },
+		baseChanged: false,
+		...fields,
+	});
+
+	it("writes effective values, leaves out what the version does not have", () => {
+		const job = item("experience", {
+			title: "Dev - Acme",
+			period: "2020 to now",
+			text: "Context",
+		});
+		const items = [
+			item("header", { title: "name", text: "Sam" }),
+			item("header", { title: "role", text: "Engineer" }),
+			item("summary", { text: "One." }),
+			item("summary", { text: "Two." }),
+			item("skill", { title: "Go", weight: 8 }),
+			job,
+			item("bullet", { parentId: job.id, text: "Did a thing" }),
+			item("project", { title: "Tool" }),
+		];
+		expect(exportYaml({ revision, items })).toBe(`name: Sam
+title: Engineer
+content: |-
+  One.
+
+  Two.
+proficiencies:
+  title: Skills
+  min_weight: 2
+  items:
+    - title: Go
+      weight: 8
+projects:
+  title: Projects
+  items:
+    - title: Tool
+previous:
+  title: Experience
+  items:
+    - title: Dev - Acme
+      period: 2020 to now
+      context: Context
+      contents:
+        - Did a thing
+`);
+	});
+
+	it("writes an empty version as nothing", () => {
+		expect(exportYaml({ revision, items: [] })).toBe("{}\n");
+	});
+});

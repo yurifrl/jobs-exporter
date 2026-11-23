@@ -7,6 +7,7 @@ import {
 	STAGES,
 	type Stage,
 	type Submission,
+	type Suggestion,
 } from "@exporter/contract";
 import { type FocusEvent, type FormEvent, useCallback, useState } from "react";
 import { client, type Failure, failureOf } from "../client.ts";
@@ -19,33 +20,47 @@ import {
 	useLoad,
 } from "../components/ui.tsx";
 import { navigate } from "../route.ts";
+import { SubmissionAgents } from "./SubmissionAgents.tsx";
+import { SubmissionApply } from "./SubmissionApply.tsx";
+import { ReadForm } from "./SubmissionForm.tsx";
+import { SubmissionMail } from "./SubmissionMail.tsx";
 import { lastSubmissionsHash } from "./Submissions.tsx";
 
 /**
  * Runs one call at a time for one control: clears the last failure, shows
  * `busy`, keeps the failure when the call fails, calls `onDone` when it works.
+ * Gives the call's answer, or `ok: false` when it failed.
  */
 function useAction(onDone: () => void) {
 	const [failure, setFailure] = useState<Failure | null>(null);
 	const [busy, setBusy] = useState(false);
-	async function run(call: () => Promise<unknown>): Promise<boolean> {
+	async function run<T>(
+		call: () => Promise<T>,
+	): Promise<{ ok: true; value: T } | { ok: false }> {
 		setFailure(null);
 		setBusy(true);
 		try {
-			await call();
+			const value = await call();
 			onDone();
 			setBusy(false);
-			return true;
+			return { ok: true, value };
 		} catch (error) {
 			setFailure(failureOf(error));
 			setBusy(false);
-			return false;
+			return { ok: false };
 		}
 	}
 	return { failure, busy, run, clear: () => setFailure(null) };
 }
 
-export function SubmissionDetail({ id }: { id: number | null }) {
+export function SubmissionDetail({
+	id,
+	sub,
+}: {
+	id: number | null;
+	/** `apply` in `#submission/<id>/apply`: the approval screen. */
+	sub: string | null;
+}) {
 	const load = useCallback(() => {
 		if (id === null) {
 			return Promise.reject(new Error("No submission ID in the address."));
@@ -70,7 +85,12 @@ export function SubmissionDetail({ id }: { id: number | null }) {
 			</div>
 			<LoadGate loaded={loaded} what="the submission">
 				{(submission) => (
-					<Body key={submission.id} submission={submission} onSaved={refresh} />
+					<Body
+						key={submission.id}
+						submission={submission}
+						onSaved={refresh}
+						sub={sub}
+					/>
 				)}
 			</LoadGate>
 		</section>
@@ -80,14 +100,30 @@ export function SubmissionDetail({ id }: { id: number | null }) {
 function Body({
 	submission,
 	onSaved,
+	sub,
 }: {
 	submission: Submission;
 	onSaved: () => void;
+	sub: string | null;
 }) {
+	// The approval screen: at the top when an AI asked for it, or when the
+	// address names it; otherwise under the fields.
+	const onTop =
+		submission.applyAction === "awaiting_approval" || sub === "apply";
+	const apply = (
+		<SubmissionApply
+			submission={submission}
+			onSaved={onSaved}
+			focus={sub === "apply"}
+		/>
+	);
 	return (
 		<article className="sm-edit">
 			<Header submission={submission} onSaved={onSaved} />
+			{onTop && apply}
 			<PostingPanel postingId={submission.postingId} />
+
+			<Suggestions submission={submission} onSaved={onSaved} />
 
 			<div className="sm-section">
 				<div className="panel-head">
@@ -119,6 +155,8 @@ function Body({
 				<AddField submission={submission} onSaved={onSaved} />
 			</div>
 
+			<CvAttach submission={submission} onSaved={onSaved} />
+			{!onTop && apply}
 			<div className="sm-section">
 				<SavedText
 					label="CV text"
@@ -143,8 +181,120 @@ function Body({
 				/>
 			</div>
 
+			<SubmissionMail submissionId={submission.id} />
+
+			<SubmissionAgents submissionId={submission.id} />
+
 			<Stages submission={submission} onSaved={onSaved} />
 		</article>
+	);
+}
+
+// CV ----------------------------------------------------------------------
+
+/** The CV version attached to the submission, and a picker for another. */
+function CvAttach({
+	submission,
+	onSaved,
+}: {
+	submission: Submission;
+	onSaved: () => void;
+}) {
+	const [picked, setPicked] = useState("");
+	const versions = useLoad(useCallback(() => client.cv.listVersions({}), []));
+	const attached = useLoad(
+		useCallback(async () => {
+			if (
+				submission.cvRevisionId === null ||
+				submission.cvVersionName === null
+			) {
+				return null;
+			}
+			const { versions: all } = await client.cv.listVersions({});
+			const summary = all.find((v) => v.name === submission.cvVersionName);
+			if (!summary) {
+				return null;
+			}
+			const version = await client.cv.getVersion({ id: summary.id });
+			const revision = version.revisions.find(
+				(r) => r.id === submission.cvRevisionId,
+			);
+			return { versionId: summary.id, number: revision?.number ?? null };
+		}, [submission.cvRevisionId, submission.cvVersionName]),
+	);
+	const attach = useAction(onSaved);
+
+	return (
+		<div className="sm-section">
+			<h3>CV version</h3>
+			{submission.cvRevisionId !== null && (
+				<p>
+					Attached:{" "}
+					{attached.data === null ? (
+						<strong>{submission.cvVersionName}</strong>
+					) : (
+						<a href={`#cvversion/${attached.data.versionId}`}>
+							{submission.cvVersionName}
+						</a>
+					)}
+					{attached.data?.number != null && (
+						<> , revision {attached.data.number} (frozen)</>
+					)}
+					.{" "}
+					<button
+						type="button"
+						className="sm-small-button"
+						disabled={attach.busy}
+						onClick={() =>
+							void attach.run(() =>
+								client.submissions.attachCv({
+									id: submission.id,
+									versionId: null,
+								}),
+							)
+						}
+					>
+						Detach
+					</button>
+				</p>
+			)}
+			<div className="sm-form-row sm-edit">
+				<label>
+					Attach a CV version
+					<select value={picked} onChange={(e) => setPicked(e.target.value)}>
+						<option value="">Choose a version</option>
+						{(versions.data?.versions ?? []).map((version) => (
+							<option key={version.id} value={version.id}>
+								{version.name}
+							</option>
+						))}
+					</select>
+				</label>
+				<button
+					type="button"
+					disabled={attach.busy || picked === ""}
+					onClick={() =>
+						void attach
+							.run(() =>
+								client.submissions.attachCv({
+									id: submission.id,
+									versionId: Number(picked),
+								}),
+							)
+							.then((outcome) => outcome.ok && setPicked(""))
+					}
+				>
+					{attach.busy ? "Attaching…" : "Attach"}
+				</button>
+			</div>
+			<p className="muted small">
+				Attaching freezes the version's newest revision and writes its text
+				below; the text stays editable. Detaching leaves the text.
+			</p>
+			{attach.failure !== null && (
+				<ErrorNote failure={attach.failure} what="Could not attach the CV" />
+			)}
+		</div>
 	);
 }
 
@@ -165,7 +315,7 @@ function Header({
 	function setCompany(companyId: number | null) {
 		void link
 			.run(() => client.submissions.update({ id: submission.id, companyId }))
-			.then((ok) => ok && setPicking(false));
+			.then((outcome) => outcome.ok && setPicking(false));
 	}
 
 	return (
@@ -220,7 +370,10 @@ function Header({
 					{submission.currentStage}
 				</span>
 				{submission.formUrl !== null && (
-					<ExternalLink href={submission.formUrl}>Open the form</ExternalLink>
+					<>
+						<ExternalLink href={submission.formUrl}>Open the form</ExternalLink>
+						<ReadForm submissionId={submission.id} onSaved={onSaved} />
+					</>
 				)}
 				{submission.postingId !== null && (
 					<a href={`#posting/${submission.postingId}`}>The posting</a>
@@ -350,6 +503,101 @@ function PostingPanel({ postingId }: { postingId: number | null }) {
 						<div className="description">{loaded.data.posting.description}</div>
 					)}
 				</>
+			)}
+		</div>
+	);
+}
+
+// Suggestions from the profile -----------------------------------------------
+
+/**
+ * The reviewed profile entries that fit fields with no value, each with "Use";
+ * "Use all" takes every one. A use is `setFields` with `fromProfile`.
+ */
+function Suggestions({
+	submission,
+	onSaved,
+}: {
+	submission: Submission;
+	onSaved: () => void;
+}) {
+	// Read again whenever the submission changes, so a used suggestion goes.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: updatedAt only says "read again".
+	const load = useCallback(
+		() => client.submissions.suggestions({ id: submission.id }),
+		[submission.id, submission.updatedAt],
+	);
+	const loaded = useLoad(load);
+	const [skipped, setSkipped] = useState<string | null>(null);
+	const action = useAction(onSaved);
+
+	async function use(suggestions: Suggestion[]) {
+		setSkipped(null);
+		const outcome = await action.run(() =>
+			client.submissions.setFields({
+				id: submission.id,
+				fields: suggestions.map((s) => ({
+					id: s.fieldId,
+					fromProfile: s.entryKey,
+				})),
+			}),
+		);
+		if (outcome.ok && outcome.value.skipped.length > 0) {
+			setSkipped(
+				outcome.value.skipped.map((s) => `${s.label}: ${s.reason}`).join("; "),
+			);
+		}
+	}
+
+	if (loaded.failure !== null) {
+		return (
+			<div className="sm-section">
+				<ErrorNote
+					failure={loaded.failure}
+					what="Could not load the profile suggestions"
+				/>
+			</div>
+		);
+	}
+	const suggestions = loaded.data?.suggestions ?? [];
+	if (suggestions.length === 0) {
+		return null;
+	}
+	return (
+		<div className="sm-section">
+			<div className="panel-head">
+				<h3>From your profile</h3>
+				<button
+					type="button"
+					disabled={action.busy}
+					onClick={() => void use(suggestions)}
+				>
+					Use all
+				</button>
+			</div>
+			<ul className="sm-suggestions">
+				{suggestions.map((suggestion) => (
+					<li key={suggestion.fieldId}>
+						<span className="sm-suggestion-field">{suggestion.fieldLabel}</span>
+						<span className="sm-suggestion-value">{suggestion.valueText}</span>
+						<span className="muted small">
+							<code>{suggestion.entryKey}</code> · matched by{" "}
+							{suggestion.matchedBy}
+						</span>
+						<button
+							type="button"
+							className="sm-small-button"
+							disabled={action.busy}
+							onClick={() => void use([suggestion])}
+						>
+							Use
+						</button>
+					</li>
+				))}
+			</ul>
+			{skipped !== null && <p className="field-error">Skipped: {skipped}</p>}
+			{action.failure !== null && (
+				<ErrorNote failure={action.failure} what="Could not use the entry" />
 			)}
 		</div>
 	);
@@ -522,6 +770,7 @@ function FieldRow({
 		setDraft(draftOf(field));
 	}
 	const [message, setMessage] = useState<string | null>(null);
+	const [saving, setSaving] = useState(false);
 	const action = useAction(onSaved);
 
 	function change(patch: Partial<Draft>, save: boolean) {
@@ -580,6 +829,11 @@ function FieldRow({
 				<span className="muted small"> · {field.type}</span>
 				{field.hint !== null && (
 					<span className="sm-field-hint">{field.hint}</span>
+				)}
+				{field.profileKey !== null && (
+					<span className="sm-field-hint">
+						from profile: <code>{field.profileKey}</code>
+					</span>
 				)}
 			</div>
 			<div className="sm-field-control">
@@ -752,6 +1006,15 @@ function FieldRow({
 					</span>
 				)}
 				<CopyButton text={copyText} disabled={copyText === ""} />
+				{field.value !== null && (
+					<button
+						type="button"
+						className="sm-small-button"
+						onClick={() => setSaving((open) => !open)}
+					>
+						Save to profile
+					</button>
+				)}
 				<button
 					type="button"
 					className="sm-small-button"
@@ -774,6 +1037,15 @@ function FieldRow({
 					Remove
 				</button>
 			</div>
+			{saving && field.value !== null && (
+				<div className="sm-field-error">
+					<SaveToProfile
+						submissionId={submissionId}
+						field={field}
+						onClose={() => setSaving(false)}
+					/>
+				</div>
+			)}
 			{(message !== null || action.failure !== null || action.busy) && (
 				<div className="sm-field-error">
 					{action.busy && <span className="muted small">Saving…</span>}
@@ -784,6 +1056,101 @@ function FieldRow({
 				</div>
 			)}
 		</li>
+	);
+}
+
+/** The key to propose for a field: `answers.` and the label as a slug. */
+function proposedKey(label: string): string {
+	const slug = label
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "_")
+		.replace(/^_+|_+$/g, "")
+		.slice(0, 40)
+		.replace(/_+$/g, "");
+	return `answers.${slug === "" ? "answer" : slug}`;
+}
+
+/** Asks for a key and saves the field's label, type and value as a profile entry. */
+function SaveToProfile({
+	submissionId,
+	field,
+	onClose,
+}: {
+	submissionId: number;
+	field: Field;
+	onClose: () => void;
+}) {
+	const [key, setKey] = useState(() => proposedKey(field.label));
+	const [message, setMessage] = useState<string | null>(null);
+	const [saved, setSaved] = useState<string | null>(null);
+	const action = useAction(() => undefined);
+
+	async function save() {
+		setSaved(null);
+		const name = key.trim();
+		if (!/^[a-z0-9_]+(\.[a-z0-9_]+)+$/.test(name)) {
+			setMessage(
+				"A key looks like section.name: lower-case letters, digits and underscores.",
+			);
+			return;
+		}
+		setMessage(null);
+		const outcome = await action.run(() =>
+			client.profile.set({
+				entries: [
+					{
+						key: name,
+						label: field.label,
+						type: field.type,
+						value: field.value,
+						sourceSubmissionId: submissionId,
+					},
+				],
+			}),
+		);
+		if (!outcome.ok) {
+			return;
+		}
+		const reason = outcome.value.skipped[0]?.reason;
+		if (reason === undefined) {
+			setSaved(name);
+		} else {
+			setMessage(`Not saved: ${reason}.`);
+		}
+	}
+
+	return (
+		<div className="sm-form">
+			<label>
+				Save this value to your profile as
+				<input value={key} onChange={(e) => setKey(e.target.value)} />
+			</label>
+			{message !== null && <p className="field-error">{message}</p>}
+			{action.failure !== null && (
+				<ErrorNote
+					failure={action.failure}
+					what="Could not save to the profile"
+				/>
+			)}
+			{saved !== null && (
+				<p className="good">
+					Saved as <code>{saved}</code>. See it on the{" "}
+					<a href="#profile">Profile</a> tab.
+				</p>
+			)}
+			<div className="op-actions">
+				<button
+					type="button"
+					disabled={action.busy}
+					onClick={() => void save()}
+				>
+					{action.busy ? "Saving…" : "Save to profile"}
+				</button>
+				<button type="button" onClick={onClose}>
+					Close
+				</button>
+			</div>
+		</div>
 	);
 }
 
@@ -839,10 +1206,10 @@ function AddField({
 			required,
 			...(hasOptions && optionList.length > 0 ? { options: optionList } : {}),
 		};
-		const ok = await action.run(() =>
+		const outcome = await action.run(() =>
 			client.submissions.setFields({ id: submission.id, fields: [item] }),
 		);
-		if (ok) {
+		if (outcome.ok) {
 			setLabel("");
 			setOptions("");
 			setRequired(false);

@@ -4,6 +4,8 @@
 #
 #   postgres  5432            api  4400
 #   temporal  7233 (gRPC), UI http://127.0.0.1:8233
+#   firecrawl 3002 (Firecrawl Local, the browser tool; docker/firecrawl-local)
+#   playwright 3000 (the submit step's browser, profile "playwright"; `task playwright`)
 
 name: exporter
 
@@ -86,12 +88,27 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       ANTHROPIC_API_KEY:
       CHAT_MODEL:
+      # Agent runs (SM6) are off unless this is 1; reading the agent files works either way.
+      AGENTS_ENABLED:
+      # Form reading (SM4): Firecrawl Local, started with `docker compose up -d
+      # firecrawl`. The token is the same default as the firecrawl service's.
+      FIRECRAWL_URL: http://firecrawl:3002
+      FIRECRAWL_TOKEN: ${FIRECRAWL_LOCAL_TOKEN:-exporter-local}
+      # Submitting (SM4, S45): off unless SUBMIT_DRIVER is playwright (with
+      # `task playwright` running) or firecrawl. The address of the browser is
+      # fixed here: a PLAYWRIGHT_WS_URL in .env is for `task dev`.
+      SUBMIT_DRIVER: ${SUBMIT_DRIVER:-off}
+      PLAYWRIGHT_WS_URL: ws://playwright:3000/
+      EVIDENCE_DIR: /data/evidence
       DEFAULT_CAP:
       DEFAULT_MAX_AGE_DAYS:
       APP_TIMEZONE:
       LINKEDIN_PRIMARY:
     ports:
       - "127.0.0.1:4400:4400"
+    # The screenshots of attempts; the worker writes them, the API reads them.
+    volumes:
+      - evidence:/data/evidence
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -126,6 +143,21 @@ services:
       APIFY_TOKEN:
       # Jev, through OpenRouter, for the classifier (D70, proposed); rules only when unset.
       OPENROUTER_API_KEY:
+      # The model of agent runs (SM6): the same as the chat's. Without them a run fails.
+      ANTHROPIC_API_KEY:
+      CHAT_MODEL:
+      # The most tokens one agent run may use before it fails (default 400000).
+      AGENT_MAX_TOKENS:
+      # The submit step (SM4, S45): the same switch as the API's. Firecrawl
+      # cannot click or type in Local, so FIRECRAWL_ACTIONS stays off.
+      SUBMIT_DRIVER: ${SUBMIT_DRIVER:-off}
+      PLAYWRIGHT_WS_URL: ws://playwright:3000/
+      FIRECRAWL_URL: http://firecrawl:3002
+      FIRECRAWL_TOKEN: ${FIRECRAWL_LOCAL_TOKEN:-exporter-local}
+      FIRECRAWL_ACTIONS: ${FIRECRAWL_ACTIONS:-0}
+      EVIDENCE_DIR: /data/evidence
+    volumes:
+      - evidence:/data/evidence
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -133,6 +165,69 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Firecrawl Local (S41): reads employer pages, JavaScript included. Nothing
+  # else depends on it, so `docker compose up -d firecrawl` runs it alone.
+  # Chrome keeps its sandbox; the seccomp profile allows the user namespaces it
+  # needs (never seccomp=unconfined). Cloud hand-off is off. The token is a
+  # fixed, non-secret default: the port is published on 127.0.0.1 only. Private
+  # addresses stay refused (no --allow-private).
+  firecrawl:
+    build:
+      context: docker/firecrawl-local
+    security_opt:
+      - seccomp=./docker/firecrawl-local/seccomp.json
+    # LinkedIn is never reached from this machine (AGENTS.md). Firecrawl follows
+    # redirects by itself, so these names resolve to nothing inside the
+    # container: a redirect that ends on LinkedIn cannot connect. The app also
+    # checks the address Firecrawl ends on (data.metadata.url). Only these names
+    # are covered; see docker/firecrawl-local/README.md for what is not.
+    extra_hosts:
+      - "linkedin.com:0.0.0.0"
+      - "www.linkedin.com:0.0.0.0"
+      - "lnkd.in:0.0.0.0"
+      - "www.lnkd.in:0.0.0.0"
+      - "br.linkedin.com:0.0.0.0"
+      - "mobile.linkedin.com:0.0.0.0"
+      - "touch.www.linkedin.com:0.0.0.0"
+    environment:
+      FIRECRAWL_CLOUD: "off"
+      FIRECRAWL_LOCAL_TOKEN: ${FIRECRAWL_LOCAL_TOKEN:-exporter-local}
+    ports:
+      - "127.0.0.1:3002:3002"
+    restart: unless-stopped
+
+  # The browser of the submit step (SM4, S45): Playwright's own server in
+  # Playwright's own image, at the version of playwright-core in bun.lock (the
+  # two must match). Off unless started: the profile keeps `docker compose up`
+  # from starting it, and `task playwright` does. `--unsafe` lets the driver
+  # pass the Chromium argument that stops LinkedIn names from resolving; the
+  # driver refuses to work with a server that ignores it. Published on
+  # 127.0.0.1 only, and reachable inside Compose as ws://playwright:3000/.
+  # Playwright's Chromium runs without its own sandbox (Playwright's default);
+  # the container is the isolation.
+  playwright:
+    image: mcr.microsoft.com/playwright:v1.65.1-noble
+    profiles: ["playwright"]
+    init: true
+    ipc: host
+    user: pwuser
+    working_dir: /home/pwuser
+    command:
+      - /bin/sh
+      - -c
+      - npx -y playwright@1.65.1 run-server --port 3000 --host 0.0.0.0 --unsafe
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/3000'"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
 volumes:
   postgres-data:
     name: exporter-postgres-data
+  evidence:
+    name: exporter-evidence
