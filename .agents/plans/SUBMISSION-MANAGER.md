@@ -102,6 +102,11 @@ The rules in `PLAN.md` and `AGENTS.md` apply. Two matter most here:
 - **S54.** (Yuri, 2026-11-23) CV versions are forked and merged. "Duplicate" becomes "Fork". A merge brings one version's changes into another, both ways (pull from the parent, merge into another), and they land as changes to review.
 - **S55.** (Yuri, 2026-11-23) The YAML import has a target: a new version with no parent, an existing version (one new revision, additive), or the pool only; and an option to add new pool entries as archived. That importing into a version adds and changes but never removes is the author's choice.
 - **S56.** (Yuri, 2026-11-23) "Archived" is a setting of each entry inside each CV: the entry stays in the CV, shows faded on the page, and is left out of what is generated and sent. A fork copies it and can change it. A CV can bring in the rest of the pool as archived, so the base CV holds every entry. This replaces the version-page part of S50.
+- **S57.** (Yuri, 2026-11-23) A CV item is a singleton: one text, the same in every CV. A new wording is a new item whose id ends in `-v2`. This replaces a CV's own copy and edits of a text (SM3), S53 and S56.
+- **S58.** (Yuri, 2026-11-23) A CV is the list of library items it picks, in order. "Fork" copies it. History of a CV, "Update from pool", merging (S54) and the archived setting are removed.
+- **S59.** (Yuri, 2026-11-23) The editor is in the app's own design and is separate from the rendered CV. Templates only render; there are two, `site` and `classic` (the layout of a PDF Yuri gave).
+- **S60.** The author's choice: attaching a CV to a submission stores a snapshot of the texts, so what was sent stays exact when an item is edited later.
+- **S61.** The author's choice, keeping S49's intent: Claude may add items, make a new version of an item, fork and change picks, but not change an existing item's text. A CV Claude changed needs Yuri's approval before it can be attached, and the picks Claude added or removed are marked until then.
 
 On 2026-11-22 Yuri reviewed four more questions from the design review and said they were not his to decide. They were settled by the design's author and are listed in the design under "Choices made by following the existing code": one flat value shape in the API, choice options in their own table, the company record linked automatically on create and shown with a way to unlink, and delete tools marked destructive for MCP clients.
 
@@ -211,6 +216,7 @@ SM1 to SM3 follow S21 (agreed). SM5 was built before SM4 (S43). SM4 is built in 
 | SM5 | Email threads and drafts, pipeline view, calendar, through `gws` (S43). Built before SM4. |
 | SM6 | Agent jobs: one file per agent, chained, run by the app's own worker, behind a switch (S44). Built on 2026-11-22; ax comes later. |
 | SM7 | Built on 2026-11-23: the CV as a page with readable ids, review of Claude's changes, the versions list and history, YAML import targets, fork and merge, archived per CV (S46 to S56; S48 is the author's choice). |
+| SM8 | Agreed on 2026-11-23, being built: the CV as a library of singleton items and forks, an editor in the app's design, two templates (S57 to S61). Replaces most of SM7. Design `docs/designs/submission-manager-sm8.md`. |
 
 ## Moved from PLAN.md on 2026-11-22
 
