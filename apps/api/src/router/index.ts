@@ -4,6 +4,7 @@ import {
 	listProcedures,
 	operationsByName,
 } from "@exporter/contract";
+import type { Http } from "@exporter/forms";
 import type { Run } from "@exporter/mail";
 import type { AnyContractRouter } from "@orpc/contract";
 import { type AnyProcedure, isProcedure } from "@orpc/server";
@@ -11,6 +12,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
 	type AgentSettings,
 	DEFAULT_AGENTS_DIR,
+	type FormSettings,
 	type MailSettings,
 	type RunSettings,
 } from "../config.ts";
@@ -93,6 +95,12 @@ export type RouterDeps = {
 	 * runs one `gws` command. Without it both are off, whatever the settings say.
 	 */
 	mail?: { settings: MailSettings; run: Run };
+	/**
+	 * Reading a form's fields (SM4): Firecrawl's address and the HTTP the readers
+	 * use (`formsHttp`). Without it Firecrawl is not configured and no request
+	 * is made.
+	 */
+	forms?: { settings: FormSettings; http: Http };
 };
 
 /**
@@ -107,6 +115,12 @@ export function createRouter(deps: RouterDeps) {
 		settings: { mailEnabled: false, calendarEnabled: false, gwsPath: "gws" },
 		run: async () => {
 			throw new Error("gws is not configured");
+		},
+	};
+	const formsDeps = deps.forms ?? {
+		settings: { firecrawlUrl: null, firecrawlToken: null },
+		http: async () => {
+			throw new Error("no HTTP is configured for the form readers");
 		},
 	};
 	const agentSettings = deps.agents ?? {
@@ -156,6 +170,7 @@ export function createRouter(deps: RouterDeps) {
 			db,
 			now,
 			timeZone: settings.timeZone,
+			forms: formsDeps,
 		}),
 		companies: companiesRouter({ db, now }),
 		profile: profileRouter({ db, now }),

@@ -4,6 +4,7 @@ import {
 	DEFAULT_AGENTS_DIR,
 	isRegionZone,
 	readAgentSettings,
+	readFormSettings,
 	readMailSettings,
 	readRunSettings,
 } from "./config.ts";
@@ -102,6 +103,32 @@ describe("agent settings", () => {
 		expect(() => readAgentSettings({ AGENTS_ENABLED: "yes" })).toThrow(
 			"AGENTS_ENABLED",
 		);
+	});
+});
+
+describe("form settings", () => {
+	test("are unset unless FIRECRAWL_URL and FIRECRAWL_TOKEN are", () => {
+		expect(readFormSettings({})).toEqual({
+			firecrawlUrl: null,
+			firecrawlToken: null,
+		});
+		expect(
+			readFormSettings({
+				FIRECRAWL_URL: " http://127.0.0.1:3002/ ",
+				FIRECRAWL_TOKEN: " secret ",
+			}),
+		).toEqual({
+			firecrawlUrl: "http://127.0.0.1:3002",
+			firecrawlToken: "secret",
+		});
+	});
+
+	test("name the variable when the address is not http or https", () => {
+		for (const bad of ["firecrawl", "ftp://x.test", "not a url"]) {
+			expect(() => readFormSettings({ FIRECRAWL_URL: bad })).toThrow(
+				"FIRECRAWL_URL",
+			);
+		}
 	});
 });
 

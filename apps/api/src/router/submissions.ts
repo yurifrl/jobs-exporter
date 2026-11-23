@@ -21,6 +21,7 @@ import {
 	toCv,
 	versionOfRevision,
 } from "@exporter/cv";
+import { FormReadError, type Http, labelKey, readForm } from "@exporter/forms";
 import { postings } from "@exporter/postings";
 import {
 	copyValue,
@@ -53,6 +54,7 @@ import {
 import { ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import type { FormSettings } from "../config.ts";
 import { os } from "./base.ts";
 
 export type SubmissionsDeps = {
@@ -60,6 +62,8 @@ export type SubmissionsDeps = {
 	now: () => Date;
 	/** The app's time zone, which decides what "today" is for a stage date. */
 	timeZone: string;
+	/** Firecrawl's address and the HTTP the form readers use (SM4). */
+	forms: { settings: FormSettings; http: Http };
 };
 
 /** Who wrote a value: everyone but the page and the CLI is AI (an agent too). */
@@ -132,7 +136,12 @@ const lower = (text: string) => text.trim().toLowerCase();
 /** A `fromProfile` item that cannot be filled: the field, and why. */
 type Unfilled = { item: FieldInput; reason: string };
 
-export function submissionsRouter({ db, now, timeZone }: SubmissionsDeps) {
+export function submissionsRouter({
+	db,
+	now,
+	timeZone,
+	forms,
+}: SubmissionsDeps) {
 	/** The submission as the contract shows it, with its company's name. */
 	async function present(id: number): Promise<Submission> {
 		const stored = await getSubmission(db, id);
@@ -449,6 +458,55 @@ export function submissionsRouter({ db, now, timeZone }: SubmissionsDeps) {
 				}
 			}
 			return summarise(rows, versions, now());
+		}),
+
+		readForm: os.submissions.readForm.handler(async ({ input }) => {
+			const stored = await getSubmission(db, input.id);
+			if (!stored) throw notFound("submission", input.id);
+			const link = input.url ?? stored.formUrl;
+			if (link === null) {
+				throw new ORPCError("BAD_REQUEST", {
+					message: `Submission ${input.id} has no form link; give a url`,
+				});
+			}
+			let url: URL;
+			try {
+				url = new URL(link);
+			} catch {
+				throw new ORPCError("BAD_REQUEST", {
+					message: `"${link}" is not an address`,
+				});
+			}
+			const { firecrawlUrl, firecrawlToken } = forms.settings;
+			try {
+				const read = await readForm(url, {
+					http: forms.http,
+					firecrawl:
+						firecrawlUrl === null
+							? null
+							: { url: firecrawlUrl, token: firecrawlToken },
+				});
+				const have = new Set(stored.fields.map((f) => labelKey(f.label)));
+				return {
+					url: link,
+					...read,
+					fields: read.fields.map((field) => ({
+						...field,
+						exists: have.has(labelKey(field.label)),
+					})),
+				};
+			} catch (error) {
+				if (error instanceof FormReadError && error.kind === "not_configured") {
+					throw new ORPCError("PRECONDITION_FAILED", {
+						message: `${error.message} (FIRECRAWL_URL). Add the fields by hand or paste them to the AI`,
+					});
+				}
+				// Firecrawl or Greenhouse did not answer as expected, or the access
+				// rule refused the address.
+				throw new ORPCError("BAD_GATEWAY", {
+					message: `Reading the form failed: ${error instanceof Error ? error.message : String(error)}`,
+				});
+			}
 		}),
 
 		suggestions: os.submissions.suggestions.handler(async ({ input }) => {

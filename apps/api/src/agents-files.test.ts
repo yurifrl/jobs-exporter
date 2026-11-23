@@ -21,10 +21,11 @@ const SHIPPED = [
 	"cv-tailor",
 	"field-filler",
 	"follow-up-writer",
+	"form-reader",
 ];
 
 describe("the agent files in agents/", () => {
-	test("are the five of the design, and every one validates", () => {
+	test("are the five of the design and the form reader (SM4), and every one validates", () => {
 		expect(agents.map((agent) => agent.name)).toEqual(SHIPPED);
 		for (const agent of agents) {
 			expect(agent.error, agent.name).toBeNull();
@@ -105,6 +106,7 @@ describe("the agent files in agents/", () => {
 			"company-brief",
 			"follow-up-writer",
 			"field-filler",
+			"form-reader",
 		]) {
 			expect(flat(name), name).toMatch(/never invent/i);
 		}
@@ -114,7 +116,12 @@ describe("the agent files in agents/", () => {
 		for (const agent of agents) {
 			expect(agent.instructions, agent.name).not.toMatch(/overwrite: ?true/);
 		}
-		for (const name of ["answer-writer", "field-filler", "follow-up-writer"]) {
+		for (const name of [
+			"answer-writer",
+			"field-filler",
+			"follow-up-writer",
+			"form-reader",
+		]) {
 			expect(flat(name), name).toContain("Never pass overwrite");
 		}
 	});
@@ -147,5 +154,17 @@ describe("the agent files in agents/", () => {
 				agent.name === "follow-up-writer",
 			);
 		}
+	});
+
+	test("form-reader reads with submissions.readForm, adds fields with setFields, then calls the field-filler", () => {
+		const reader = byName.get("form-reader");
+		expect(reader?.tools).toEqual([
+			"submissions.get",
+			"submissions.readForm",
+			"submissions.setFields",
+		]);
+		expect(reader?.agents).toEqual(["field-filler"]);
+		expect(reader?.instructions).toContain("agent_field-filler");
+		expect(flat("form-reader")).toContain("Never pass a value");
 	});
 });

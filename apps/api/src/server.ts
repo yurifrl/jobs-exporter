@@ -20,10 +20,12 @@ import { createApp } from "./app.ts";
 import {
 	ConfigError,
 	readAgentSettings,
+	readFormSettings,
 	readMailSettings,
 	readRunSettings,
 	readServerConfig,
 } from "./config.ts";
+import { formsHttp } from "./forms.ts";
 import { GWS_TIMEOUT_MS, runGws } from "./gws.ts";
 import { allowedHosts, serverHosts } from "./origin.ts";
 import { createSchedules, readFeedSyncIntervalHours } from "./schedules.ts";
@@ -49,6 +51,9 @@ const settings = orExit(() => readRunSettings());
 const mailSettings = orExit(() => readMailSettings());
 // Agent runs; off unless AGENTS_ENABLED (the files are readable either way).
 const agentSettings = orExit(() => readAgentSettings());
+// Form reading; Firecrawl Local's address is optional (the Greenhouse reader
+// works without it).
+const formSettings = orExit(() => readFormSettings());
 // `DATABASE_URL`, required. The pool connects on the first query.
 const database = orExit(() => openReadWrite());
 // `DATABASE_READONLY_URL`, optional: `sql.query` answers 503 without it.
@@ -108,6 +113,7 @@ const app = createApp({
 		run: (args) =>
 			runGws(args, { timeoutMs: GWS_TIMEOUT_MS, path: mailSettings.gwsPath }),
 	},
+	forms: { settings: formSettings, http: formsHttp(formSettings) },
 	allowedHosts: allowedHosts(config.port),
 	serverHosts: serverHosts(config.port),
 	staticDir: staticDirFromEnv(),

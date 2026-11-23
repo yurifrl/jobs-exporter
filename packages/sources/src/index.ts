@@ -10,9 +10,18 @@ import type { Plugin } from "./contract.ts";
 // nothing outside needs it.
 
 export type * from "./contract.ts";
-// The one exception: the worker's scheduled runs ask the app's own API to
-// start a run, through `appFetch`, which sends to nothing else.
-export { AccessRefusedError, appFetch, type FetchLike } from "./http.ts";
+// Two exceptions. The worker's scheduled runs ask the app's own API to start a
+// run, through `appFetch`, which sends to nothing else. The API's form reader
+// (SM4) reads the Greenhouse job API through `feedFetch` and asks Firecrawl
+// Local to load other pages through `firecrawlFetch`, each of which sends to
+// its own hosts only.
+export {
+	AccessRefusedError,
+	appFetch,
+	type FetchLike,
+	feedFetch,
+	firecrawlFetch,
+} from "./http.ts";
 
 /**
  * What a plugin accepts, as JSON Schema (the input side, so a field with a

@@ -89,6 +89,10 @@ services:
       CHAT_MODEL:
       # Agent runs (SM6) are off unless this is 1; reading the agent files works either way.
       AGENTS_ENABLED:
+      # Form reading (SM4): Firecrawl Local, started with `docker compose up -d
+      # firecrawl`. The token is the same default as the firecrawl service's.
+      FIRECRAWL_URL: http://firecrawl:3002
+      FIRECRAWL_TOKEN: ${FIRECRAWL_LOCAL_TOKEN:-exporter-local}
       MONTHLY_RECORD_CEILING:
       DEFAULT_CAP:
       DEFAULT_MAX_AGE_DAYS:

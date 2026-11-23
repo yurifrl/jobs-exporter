@@ -1398,6 +1398,38 @@ export const AttachCvInput = z.object({
 });
 export type AttachCvInput = z.input<typeof AttachCvInput>;
 
+/** A field the form behind a submission's link asks for, not yet added. */
+export const FormReadField = z.object({
+	label: z.string(),
+	type: z.enum(FIELD_TYPES),
+	required: z.boolean(),
+	hint: z.string().nullable(),
+	/** For choice and multi_choice; empty otherwise. */
+	options: z.array(z.string()),
+	/** A field with the same label (trimmed, lower case) is already on the submission. */
+	exists: z.boolean(),
+});
+export type FormReadField = z.infer<typeof FormReadField>;
+
+export const FormReadInput = z.object({
+	id: IdInput,
+	/** The page to read. Default: the submission's form link. */
+	url: HttpUrl.optional(),
+});
+export type FormReadInput = z.input<typeof FormReadInput>;
+
+export const FormReadOutput = z.object({
+	/** The page that was read. */
+	url: z.string(),
+	/** `greenhouse` asks Greenhouse, `html` loads the page in Firecrawl Local, `linkedin` never fetches. */
+	reader: z.enum(["greenhouse", "html", "linkedin"]),
+	mode: z.enum(["api", "browser", "link_only"]),
+	fields: z.array(FormReadField),
+	/** Why there are no fields, or what was skipped. */
+	note: z.string().nullable(),
+});
+export type FormReadOutput = z.infer<typeof FormReadOutput>;
+
 /** One stage of the pipeline view. */
 export const PipelineStage = z.object({
 	stage: z.enum(STAGES),

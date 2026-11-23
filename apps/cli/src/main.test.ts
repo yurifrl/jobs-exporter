@@ -878,6 +878,18 @@ describe("mail, calendar and the pipeline", () => {
 		for (const [args, method, path] of [
 			[["submissions", "pipeline"], "GET", "/api/submissions/pipeline"],
 			[
+				[
+					"submissions",
+					"readForm",
+					"--id",
+					"4",
+					"--url",
+					"https://acme.test/a",
+				],
+				"POST",
+				"/api/submissions/4/form/read",
+			],
+			[
 				["mail", "search", "--id", "4", "--query", "from:sam", "--limit", "5"],
 				"POST",
 				"/api/submissions/4/mail/search",

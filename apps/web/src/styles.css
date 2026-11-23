@@ -970,6 +970,20 @@ main .sm-edit textarea {
 	margin: 4px 0;
 }
 
+.sm-header .sm-form-read {
+	flex: 1 0 100%;
+}
+
+.sm-read-fields {
+	list-style: none;
+	margin: 4px 0 8px;
+	padding: 0;
+}
+
+.sm-read-fields li {
+	padding: 3px 0;
+}
+
 .sm-picker {
 	margin: 6px 0;
 	padding: 8px 12px;

@@ -134,6 +134,24 @@ describe("the prompts that describe the CV", () => {
 	});
 });
 
+describe("the prompts that describe form reading", () => {
+	const shared = [
+		"submissions_readForm",
+		"Firecrawl Local",
+		"saves nothing",
+		"submissions_setFields",
+		"never read",
+		"Never open an application form in a browser tool",
+	];
+
+	test("the chat's prompt and the MCP instructions say to read a form with submissions_readForm, add the fields with setFields, never read LinkedIn and never use a browser tool", () => {
+		for (const text of shared) {
+			expect(INSTRUCTIONS).toContain(text);
+			expect(MCP_INSTRUCTIONS).toContain(text);
+		}
+	});
+});
+
 describe("the prompts that describe mail", () => {
 	const shared = [
 		"mail_search",

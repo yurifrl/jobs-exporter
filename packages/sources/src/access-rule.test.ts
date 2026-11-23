@@ -17,7 +17,9 @@ import {
 	appFetch,
 	FEED_HOSTS,
 	type FetchLike,
+	FIRECRAWL_HOSTS,
 	feedFetch,
+	firecrawlFetch,
 	isLinkedInHost,
 	PROVIDER_HOSTS,
 	providerFetch,
@@ -178,7 +180,12 @@ describe("LinkedIn is reached only through a provider", () => {
 	});
 
 	it("has no LinkedIn host on any list", () => {
-		for (const host of [...PROVIDER_HOSTS, ...FEED_HOSTS, ...APP_HOSTS]) {
+		for (const host of [
+			...PROVIDER_HOSTS,
+			...FEED_HOSTS,
+			...APP_HOSTS,
+			...FIRECRAWL_HOSTS,
+		]) {
 			expect(isLinkedInHost(host), host).toBe(false);
 		}
 	});
@@ -205,19 +212,46 @@ describe("LinkedIn is reached only through a provider", () => {
 		expect(calls).toEqual([]);
 	});
 
-	it("keeps http.ts to the global fetch, called only by the two fetchers", () => {
+	it("refuses LinkedIn through Firecrawl too, before any request", async () => {
+		const calls: string[] = [];
+		const fake: FetchLike = async (input) => {
+			calls.push(String(input));
+			return new Response("ok");
+		};
+		for (const page of [
+			"https://www.linkedin.com/jobs/view/1",
+			"https://de.linkedin.com/jobs",
+			"https://lnkd.in/abc",
+		]) {
+			await expect(
+				firecrawlFetch(
+					"http://127.0.0.1:3002/v2/scrape",
+					{ method: "POST", body: JSON.stringify({ url: page }) },
+					{ fetch: fake },
+				),
+			).rejects.toThrow(AccessRefusedError);
+		}
+		expect(calls).toEqual([]);
+	});
+
+	it("keeps http.ts to the global fetch, called only by the four fetchers", () => {
 		const text = code(readFileSync(HTTP_TS, "utf8"));
 		// No import at all: no Node network module, no client library.
 		expect(text).not.toMatch(/(^|\n)\s*import\s/);
 		expect(text).not.toMatch(/(?<![A-Za-z0-9_$.])import\s*\(/);
 		expect(text).not.toMatch(/\brequire\s*\(/);
 		// The network is reached through `globalThis.fetch`, once in each fetcher.
-		expect(text.match(/globalThis\s*\.\s*fetch/g)).toHaveLength(3);
+		expect(text.match(/globalThis\s*\.\s*fetch/g)).toHaveLength(4);
 		expect(text).not.toMatch(/(?<![A-Za-z0-9_$.])fetch\s*\(/);
 		const fetchers = [
 			...text.matchAll(/export\s+async\s+function\s+(\w+)/g),
 		].map((match) => match[1]);
-		expect(fetchers.sort()).toEqual(["appFetch", "feedFetch", "providerFetch"]);
+		expect(fetchers.sort()).toEqual([
+			"appFetch",
+			"feedFetch",
+			"firecrawlFetch",
+			"providerFetch",
+		]);
 		for (const name of fetchers) {
 			const body = text.slice(
 				text.indexOf(`function ${name}`),
@@ -233,7 +267,7 @@ describe("LinkedIn is reached only through a provider", () => {
 
 	it("leaves the host lists to http.ts", () => {
 		const users = sourceFiles().filter((file) =>
-			/PROVIDER_HOSTS|FEED_HOSTS/.test(
+			/PROVIDER_HOSTS|FEED_HOSTS|FIRECRAWL_HOSTS/.test(
 				readFileSync(path.join(ROOT, file), "utf8"),
 			),
 		);

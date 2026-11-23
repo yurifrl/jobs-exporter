@@ -69,6 +69,7 @@ describe("the contract", () => {
 			"submissions.suggestions",
 			"submissions.attachCv",
 			"submissions.pipeline",
+			"submissions.readForm",
 			"companies.create",
 			"companies.get",
 			"companies.list",
@@ -1133,5 +1134,56 @@ describe("sources", () => {
 		expect(effectOf(contract.sources.list)).toBe("read");
 		expect(effectOf(contract.sources.update)).toBe("write");
 		expect(effectOf(contract.sources.putSets)).toBe("write");
+	});
+});
+
+describe("submissions.readForm (SM4)", () => {
+	const { readForm } = contract.submissions;
+	const input = zodShape(readForm["~orpc"].inputSchema);
+
+	it("is a read, a POST under the submission", () => {
+		expect(effectOf(readForm)).toBe("read");
+		expect(readForm["~orpc"].route).toMatchObject({
+			method: "POST",
+			path: "/submissions/{id}/form/read",
+		});
+		expect(readForm["~orpc"].meta.attendedOnly).toBeUndefined();
+	});
+
+	it("takes an ID and an optional http or https url", () => {
+		expect(input.parse({ id: "4" })).toEqual({ id: 4 });
+		expect(input.parse({ id: 4, url: " https://acme.test/apply " })).toEqual({
+			id: 4,
+			url: "https://acme.test/apply",
+		});
+		expect(input.safeParse({ id: 4, url: "ftp://acme.test" }).success).toBe(
+			false,
+		);
+		expect(input.safeParse({ id: 4, url: "not a url" }).success).toBe(false);
+		expect(input.safeParse({ url: "https://acme.test" }).success).toBe(false);
+	});
+
+	it("answers with the reader, mode, fields with exists, and a note", () => {
+		const output = zodShape(readForm["~orpc"].outputSchema);
+		const answer = {
+			url: "https://acme.test/apply",
+			reader: "html",
+			mode: "browser",
+			fields: [
+				{
+					label: "Email",
+					type: "text",
+					required: true,
+					hint: null,
+					options: [],
+					exists: false,
+				},
+			],
+			note: null,
+		};
+		expect(output.parse(answer)).toEqual(answer);
+		expect(output.safeParse({ ...answer, reader: "other" }).success).toBe(
+			false,
+		);
 	});
 });

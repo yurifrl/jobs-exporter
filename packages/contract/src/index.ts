@@ -50,6 +50,8 @@ import {
 	FilterRunOutput,
 	FiltersListOutput,
 	FilterUpdateInput,
+	FormReadInput,
+	FormReadOutput,
 	LinkedThread,
 	MailDraft,
 	MailDraftRefInput,
@@ -581,6 +583,15 @@ export const contract = {
 			})
 			.input(NoInput)
 			.output(Pipeline),
+		readForm: read
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/form/read",
+				summary:
+					"Read the application form behind a submission's form link (or a url you give) and list the fields it asks for, each marked with whether the submission already has it (POST because it calls out). Greenhouse links are read through Greenhouse's public API, other pages through Firecrawl Local, LinkedIn links never (link only: Yuri opens the page himself). Nothing is saved: add the fields with submissions.setFields. One page per call",
+			})
+			.input(FormReadInput)
+			.output(FormReadOutput),
 	},
 
 	// Deletes are open to MCP and the chat here too (S3, S39).

@@ -132,7 +132,7 @@ SM5 is built in the same worktree and branch, `.worktrees/submission-manager` (`
 - `MAIL_ENABLED`, `CALENDAR_ENABLED` and `GWS_PATH` (S14): both switches are off by default and off in Compose. With a switch off its operations answer `PRECONDITION_FAILED` and the page hides the panels.
 - The page: a Pipeline panel and an Upcoming panel on the Submissions view, a Mail panel on a submission, an email field on a person.
 
-SM4 and later are not started (SM5 above was built first).
+SM4's reading half and later: see below (SM5 above was built first).
 
 ## SM6 built on 2026-11-22
 
@@ -147,20 +147,30 @@ SM6 is built in the same worktree and branch, `.worktrees/submission-manager` (`
 - The page: an Agents tab (the files, a run form, recent runs), a run's page that refreshes while it runs, and "Agents" on a submission.
 - Chosen where the design was silent or could not be followed: `company-brief` saves its notes in the submission's note (`submissions.update`), keeping Yuri's text, because no operation changes the note of an existing stage row; `agents.run` is refused for the caller `agent` too, so an agent starts another only through its agents list.
 
+## SM4, reading half, built on 2026-11-22
+
+The reading half of SM4 is built in the same worktree and branch, `.worktrees/submission-manager` (`submission-manager`), after SM6. It is not merged and it has not run against a real Firecrawl Local: the service was not running, so the tests use a fake `http`, and no job page, Greenhouse API or LinkedIn address was requested. It follows `docs/designs/submission-manager-sm4.md` (S5, S6, S7, S23, S41, S42). The submitting half (S4, S20, S27) is not designed: Firecrawl Local cannot click or type, and that question to Yuri is still open.
+
+- One package: `packages/forms` (`@exporter/forms`), with the one new dependency `node-html-parser`. It imports no other `@exporter/*` package and makes no connection: each reader gets an `http` function. Three readers, one file each: `greenhouse.ts` (the public job API with `?questions=true`), `html.ts` (Firecrawl Local's `/v2/scrape` with `rawHtml`, then the form controls) and `linkedin.ts` (link only, never fetches).
+- The allowed place for the connection: `packages/sources/src/http.ts` has a fourth function, `firecrawlFetch` (Firecrawl's own hosts only, the one route `/v2/scrape`, POST only, and a page that is not LinkedIn, the app or Firecrawl itself). The Greenhouse call goes through the existing `feedFetch`. The API hands both to the router (`apps/api/src/forms.ts`), so tests pass a fake. The access-rule test was extended for the fourth function, not loosened.
+- One operation: `submissions.readForm` (`POST /submissions/{id}/form/read`, effect read), open to the page, CLI, MCP, chat and agents. It saves nothing; `exists` marks a field the submission already has. No database table and no migration.
+- `FIRECRAWL_URL` and `FIRECRAWL_TOKEN` in the API's settings; unset, the `html` reader answers `PRECONDITION_FAILED` "Firecrawl is not configured" and Greenhouse still works. Compose sets both for the `api` service.
+- The agent file `agents/form-reader.yaml` (reads the form, adds the missing fields, calls `field-filler`); the page's "Read the form" with "Add ticked fields"; the MCP and chat prompts say to use `submissions_readForm` and never a browser tool.
+
 ## Review of 2026-11-22
 
 Seven reviewers read this plan and the code. Their merged findings, the alternatives rejected and 22 open decisions are in `concepts_brief.md` at the repository root. S21 and S23 settled two contradictions it found. Still open: which version holds the answer bank, CV rendering, evidence and feature switches.
 
 ## Versions
 
-SM1 to SM3 follow S21 (agreed). SM5 was built before SM4 (S43). SM4 is proposed; SM6 was built after SM5 (S44).
+SM1 to SM3 follow S21 (agreed). SM5 was built before SM4 (S43). SM4's reading half is built; its submitting half is proposed and not designed. SM6 was built after SM5 (S44).
 
 | Version | Usable result |
 | --- | --- |
 | SM1 | Submissions with typed fields, the origin of each value and stage history. Companies and people. The CV as plain text on the submission (S30). The copy-and-paste page. A "set many fields" operation. All through API, MCP and chat. |
 | SM2 | Personal data store (S22) and the answer bank (S18). Values are copied into submissions (S29). |
 | SM3 | CV pool, named versions with overrides and Update, YAML import and export, HTML render (S19, S26). |
-| SM4 | *Proposed.* Reading a form's fields (Greenhouse by API, otherwise a browser) and submitting after Yuri's approval; evidence (S20). Found on 2026-11-22: only Greenhouse gives a form's questions without the employer's key; Ashby and Lever do not, and none of the three accepts a submission without that key, so every submit is a browser action. |
+| SM4 | Reading half built on 2026-11-22 (Greenhouse by API, any other public page through Firecrawl Local, LinkedIn link only; `submissions.readForm`). Submitting half *proposed*, not designed: submitting after Yuri's approval; evidence (S20). Originally: reading a form's fields (Greenhouse by API, otherwise a browser) and submitting after Yuri's approval; evidence (S20). Found on 2026-11-22: only Greenhouse gives a form's questions without the employer's key; Ashby and Lever do not, and none of the three accepts a submission without that key, so every submit is a browser action. |
 | SM5 | Email threads and drafts, pipeline view, calendar, through `gws` (S43). Built before SM4. |
 | SM6 | Agent jobs: one file per agent, chained, run by the app's own worker, behind a switch (S44). Built on 2026-11-22; ax comes later. |
 

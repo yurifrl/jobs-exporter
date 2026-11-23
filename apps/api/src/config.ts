@@ -233,6 +233,42 @@ export function readAgentSettings(env: Env = process.env): AgentSettings {
 	};
 }
 
+export type FormSettings = {
+	/** `FIRECRAWL_URL`: where Firecrawl Local is, without a trailing slash; null when not set. */
+	firecrawlUrl: string | null;
+	/** `FIRECRAWL_TOKEN`: sent as a bearer token when set. */
+	firecrawlToken: string | null;
+};
+
+/**
+ * Form reading (SM4): Firecrawl Local's address and token. Without the
+ * address the `html` reader answers "Firecrawl is not configured"; the
+ * Greenhouse reader works either way. Only the address's shape is checked
+ * here; `firecrawlFetch` accepts only Firecrawl's own hosts.
+ */
+export function readFormSettings(env: Env = process.env): FormSettings {
+	const raw = value(env, "FIRECRAWL_URL");
+	let firecrawlUrl: string | null = null;
+	if (raw !== undefined) {
+		let parsed: URL | undefined;
+		try {
+			parsed = new URL(raw);
+		} catch {
+			parsed = undefined;
+		}
+		if (parsed === undefined || !/^https?:$/.test(parsed.protocol)) {
+			throw new ConfigError(
+				`Invalid environment variable FIRECRAWL_URL: "${raw}" is not an http or https address`,
+			);
+		}
+		firecrawlUrl = raw.replace(/\/+$/, "");
+	}
+	return {
+		firecrawlUrl,
+		firecrawlToken: value(env, "FIRECRAWL_TOKEN") ?? null,
+	};
+}
+
 export function readChatConfig(env: Env = process.env): ChatConfig {
 	const [apiKey, model] = required(env, [
 		"ANTHROPIC_API_KEY",

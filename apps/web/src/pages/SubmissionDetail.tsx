@@ -21,6 +21,7 @@ import {
 } from "../components/ui.tsx";
 import { navigate } from "../route.ts";
 import { SubmissionAgents } from "./SubmissionAgents.tsx";
+import { ReadForm } from "./SubmissionForm.tsx";
 import { SubmissionMail } from "./SubmissionMail.tsx";
 import { lastSubmissionsHash } from "./Submissions.tsx";
 
@@ -341,7 +342,10 @@ function Header({
 					{submission.currentStage}
 				</span>
 				{submission.formUrl !== null && (
-					<ExternalLink href={submission.formUrl}>Open the form</ExternalLink>
+					<>
+						<ExternalLink href={submission.formUrl}>Open the form</ExternalLink>
+						<ReadForm submissionId={submission.id} onSaved={onSaved} />
+					</>
 				)}
 				{submission.postingId !== null && (
 					<a href={`#posting/${submission.postingId}`}>The posting</a>
