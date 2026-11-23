@@ -16,6 +16,7 @@ import {
 	addStep,
 	agentToolSchema,
 	checkInputs,
+	countChildRuns,
 	createRun,
 	finishRun,
 	getRun,
@@ -26,7 +27,9 @@ import {
 import {
 	agentToolName,
 	cutResult,
+	DEFAULT_MAX_TOKENS,
 	inputText,
+	MAX_CHILD_RUNS,
 	type Message,
 	type ModelReply,
 	operationToolName,
@@ -71,6 +74,8 @@ export type AgentDeps = {
 	 * mock model.
 	 */
 	model: (id: string) => LanguageModel;
+	/** `AGENT_MAX_TOKENS`: the most tokens one run may use; default 400000. */
+	maxTokens?: number;
 	/** Replaces the network in tests; `appFetch`'s refusals still apply. */
 	fetch?: FetchLike;
 	now?: () => Date;
@@ -81,6 +86,8 @@ export type AgentStart = {
 	instructions: string;
 	model: string;
 	maxSteps: number;
+	/** The most tokens (input and output, all model calls) the run may use. */
+	maxTokens: number;
 	/** Operation names, e.g. `submissions.get`. */
 	tools: string[];
 	/** The agents it may call, each with the JSON Schema of its tool. */
@@ -303,6 +310,7 @@ export function createAgentActivities(deps: AgentDeps) {
 				instructions: file.instructions,
 				model: file.model,
 				maxSteps: file.maxSteps,
+				maxTokens: deps.maxTokens ?? DEFAULT_MAX_TOKENS,
 				tools: file.tools,
 				agents: file.agents.map((name) => {
 					const callee = all.find((candidate) => candidate.name === name);
@@ -468,6 +476,14 @@ export function createAgentActivities(deps: AgentDeps) {
 			const checked = checkInputs(file, inputsFromTool(args.input));
 			if (!checked.ok) {
 				return { ok: false, text: `agent ${args.agent}: ${checked.error}` };
+			}
+			// The cap is on the whole tree of the top-level run, not on this run.
+			const started = await countChildRuns(db, args.parentRunId);
+			if (started >= MAX_CHILD_RUNS) {
+				return {
+					ok: false,
+					text: `agent ${args.agent} was not started: a top-level run may start at most ${MAX_CHILD_RUNS} child runs in all, and this one has started ${started}`,
+				};
 			}
 			try {
 				const run = await createRun(

@@ -19,10 +19,21 @@ export type Run = (args: string[]) => Promise<unknown>;
 export class GwsError extends Error {
 	/** The exit code; null when the program did not start or was stopped. */
 	readonly exitCode: number | null;
-	constructor(message: string, exitCode: number | null = null) {
+	/**
+	 * True when the call may have reached Google although it failed here: it
+	 * timed out, or its answer was lost or not understood. A send that fails
+	 * this way may have sent the mail.
+	 */
+	readonly maybeSent: boolean;
+	constructor(
+		message: string,
+		exitCode: number | null = null,
+		maybeSent = false,
+	) {
 		super(message);
 		this.name = "GwsError";
 		this.exitCode = exitCode;
+		this.maybeSent = maybeSent;
 	}
 }
 
@@ -445,7 +456,12 @@ export async function sendMessage(
 			throw new MailInputError(`"${address}" is not an email address`);
 		}
 	}
-	const reply = await replyHeaders(run, message);
+	// Nothing is sent yet: a failure here, a timeout included, is a clean one.
+	const reply = await replyHeaders(run, message).catch((error: unknown) => {
+		throw error instanceof GwsError && error.maybeSent
+			? new GwsError(error.message, error.exitCode)
+			: error;
+	});
 	const raw = buildRaw(message, reply);
 	const answer = asRecord(
 		await run([
@@ -466,7 +482,11 @@ export async function sendMessage(
 	);
 	const gmailMessageId = text(answer?.id);
 	if (gmailMessageId === "") {
-		throw new GwsError("Gmail answered the send without a message ID");
+		throw new GwsError(
+			"Gmail answered the send without a message ID",
+			null,
+			true,
+		);
 	}
 	return {
 		gmailMessageId,

@@ -16,7 +16,10 @@ export {
 export {
 	addModelStep,
 	addStep,
+	countChildRuns,
+	countRunning,
 	createRun,
+	createRunIfRoom,
 	finishRun,
 	getRun,
 	listRuns,

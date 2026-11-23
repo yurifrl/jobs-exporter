@@ -171,10 +171,8 @@ describe("the prompts that describe submitting", () => {
 
 describe("the prompts that describe mail", () => {
 	const shared = [
-		"mail_search",
-		"you cannot run a free search of the mailbox",
-		"mail_link",
-		"tell Yuri which ones you linked",
+		"you cannot search the mailbox or link threads",
+		"ask Yuri to link the threads on the submission's page",
 		"mail_readThread",
 		"link's ID",
 		"mail_setDraft",
@@ -183,10 +181,14 @@ describe("the prompts that describe mail", () => {
 		"submissions_pipeline",
 	];
 
-	test("the chat's prompt and the MCP instructions say to search with the built query, link and say so, read by the link's ID, draft and never send", () => {
+	test("the chat's prompt and the MCP instructions say to ask Yuri to link threads, read by the link's ID, draft and never send, and name no search or link tool", () => {
 		for (const text of shared) {
 			expect(INSTRUCTIONS).toContain(text);
 			expect(MCP_INSTRUCTIONS).toContain(text);
+		}
+		for (const prompt of [INSTRUCTIONS, MCP_INSTRUCTIONS]) {
+			expect(prompt).not.toContain("mail_search");
+			expect(prompt).not.toContain("mail_link");
 		}
 	});
 });

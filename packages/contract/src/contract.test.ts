@@ -5,6 +5,7 @@ import {
 	APPLY_ACTIONS,
 	contract,
 	costly,
+	DRAFT_STATUSES,
 	EFFECTS,
 	effectOf,
 	listProcedures,
@@ -115,6 +116,7 @@ describe("the contract", () => {
 			"mail.listDrafts",
 			"mail.deleteDraft",
 			"mail.send",
+			"mail.resolveDraft",
 			"calendar.upcoming",
 			"agents.list",
 			"agents.get",
@@ -922,6 +924,7 @@ describe("mail and calendar", () => {
 			["listDrafts", "GET /submissions/{id}/drafts"],
 			["deleteDraft", "DELETE /submissions/{id}/drafts/{draftId}"],
 			["send", "POST /submissions/{id}/drafts/{draftId}/send"],
+			["resolveDraft", "POST /submissions/{id}/drafts/{draftId}/resolve"],
 		]);
 		expect(contract.calendar.upcoming["~orpc"].route).toMatchObject({
 			method: "GET",
@@ -933,7 +936,7 @@ describe("mail and calendar", () => {
 		});
 	});
 
-	it("every operation is a read or a write; only send is attended only", () => {
+	it("every operation is a read or a write; search, link, send and resolveDraft are attended only", () => {
 		const reads = ["search", "listThreads", "readThread", "listDrafts"];
 		for (const name of Object.keys(contract.mail)) {
 			const procedure = contract.mail[name as keyof typeof contract.mail];
@@ -944,9 +947,11 @@ describe("mail and calendar", () => {
 		const attended = procedures
 			.filter((p) => p.procedure["~orpc"].meta.attendedOnly === true)
 			.map((p) => p.name);
-		expect(attended).toContain("mail.send");
 		expect(attended.filter((name) => name.startsWith("mail."))).toEqual([
+			"mail.search",
+			"mail.link",
 			"mail.send",
+			"mail.resolveDraft",
 		]);
 		expect(effectOf(contract.calendar.upcoming)).toBe("read");
 		expect(effectOf(contract.submissions.pipeline)).toBe("read");
@@ -997,6 +1002,20 @@ describe("mail and calendar", () => {
 		expect(input("setDraft").safeParse({ id: 1, threadId: 0 }).success).toBe(
 			false,
 		);
+	});
+
+	it("resolveDraft takes the outcome sent or draft and a draft's status can be sending", () => {
+		expect(
+			input("resolveDraft").parse({ id: "1", draftId: 2, outcome: "sent" }),
+		).toEqual({ id: 1, draftId: 2, outcome: "sent" });
+		expect(
+			input("resolveDraft").safeParse({ id: 1, draftId: 2, outcome: "sending" })
+				.success,
+		).toBe(false);
+		expect(input("resolveDraft").safeParse({ id: 1, draftId: 2 }).success).toBe(
+			false,
+		);
+		expect(DRAFT_STATUSES).toEqual(["draft", "sending", "sent"]);
 	});
 
 	it("calendar.upcoming takes 1 to 90 days, 30 by default", () => {
@@ -1082,6 +1101,10 @@ describe("agents", () => {
 		const known = operationsByName(contract);
 		expect(known.get("submissions.get")).toEqual({ attendedOnly: false });
 		expect(known.get("mail.send")).toEqual({ attendedOnly: true });
+		expect(known.get("mail.search")).toEqual({ attendedOnly: true });
+		expect(known.get("mail.link")).toEqual({ attendedOnly: true });
+		expect(known.get("mail.readThread")).toEqual({ attendedOnly: false });
+		expect(known.get("mail.listThreads")).toEqual({ attendedOnly: false });
 		expect(known.get("agents.run")).toEqual({ attendedOnly: false });
 		expect(known.has("submissions.nothing")).toBe(false);
 		expect(known.size).toBe(procedures.length);

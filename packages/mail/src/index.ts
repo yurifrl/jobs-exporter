@@ -32,6 +32,7 @@ export {
 	MailStateError,
 	MailThreadError,
 	refreshThread,
+	resolveDraft,
 	type StoredDraft,
 	type StoredThread,
 	sendDraft,

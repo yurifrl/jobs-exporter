@@ -7,7 +7,7 @@
 import {
 	type AgentDefinition as AgentFile,
 	checkInputs,
-	createRun,
+	createRunIfRoom,
 	finishRun,
 	getRun,
 	type KnownOperations,
@@ -17,6 +17,7 @@ import {
 	type StoredRun,
 	type StoredStep,
 } from "@exporter/agents";
+import { MAX_RUNNING_RUNS } from "@exporter/agents/loop";
 import type {
 	AgentRun,
 	AgentRunDetail,
@@ -165,7 +166,7 @@ export function agentsRouter(deps: AgentsDeps) {
 					});
 				}
 			}
-			const run = await createRun(
+			const created = await createRunIfRoom(
 				db,
 				{
 					agent: file.name,
@@ -174,7 +175,15 @@ export function agentsRouter(deps: AgentsDeps) {
 					inputs: checked.inputs,
 				},
 				now(),
+				MAX_RUNNING_RUNS,
 			);
+			if (!created.ok) {
+				throw new ORPCError("TOO_MANY_REQUESTS", {
+					message: `Refused "agents.run": ${created.running} runs are running and at most ${MAX_RUNNING_RUNS} may run at once. Wait for one to end, or cancel one on the Agents tab`,
+					data: { reason: "too_many_runs" },
+				});
+			}
+			const { run } = created;
 			try {
 				await deps.startAgentRun({
 					workflowId: run.workflowId,

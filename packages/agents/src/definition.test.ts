@@ -16,6 +16,8 @@ const KNOWN: KnownOperations = new Map([
 	["submissions.setFields", { attendedOnly: false }],
 	["profile.list", { attendedOnly: false }],
 	["mail.send", { attendedOnly: true }],
+	["mail.search", { attendedOnly: true }],
+	["mail.link", { attendedOnly: true }],
 	["agents.run", { attendedOnly: false }],
 ]);
 
@@ -103,6 +105,16 @@ describe("parseAgent", () => {
 		[
 			"an attended-only operation",
 			"name: a\ndescription: d\ninstructions: i\ntools: [mail.send]\n",
+			"only for the page and the CLI",
+		],
+		[
+			"mail.search, which an AI may not call",
+			"name: a\ndescription: d\ninstructions: i\ntools: [mail.search]\n",
+			"only for the page and the CLI",
+		],
+		[
+			"mail.link, which an AI may not call",
+			"name: a\ndescription: d\ninstructions: i\ntools: [mail.link]\n",
 			"only for the page and the CLI",
 		],
 		[

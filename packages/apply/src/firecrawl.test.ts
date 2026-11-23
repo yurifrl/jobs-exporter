@@ -172,6 +172,58 @@ describe("the firecrawl driver", () => {
 		expect(calls).toEqual([]);
 	});
 
+	it("never opens an address that is not public, before it calls Firecrawl", async () => {
+		const { http, calls } = fake({});
+		for (const url of [
+			"http://127.0.0.1:4400/api/ping",
+			"http://localhost./",
+			"http://api:4400/",
+			"http://169.254.169.254/latest",
+		]) {
+			await expect(
+				driver(http, true).readPage(url, { timeoutMs: 1000 }),
+			).rejects.toThrow(/not a public address/);
+			const result = await driver(http, true).run(
+				{ ...PLAN, url },
+				{ preview: true, timeoutMs: 1000 },
+				{ cvHtml: null },
+			);
+			expect(result.outcome).toBe("failed");
+			expect(result.reason).toMatch(/not a public address/);
+		}
+		expect(calls).toEqual([]);
+	});
+
+	it("drops a page that ended on LinkedIn or on an address that is not public after a redirect", async () => {
+		for (const final of [
+			"https://www.linkedin.com/jobs/view/1",
+			"https://lnkd.in/x",
+			"http://127.0.0.1:4400/",
+			"http://api:4400/",
+		]) {
+			const { http } = fake({
+				success: true,
+				data: {
+					rawHtml: "<form><input name=a></form>",
+					metadata: { url: final, sourceURL: "https://x.test/a" },
+				},
+			});
+			await expect(
+				driver(http, false).readPage("https://x.test/a", { timeoutMs: 5000 }),
+			).rejects.toThrow(/redirect/);
+		}
+	});
+
+	it("keeps the service's error text when it answers a status that is not ok", async () => {
+		const { http } = fake(
+			{ success: false, error: "Blocked private address" },
+			400,
+		);
+		await expect(
+			driver(http, false).readPage("https://x.test/a", { timeoutMs: 5000 }),
+		).rejects.toThrow(/HTTP 400.*Blocked private address/);
+	});
+
 	it("reads a page's HTML for the plan", async () => {
 		const { http, calls } = fake({
 			success: true,

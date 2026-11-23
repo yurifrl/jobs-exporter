@@ -418,11 +418,44 @@ describe("sendMessage", () => {
 		).rejects.toThrow("Insufficient Permission");
 	});
 
-	it("refuses an answer with no message ID", async () => {
+	it("refuses an answer with no message ID, and says the message may have been sent", async () => {
 		const { run } = fakeRun({ "gmail users messages send": {} });
-		await expect(
-			sendMessage(run, { to: ["a@b.co"], subject: "x", body: "y" }),
-		).rejects.toThrow(GwsError);
+		const error = await sendMessage(run, {
+			to: ["a@b.co"],
+			subject: "x",
+			body: "y",
+		}).catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(GwsError);
+		expect((error as GwsError).maybeSent).toBe(true);
+	});
+
+	it("an error of the send call keeps what gws said about whether Gmail may have the message", async () => {
+		for (const maybeSent of [false, true]) {
+			const run: Run = async () => {
+				throw new GwsError("boom", null, maybeSent);
+			};
+			const error = await sendMessage(run, {
+				to: ["a@b.co"],
+				subject: "x",
+				body: "y",
+			}).catch((e: unknown) => e);
+			expect((error as GwsError).maybeSent).toBe(maybeSent);
+		}
+	});
+
+	it("an error while reading the thread to reply in is never a maybe: nothing was sent yet", async () => {
+		const run: Run = async () => {
+			throw new GwsError("did not answer", null, true);
+		};
+		const error = await sendMessage(run, {
+			to: ["a@b.co"],
+			subject: "x",
+			body: "y",
+			replyToThreadId: "t1",
+		}).catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(GwsError);
+		expect((error as GwsError).maybeSent).toBe(false);
+		expect((error as GwsError).message).toBe("did not answer");
 	});
 });
 

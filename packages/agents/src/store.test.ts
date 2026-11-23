@@ -6,7 +6,10 @@ import { STEP_TEXT_LIMIT } from "./loop.ts";
 import {
 	addModelStep,
 	addStep,
+	countChildRuns,
+	countRunning,
 	createRun,
+	createRunIfRoom,
 	finishRun,
 	getRun,
 	listRuns,
@@ -49,6 +52,60 @@ describe.skipIf(!databaseUrl)("agent runs (Postgres)", () => {
 		expect(run.workflowId).toBe(`agent-run-${run.id}`);
 		expect(await getRun(state.db, run.id)).toEqual(run);
 		expect(await getRun(state.db, 999)).toBeNull();
+	});
+
+	it("counts the child runs of a whole tree from any run in it, and none for a lone run", async () => {
+		const root = await createRun(state.db, NEW, NOW);
+		const other = await createRun(state.db, NEW, NOW);
+		expect(await countChildRuns(state.db, root.id)).toBe(0);
+		const a = await createRun(
+			state.db,
+			{ ...NEW, startedBy: "agent", parentRunId: root.id },
+			NOW,
+		);
+		await createRun(
+			state.db,
+			{ ...NEW, startedBy: "agent", parentRunId: root.id },
+			NOW,
+		);
+		const grand = await createRun(
+			state.db,
+			{ ...NEW, startedBy: "agent", parentRunId: a.id },
+			NOW,
+		);
+		for (const id of [root.id, a.id, grand.id]) {
+			expect(await countChildRuns(state.db, id)).toBe(3);
+		}
+		expect(await countChildRuns(state.db, other.id)).toBe(0);
+		expect(await countChildRuns(state.db, 999)).toBe(0);
+	});
+
+	it("starts a top-level run only while fewer than the limit are running, children not counted", async () => {
+		const first = await createRunIfRoom(state.db, NEW, NOW, 2);
+		expect(first.ok).toBe(true);
+		const second = await createRunIfRoom(state.db, NEW, NOW, 2);
+		expect(second.ok).toBe(true);
+		if (!first.ok || !second.ok) return;
+		// A child of a running run is not another run at once.
+		await createRun(
+			state.db,
+			{ ...NEW, startedBy: "agent", parentRunId: first.run.id },
+			NOW,
+		);
+		expect(await countRunning(state.db)).toBe(2);
+		const refused = await createRunIfRoom(state.db, NEW, NOW, 2);
+		expect(refused).toEqual({ ok: false, running: 2 });
+		expect(await listRuns(state.db)).toHaveLength(3);
+		await finishRun(state.db, first.run.id, { status: "done" }, LATER);
+		expect((await createRunIfRoom(state.db, NEW, NOW, 2)).ok).toBe(true);
+	});
+
+	it("never starts more runs than the limit when many ask at once", async () => {
+		const results = await Promise.all(
+			Array.from({ length: 8 }, () => createRunIfRoom(state.db, NEW, NOW, 3)),
+		);
+		expect(results.filter((r) => r.ok)).toHaveLength(3);
+		expect(await countRunning(state.db)).toBe(3);
 	});
 
 	it("numbers the steps in order, counts model calls and tokens, and clips the texts", async () => {

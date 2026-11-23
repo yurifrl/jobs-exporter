@@ -661,10 +661,12 @@ export async function setVersionItems(
 	now: Date,
 ): Promise<StoredVersion | null> {
 	return db.transaction(async (tx) => {
+		// The row lock: an edit and a freeze of this version do not interleave.
 		const [version] = await tx
 			.select({ id: cvVersions.id })
 			.from(cvVersions)
-			.where(eq(cvVersions.id, versionId));
+			.where(eq(cvVersions.id, versionId))
+			.for("update");
 		if (!version) return null;
 		const { revision, ids } = await editableRevision(tx, versionId, now);
 		/** The ID in the revision being edited of one the caller read. */
@@ -798,10 +800,12 @@ export async function removeVersionItem(
 	now: Date,
 ): Promise<StoredVersion | null> {
 	return db.transaction(async (tx) => {
+		// The row lock: an edit and a freeze of this version do not interleave.
 		const [version] = await tx
 			.select({ id: cvVersions.id })
 			.from(cvVersions)
-			.where(eq(cvVersions.id, versionId));
+			.where(eq(cvVersions.id, versionId))
+			.for("update");
 		if (!version) return null;
 		const newest = await newestRevision(tx, versionId);
 		const [row] = await tx
@@ -852,10 +856,12 @@ export async function updateVersion(
 	now: Date,
 ): Promise<StoredVersion | null> {
 	return db.transaction(async (tx) => {
+		// The row lock: an edit and a freeze of this version do not interleave.
 		const [version] = await tx
 			.select()
 			.from(cvVersions)
-			.where(eq(cvVersions.id, versionId));
+			.where(eq(cvVersions.id, versionId))
+			.for("update");
 		if (!version) return null;
 
 		const set: Partial<typeof cvVersions.$inferInsert> = {};
@@ -956,10 +962,12 @@ export async function refreshVersion(
 	now: Date,
 ): Promise<Refreshed | null> {
 	return db.transaction(async (tx) => {
+		// The row lock: an edit and a freeze of this version do not interleave.
 		const [version] = await tx
 			.select({ id: cvVersions.id })
 			.from(cvVersions)
-			.where(eq(cvVersions.id, versionId));
+			.where(eq(cvVersions.id, versionId))
+			.for("update");
 		if (!version) return null;
 		const newest = await newestRevision(tx, versionId);
 		const pool = await loadPool(tx);
@@ -1005,24 +1013,29 @@ export async function refreshVersion(
 
 /**
  * Freezes the newest revision, if it is not frozen yet, so it never changes.
- * Returns the version with that revision, or null when it is missing.
+ * Returns the version with that revision, or null when it is missing. It locks
+ * the version's row, in a transaction of its own unless the caller has one, so
+ * an edit that has begun finishes first and one that begins later waits.
  */
 export async function freezeVersion(
 	db: Db,
 	versionId: number,
 	now: Date,
 ): Promise<StoredVersion | null> {
-	const [version] = await db
-		.select({ id: cvVersions.id })
-		.from(cvVersions)
-		.where(eq(cvVersions.id, versionId));
-	if (!version) return null;
-	const newest = await newestRevision(db, versionId);
-	if (newest.frozenAt === null) {
-		await db
-			.update(cvRevisions)
-			.set({ frozenAt: now })
-			.where(eq(cvRevisions.id, newest.id));
-	}
-	return getVersion(db, versionId);
+	return db.transaction(async (tx) => {
+		const [version] = await tx
+			.select({ id: cvVersions.id })
+			.from(cvVersions)
+			.where(eq(cvVersions.id, versionId))
+			.for("update");
+		if (!version) return null;
+		const newest = await newestRevision(tx, versionId);
+		if (newest.frozenAt === null) {
+			await tx
+				.update(cvRevisions)
+				.set({ frozenAt: now })
+				.where(eq(cvRevisions.id, newest.id));
+		}
+		return getVersion(tx, versionId);
+	});
 }

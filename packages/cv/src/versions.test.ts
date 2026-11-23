@@ -532,6 +532,49 @@ describe.skipIf(!databaseUrl)("CV versions against Postgres", () => {
 			expect(again?.revision.frozenAt).toEqual(LATER);
 		});
 
+		it("an edit that starts while a freeze is open waits for it, then goes into a copy: the frozen revision never changes", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go, ids.job]);
+			const open = await getVersion(state.db, version.id);
+			const job = row(open as never, ids.job);
+			let release: () => void = () => undefined;
+			const gate = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			let frozenInside: () => void = () => undefined;
+			const frozenSeen = new Promise<void>((resolve) => {
+				frozenInside = resolve;
+			});
+			// The freeze, as `attachCv` does it, inside a transaction that stays open.
+			const freezing = state.db.transaction(async (tx) => {
+				await freezeVersion(tx, version.id, LATER);
+				frozenInside();
+				await gate;
+			});
+			await frozenSeen;
+			let editDone = false;
+			const editing = setVersionItems(
+				state.db,
+				version.id,
+				[{ id: job.id, title: "Lead - Acme" }],
+				LATEST,
+			).then((result) => {
+				editDone = true;
+				return result;
+			});
+			// Without the row lock the edit finishes now, into the revision being frozen.
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			expect(editDone).toBe(false);
+			release();
+			await freezing;
+			const edited = await editing;
+
+			expect(edited?.revision.number).toBe(2);
+			const first = await getVersion(state.db, version.id, 1);
+			expect(first?.revision.frozen).toBe(true);
+			expect(first?.items).toEqual(open?.items);
+		});
+
 		it("copies a frozen revision before an edit and applies the edit to the copy", async () => {
 			const ids = await seed();
 			const version = await make("V", [ids.go, ids.job]);

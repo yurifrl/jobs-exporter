@@ -36,6 +36,7 @@ import {
 	PAGE_TEXT_LIMIT,
 	PageReadError,
 } from "./driver.ts";
+import { nonPublicHost, notPublic } from "./hosts.ts";
 import type { PlanStep } from "./plan.ts";
 
 /** Hosts a `PLAYWRIGHT_WS_URL` may name: this machine and the Compose service. */
@@ -101,6 +102,11 @@ export function checkBrowserAddress(value: string): string {
 export type PlaywrightConfig = {
 	/** `PLAYWRIGHT_WS_URL`. */
 	wsUrl: string;
+	/**
+	 * Let the browser open an IP address, `localhost` or a name with no dot.
+	 * Off in the app; the tests that serve a form from this machine turn it on.
+	 */
+	allowPrivateAddresses?: boolean;
 };
 
 /** The longest one page action (a click, a fill, the form to appear) may take. */
@@ -157,20 +163,33 @@ type Guarded = {
 	context: BrowserContext;
 	/** The LinkedIn address a page tried to navigate to, if any. */
 	linkedin: () => string | null;
+	/** The address that is not public that a page tried to navigate to, if any. */
+	nonPublic: () => string | null;
 };
 
 /** A fresh context that blocks LinkedIn and keeps nothing between calls. */
-async function guardedContext(browser: Browser): Promise<Guarded> {
+async function guardedContext(
+	browser: Browser,
+	allowPrivateAddresses: boolean,
+): Promise<Guarded> {
 	const context = await browser.newContext({
 		acceptDownloads: false,
 		serviceWorkers: "block",
 		viewport: { width: 1280, height: 900 },
 	});
 	let linkedin: string | null = null;
+	let nonPublic: string | null = null;
 	// A redirect hop is not offered to a route, but it is announced here.
 	context.on("request", (request) => {
 		if (isLinkedIn(request.url()) && request.isNavigationRequest()) {
 			linkedin = request.url();
+		}
+		if (
+			!allowPrivateAddresses &&
+			request.isNavigationRequest() &&
+			nonPublicHost(request.url()) !== null
+		) {
+			nonPublic = request.url();
 		}
 	});
 	await context.route("**/*", (route) => {
@@ -179,9 +198,13 @@ async function guardedContext(browser: Browser): Promise<Guarded> {
 			if (request.isNavigationRequest()) linkedin = request.url();
 			return route.abort("blockedbyclient");
 		}
+		if (!allowPrivateAddresses && nonPublicHost(request.url()) !== null) {
+			if (request.isNavigationRequest()) nonPublic = request.url();
+			return route.abort("blockedbyclient");
+		}
 		return route.continue();
 	});
-	return { context, linkedin: () => linkedin };
+	return { context, linkedin: () => linkedin, nonPublic: () => nonPublic };
 }
 
 async function pngOf(page: Page): Promise<Uint8Array | null> {
@@ -370,6 +393,8 @@ export function createPlaywrightDriver(
 			if (isLinkedIn(url)) {
 				throw new PageReadError("LinkedIn is never opened by the app");
 			}
+			const refused = config.allowPrivateAddresses ? null : nonPublicHost(url);
+			if (refused !== null) throw new PageReadError(notPublic(refused));
 			let browser: Browser;
 			try {
 				browser = await connect(config.wsUrl);
@@ -380,9 +405,14 @@ export function createPlaywrightDriver(
 			}
 			const timer = setTimeout(() => void browser.close(), timeoutMs);
 			let linkedin: () => string | null = () => null;
+			let nonPublic: () => string | null = () => null;
 			try {
-				const guarded = await guardedContext(browser);
+				const guarded = await guardedContext(
+					browser,
+					config.allowPrivateAddresses === true,
+				);
 				linkedin = guarded.linkedin;
+				nonPublic = guarded.nonPublic;
 				const { context } = guarded;
 				const page = await context.newPage();
 				page.setDefaultTimeout(ACTION_TIMEOUT_MS);
@@ -396,6 +426,14 @@ export function createPlaywrightDriver(
 				if (linkedin() !== null || isLinkedIn(page.url())) {
 					throw new PageReadError("the page redirects to LinkedIn");
 				}
+				if (
+					nonPublic() !== null ||
+					(!config.allowPrivateAddresses && nonPublicHost(page.url()) !== null)
+				) {
+					throw new PageReadError(
+						"the page redirects to an address that is not public",
+					);
+				}
 				const blocker = (await page.evaluate(BLOCKER_SCRIPT)) as string | null;
 				if (blocker !== null) throw new PageReadError(blocker);
 				return { html: await page.content(), finalUrl: page.url() };
@@ -403,6 +441,11 @@ export function createPlaywrightDriver(
 				if (error instanceof PageReadError) throw error;
 				if (linkedin() !== null) {
 					throw new PageReadError("the page redirects to LinkedIn");
+				}
+				if (nonPublic() !== null) {
+					throw new PageReadError(
+						"the page redirects to an address that is not public",
+					);
 				}
 				throw new PageReadError(`could not load the page: ${message(error)}`);
 			} finally {
@@ -418,6 +461,10 @@ export function createPlaywrightDriver(
 			if (!/^https?:\/\//i.test(plan.url)) {
 				return failed("the form's address is not an http or https address");
 			}
+			const refused = config.allowPrivateAddresses
+				? null
+				: nonPublicHost(plan.url);
+			if (refused !== null) return failed(notPublic(refused));
 			if (plan.submitSelector === null) {
 				return failed("the plan has no submit button");
 			}
@@ -438,6 +485,7 @@ export function createPlaywrightDriver(
 			let page: Page | undefined;
 			let before: Uint8Array | null = null;
 			let linkedin: () => string | null = () => null;
+			let nonPublic: () => string | null = () => null;
 
 			/** A failed result with the page as it is. */
 			const stop = async (
@@ -459,8 +507,12 @@ export function createPlaywrightDriver(
 			};
 
 			try {
-				const guarded = await guardedContext(browser);
+				const guarded = await guardedContext(
+					browser,
+					config.allowPrivateAddresses === true,
+				);
 				linkedin = guarded.linkedin;
+				nonPublic = guarded.nonPublic;
 				page = await guarded.context.newPage();
 				page.setDefaultTimeout(ACTION_TIMEOUT_MS);
 				let errorStatus: number | null = null;
@@ -486,6 +538,15 @@ export function createPlaywrightDriver(
 				if (linkedin() !== null || isLinkedIn(page.url())) {
 					before = await pngOf(page);
 					return await stop("the page redirected to LinkedIn");
+				}
+				if (
+					nonPublic() !== null ||
+					(!config.allowPrivateAddresses && nonPublicHost(page.url()) !== null)
+				) {
+					before = await pngOf(page);
+					return await stop(
+						"the page redirected to an address that is not public",
+					);
 				}
 				const blocker = (await page.evaluate(BLOCKER_SCRIPT)) as string | null;
 				if (blocker !== null) {
@@ -542,6 +603,11 @@ export function createPlaywrightDriver(
 			} catch (error) {
 				if (linkedin() !== null) {
 					return await stop("the page redirected to LinkedIn");
+				}
+				if (nonPublic() !== null) {
+					return await stop(
+						"the page redirected to an address that is not public",
+					);
 				}
 				if (timedOut) {
 					return await stop(

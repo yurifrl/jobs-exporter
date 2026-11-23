@@ -5,7 +5,7 @@
 // Functions that write take the clock; none reads it. Nothing here reads
 // another package's tables: the router checks that a submission exists.
 
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
 import { clip } from "./loop.ts";
@@ -20,6 +20,9 @@ import {
 
 /** A connection or a transaction handle. */
 type Db = PgDatabase<PostgresJsQueryResultHKT>;
+
+/** The advisory lock `createRunIfRoom` takes; any number no other code uses. */
+const RUN_LIMIT_LOCK = 7_311_001;
 
 /** The Temporal workflow ID of a run. Distinct from the plain numbers of search runs. */
 export function workflowIdOf(runId: number): string {
@@ -126,6 +129,55 @@ export async function createRun(
 	const run = await getRun(db, id);
 	if (run === null) throw new Error("the run was not recorded");
 	return run;
+}
+
+/**
+ * How many child runs the tree of this run has, counting every level from the
+ * top-level run down. The same number from any run in the tree.
+ */
+export async function countChildRuns(db: Db, runId: number): Promise<number> {
+	const rows = await db.execute<{ count: number }>(sql`
+		with recursive up as (
+			select id, parent_run_id from agent_runs where id = ${runId}
+			union all
+			select r.id, r.parent_run_id from agent_runs r join up on r.id = up.parent_run_id
+		),
+		root as (select id from up where parent_run_id is null),
+		tree as (
+			select id from agent_runs where id = (select id from root)
+			union all
+			select r.id from agent_runs r join tree on r.parent_run_id = tree.id
+		)
+		select (count(*) - 1)::int as count from tree`);
+	return Math.max(0, Number(rows[0]?.count ?? 0));
+}
+
+/** How many top-level runs are in the state `running`. */
+export async function countRunning(db: Db): Promise<number> {
+	const [row] = await db
+		.select({ count: sql<number>`count(*)::int` })
+		.from(agentRuns)
+		.where(and(eq(agentRuns.status, "running"), isNull(agentRuns.parentRunId)));
+	return row?.count ?? 0;
+}
+
+/**
+ * Starts a top-level run only when fewer than `limit` are running; else says
+ * how many are. Counting and inserting happen under one lock, so a burst of
+ * calls cannot start more than the limit.
+ */
+export async function createRunIfRoom(
+	db: Db,
+	input: NewRun,
+	now: Date,
+	limit: number,
+): Promise<{ ok: true; run: StoredRun } | { ok: false; running: number }> {
+	return db.transaction(async (tx) => {
+		await tx.execute(sql`select pg_advisory_xact_lock(${RUN_LIMIT_LOCK})`);
+		const running = await countRunning(tx);
+		if (running >= limit) return { ok: false as const, running };
+		return { ok: true as const, run: await createRun(tx, input, now) };
+	});
 }
 
 export async function getRun(db: Db, id: number): Promise<StoredRun | null> {

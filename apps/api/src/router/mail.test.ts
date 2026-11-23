@@ -278,7 +278,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 		test("builds the query from the company name and the people's addresses, over 180 days", async () => {
 			const companyId = await acmeWithPeople();
 			const id = await submission("Acme", companyId);
-			const result = await call(router().mail.search, { id, limit: 10 }, mcp);
+			const result = await call(router().mail.search, { id, limit: 10 }, page);
 			expect(result.query).toBe(
 				'("Acme" OR sam@acme.test OR kim@acme.test) newer_than:180d',
 			);
@@ -292,7 +292,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 
 		test("uses the name alone when no person has an address, and strips quotes from it", async () => {
 			const id = await submission('Acme "Robotics"');
-			const result = await call(router().mail.search, { id, limit: 5 }, chat);
+			const result = await call(router().mail.search, { id, limit: 5 }, page);
 			expect(result.query).toBe('"Acme Robotics" newer_than:180d');
 		});
 
@@ -327,20 +327,23 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 			]);
 		});
 
-		test("a custom query is refused from MCP, the chat and an agent without calling gws, and allowed from the page and the CLI", async () => {
+		test("an AI caller cannot search at all, with or without a query: refused as attended only before gws is called", async () => {
 			const id = await submission();
 			for (const who of [mcp, chat, agent, as("schedule")]) {
-				const error = await failure(
-					call(
-						router().mail.search,
-						{ id, limit: 10, query: "from:boss" },
-						who,
-					),
-				);
-				expect(error.code).toBe("FORBIDDEN");
-				expect(error.data).toMatchObject({ reason: "custom_query" });
+				for (const input of [
+					{ id, limit: 10 },
+					{ id, limit: 10, query: "from:boss" },
+				]) {
+					const error = await failure(call(router().mail.search, input, who));
+					expect(error.code).toBe("FORBIDDEN");
+					expect(error.data).toMatchObject({ reason: "attended_only" });
+				}
 			}
 			expect(calls).toEqual([]);
+		});
+
+		test("a custom query is allowed from the page and the CLI", async () => {
+			const id = await submission();
 			for (const who of [page, cli]) {
 				const result = await call(
 					router().mail.search,
@@ -372,7 +375,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 
 		test("only reads: no call but list and get", async () => {
 			const id = await submission();
-			await call(router().mail.search, { id, limit: 10 }, mcp);
+			await call(router().mail.search, { id, limit: 10 }, page);
 			expect([...new Set(gwsVerbs())]).toEqual([
 				"gmail users threads list",
 				"gmail users threads get",
@@ -384,21 +387,21 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 		test("link records who linked, once; list shows it; unlink removes it", async () => {
 			const id = await submission();
 			const r = router();
-			const byAi = await call(r.mail.link, { id, gmailThreadId: "t1" }, mcp);
-			expect(byAi).toMatchObject({
+			const first = await call(r.mail.link, { id, gmailThreadId: "t1" }, cli);
+			expect(first).toMatchObject({
 				submissionId: id,
 				gmailThreadId: "t1",
 				subject: "Platform engineer at Acme",
 				participants: ["sam@acme.test", "alex@example.com", "kim@acme.test"],
 				lastMessageAt: new Date(1795400000000).toISOString(),
 				snippet: "snippet m2",
-				linkedBy: "ai",
+				linkedBy: "yuri",
 				createdAt: clock.toISOString(),
 			});
-			// Linking again, even by Yuri, returns the first link.
+			// Linking again returns the first link.
 			expect(
 				await call(r.mail.link, { id, gmailThreadId: "t1" }, page),
-			).toEqual(byAi);
+			).toEqual(first);
 			const byYuri = await call(r.mail.link, { id, gmailThreadId: "t2" }, page);
 			expect(byYuri.linkedBy).toBe("yuri");
 			expect(
@@ -407,21 +410,36 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 					t.linkedBy,
 				]),
 			).toEqual([
-				["t1", "ai"],
+				["t1", "yuri"],
 				["t2", "yuri"],
 			]);
-			expect(await call(r.mail.unlink, { id, threadId: byAi.id }, mcp)).toEqual(
-				{},
-			);
+			expect(
+				await call(r.mail.unlink, { id, threadId: first.id }, mcp),
+			).toEqual({});
 			expect(
 				(await call(r.mail.listThreads, { id }, cli)).threads.map(
 					(t) => t.gmailThreadId,
 				),
 			).toEqual(["t2"]);
 			expect(
-				(await failure(call(r.mail.unlink, { id, threadId: byAi.id }, cli)))
+				(await failure(call(r.mail.unlink, { id, threadId: first.id }, cli)))
 					.code,
 			).toBe("NOT_FOUND");
+		});
+
+		test("an AI caller cannot link a thread; a rejected link calls no gws", async () => {
+			const id = await submission();
+			for (const who of [mcp, chat, agent, as("schedule")]) {
+				const error = await failure(
+					call(router().mail.link, { id, gmailThreadId: "t1" }, who),
+				);
+				expect(error.code).toBe("FORBIDDEN");
+				expect(error.data).toMatchObject({ reason: "attended_only" });
+			}
+			expect(calls).toEqual([]);
+			expect(
+				(await call(router().mail.listThreads, { id }, mcp)).threads,
+			).toEqual([]);
 		});
 
 		test("a Gmail thread that does not exist is not linked", async () => {
@@ -440,7 +458,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 		test("reads the messages of a linked thread by the link's ID and refreshes the row", async () => {
 			const id = await submission();
 			const r = router();
-			const link = await call(r.mail.link, { id, gmailThreadId: "t1" }, mcp);
+			const link = await call(r.mail.link, { id, gmailThreadId: "t1" }, page);
 			// The thread grew after it was linked.
 			MAILBOX.t1 = {
 				id: "t1",
@@ -481,7 +499,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 					id: link.id,
 					snippet: "snippet m9",
 					lastMessageAt: new Date(1795500000000).toISOString(),
-					linkedBy: "ai",
+					linkedBy: "yuri",
 				});
 				expect(row?.participants).toContain("lee@acme.test");
 			} finally {
@@ -628,25 +646,47 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 			).toMatchObject({ body: "More", origin: "ai" });
 		});
 
-		test("delete removes a draft that was not sent", async () => {
+		test("delete removes a draft that was not sent: an AI's own from MCP, any from the CLI", async () => {
 			const id = await submission();
 			const r = router();
-			const draft = await call(r.mail.setDraft, { id, body: "x" }, cli);
+			const own = await call(r.mail.setDraft, { id, body: "x" }, mcp);
 			expect(
-				await call(r.mail.deleteDraft, { id, draftId: draft.id }, mcp),
+				await call(r.mail.deleteDraft, { id, draftId: own.id }, mcp),
+			).toEqual({});
+			const mine = await call(r.mail.setDraft, { id, body: "y" }, cli);
+			expect(
+				await call(r.mail.deleteDraft, { id, draftId: mine.id }, cli),
 			).toEqual({});
 			expect(
-				(
-					await failure(
-						call(r.mail.deleteDraft, { id, draftId: draft.id }, cli),
-					)
-				).code,
+				(await failure(call(r.mail.deleteDraft, { id, draftId: mine.id }, cli)))
+					.code,
 			).toBe("NOT_FOUND");
+		});
+
+		test("S40: an AI cannot delete a draft Yuri wrote; the draft stays, and Yuri can delete it", async () => {
+			const id = await submission();
+			const r = router();
+			const draft = await call(r.mail.setDraft, { id, body: "Mine" }, page);
+			expect(draft.origin).toBe("yuri");
+			for (const who of [mcp, chat, agent]) {
+				const error = await failure(
+					call(r.mail.deleteDraft, { id, draftId: draft.id }, who),
+				);
+				expect(error.code).toBe("CONFLICT");
+				expect(error.data).toMatchObject({ reason: "yuri_draft" });
+			}
+			expect((await call(r.mail.listDrafts, { id }, cli)).drafts).toHaveLength(
+				1,
+			);
+			expect(
+				await call(r.mail.deleteDraft, { id, draftId: draft.id }, page),
+			).toEqual({});
+			expect((await call(r.mail.listDrafts, { id }, cli)).drafts).toEqual([]);
 		});
 	});
 
 	describe("send", () => {
-		test("is refused from MCP, the chat and an agent, hidden as a tool, and sends nothing", async () => {
+		test("is refused from MCP, the chat and an agent, hidden as a tool (with search and link), and sends nothing", async () => {
 			const id = await submission();
 			const r = router();
 			const draft = await call(
@@ -691,8 +731,6 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 			try {
 				const names = (await client.listTools()).tools.map((t) => t.name);
 				for (const name of [
-					"mail_search",
-					"mail_link",
 					"mail_unlink",
 					"mail_listThreads",
 					"mail_readThread",
@@ -704,13 +742,10 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 				]) {
 					expect(names, name).toContain(name);
 				}
-				expect(names).not.toContain("mail_send");
-				// A custom query is refused when an agent tries it.
-				const refused = await client.callTool({
-					name: "mail_search",
-					arguments: { id, query: "from:boss" },
-				});
-				expect(refused.isError).toBe(true);
+				// An AI neither searches the mailbox nor links threads: it reads what Yuri linked.
+				for (const hidden of ["mail_send", "mail_search", "mail_link"]) {
+					expect(names, hidden).not.toContain(hidden);
+				}
 			} finally {
 				await client.close();
 			}
@@ -803,6 +838,123 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 			const [still] = (await call(r.mail.listDrafts, { id }, cli)).drafts;
 			expect(still).toMatchObject({ status: "draft", gmailMessageId: null });
 			expect((await call(r.mail.listThreads, { id }, cli)).threads).toEqual([]);
+		});
+
+		test("a send that timed out leaves the draft sending: it cannot be sent again, changed or deleted until Yuri settles it", async () => {
+			const id = await submission();
+			const r = router();
+			const draft = await call(
+				r.mail.setDraft,
+				{ id, to: ["sam@acme.test"], subject: "Hi", body: "Text" },
+				cli,
+			);
+			failWith = new GwsError("gws did not answer within 30000 ms", null, true);
+			const error = await failure(
+				call(r.mail.send, { id, draftId: draft.id }, page),
+			);
+			expect(error.code).toBe("CONFLICT");
+			expect(error.message).toContain("check Gmail");
+			failWith = undefined;
+			const [stuck] = (await call(r.mail.listDrafts, { id }, cli)).drafts;
+			expect(stuck).toMatchObject({ status: "sending", sentAt: null });
+			const sends = () => calls.filter((c) => c.includes("send")).length;
+			const before = sends();
+			for (const attempt of [
+				() => call(r.mail.send, { id, draftId: draft.id }, page),
+				() =>
+					call(r.mail.setDraft, { id, draftId: draft.id, body: "new" }, cli),
+				() => call(r.mail.deleteDraft, { id, draftId: draft.id }, cli),
+			]) {
+				expect((await failure(attempt())).code).toBe("CONFLICT");
+			}
+			expect(sends()).toBe(before);
+		});
+
+		test("resolveDraft settles a sending draft as sent or as draft, for the page and the CLI only", async () => {
+			const id = await submission();
+			const r = router();
+			const make = async () => {
+				const draft = await call(
+					r.mail.setDraft,
+					{ id, to: ["sam@acme.test"], subject: "Hi", body: "Text" },
+					cli,
+				);
+				failWith = new GwsError("gws did not answer", null, true);
+				await failure(call(r.mail.send, { id, draftId: draft.id }, page));
+				failWith = undefined;
+				return draft;
+			};
+			const one = await make();
+			for (const who of [mcp, chat, agent, as("schedule")]) {
+				const error = await failure(
+					call(
+						r.mail.resolveDraft,
+						{ id, draftId: one.id, outcome: "draft" },
+						who,
+					),
+				);
+				expect(error.code).toBe("FORBIDDEN");
+				expect(error.data).toMatchObject({ reason: "attended_only" });
+			}
+			clock = new Date("2026-11-22T15:00:00Z");
+			expect(
+				await call(
+					r.mail.resolveDraft,
+					{ id, draftId: one.id, outcome: "sent" },
+					page,
+				),
+			).toMatchObject({
+				status: "sent",
+				gmailMessageId: null,
+				sentAt: clock.toISOString(),
+			});
+			// Settled once: a sent draft is not settled again.
+			expect(
+				(
+					await failure(
+						call(
+							r.mail.resolveDraft,
+							{ id, draftId: one.id, outcome: "draft" },
+							cli,
+						),
+					)
+				).code,
+			).toBe("CONFLICT");
+			const two = await make();
+			expect(
+				await call(
+					r.mail.resolveDraft,
+					{ id, draftId: two.id, outcome: "draft" },
+					cli,
+				),
+			).toMatchObject({ status: "draft", sentAt: null });
+			// A plain draft has nothing to settle, a missing one is NOT_FOUND.
+			expect(
+				(
+					await failure(
+						call(
+							r.mail.resolveDraft,
+							{ id, draftId: two.id, outcome: "sent" },
+							cli,
+						),
+					)
+				).code,
+			).toBe("CONFLICT");
+			expect(
+				(
+					await failure(
+						call(
+							r.mail.resolveDraft,
+							{ id, draftId: 999, outcome: "sent" },
+							cli,
+						),
+					)
+				).code,
+			).toBe("NOT_FOUND");
+			// And it can be sent again once it is a draft.
+			expect(
+				await call(r.mail.send, { id, draftId: two.id }, page),
+			).toMatchObject({ status: "sent", gmailMessageId: "sent-1" });
 		});
 
 		test("a draft with no recipient is BAD_REQUEST and sends nothing", async () => {
@@ -937,6 +1089,36 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 				timeMin: "2026-11-22T12:00:00.000Z",
 				timeMax: "2026-12-06T12:00:00.000Z",
 			});
+		});
+
+		test("matches a company name on word boundaries, in any case, and never a name shorter than 3 characters", async () => {
+			const box = await submission("Box");
+			const meta = await submission("Meta Platforms, Inc.");
+			await submission("AB");
+			await submission("Café Élan");
+			const when = (id: string, summary: string, extra = {}) => ({
+				id,
+				summary,
+				start: { dateTime: "2026-11-25T14:00:00-03:00" },
+				end: { dateTime: "2026-11-25T15:00:00-03:00" },
+				...extra,
+			});
+			events = [
+				when("n1", "Inbox review"),
+				when("n2", "Metadata sync"),
+				when("n3", "Sandbox and boxing"),
+				when("n4", "Call with ab about the role"),
+				when("n5", "Dentist", { location: "Meta-plat forms" }),
+				when("p1", "Planning with BOX"),
+				when("p2", "Intro to meta platforms", {
+					attendees: [{ email: "someone@example.test" }],
+				}),
+				when("p3", "Dinner at cafe elan"),
+			];
+			const result = await call(router().calendar.upcoming, { days: 14 }, cli);
+			expect(result.events.map((e) => e.id)).toEqual(["p1", "p2", "p3"]);
+			expect(result.events[0]?.submissionId).toBe(box);
+			expect(result.events[1]?.submissionId).toBe(meta);
 		});
 
 		test("is empty with no submissions or no events, and a gws failure is BAD_GATEWAY", async () => {

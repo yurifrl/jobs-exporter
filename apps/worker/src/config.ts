@@ -27,6 +27,11 @@ export type Config = {
 	/** `AGENTS_DIR`: the folder of agent files; default `agents/` at the repository root. */
 	agentsDir: string;
 	/**
+	 * `AGENT_MAX_TOKENS`: the most tokens (input and output, over every model
+	 * call) one agent run may use before it fails. Default 400000.
+	 */
+	agentMaxTokens: number;
+	/**
 	 * `SUBMIT_DRIVER`: the browser driver of the submit step (SM4, S45). `off`
 	 * (the default) means attempts fail at once, saying so.
 	 */
@@ -106,6 +111,7 @@ export function loadConfig(
 		agentsDir: env.AGENTS_DIR?.trim()
 			? resolve(env.AGENTS_DIR.trim())
 			: DEFAULT_AGENTS_DIR,
+		agentMaxTokens: positiveInteger(env, "AGENT_MAX_TOKENS", 400_000),
 		submitDriver: driver,
 		playwrightWsUrl,
 		firecrawlUrl,
@@ -115,6 +121,22 @@ export function loadConfig(
 			? resolve(env.EVIDENCE_DIR.trim())
 			: DEFAULT_EVIDENCE_DIR,
 	};
+}
+
+/** A whole number above zero, or `fallback` when unset or empty. */
+function positiveInteger(
+	env: Record<string, string | undefined>,
+	name: string,
+	fallback: number,
+): number {
+	const raw = env[name]?.trim();
+	if (!raw) return fallback;
+	if (!/^[0-9]+$/.test(raw) || Number(raw) < 1) {
+		throw new ConfigError(
+			`Invalid environment variable ${name}: "${raw}" is not a whole number above zero`,
+		);
+	}
+	return Number(raw);
 }
 
 /** An http(s) address, or `fallback` when unset. */

@@ -312,7 +312,9 @@ describe.skipIf(!TEST_DATABASE_URL)("agent operations (Postgres)", () => {
 				inputs: [{ name: "submissionId", value: String(sub) }],
 			};
 			for (const who of [page, cli, mcp, as("chat")]) {
-				await call(on().agents.run, input, who);
+				const run = await call(on().agents.run, input, who);
+				// Only three runs may be running at once: free the slot.
+				await call(on().agents.cancelRun, { id: run.id }, page);
 			}
 			const { runs } = await call(on().agents.listRuns, {}, page);
 			expect(runs.map((r) => r.startedBy).sort()).toEqual([
@@ -321,6 +323,29 @@ describe.skipIf(!TEST_DATABASE_URL)("agent operations (Postgres)", () => {
 				"mcp",
 				"page",
 			]);
+		});
+
+		test("refuses a fourth run while three are running, saying so, and records and starts nothing", async () => {
+			const sub = await submission();
+			const input = {
+				name: "field-filler",
+				inputs: [{ name: "submissionId", value: String(sub) }],
+			};
+			const r = on();
+			const started = [];
+			for (let i = 0; i < 3; i++)
+				started.push(await call(r.agents.run, input, page));
+			for (const who of [page, mcp, as("chat")]) {
+				const error = await failure(call(r.agents.run, input, who));
+				expect(error.code).toBe("TOO_MANY_REQUESTS");
+				expect(error.data).toMatchObject({ reason: "too_many_runs" });
+				expect(error.message).toContain("3 runs are running");
+			}
+			expect(starter.started).toHaveLength(3);
+			expect((await call(r.agents.listRuns, {}, page)).runs).toHaveLength(3);
+			// A run that ends frees its place.
+			await call(r.agents.cancelRun, { id: started[0]?.id as number }, page);
+			expect((await call(r.agents.run, input, page)).status).toBe("running");
 		});
 
 		test("an agent cannot start a run through agents.run", async () => {

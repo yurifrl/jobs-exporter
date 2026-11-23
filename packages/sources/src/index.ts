@@ -22,6 +22,7 @@ export {
 	feedFetch,
 	firecrawlFetch,
 	isLinkedInHost,
+	isNonPublicPageHost,
 } from "./http.ts";
 
 /**

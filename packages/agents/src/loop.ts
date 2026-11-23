@@ -9,6 +9,17 @@ export const DEFAULT_MAX_STEPS = 12;
 export const MAX_STEPS_LIMIT = 40;
 /** How deep agents may call agents: a top-level run is depth 0. */
 export const MAX_DEPTH = 3;
+/** The most tool calls of one model reply that are run; the rest are refused. */
+export const MAX_CALLS_PER_STEP = 8;
+/** The most child runs in the whole tree of one top-level run. */
+export const MAX_CHILD_RUNS = 10;
+/** The most top-level runs in the state `running` at once. */
+export const MAX_RUNNING_RUNS = 3;
+/**
+ * The default ceiling on the tokens (input and output, over every model call)
+ * one run may use; `AGENT_MAX_TOKENS` changes it.
+ */
+export const DEFAULT_MAX_TOKENS = 400_000;
 /** A tool result longer than this goes back to the model cut, with a note. */
 export const MAX_RESULT_CHARS = 20_000;
 /** The longest `request` or `result` a step row keeps, in characters. */
@@ -125,6 +136,30 @@ export function decide(
 		};
 	}
 	return { kind: "calls", calls: reply.calls };
+}
+
+/** What the model reads for a call it asked for beyond `MAX_CALLS_PER_STEP`. */
+export const TOO_MANY_CALLS = `too many tool calls in one step: at most ${MAX_CALLS_PER_STEP} are run for one reply, and this one was not run. Ask again in the next step if it is still needed`;
+
+/** The calls of one reply that are run, and the ones set aside (in order). */
+export function splitCalls(calls: readonly ToolCall[]): {
+	run: ToolCall[];
+	skipped: ToolCall[];
+} {
+	return {
+		run: calls.slice(0, MAX_CALLS_PER_STEP),
+		skipped: calls.slice(MAX_CALLS_PER_STEP),
+	};
+}
+
+/** Why a run that has used `used` tokens must stop, or undefined. */
+export function tokenCeilingError(
+	used: number,
+	max: number,
+): string | undefined {
+	return used > max
+		? `the run used ${used} tokens, over its ceiling of ${max} (AGENT_MAX_TOKENS)`
+		: undefined;
 }
 
 /** Why an agent at `depth` may not call another agent, or undefined. */

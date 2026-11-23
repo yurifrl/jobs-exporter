@@ -60,7 +60,9 @@ export function runGws(
 		const timer = setTimeout(() => {
 			child.kill("SIGKILL");
 			finish(() =>
-				reject(new GwsError(`gws did not answer within ${timeoutMs} ms`)),
+				reject(
+					new GwsError(`gws did not answer within ${timeoutMs} ms`, null, true),
+				),
 			);
 		}, timeoutMs);
 
@@ -68,7 +70,9 @@ export function runGws(
 			size += chunk.length;
 			if (size > MAX_OUTPUT_BYTES) {
 				child.kill("SIGKILL");
-				finish(() => reject(new GwsError("gws printed too much output")));
+				finish(() =>
+					reject(new GwsError("gws printed too much output", null, true)),
+				);
 				return;
 			}
 			out.push(chunk);
@@ -109,7 +113,9 @@ export function runGws(
 				try {
 					resolve(stdout.trim() === "" ? {} : JSON.parse(stdout));
 				} catch {
-					reject(new GwsError("gws printed something that is not JSON", code));
+					reject(
+						new GwsError("gws printed something that is not JSON", code, true),
+					);
 				}
 			});
 		});

@@ -1237,6 +1237,14 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		await expect(
 			owner`UPDATE mail_drafts SET status = 'sent' WHERE id = ${draft.id}`,
 		).rejects.toMatchObject({ code: "23514" });
+		// Migration 0019: a draft can be sending, and a send settled by hand is
+		// sent with a time but no Gmail ID.
+		await owner`UPDATE mail_drafts SET status = 'sending' WHERE id = ${draft.id}`;
+		await expect(
+			owner`UPDATE mail_drafts SET status = 'bogus' WHERE id = ${draft.id}`,
+		).rejects.toMatchObject({ code: "23514" });
+		await owner`UPDATE mail_drafts SET status = 'sent', sent_at = now() WHERE id = ${draft.id}`;
+		await owner`UPDATE mail_drafts SET status = 'draft', sent_at = null WHERE id = ${draft.id}`;
 		await owner`DELETE FROM submission_threads WHERE id = ${thread.id}`;
 		expect(
 			one(

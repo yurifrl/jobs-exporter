@@ -14,6 +14,7 @@ import {
 	MailStateError,
 	MailThreadError,
 	refreshThread,
+	resolveDraft,
 	sendDraft,
 	unlinkThread,
 	updateDraft,
@@ -361,6 +362,146 @@ describe.skipIf(!databaseUrl)("sending a draft (Postgres)", () => {
 			sentAt: null,
 		});
 		expect(await listThreads(state.db, 1)).toEqual([]);
+	});
+
+	it("marks the draft sending before the send call, outside any transaction, and a second send meanwhile is refused", async () => {
+		const draft = await readyDraft();
+		const seen: string[] = [];
+		let second: unknown;
+		const sent = await sendDraft(
+			state.db,
+			{
+				submissionId: 1,
+				draftId: draft.id,
+				sentBy: "yuri",
+				send: async () => {
+					seen.push((await getDraft(state.db, 1, draft.id))?.status ?? "none");
+					second = await sendDraft(
+						state.db,
+						{
+							submissionId: 1,
+							draftId: draft.id,
+							sentBy: "yuri",
+							send: async () => {
+								throw new Error("sent twice");
+							},
+						},
+						LATER,
+					).catch((e: unknown) => e);
+					return { gmailMessageId: "m9", gmailThreadId: "t9" };
+				},
+			},
+			LATER,
+		);
+		expect(seen).toEqual(["sending"]);
+		expect(second).toBeInstanceOf(MailStateError);
+		expect((second as Error).message).toContain("being sent");
+		expect(sent?.status).toBe("sent");
+	});
+
+	it("a clean failure puts the draft back to draft", async () => {
+		const draft = await readyDraft();
+		await expect(
+			sendDraft(
+				state.db,
+				{
+					submissionId: 1,
+					draftId: draft.id,
+					sentBy: "yuri",
+					send: async () => {
+						throw new GwsError("Insufficient Permission", 1, false);
+					},
+				},
+				LATER,
+			),
+		).rejects.toThrow("Insufficient Permission");
+		expect((await getDraft(state.db, 1, draft.id))?.status).toBe("draft");
+	});
+
+	describe("an unknown outcome (a timeout)", () => {
+		async function stuck() {
+			const draft = await readyDraft();
+			const error = await sendDraft(
+				state.db,
+				{
+					submissionId: 1,
+					draftId: draft.id,
+					sentBy: "yuri",
+					send: async () => {
+						throw new GwsError(
+							"gws did not answer within 30000 ms",
+							null,
+							true,
+						);
+					},
+				},
+				LATER,
+			).catch((e: unknown) => e);
+			return { draft, error };
+		}
+
+		it("leaves the draft sending and says to check Gmail", async () => {
+			const { draft, error } = await stuck();
+			expect(error).toBeInstanceOf(MailStateError);
+			expect((error as Error).message).toContain("check Gmail");
+			expect(await getDraft(state.db, 1, draft.id)).toMatchObject({
+				status: "sending",
+				gmailMessageId: null,
+				sentAt: null,
+			});
+		});
+
+		it("cannot be sent, changed or deleted while it is sending", async () => {
+			const { draft } = await stuck();
+			const calls: unknown[] = [];
+			await expect(
+				sendDraft(
+					state.db,
+					{
+						submissionId: 1,
+						draftId: draft.id,
+						sentBy: "yuri",
+						send: ok(calls),
+					},
+					LATER,
+				),
+			).rejects.toThrow("being sent");
+			await expect(
+				updateDraft(state.db, 1, draft.id, { body: "x" }, LATER),
+			).rejects.toThrow("being sent");
+			await expect(deleteDraft(state.db, 1, draft.id)).rejects.toThrow(
+				"being sent",
+			);
+			expect(calls).toEqual([]);
+		});
+
+		it("is settled as sent (no Gmail ID is known) or as draft", async () => {
+			const { draft } = await stuck();
+			const sent = await resolveDraft(state.db, 1, draft.id, "sent", LATER);
+			expect(sent).toMatchObject({
+				status: "sent",
+				gmailMessageId: null,
+				sentAt: LATER,
+			});
+			await expect(
+				resolveDraft(state.db, 1, draft.id, "draft", LATER),
+			).rejects.toThrow(MailStateError);
+
+			const { draft: other } = await stuck();
+			expect(
+				await resolveDraft(state.db, 1, other.id, "draft", LATER),
+			).toMatchObject({
+				status: "draft",
+				sentAt: null,
+			});
+			// A plain draft is not settled: nothing is waiting.
+			await expect(
+				resolveDraft(state.db, 1, other.id, "sent", LATER),
+			).rejects.toThrow("not being sent");
+			expect(
+				await resolveDraft(state.db, 2, other.id, "draft", LATER),
+			).toBeNull();
+		});
 	});
 
 	it("refuses a draft with no recipient without calling send", async () => {

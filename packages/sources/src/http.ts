@@ -57,6 +57,28 @@ export function isLinkedInHost(hostname: string): boolean {
 	);
 }
 
+/**
+ * Whether a page's host is not a public name: an IP address (v4 or v6, in any
+ * spelling the URL parser has already turned into one), `localhost` in any
+ * spelling (a trailing dot, a subdomain), a name with no dot (a service of the
+ * compose network, such as `postgres` or `api`), or a `.local` or `.internal`
+ * name. A browser service must never be pointed at such a host. Takes
+ * `URL.hostname`, so an IPv6 address has its brackets.
+ */
+export function isNonPublicPageHost(hostname: string): boolean {
+	const host = hostname.toLowerCase().replace(/\.+$/, "");
+	return (
+		host === "" ||
+		host.startsWith("[") ||
+		/^[0-9.]+$/.test(host) ||
+		host === "localhost" ||
+		host.endsWith(".localhost") ||
+		!host.includes(".") ||
+		host.endsWith(".local") ||
+		host.endsWith(".internal")
+	);
+}
+
 for (const host of [...PROVIDER_HOSTS, ...FEED_HOSTS]) {
 	if (isLinkedInHost(host)) {
 		throw new Error(`http.ts: ${host} is LinkedIn and cannot be on a list`);
@@ -300,11 +322,16 @@ export const FIRECRAWL_TIMEOUT_MS = 90_000;
  * on its own and answers with the HTML (the submission manager's form reader).
  * Refuses any host not on `FIRECRAWL_HOSTS`, any other route, anything but
  * POST, a body that is not JSON with an http or https `url`, and a `url` that
- * is LinkedIn's or the app's own or Firecrawl's: LinkedIn is reached only
- * through a provider, and no site is reached through Firecrawl to get around
- * this rule. Never follows a redirect, gives up after `FIRECRAWL_TIMEOUT_MS`,
- * and reads at most `MAX_FEED_BYTES`. A redirect that Firecrawl itself follows
- * to another site is outside what this function can see.
+ * is LinkedIn's (`linkedin.com`, `lnkd.in`, any subdomain), an IP address,
+ * `localhost` or a name with no dot (see `isNonPublicPageHost`), or the app's
+ * own or Firecrawl's: LinkedIn is reached only through a provider, and no
+ * site is reached through Firecrawl to get around this rule. Never follows a
+ * redirect, gives up after `FIRECRAWL_TIMEOUT_MS`, and reads at most
+ * `MAX_FEED_BYTES`. A redirect that Firecrawl itself follows is outside what
+ * this function can see: the caller reads `data.metadata.url` (the final
+ * address) from the answer and drops the page when it is LinkedIn or not
+ * public, and the firecrawl container resolves LinkedIn names to `0.0.0.0`
+ * (`extra_hosts` in compose.yaml).
  */
 export async function firecrawlFetch(
 	input: string | URL,
@@ -361,13 +388,14 @@ export async function firecrawlFetch(
 		);
 	}
 	if (
+		isNonPublicPageHost(target.hostname) ||
 		FIRECRAWL_HOSTS.has(target.hostname) ||
 		APP_HOSTS.has(target.hostname) ||
 		target.username !== "" ||
 		target.password !== ""
 	) {
 		throw new AccessRefusedError(
-			`firecrawlFetch: ${target.hostname} is not a job site`,
+			`firecrawlFetch: ${target.hostname} is not a public job site`,
 		);
 	}
 	const timeout = AbortSignal.timeout(FIRECRAWL_TIMEOUT_MS);

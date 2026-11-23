@@ -76,6 +76,7 @@ describe("the agent files in agents/", () => {
 			"cv.deleteVersion",
 			"mail.deleteDraft",
 			"mail.link",
+			"mail.search",
 			"filters.run",
 			"feeds.sync",
 		];

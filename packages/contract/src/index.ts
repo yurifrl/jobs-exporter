@@ -61,6 +61,7 @@ import {
 	MailDraftRefInput,
 	MailDraftsOutput,
 	MailLinkInput,
+	MailResolveDraftInput,
 	MailSearchInput,
 	MailSearchOutput,
 	MailSetDraftInput,
@@ -933,24 +934,27 @@ export const contract = {
 			.output(CvText),
 	},
 
-	// Gmail through gws (SM5). An AI cannot send: `mail.send` is attended only
-	// and an AI cannot run a free search of the mailbox (S43).
+	// Gmail through gws (SM5). An AI cannot send, search the mailbox or link a
+	// thread: `mail.send`, `mail.search` and `mail.link` are attended only (S43).
+	// An AI reads only the threads Yuri linked.
 	mail: {
 		search: read
+			.meta({ effect: "read", attendedOnly: true })
 			.route({
 				method: "POST",
 				path: "/submissions/{id}/mail/search",
 				summary:
-					"Find the Gmail threads of a submission, with the search the app builds from the company name and the people's email addresses (POST because it calls Gmail). Each result says whether it is already linked; link the ones that belong with mail.link. A custom query is for the page and the CLI only",
+					"Find the Gmail threads of a submission, with the search the app builds from the company name and the people's email addresses, or a query of your own (POST because it calls Gmail). Each result says whether it is already linked; link the ones that belong with mail.link. Page and CLI only",
 			})
 			.input(MailSearchInput)
 			.output(MailSearchOutput),
 		link: write
+			.meta({ effect: "write", attendedOnly: true })
 			.route({
 				method: "POST",
 				path: "/submissions/{id}/threads",
 				summary:
-					"Link a Gmail thread (gmailThreadId, from mail.search) to a submission; a thread already linked is returned as it is. Say which threads you linked",
+					"Link a Gmail thread (gmailThreadId, from mail.search) to a submission; a thread already linked is returned as it is. Page and CLI only",
 			})
 			.input(MailLinkInput)
 			.output(LinkedThread),
@@ -1004,7 +1008,7 @@ export const contract = {
 				method: "DELETE",
 				path: "/submissions/{id}/drafts/{draftId}",
 				summary:
-					"Delete a draft that was not sent; cannot be undone. A sent draft stays as the record",
+					"Delete a draft that was not sent; cannot be undone. A sent draft stays as the record, and a draft Yuri wrote is refused to an AI caller",
 			})
 			.input(MailDraftRefInput)
 			.output(NoOutput),
@@ -1018,6 +1022,17 @@ export const contract = {
 					"Send a draft from Yuri's Gmail, in its thread when it has one, and record it as sent; page and CLI only",
 			})
 			.input(MailDraftRefInput)
+			.output(MailDraft),
+		// Yuri's check in Gmail after a send that ended without an answer.
+		resolveDraft: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/drafts/{draftId}/resolve",
+				summary:
+					"Settle a draft left in the sending state (a send that timed out or got no trusted answer) after checking Gmail: outcome sent records it as sent, outcome draft makes it a draft again; page and CLI only",
+			})
+			.input(MailResolveDraftInput)
 			.output(MailDraft),
 	},
 

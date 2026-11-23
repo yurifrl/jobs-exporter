@@ -108,6 +108,7 @@ async function run(config: Config): Promise<void> {
 						apiUrl: config.apiUrl,
 						agentsDir: config.agentsDir,
 						model: anthropicModels(config),
+						maxTokens: config.agentMaxTokens,
 					}),
 					...createApplyActivities({
 						db: database.db,

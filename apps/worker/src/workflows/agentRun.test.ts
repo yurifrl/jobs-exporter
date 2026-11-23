@@ -12,6 +12,7 @@ import {
 	agentRunInputs,
 	agentRunSteps,
 	agentRuns,
+	countChildRuns,
 	createRun,
 	getRun,
 	listRuns,
@@ -226,9 +227,10 @@ describe.skipIf(!DB_URL)("agentRunWorkflow (Postgres)", () => {
 		);
 	});
 
-	function activities(over: { configured?: boolean } = {}) {
+	function activities(over: { configured?: boolean; maxTokens?: number } = {}) {
 		return createAgentActivities({
 			db,
+			...(over.maxTokens === undefined ? {} : { maxTokens: over.maxTokens }),
 			apiUrl: "http://127.0.0.1:4400",
 			agentsDir,
 			model: (id) => {
@@ -258,7 +260,10 @@ describe.skipIf(!DB_URL)("agentRunWorkflow (Postgres)", () => {
 		);
 	}
 
-	async function start(run: StoredRun, over: { configured?: boolean } = {}) {
+	async function start(
+		run: StoredRun,
+		over: { configured?: boolean; maxTokens?: number } = {},
+	) {
 		const worker = await Worker.create({
 			connection: env.nativeConnection,
 			taskQueue: TASK_QUEUE,
@@ -283,7 +288,7 @@ describe.skipIf(!DB_URL)("agentRunWorkflow (Postgres)", () => {
 	/** Runs a run to its end and returns what the workflow returned. */
 	async function execute(
 		run: StoredRun,
-		over: { configured?: boolean } = {},
+		over: { configured?: boolean; maxTokens?: number } = {},
 	): Promise<AgentRunResult> {
 		const { worker, handle } = await start(run, over);
 		return worker.runUntil(handle.result());
@@ -517,6 +522,99 @@ describe.skipIf(!DB_URL)("agentRunWorkflow (Postgres)", () => {
 		);
 		expect(refused).toMatchObject({ name: "a4", ok: false, childRunId: null });
 		expect(refused?.result).toContain("3 levels deep");
+	});
+
+	it("runs at most 8 of the tool calls of one reply and answers the rest as too many", async () => {
+		const asks = Array.from({ length: 11 }, () => ({
+			name: "submissions_get",
+			input: { id: 5 },
+		}));
+		model = scripted([{ calls: asks }, { text: "Read what I could." }]);
+		const run = await newRun("reader", [{ name: "submissionId", value: "5" }]);
+		const result = await execute(run);
+		expect(result).toMatchObject({
+			status: "done",
+			answer: "Read what I could.",
+		});
+		expect(api.seen).toHaveLength(8);
+		const steps = await listSteps(db, run.id);
+		expect(steps.filter((s) => s.kind === "tool")).toHaveLength(8);
+		// All eleven calls got a result: eight answers and three refusals.
+		const answered = prompt(1);
+		expect(answered.match(/too many tool calls in one step/g)).toHaveLength(3);
+		expect(answered.match(/"type":"tool-result"/g)).toHaveLength(11);
+	});
+
+	it("fails a run that has used more tokens than the ceiling, saying which setting", async () => {
+		const ask = { calls: [{ name: "submissions_get", input: { id: 5 } }] };
+		// 15 tokens a model call: the second call takes the run past 20.
+		model = scripted([ask, ask, { text: "never reached" }]);
+		const run = await newRun("reader", [{ name: "submissionId", value: "5" }]);
+		const result = await execute(run, { maxTokens: 20 });
+		expect(result.status).toBe("failed");
+		expect(result.error).toContain("AGENT_MAX_TOKENS");
+		expect(result.error).toContain("20");
+		expect(model.doGenerateCalls).toHaveLength(2);
+		expect(await getRun(db, run.id)).toMatchObject({
+			status: "failed",
+			steps: 2,
+			inputTokens: 20,
+			outputTokens: 10,
+		});
+	});
+
+	it("starts at most 10 child runs in a whole tree, and refuses the rest without a run", async () => {
+		const ask = (n: number) => ({
+			calls: Array.from({ length: n }, () => ({
+				name: "agent_helper",
+				input: { topic: "x" },
+			})),
+		});
+		const helped = (n: number) =>
+			Array.from({ length: n }, () => ({ text: "helped" }));
+		model = scripted([
+			ask(8),
+			...helped(8),
+			ask(4),
+			...helped(2),
+			{ text: "Two were refused." },
+		]);
+		const run = await newRun("parent");
+		const result = await execute(run);
+		expect(result).toMatchObject({
+			status: "done",
+			answer: "Two were refused.",
+		});
+		const runs = await listRuns(db);
+		expect(runs.filter((r) => r.agent === "helper")).toHaveLength(10);
+		const refused = (await listSteps(db, run.id)).filter(
+			(s) => s.kind === "agent" && !s.ok,
+		);
+		expect(refused).toHaveLength(2);
+		expect(refused[0]?.result).toContain("at most 10 child runs");
+		expect(refused[0]?.childRunId).toBeNull();
+	});
+
+	it("counts the children of children against the same 10", async () => {
+		// a0 calls a1, which calls a2, ... : 3 children here, then helper calls fill the rest.
+		const child = (name: string) => ({
+			calls: [{ name: `agent_${name}`, input: {} }],
+		});
+		model = scripted([
+			child("a1"),
+			child("a2"),
+			{ text: "a2 done." },
+			{ text: "a1 done." },
+			{ text: "a0 done." },
+		]);
+		const run = await newRun("a0");
+		await execute(run);
+		const rows = await listRuns(db);
+		expect(rows.map((r) => r.agent).sort()).toEqual(["a0", "a1", "a2"]);
+		expect(await countChildRuns(db, run.id)).toBe(2);
+		const a2 = rows.find((r) => r.agent === "a2");
+		// From a grandchild the tree is the same tree: it counts from the top.
+		expect(await countChildRuns(db, a2?.id as number)).toBe(2);
 	});
 
 	it("cannot run an agent that calls itself through another", async () => {

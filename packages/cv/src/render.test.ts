@@ -136,6 +136,29 @@ describe("the site template", () => {
 		expect(unnamed).not.toContain('class="name"');
 	});
 
+	it("links the email as mailto only when it is one address, else shows it as text", () => {
+		for (const email of [
+			"a@b.co?bcc=x@y.zz",
+			"a@b.co?bcc=x.yz",
+			"a@b.co&cc=someone",
+			"a@b.co#frag",
+			"a@b.co, c@d.co",
+			"not an address",
+			"sam@localhost",
+		]) {
+			const html = renderHtml({ ...cv, header: { ...cv.header, email } });
+			expect(html, email).not.toContain("mailto:");
+			expect(html, email).toContain(email.replace("&", "&amp;"));
+		}
+		const ok = renderHtml({
+			...cv,
+			header: { ...cv.header, email: "Sam.O'Neil+cv@mail.example.com" },
+		});
+		expect(ok).toContain(
+			`<a href="mailto:Sam.O&#39;Neil+cv@mail.example.com?subject=CV%20Contact">`,
+		);
+	});
+
 	it("escapes every value, and makes a link only of an http or https address", () => {
 		const evil = renderHtml({
 			...cv,
@@ -173,7 +196,8 @@ describe("the site template", () => {
 		expect(evil).toContain("Co &amp; Co");
 		expect(evil).toContain("&#39;quoted&#39;");
 		expect(evil).toContain("&quot;&gt;&lt;img");
-		expect(evil.match(/<a /g)).toHaveLength(2);
+		// The github link only: the email is not an address, so it is text.
+		expect(evil.match(/<a /g)).toHaveLength(1);
 	});
 });
 

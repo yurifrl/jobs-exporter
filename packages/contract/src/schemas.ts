@@ -2036,8 +2036,8 @@ export const MailSearchInput = z.object({
 	/** The submission's ID. */
 	id: IdInput,
 	/**
-	 * A Gmail search query. Only the page and the CLI may send it; MCP and the
-	 * chat get the query the app builds from the submission.
+	 * A Gmail search query instead of the one the app builds from the
+	 * submission. `mail.search` is for the page and the CLI only.
 	 */
 	query: NonBlank.optional(),
 	/** 1 to 25, 10 when not given. */
@@ -2110,7 +2110,8 @@ export const MailThreadRead = z.object({
 });
 export type MailThreadRead = z.infer<typeof MailThreadRead>;
 
-export const DRAFT_STATUSES = ["draft", "sent"] as const;
+/** `sending`: the send ended without a trusted answer; Yuri settles it with `mail.resolveDraft`. */
+export const DRAFT_STATUSES = ["draft", "sending", "sent"] as const;
 
 /** A message written in the app; it is in Gmail only after Yuri sends it. */
 export const MailDraft = z.object({
@@ -2163,6 +2164,15 @@ export const MailDraftRefInput = z.object({
 	draftId: IdInput,
 });
 export type MailDraftRefInput = z.input<typeof MailDraftRefInput>;
+
+export const MailResolveDraftInput = z.object({
+	/** The submission's ID. */
+	id: IdInput,
+	draftId: IdInput,
+	/** What Yuri found in Gmail: the message went out (`sent`) or it did not (`draft`). */
+	outcome: z.enum(["sent", "draft"]),
+});
+export type MailResolveDraftInput = z.input<typeof MailResolveDraftInput>;
 
 export const CalendarUpcomingInput = z.object({
 	/** 1 to 90, 30 when not given. */

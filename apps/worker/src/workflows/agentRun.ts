@@ -20,8 +20,11 @@ import {
 	inputText,
 	type Message,
 	resolveTool,
+	splitCalls,
+	TOO_MANY_CALLS,
 	type ToolCall,
 	type ToolResult,
+	tokenCeilingError,
 } from "@exporter/agents/loop";
 import type {
 	AgentRunResult,
@@ -176,6 +179,7 @@ async function converse(args: AgentRunWorkflowArgs): Promise<AgentRunResult> {
 		return { ...base, ok, text: cutResult(text) };
 	}
 
+	let tokens = 0;
 	for (let modelSteps = 1; ; modelSteps++) {
 		const reply = await model.agentModelStep({
 			runId,
@@ -185,6 +189,7 @@ async function converse(args: AgentRunWorkflowArgs): Promise<AgentRunResult> {
 			agents: start.agents,
 			messages: compact(messages),
 		});
+		tokens += reply.inputTokens + reply.outputTokens;
 		const decision = decide(reply, modelSteps, start.maxSteps);
 		if (decision.kind === "answer") {
 			return { status: "done", answer: decision.answer, error: null };
@@ -196,9 +201,28 @@ async function converse(args: AgentRunWorkflowArgs): Promise<AgentRunResult> {
 				error: decision.error,
 			};
 		}
+		// A run that has used more than its ceiling does not go on to use tools.
+		const over = tokenCeilingError(tokens, start.maxTokens);
+		if (over !== undefined) {
+			return {
+				status: "failed",
+				answer: reply.text.trim() === "" ? null : reply.text.trim(),
+				error: over,
+			};
+		}
 		// In order, one at a time: a later call may depend on an earlier write.
+		// Only the first calls of a reply are run; each of the rest is answered.
+		const { run, skipped } = splitCalls(decision.calls);
 		const results: ToolResult[] = [];
-		for (const toolCall of decision.calls) results.push(await call(toolCall));
+		for (const toolCall of run) results.push(await call(toolCall));
+		for (const toolCall of skipped) {
+			results.push({
+				id: toolCall.id,
+				name: toolCall.name,
+				ok: false,
+				text: TOO_MANY_CALLS,
+			});
+		}
 		messages.push(
 			{ role: "assistant", text: reply.text, calls: reply.calls },
 			{ role: "tool", results },

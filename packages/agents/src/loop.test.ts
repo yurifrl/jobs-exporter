@@ -4,16 +4,23 @@ import {
 	clip,
 	compact,
 	cutResult,
+	DEFAULT_MAX_TOKENS,
 	decide,
 	depthRefusal,
 	firstMessage,
 	inputText,
+	MAX_CALLS_PER_STEP,
+	MAX_CHILD_RUNS,
 	MAX_DEPTH,
 	MAX_RESULT_CHARS,
+	MAX_RUNNING_RUNS,
 	type Message,
 	operationToolName,
 	resolveTool,
 	STEP_TEXT_LIMIT,
+	splitCalls,
+	TOO_MANY_CALLS,
+	tokenCeilingError,
 } from "./loop.ts";
 
 const call = (name: string, id = "c1") => ({ id, name, input: {} });
@@ -100,6 +107,38 @@ describe("deciding after a model call", () => {
 			kind: "answer",
 			answer: "Fine.",
 		});
+	});
+});
+
+describe("the caps on fan-out and cost", () => {
+	it("has the numbers the design states", () => {
+		expect(MAX_CALLS_PER_STEP).toBe(8);
+		expect(MAX_CHILD_RUNS).toBe(10);
+		expect(MAX_RUNNING_RUNS).toBe(3);
+		expect(DEFAULT_MAX_TOKENS).toBe(400_000);
+	});
+
+	it("runs the first 8 calls of a reply and sets the rest aside, in order", () => {
+		const many = Array.from({ length: 11 }, (_, i) => call("t", `c${i}`));
+		const { run, skipped } = splitCalls(many);
+		expect(run.map((c) => c.id)).toEqual(many.slice(0, 8).map((c) => c.id));
+		expect(skipped.map((c) => c.id)).toEqual(many.slice(8).map((c) => c.id));
+		expect(TOO_MANY_CALLS).toContain("too many tool calls in one step");
+	});
+
+	it("runs every call up to the cap", () => {
+		const exactly = Array.from({ length: 8 }, (_, i) => call("t", `c${i}`));
+		expect(splitCalls(exactly)).toEqual({ run: exactly, skipped: [] });
+		expect(splitCalls([])).toEqual({ run: [], skipped: [] });
+	});
+
+	it("names the setting when a run has used more tokens than the ceiling", () => {
+		expect(tokenCeilingError(400_000, 400_000)).toBeUndefined();
+		expect(tokenCeilingError(10, 400_000)).toBeUndefined();
+		const error = tokenCeilingError(400_001, 400_000);
+		expect(error).toContain("AGENT_MAX_TOKENS");
+		expect(error).toContain("400000");
+		expect(error).toContain("400001");
 	});
 });
 

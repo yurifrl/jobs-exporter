@@ -314,6 +314,30 @@ describe("firecrawlFetch", () => {
 		"https://www.linkedin.com/jobs/view/1",
 		"https://linkedin.com/jobs",
 		"https://lnkd.in/abc",
+		"https://br.linkedin.com/jobs",
+		"https://WWW.LinkedIn.com./jobs/view/1",
+		"https://www.lnkd.in/x",
+		// An address, not a name: loopback, private, link-local, any spelling.
+		"http://127.0.0.2/",
+		"http://0.0.0.0/",
+		"http://2130706433/",
+		"http://0x7f.1/",
+		"http://10.0.0.5/admin",
+		"http://169.254.169.254/latest/meta-data",
+		"http://[::1]/",
+		"http://[::ffff:7f00:1]/",
+		"http://[fd00::1]/",
+		"https://8.8.8.8/",
+		// localhost in any spelling, and names with no dot (compose services).
+		"http://localhost./",
+		"http://LOCALHOST/",
+		"http://app.localhost/",
+		"http://postgres:5432/",
+		"http://temporal:7233/",
+		"http://playwright:3000/",
+		"http://example./",
+		"http://printer.local/",
+		"http://db.internal/",
 		"http://127.0.0.1:4400/api/ping",
 		"http://api:4400/api/ping",
 		"http://firecrawl:3002/health",
@@ -326,6 +350,19 @@ describe("firecrawlFetch", () => {
 			firecrawlFetch(scrape, post(page), { fetch: fake }),
 		).rejects.toThrow(AccessRefusedError);
 		expect(calls).toHaveLength(0);
+	});
+
+	it("scrapes a public name, with a dot, a port and a trailing dot or capitals", async () => {
+		const { calls, fake } = recorder(() => new Response("{}"));
+		for (const page of [
+			"https://careers.acmewidgets.test/apply",
+			"https://Jobs.AcmeWidgets.test./apply",
+			"http://acmewidgets.test:8080/x",
+			"https://boards.greenhouse.io/acme/jobs/1",
+		]) {
+			await firecrawlFetch(scrape, post(page), { fetch: fake });
+		}
+		expect(calls).toHaveLength(4);
 	});
 
 	it("refuses another method and a body that is not a scrape request", async () => {

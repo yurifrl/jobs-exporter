@@ -405,6 +405,7 @@ function DraftEditor({
 	onChanged: () => void;
 }) {
 	const sent = draft.status === "sent";
+	const sending = draft.status === "sending";
 	const [to, setTo] = useState(draft.to.join(", "));
 	const [cc, setCc] = useState(draft.cc.join(", "));
 	const [subject, setSubject] = useState(draft.subject);
@@ -423,6 +424,7 @@ function DraftEditor({
 	const save = useAction(onChanged);
 	const remove = useAction(onChanged);
 	const send = useAction(onChanged);
+	const settle = useAction(onChanged);
 
 	const edits = () => ({
 		id: submissionId,
@@ -433,6 +435,66 @@ function DraftEditor({
 		subject,
 		body,
 	});
+
+	if (sending) {
+		return (
+			<div className="mail-draft mail-sending">
+				<div>
+					<span
+						className="badge"
+						title="The app called Gmail and has no answer"
+					>
+						sending
+					</span>{" "}
+					<span className="muted small">
+						The send ended without an answer, so the app does not know whether
+						Gmail sent this message to {draft.to.join(", ")}. Look in Gmail (the
+						Sent label), then say what you found.
+					</span>
+				</div>
+				<strong>{draft.subject || "(no subject)"}</strong>
+				<pre className="mail-text">{draft.body}</pre>
+				<div className="op-actions">
+					<button
+						type="button"
+						disabled={settle.busy}
+						onClick={() =>
+							void settle.run(() =>
+								client.mail.resolveDraft({
+									id: submissionId,
+									draftId: draft.id,
+									outcome: "sent",
+								}),
+							)
+						}
+					>
+						It was sent
+					</button>
+					<button
+						type="button"
+						disabled={settle.busy}
+						onClick={() =>
+							void settle.run(() =>
+								client.mail.resolveDraft({
+									id: submissionId,
+									draftId: draft.id,
+									outcome: "draft",
+								}),
+							)
+						}
+					>
+						It was not sent
+					</button>
+				</div>
+				{settle.failure !== null && (
+					<ErrorNote
+						failure={settle.failure}
+						what="Could not settle the draft"
+					/>
+				)}
+			</div>
+		);
+	}
 
 	if (sent) {
 		return (
@@ -540,14 +602,19 @@ function DraftEditor({
 						) {
 							return;
 						}
-						// What is in the boxes is what is sent: save it first.
-						void send.run(async () => {
-							await client.mail.setDraft(edits());
-							return client.mail.send({
-								id: submissionId,
-								draftId: draft.id,
+						// What is in the boxes is what is sent: save it first. A send that
+						// fails may have left the draft sending: load it again.
+						void send
+							.run(async () => {
+								await client.mail.setDraft(edits());
+								return client.mail.send({
+									id: submissionId,
+									draftId: draft.id,
+								});
+							})
+							.then((result) => {
+								if (!result.ok) onChanged();
 							});
-						});
 					}}
 				>
 					{send.busy ? "Sending…" : "Send"}

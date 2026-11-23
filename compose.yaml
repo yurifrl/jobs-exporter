@@ -147,6 +147,8 @@ services:
       # The model of agent runs (SM6): the same as the chat's. Without them a run fails.
       ANTHROPIC_API_KEY:
       CHAT_MODEL:
+      # The most tokens one agent run may use before it fails (default 400000).
+      AGENT_MAX_TOKENS:
       # The submit step (SM4, S45): the same switch as the API's. Firecrawl
       # cannot click or type in Local, so FIRECRAWL_ACTIONS stays off.
       SUBMIT_DRIVER: ${SUBMIT_DRIVER:-off}
@@ -175,6 +177,19 @@ services:
       context: docker/firecrawl-local
     security_opt:
       - seccomp=./docker/firecrawl-local/seccomp.json
+    # LinkedIn is never reached from this machine (AGENTS.md). Firecrawl follows
+    # redirects by itself, so these names resolve to nothing inside the
+    # container: a redirect that ends on LinkedIn cannot connect. The app also
+    # checks the address Firecrawl ends on (data.metadata.url). Only these names
+    # are covered; see docker/firecrawl-local/README.md for what is not.
+    extra_hosts:
+      - "linkedin.com:0.0.0.0"
+      - "www.linkedin.com:0.0.0.0"
+      - "lnkd.in:0.0.0.0"
+      - "www.lnkd.in:0.0.0.0"
+      - "br.linkedin.com:0.0.0.0"
+      - "mobile.linkedin.com:0.0.0.0"
+      - "touch.www.linkedin.com:0.0.0.0"
     environment:
       FIRECRAWL_CLOUD: "off"
       FIRECRAWL_LOCAL_TOKEN: ${FIRECRAWL_LOCAL_TOKEN:-exporter-local}

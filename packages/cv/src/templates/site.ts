@@ -127,6 +127,16 @@ const esc = (value: string) =>
 /** A link is an anchor only when it is an http or https address. */
 const isWebLink = (value: string) => /^https?:\/\//i.test(value);
 
+/**
+ * One plain address, safe in a `mailto:` link: no `?`, `&`, `#`, `%`, space or
+ * comma that could add a recipient or a header. Duplicated from the mail
+ * package on purpose: packages do not import each other.
+ */
+const isPlainAddress = (value: string) =>
+	/^[^\s@<>,;"()[\]?&=#%/\\]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(
+		value,
+	);
+
 const icon = (name: keyof typeof ICONS) =>
 	`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
@@ -156,7 +166,11 @@ export function site(cv: Cv): string {
 	}
 	if (header.email !== undefined) {
 		contact.push(
-			`${icon("email")}\n        <a href="mailto:${esc(header.email)}?subject=CV%20Contact">${esc(header.email)}</a>`,
+			`${icon("email")}\n        ${
+				isPlainAddress(header.email)
+					? `<a href="mailto:${esc(header.email)}?subject=CV%20Contact">${esc(header.email)}</a>`
+					: esc(header.email)
+			}`,
 		);
 	}
 	for (const line of ["linkedin", "github"] as const) {

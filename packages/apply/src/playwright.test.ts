@@ -91,7 +91,7 @@ describe("checkBrowserAddress", () => {
 		const driver = createPlaywrightDriver({ wsUrl: "ws://example.com:3000/" });
 		const result = await driver.run(
 			{
-				url: "http://127.0.0.1/x",
+				url: "https://jobs.example.test/x",
 				steps: [],
 				submitSelector: "#go",
 				unmatchedRequired: [],
@@ -105,6 +105,34 @@ describe("checkBrowserAddress", () => {
 		expect(result.reason).toMatch(
 			/could not reach the browser.*not this machine/,
 		);
+	});
+
+	it("never opens an address that is not public, before it connects to anything", async () => {
+		const driver = createPlaywrightDriver({ wsUrl: "ws://127.0.0.1:1/" });
+		for (const url of [
+			"http://127.0.0.1:4400/",
+			"http://localhost./",
+			"http://api:4400/",
+			"http://10.0.0.5/",
+		]) {
+			const result = await driver.run(
+				{
+					url,
+					steps: [],
+					submitSelector: "#go",
+					unmatchedRequired: [],
+					unusedFields: [],
+					problems: [],
+				},
+				{ preview: false, timeoutMs: 5000 },
+				{ cvHtml: null },
+			);
+			expect(result.outcome, url).toBe("failed");
+			expect(result.reason, url).toMatch(/not a public address/);
+			await expect(driver.readPage(url, { timeoutMs: 5000 })).rejects.toThrow(
+				/not a public address/,
+			);
+		}
 	});
 
 	it("never opens LinkedIn, before it connects to anything", async () => {
@@ -309,7 +337,11 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 	const site = serve();
 	let base = "";
 	let folder = "";
-	const driver = createPlaywrightDriver({ wsUrl: WS as string });
+	const driver = createPlaywrightDriver({
+		wsUrl: WS as string,
+		// The test server is on this machine.
+		allowPrivateAddresses: true,
+	});
 	const png = (bytes: Uint8Array | null) =>
 		bytes !== null &&
 		Buffer.from(bytes.subarray(0, 4)).toString("hex") === "89504e47";

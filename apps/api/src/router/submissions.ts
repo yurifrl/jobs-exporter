@@ -32,7 +32,7 @@ import {
 	suggestFor,
 	valueText,
 } from "@exporter/profile";
-import { isLinkedInHost } from "@exporter/sources";
+import { isLinkedInHost, isNonPublicPageHost } from "@exporter/sources";
 import {
 	addStage,
 	createAttempt,
@@ -142,6 +142,15 @@ function onLinkedIn(link: string): boolean {
 	}
 }
 
+/** Whether a form link is an address, localhost or a name with no dot: not a page to open. */
+function notPublic(link: string): boolean {
+	try {
+		return isNonPublicPageHost(new URL(link).hostname);
+	} catch {
+		return false;
+	}
+}
+
 function toSubmission(
 	row: StoredSubmission,
 	company: { id: number; name: string } | null,
@@ -202,6 +211,9 @@ export function submissionsRouter({
 		if (row.formUrl === null) return "The submission has no form link.";
 		if (onLinkedIn(row.formUrl)) {
 			return "LinkedIn links are applied by hand: open the page yourself and use Copy all. The app never opens LinkedIn.";
+		}
+		if (notPublic(row.formUrl)) {
+			return "The form link is not a public address (an IP address, localhost or a name with no dot), so the app does not open it. Use the copy-and-paste page (Copy all).";
 		}
 		if (row.applyAction === "submitted") return "It is already submitted.";
 		if (await hasRunningAttempt(db, row.id)) return "An attempt is running.";
@@ -328,6 +340,12 @@ export function submissionsRouter({
 			throw new ORPCError("PRECONDITION_FAILED", {
 				message: `Refused "${name}": LinkedIn is applied by hand; the app never opens it`,
 				data: { reason: "linkedin" },
+			});
+		}
+		if (notPublic(stored.formUrl)) {
+			throw new ORPCError("PRECONDITION_FAILED", {
+				message: `Refused "${name}": the form link is not a public address, so the app does not open it`,
+				data: { reason: "not_public" },
 			});
 		}
 		const created = await createAttempt(db, {

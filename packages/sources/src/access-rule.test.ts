@@ -272,7 +272,8 @@ describe("LinkedIn is reached only through a provider", () => {
 		const functions = [...text.matchAll(/export\s+function\s+(\w+)/g)].map(
 			(match) => match[1],
 		);
-		expect(functions).toEqual(["isLinkedInHost"]);
+		// Two pure host checks, no connection: LinkedIn, and a host that is not a public name.
+		expect(functions).toEqual(["isLinkedInHost", "isNonPublicPageHost"]);
 	});
 
 	it("leaves the host lists to http.ts", () => {

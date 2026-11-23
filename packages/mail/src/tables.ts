@@ -18,7 +18,11 @@ const at = (name: string) => timestamp(name, { withTimezone: true });
 export const MAIL_ORIGINS = ["yuri", "ai"] as const;
 export type MailOrigin = (typeof MAIL_ORIGINS)[number];
 
-export const DRAFT_STATUSES = ["draft", "sent"] as const;
+/**
+ * `sending`: the app has called Gmail and has no answer yet, or got none it
+ * could trust (a timeout). Yuri settles it by hand after looking in Gmail.
+ */
+export const DRAFT_STATUSES = ["draft", "sending", "sent"] as const;
 export type DraftStatus = (typeof DRAFT_STATUSES)[number];
 
 /** `'a', 'b'` for a check constraint. */
@@ -83,7 +87,7 @@ export const mailDrafts = pgTable(
 		/** Who last wrote it. */
 		origin: text("origin").$type<MailOrigin>().notNull(),
 		status: text("status").$type<DraftStatus>().notNull().default("draft"),
-		/** Null until sent. */
+		/** Null until sent, and when Yuri settled a send by hand. */
 		gmailMessageId: text("gmail_message_id"),
 		sentAt: at("sent_at"),
 		createdAt: at("created_at").notNull().defaultNow(),
@@ -102,7 +106,7 @@ export const mailDrafts = pgTable(
 		),
 		check(
 			"mail_drafts_sent_check",
-			sql`(${t.status} = 'sent') = (${t.gmailMessageId} is not null and ${t.sentAt} is not null)`,
+			sql`(${t.status} = 'sent') = (${t.sentAt} is not null)`,
 		),
 	],
 );

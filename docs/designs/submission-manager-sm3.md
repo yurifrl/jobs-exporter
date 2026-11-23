@@ -58,6 +58,7 @@ All four tables and the new column go into `READONLY_EXCLUDED`.
 - **Edit a version** (`setVersionItems`, `removeVersionItem`, section titles): applies to the newest revision. If it is frozen, first copy it to a new revision (not frozen, note "copy of revision N before edit") and apply there.
 - **Override**: setting a content field writes `override_*`; sending `null` for it clears the override. For an item with no pool item, the fields are written to `base_*` directly.
 - **Update** (`refreshVersion`): make a new revision; copy every row; for a row whose pool item still exists, set `base_*` from the pool now; keep overrides; set `base_changed` where the row has at least one override and any `base_*` differs from the previous revision's. Rows whose pool item is gone keep their bases. Bullets added to the pool since are not added. The output lists what changed: `{refreshed: n, changedUnderOverride: [revision item ids]}`.
+- **Locking**: every transaction that edits a version (`setVersionItems`, `removeVersionItem`, `updateVersion`, `refreshVersion`) or freezes a revision (`freezeVersion`, which `attachCv` calls inside its own transaction) first takes a row lock on the version's `cv_versions` row (`select ... for update`). Without it an edit that had read the newest, not yet frozen, revision could write into it after `attachCv` froze it and rendered `cv_text`, so the attached text and the frozen revision would differ.
 - **Freeze**: `submissions.attachCv` sets `frozen_at` on the version's newest revision (if not already frozen), stores its id in `submissions.cv_revision_id`, and writes the plain-text render into `submissions.cv_text` (S30's column), so `submissions.text` keeps working unchanged. `versionId: null` clears the link and leaves the text.
 - **Delete**: a version with a revision some submission points at is refused (`CONFLICT`, naming the submissions). A pool item can always be deleted; revision rows keep their copies.
 
@@ -72,7 +73,7 @@ Import is idempotent for the pool: importing the same file twice adds no second 
 
 ### Render
 
-`render(cv)` receives the effective revision as a plain object: header lines by name, summary paragraphs, skills (weight at or above the minimum, highest first, ties in position order, joined by ", "), experiences with bullets, projects with bullets, section titles. `site.ts` returns one complete HTML document with the stylesheet inlined and every value HTML-escaped. `renderText(cv)` returns the same content as plain text.
+`render(cv)` receives the effective revision as a plain object: header lines by name, summary paragraphs, skills (weight at or above the minimum, highest first, ties in position order, joined by ", "), experiences with bullets, projects with bullets, section titles. `site.ts` returns one complete HTML document with the stylesheet inlined and every value HTML-escaped. Links are http or https only; the header email is a `mailto:` link only when it is one plain address (no `?`, `&`, `#`, `%`, space or comma that could add a recipient or a header to the shared page's link), else it is shown as text. `renderText(cv)` returns the same content as plain text.
 
 ## Operations
 

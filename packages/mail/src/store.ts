@@ -10,7 +10,7 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
-import { isAddress, MailInputError } from "./gws.ts";
+import { GwsError, isAddress, MailInputError } from "./gws.ts";
 import {
 	type DraftStatus,
 	type MailOrigin,
@@ -21,7 +21,27 @@ import {
 /** A connection or a transaction handle. */
 type Db = PgDatabase<PostgresJsQueryResultHKT>;
 
-/** A draft that was already sent cannot change, be sent again or be deleted. */
+const BEING_SENT =
+	"is being sent, or its send ended without an answer: check Gmail, then settle it on the submission's page";
+
+/** A draft that was sent or is being sent cannot be changed or deleted. */
+function assertEditable(
+	draft: { id: number; status: DraftStatus },
+	what: "changed" | "deleted",
+): void {
+	if (draft.status === "sent") {
+		throw new MailStateError(
+			`Draft ${draft.id} was sent and cannot be ${what}`,
+		);
+	}
+	if (draft.status === "sending") {
+		throw new MailStateError(
+			`Draft ${draft.id} ${BEING_SENT}; it cannot be ${what} meanwhile`,
+		);
+	}
+}
+
+/** A draft that was sent, or is being sent, cannot change, be sent again or be deleted. */
 export class MailStateError extends Error {
 	constructor(message: string) {
 		super(message);
@@ -285,9 +305,7 @@ export async function updateDraft(
 ): Promise<StoredDraft | null> {
 	const current = await getDraft(db, submissionId, draftId);
 	if (!current) return null;
-	if (current.status === "sent") {
-		throw new MailStateError(`Draft ${draftId} was sent and cannot be changed`);
-	}
+	assertEditable(current, "changed");
 	await checkThread(db, submissionId, changes.threadId);
 	const next = {
 		threadId:
@@ -366,9 +384,7 @@ export async function deleteDraft(
 ): Promise<boolean> {
 	const current = await getDraft(db, submissionId, draftId);
 	if (!current) return false;
-	if (current.status === "sent") {
-		throw new MailStateError(`Draft ${draftId} was sent and cannot be deleted`);
-	}
+	assertEditable(current, "deleted");
 	const removed = await db
 		.delete(mailDrafts)
 		.where(and(eq(mailDrafts.id, draftId), eq(mailDrafts.status, "draft")))
@@ -388,11 +404,21 @@ export type DraftMessage = {
 
 /**
  * Sends a draft with `send` and records it: `status` sent, the message ID and
- * the time; the thread is linked if the draft had none. Everything happens in
- * one transaction that holds the draft's row, so two clicks cannot send it
- * twice. When `send` throws, nothing is recorded and the draft stays a draft.
- * `null` when the draft is missing; `MailStateError` when it was sent;
- * `MailInputError` when it has no recipient.
+ * the time; the thread is linked if the draft had none. The send is in three
+ * steps, and none holds a transaction while Gmail is called:
+ *
+ * 1. In a short transaction that locks the draft's row, `status` becomes
+ *    `sending`. Two clicks cannot both get past this: the second finds
+ *    `sending` and is refused.
+ * 2. `send` runs.
+ * 3. On success the draft is recorded as sent. On a clean failure (`send`
+ *    threw and Gmail cannot have the message) it goes back to `draft`. On a
+ *    `GwsError` with `maybeSent` (a timeout, a lost or odd answer) it stays
+ *    `sending` and `MailStateError` says to check Gmail; `resolveDraft`
+ *    settles it.
+ *
+ * `null` when the draft is missing; `MailStateError` when it was sent or is
+ * being sent; `MailInputError` when it has no recipient.
  */
 export async function sendDraft(
 	db: Db,
@@ -408,7 +434,7 @@ export async function sendDraft(
 	},
 	now: Date,
 ): Promise<StoredDraft | null> {
-	return db.transaction(async (tx) => {
+	const claimed = await db.transaction(async (tx) => {
 		const [locked] = await tx
 			.select()
 			.from(mailDrafts)
@@ -424,6 +450,9 @@ export async function sendDraft(
 		if (draft.status === "sent") {
 			throw new MailStateError(`Draft ${draft.id} was already sent`);
 		}
+		if (draft.status === "sending") {
+			throw new MailStateError(`Draft ${draft.id} ${BEING_SENT}`);
+		}
 		if (draft.to.length === 0) {
 			throw new MailInputError("The draft has no recipient");
 		}
@@ -431,15 +460,40 @@ export async function sendDraft(
 			draft.threadId === null
 				? null
 				: await getThread(tx, input.submissionId, draft.threadId);
+		await tx
+			.update(mailDrafts)
+			.set({ status: "sending", updatedAt: now })
+			.where(eq(mailDrafts.id, draft.id));
+		return { draft, thread };
+	});
+	if (!claimed) return null;
+	const { draft, thread } = claimed;
 
-		const sent = await input.send({
+	let sent: { gmailMessageId: string; gmailThreadId: string };
+	try {
+		sent = await input.send({
 			to: draft.to,
 			cc: draft.cc,
 			subject: draft.subject,
 			body: draft.body,
 			gmailThreadId: thread?.gmailThreadId ?? null,
 		});
+	} catch (error) {
+		if (error instanceof GwsError && error.maybeSent) {
+			throw new MailStateError(
+				`Draft ${draft.id} ${BEING_SENT} (${error.message})`,
+			);
+		}
+		await db
+			.update(mailDrafts)
+			.set({ status: "draft" })
+			.where(
+				and(eq(mailDrafts.id, draft.id), eq(mailDrafts.status, "sending")),
+			);
+		throw error;
+	}
 
+	return db.transaction(async (tx) => {
 		let threadId = thread?.id ?? null;
 		if (threadId === null && sent.gmailThreadId !== "") {
 			const linked = await linkThread(
@@ -471,6 +525,50 @@ export async function sendDraft(
 			.where(eq(mailDrafts.id, draft.id))
 			.returning();
 		if (!row) throw new Error("The sent draft was not stored.");
+		return toDraft(row);
+	});
+}
+
+/**
+ * Settles a draft left `sending`, after Yuri looked in Gmail: `sent` records
+ * it as sent now (no Gmail ID is known, the thread is not linked), `draft`
+ * makes it a draft again. `null` when the draft is missing; `MailStateError`
+ * when it is not `sending`.
+ */
+export async function resolveDraft(
+	db: Db,
+	submissionId: number,
+	draftId: number,
+	outcome: "sent" | "draft",
+	now: Date,
+): Promise<StoredDraft | null> {
+	return db.transaction(async (tx) => {
+		const [locked] = await tx
+			.select()
+			.from(mailDrafts)
+			.where(
+				and(
+					eq(mailDrafts.submissionId, submissionId),
+					eq(mailDrafts.id, draftId),
+				),
+			)
+			.for("update");
+		if (!locked) return null;
+		if (locked.status !== "sending") {
+			throw new MailStateError(
+				`Draft ${draftId} is not being sent (it is ${locked.status}), so there is nothing to settle`,
+			);
+		}
+		const [row] = await tx
+			.update(mailDrafts)
+			.set(
+				outcome === "sent"
+					? { status: "sent", sentAt: now, updatedAt: now }
+					: { status: "draft", updatedAt: now },
+			)
+			.where(eq(mailDrafts.id, draftId))
+			.returning();
+		if (!row) throw new Error("The settled draft was not stored.");
 		return toDraft(row);
 	});
 }

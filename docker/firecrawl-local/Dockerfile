@@ -4,6 +4,7 @@
 # copied in here from bin/bin/firecrawl-local; the build context needs it.
 # The base is Debian bookworm, the same release as build.sh's rust:1-bookworm,
 # so the glibc matches. Needs the seccomp profile next to this file; see README.md.
+# The container starts as root and entrypoint.sh drops to an unprivileged user.
 
 FROM debian:bookworm-slim
 RUN apt-get update \
@@ -11,9 +12,13 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 firecrawl
 COPY bin/bin/firecrawl-local /usr/local/bin/firecrawl-local
+# Starts as root only to resolve the names of LinkedIn to 0.0.0.0 in /etc/hosts,
+# then runs the program as the user `firecrawl` (uid 10001); see entrypoint.sh.
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 
-USER firecrawl
-ENV FIRECRAWL_CLOUD=off \
+ENV HOME=/home/firecrawl \
+    FIRECRAWL_CLOUD=off \
     FIRECRAWL_CHROME_PATH=/usr/bin/chromium \
     FIRECRAWL_LOCAL_HOME=/home/firecrawl/.firecrawl-local
 EXPOSE 3002

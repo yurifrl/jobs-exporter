@@ -21,6 +21,7 @@ describe("loadConfig", () => {
 			anthropicApiKey: null,
 			chatModel: null,
 			agentsDir: DEFAULT_AGENTS_DIR,
+			agentMaxTokens: 400_000,
 			submitDriver: "off",
 			playwrightWsUrl: null,
 			firecrawlUrl: null,
@@ -91,6 +92,22 @@ describe("loadConfig", () => {
 		expect(
 			loadConfig({ ...base, ANTHROPIC_API_KEY: "", CHAT_MODEL: " " }),
 		).toMatchObject({ anthropicApiKey: null, chatModel: null });
+	});
+
+	it("reads AGENT_MAX_TOKENS, 400000 by default, and names it when it is not a positive whole number", () => {
+		const base = { TEMPORAL_ADDRESS: "localhost:7233", DATABASE_URL };
+		expect(loadConfig(base).agentMaxTokens).toBe(400_000);
+		expect(
+			loadConfig({ ...base, AGENT_MAX_TOKENS: " 50000 " }).agentMaxTokens,
+		).toBe(50_000);
+		expect(loadConfig({ ...base, AGENT_MAX_TOKENS: "" }).agentMaxTokens).toBe(
+			400_000,
+		);
+		for (const bad of ["0", "-5", "1.5", "lots", "10k"]) {
+			expect(() => loadConfig({ ...base, AGENT_MAX_TOKENS: bad }), bad).toThrow(
+				/AGENT_MAX_TOKENS/,
+			);
+		}
 	});
 
 	it("reads OPENROUTER_API_KEY, which turns on Jev", () => {

@@ -304,6 +304,117 @@ describe("htmlReader", () => {
 		).rejects.toThrow("Unsupported URL");
 	});
 
+	it("keeps the service's error text when it answers a status that is not ok", async () => {
+		const unsupported = fake(
+			() =>
+				new Response(
+					JSON.stringify({ success: false, error: "Blocked private address" }),
+					{ status: 400, headers: { "content-type": "application/json" } },
+				),
+		);
+		await expect(
+			htmlReader.read(page, { http: unsupported.http, firecrawl }),
+		).rejects.toThrow(/HTTP 400.*Blocked private address/);
+		// Text that is not JSON is shown too, short, and an empty body adds nothing.
+		const plain = fake(
+			() => new Response("upstream timed out", { status: 504 }),
+		);
+		await expect(
+			htmlReader.read(page, { http: plain.http, firecrawl }),
+		).rejects.toThrow(/HTTP 504.*upstream timed out/);
+		const long = fake(() => new Response("x".repeat(5000), { status: 500 }));
+		const error = await htmlReader
+			.read(page, { http: long.http, firecrawl })
+			.catch((e: unknown) => e as Error);
+		expect((error as Error).message.length).toBeLessThan(400);
+	});
+
+	it.each([
+		"https://127.0.0.1/apply",
+		"https://localhost./apply",
+		"https://[::1]/apply",
+		"https://10.1.2.3/apply",
+		"http://postgres:5432/",
+		"https://sub.localhost/x",
+		"https://lnkd.in/abc",
+		"https://br.linkedin.com/jobs/view/1",
+	])("never sends %s to Firecrawl", async (link) => {
+		const { calls, http } = fake(() => Response.json({}));
+		await expect(
+			htmlReader.read(new URL(link), { http, firecrawl }),
+		).rejects.toThrow(FormReadError);
+		expect(calls).toHaveLength(0);
+	});
+
+	it("drops the page and answers link-only when Firecrawl ended on LinkedIn after a redirect", async () => {
+		for (const final of [
+			"https://www.linkedin.com/jobs/view/123",
+			"https://LNKD.in/abc",
+			"https://touch.www.linkedin.com./x",
+		]) {
+			const { http } = fake(() =>
+				Response.json({
+					success: true,
+					data: {
+						rawHtml: APPLY_PAGE,
+						metadata: {
+							statusCode: 200,
+							sourceURL: page.href,
+							url: final,
+						},
+					},
+				}),
+			);
+			const read = await htmlReader.read(page, { http, firecrawl });
+			expect(read.mode, final).toBe("link_only");
+			expect(read.fields, final).toEqual([]);
+			expect(read.note, final).toContain("LinkedIn");
+		}
+	});
+
+	it("drops the page and refuses when Firecrawl ended on an address of this machine or its network", async () => {
+		for (const final of [
+			"http://127.0.0.1:4400/api/ping",
+			"http://localhost./",
+			"http://[::1]:3002/health",
+			"http://api:4400/x",
+			"http://169.254.169.254/latest",
+		]) {
+			const { http } = fake(() =>
+				Response.json({
+					success: true,
+					data: {
+						rawHtml: APPLY_PAGE,
+						metadata: { statusCode: 200, url: final },
+					},
+				}),
+			);
+			const error = await htmlReader
+				.read(page, { http, firecrawl })
+				.catch((e: unknown) => e);
+			expect(error, final).toBeInstanceOf(FormReadError);
+			expect((error as FormReadError).message, final).toContain("redirected");
+		}
+	});
+
+	it("reads the page when it ended on a public address, even another one, or says nothing of it", async () => {
+		for (const metadata of [
+			{ statusCode: 200, url: "https://boards.greenhouse.io/acme/jobs/1" },
+			{ statusCode: 200, url: page.href, sourceURL: page.href },
+			{ statusCode: 200 },
+			{ statusCode: 200, url: 5 },
+		]) {
+			const { http } = fake(() =>
+				Response.json({
+					success: true,
+					data: { rawHtml: APPLY_PAGE, metadata },
+				}),
+			);
+			const read = await htmlReader.read(page, { http, firecrawl });
+			expect(read.fields.length, JSON.stringify(metadata)).toBe(2);
+		}
+	});
+
 	it("answers no fields for a page that answered an error status", async () => {
 		const { http } = fake(() =>
 			Response.json({

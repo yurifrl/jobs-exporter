@@ -295,6 +295,39 @@ describe.skipIf(!TEST_DATABASE_URL)("submitting operations (Postgres)", () => {
 			expect(await stateOf(id)).toBe("submitted");
 		});
 
+		test("are refused for a form link that is an address, localhost or a name with no dot, and record nothing", async () => {
+			const links = [
+				"http://127.0.0.1:4400/api/ping",
+				"http://localhost./x",
+				"http://api:4400/x",
+				"http://[::1]/x",
+				"http://169.254.169.254/latest",
+			];
+			for (const link of links) {
+				const target = await submission(link);
+				const shown = (
+					await call(router().submissions.get, { id: target }, page)
+				).canSubmit;
+				expect(shown, link).toMatchObject({
+					allowed: false,
+					reason: expect.stringContaining("not a public address"),
+				});
+				for (const operation of ["preview", "submit"] as const) {
+					const error = await failure(
+						call(
+							router().submissions[operation],
+							{ id: target, fingerprint: await fingerprintOf(target) },
+							page,
+						),
+					);
+					expect(error.code, link).toBe("PRECONDITION_FAILED");
+					expect(error.data, link).toMatchObject({ reason: "not_public" });
+				}
+				expect(await listAttempts(db, target)).toEqual([]);
+			}
+			expect(starter.started).toEqual([]);
+		});
+
 		test("a missing submission is not found", async () => {
 			const error = await failure(
 				call(router().submissions.requestApproval, { id: 999 }, mcp),

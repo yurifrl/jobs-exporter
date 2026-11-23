@@ -535,4 +535,30 @@ describe("buildPlan: the submit control and the form", () => {
 		expect(posts.problems.join(" ")).toMatch(/LinkedIn/);
 		expect(posts.steps).toEqual([]);
 	});
+
+	it("refuses a page at an address that is not public, and a form that posts to one", () => {
+		for (const address of [
+			"http://127.0.0.1/apply",
+			"http://localhost./apply",
+			"http://api:4400/apply",
+			"https://10.0.0.5/apply",
+		]) {
+			const plan = buildPlan(
+				page('<input name="a" aria-label="A">'),
+				address,
+				[],
+				NO_FILES,
+			);
+			expect(plan.problems.join(" "), address).toMatch(/not a public address/);
+			expect(plan.steps, address).toEqual([]);
+		}
+		const posts = buildPlan(
+			`<form action="http://postgres:5432/x"><input name="a" aria-label="A"><button>Go</button></form>`,
+			URL,
+			[],
+			NO_FILES,
+		);
+		expect(posts.problems.join(" ")).toMatch(/not a public address/);
+		expect(posts.steps).toEqual([]);
+	});
 });

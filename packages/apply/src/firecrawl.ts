@@ -16,6 +16,7 @@ import {
 	PAGE_TEXT_LIMIT,
 	PageReadError,
 } from "./driver.ts";
+import { nonPublicHost, notPublic } from "./hosts.ts";
 import type { Plan, PlanStep } from "./plan.ts";
 
 export const CANNOT_ACT = "this Firecrawl cannot click or type";
@@ -118,8 +119,22 @@ async function scrape(
 		},
 	);
 	if (!response.ok) {
-		await response.body?.cancel();
-		throw new Error(`Firecrawl answered HTTP ${response.status}`);
+		// The service says why in `error`; keep it, short.
+		let why = "";
+		try {
+			const text = (await response.text()).trim();
+			let reason = text;
+			try {
+				const error = (JSON.parse(text) as { error?: unknown } | null)?.error;
+				if (typeof error === "string") reason = error.trim();
+			} catch {
+				// Not JSON: the text itself.
+			}
+			if (reason !== "") why = `: ${reason.replace(/\s+/g, " ").slice(0, 200)}`;
+		} catch {
+			// No body to read.
+		}
+		throw new Error(`Firecrawl answered HTTP ${response.status}${why}`);
 	}
 	let answer: unknown;
 	try {
@@ -150,6 +165,8 @@ export function createFirecrawlDriver(config: FirecrawlConfig): BrowserDriver {
 			if (isLinkedIn(url)) {
 				throw new PageReadError("LinkedIn is never opened by the app");
 			}
+			const refused = nonPublicHost(url);
+			if (refused !== null) throw new PageReadError(notPublic(refused));
 			let answer: ScrapeAnswer;
 			try {
 				answer = await scrape(config, {
@@ -168,6 +185,18 @@ export function createFirecrawlDriver(config: FirecrawlConfig): BrowserDriver {
 				throw new PageReadError("Firecrawl returned no page");
 			}
 			const finalUrl = answer.data?.metadata?.url;
+			// Firecrawl follows redirects itself: where it ended is checked, and
+			// the page is dropped when that is LinkedIn or not a public address.
+			if (typeof finalUrl === "string") {
+				if (isLinkedIn(finalUrl)) {
+					throw new PageReadError("the page redirects to LinkedIn");
+				}
+				if (nonPublicHost(finalUrl) !== null) {
+					throw new PageReadError(
+						"the page redirects to an address that is not public",
+					);
+				}
+			}
 			return {
 				html,
 				finalUrl: typeof finalUrl === "string" ? finalUrl : url,
@@ -178,6 +207,8 @@ export function createFirecrawlDriver(config: FirecrawlConfig): BrowserDriver {
 			if (isLinkedIn(plan.url)) {
 				return failed("LinkedIn is never opened by the app; apply by hand");
 			}
+			const refused = nonPublicHost(plan.url);
+			if (refused !== null) return failed(notPublic(refused));
 			if (!plan.submitSelector) return failed("the plan has no submit button");
 			let capabilities: { actions: boolean };
 			try {

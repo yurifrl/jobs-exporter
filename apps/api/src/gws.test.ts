@@ -61,6 +61,19 @@ describe("runGws", () => {
 		expect(error.exitCode).toBe(2);
 	});
 
+	it("says whether Gmail may have got the message: a timeout and a bad answer may, a failure and a missing binary may not", async () => {
+		const notJson = script("maybe-text.sh", "echo hello");
+		const slow = script("maybe-slow.sh", "sleep 5");
+		const failing = script("maybe-fail.sh", "echo no >&2; exit 1");
+		const maybe = async (path: string, timeoutMs = 5000) =>
+			((await runGws([], { timeoutMs, path }).catch((e) => e)) as GwsError)
+				.maybeSent;
+		expect(await maybe(notJson)).toBe(true);
+		expect(await maybe(slow, 100)).toBe(true);
+		expect(await maybe(failing)).toBe(false);
+		expect(await maybe(join(dir, "missing"))).toBe(false);
+	});
+
 	it("rejects output that is not JSON, a missing binary and a timeout", async () => {
 		const notJson = script("text.sh", "echo hello");
 		await expect(

@@ -31,6 +31,7 @@ import {
 	type Run,
 	readThread,
 	refreshThread,
+	resolveDraft,
 	type StoredDraft,
 	type StoredThread,
 	searchThreads,
@@ -59,6 +60,19 @@ export type MailDeps = {
 const SEARCH_DAYS = 180;
 /** An event matches by company name only when the name's key is this long. */
 const MIN_KEY_LENGTH = 3;
+
+/** Lower case without accents, the way `companyNameKey` writes a name. */
+const plain = (text: string) =>
+	text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+
+/**
+ * A matcher for a whole word or run of words: letters and digits may not touch
+ * either end, so "box" is in "Box planning" and not in "inbox".
+ */
+function wholeWords(words: string): RegExp {
+	const escaped = words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "u");
+}
 
 /** Who wrote: the page and the CLI are Yuri; chat, MCP and a schedule are AI. */
 function originOf(startedBy: StartedBy): MailOrigin {
@@ -176,15 +190,10 @@ export function mailRouter({ db, now, settings, run }: MailDeps) {
 	}
 
 	return {
-		search: os.mail.search.handler(async ({ input, context }) => {
+		search: os.mail.search.handler(async ({ input }) => {
 			requireMail();
 			const row = await submissionRow(input.id);
-			if (input.query !== undefined && !isAttended(context.startedBy)) {
-				throw new ORPCError("FORBIDDEN", {
-					message: `Refused "mail.search" with a query: only the page or the CLI may search the mailbox freely, not ${context.startedBy}. Leave query out to use the search built from the submission`,
-					data: { reason: "custom_query" },
-				});
-			}
+			// `attendedOnly`: only the page and the CLI get here, so a query of their own is fine.
 			const query = input.query ?? (await defaultQuery(row));
 			const found = await mapped(() => searchThreads(run, query, input.limit));
 			const linked = new Set(
@@ -332,8 +341,20 @@ export function mailRouter({ db, now, settings, run }: MailDeps) {
 			return { drafts: (await listDrafts(db, input.id)).map(toDraft) };
 		}),
 
-		deleteDraft: os.mail.deleteDraft.handler(async ({ input }) => {
+		deleteDraft: os.mail.deleteDraft.handler(async ({ input, context }) => {
 			requireMail();
+			// S40: an AI does not delete what Yuri wrote; he deletes it on the page.
+			const current = await getDraft(db, input.id, input.draftId);
+			if (
+				current?.origin === "yuri" &&
+				current.status !== "sent" &&
+				originOf(context.startedBy) === "ai"
+			) {
+				throw new ORPCError("CONFLICT", {
+					message: `Draft ${current.id} was written by Yuri and was not deleted; ask him to delete it on the submission's page`,
+					data: { reason: "yuri_draft" },
+				});
+			}
 			const removed = await mapped(() =>
 				deleteDraft(db, input.id, input.draftId),
 			);
@@ -370,6 +391,17 @@ export function mailRouter({ db, now, settings, run }: MailDeps) {
 				throw notFound(`draft of submission ${input.id}`, input.draftId);
 			}
 			return toDraft(sent);
+		}),
+
+		resolveDraft: os.mail.resolveDraft.handler(async ({ input }) => {
+			requireMail();
+			const settled = await mapped(() =>
+				resolveDraft(db, input.id, input.draftId, input.outcome, now()),
+			);
+			if (!settled) {
+				throw notFound(`draft of submission ${input.id}`, input.draftId);
+			}
+			return toDraft(settled);
 		}),
 	};
 }
@@ -421,7 +453,11 @@ export function calendarRouter({ db, now, settings, run }: MailDeps) {
 						row.companyId === null ? [] : await listPeople(db, row.companyId);
 					return {
 						row,
-						key: key.length >= MIN_KEY_LENGTH ? key : "",
+						// The name as words, and as one word ("bravolabs") for an address or a hashtag.
+						names:
+							key.length >= MIN_KEY_LENGTH
+								? [...new Set([key, key.replaceAll(" ", "")])].map(wholeWords)
+								: [],
 						addresses: new Set(
 							people.flatMap((p) => (p.email ? [p.email.toLowerCase()] : [])),
 						),
@@ -431,14 +467,12 @@ export function calendarRouter({ db, now, settings, run }: MailDeps) {
 
 			const matched: CalendarEvent[] = [];
 			for (const event of events) {
-				const text =
-					`${event.title} ${event.location} ${event.attendees.join(" ")}`.toLowerCase();
-				const squeezed = text.replaceAll(" ", "");
+				const text = plain(
+					`${event.title} ${event.location} ${event.attendees.join(" ")}`,
+				);
 				const target = targets.find(
-					({ key, addresses }) =>
-						(key !== "" &&
-							(text.includes(key) ||
-								squeezed.includes(key.replaceAll(" ", "")))) ||
+					({ names, addresses }) =>
+						names.some((name) => name.test(text)) ||
 						event.attendees.some((address) => addresses.has(address)),
 				);
 				if (!target) continue;

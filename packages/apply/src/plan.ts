@@ -12,6 +12,7 @@
 // control left unfilled stops the run before the click.
 
 import { type HTMLElement, type Node, NodeType, parse } from "node-html-parser";
+import { nonPublicHost, notPublic } from "./hosts.ts";
 
 /** What a submission's field asks for: the nine SM1 types. */
 export type FieldType =
@@ -745,6 +746,11 @@ export function buildPlan(
 		plan.problems.push("LinkedIn is never opened by the app; apply by hand.");
 		return plan;
 	}
+	const privateHost = nonPublicHost(url);
+	if (privateHost !== null) {
+		plan.problems.push(`${notPublic(privateHost)}.`);
+		return plan;
+	}
 	const root = parse(html);
 	const scope = formOf(root);
 	if (!scope) {
@@ -754,6 +760,13 @@ export function buildPlan(
 	const action = scope.getAttribute("action");
 	if (action && isLinkedInUrl(new URL(action, url).href)) {
 		plan.problems.push("The form posts to LinkedIn; apply by hand.");
+		return plan;
+	}
+	const postsTo = action ? nonPublicHost(new URL(action, url).href) : null;
+	if (postsTo !== null) {
+		plan.problems.push(
+			`The form posts to ${postsTo}, which is not a public address.`,
+		);
 		return plan;
 	}
 	const index = indexOf(root);
