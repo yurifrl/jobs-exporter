@@ -1,9 +1,10 @@
 // A CV as a YAML file, and back. Pure: no database. See "YAML" in
 // docs/designs/submission-manager-sm3.md.
 //
-// Two shapes, told apart by their top-level keys. The CV shape is the one of
-// the site's `_data/cv.yml`; the archive shape is the one of
-// `_data/cv_archive.yml` and only adds to the pool.
+// One format: the one of the site's `_data/cv.yml`. It also accepts keys the
+// site's template ignores, so a file can hold everything a CV pool can:
+// `summaries` (more summaries beside `content`), `highlights`, a `note` on a
+// project or an experience, and a bullet written as `{text, note, id}`.
 
 import { parse, stringify } from "yaml";
 import { toCv } from "./cv.ts";
@@ -19,26 +20,34 @@ export class YamlError extends Error {
 }
 
 /**
- * A bullet of a file: a plain text, or a mapping with `text` and an `id`.
- * Every piece of a file may carry an `id`, the readable id of its pool item.
+ * A bullet of a file: a plain text, or a mapping with `text`, a `note` and an
+ * `id`. Every piece of a file may carry an `id`, the readable id of its pool
+ * item, and a `note`, kept on the pool item when the import creates it.
  */
-export type ParsedBullet = { text: string; id?: string };
+export type ParsedBullet = { text: string; id?: string; note?: string };
 
 export type ParsedProject = {
 	id?: string;
 	title: string;
 	link: string | null;
 	text: string | null;
+	note?: string;
 	bullets: ParsedBullet[];
 };
 
-/** The CV shape, in file order. */
+/** The file, in file order. */
 export type ParsedCv = {
-	shape: "cv";
 	header: { line: HeaderLine; text: string; id?: string }[];
 	summary: string | null;
 	/** The `ids` key: the id of the summary. */
 	summaryId?: string;
+	/** The `summaries` key: more summaries, after the one of `content`. */
+	summaries: {
+		id?: string;
+		title: string | null;
+		text: string;
+		note?: string;
+	}[];
 	skillsTitle: string | null;
 	skillsMinWeight: number | null;
 	skills: { id?: string; title: string; weight: number }[];
@@ -50,18 +59,16 @@ export type ParsedCv = {
 		title: string;
 		period: string | null;
 		context: string | null;
+		note?: string;
 		bullets: ParsedBullet[];
 	}[];
-};
-
-/** The archive shape, in file order. */
-export type ParsedArchive = {
-	shape: "archive";
-	summaries: { id?: string; title: string | null; text: string }[];
-	highlights: { id?: string; title: string; text: string }[];
-	bulletGroups: { role: string; bullets: ParsedBullet[] }[];
-	projects: ParsedProject[];
-	declined: { id?: string; why: string; text: string }[];
+	/** The `highlights` key: kept in the pool, never in what a CV shows. */
+	highlights: {
+		id?: string;
+		title: string;
+		text: string | null;
+		note?: string;
+	}[];
 };
 
 // Reading -----------------------------------------------------------------
@@ -107,11 +114,21 @@ const idOf = (raw: Raw, path: string): { id?: string } => {
 	return id === null ? {} : { id };
 };
 
-/** A bullet: a text, or a mapping with `text` and an `id`. */
+/** The `note` key of a piece, when it has one. */
+const noteOf = (raw: Raw, path: string): { note?: string } => {
+	const note = optionalText(raw.note, `${path}.note`);
+	return note === null || note.trim() === "" ? {} : { note };
+};
+
+/** A bullet: a text, or a mapping with `text`, an `id` and a `note`. */
 function bullet(value: unknown, path: string): ParsedBullet {
 	if (!isObject(value)) return { text: text(value, path) };
-	const raw = checked(value, path, ["id", "text"]);
-	return { text: text(raw.text, `${path}.text`), ...idOf(raw, path) };
+	const raw = checked(value, path, ["id", "text", "note"]);
+	return {
+		text: text(raw.text, `${path}.text`),
+		...idOf(raw, path),
+		...noteOf(raw, path),
+	};
 }
 
 const bulletList = (value: unknown, path: string) =>
@@ -131,12 +148,14 @@ function project(value: unknown, path: string): ParsedProject {
 		"link",
 		"content",
 		"contents",
+		"note",
 	]);
 	return {
 		...idOf(raw, path),
 		title: text(raw.title, `${path}.title`),
 		link: optionalText(raw.link, `${path}.link`),
 		text: optionalText(raw.content, `${path}.content`),
+		...noteOf(raw, path),
 		bullets: bulletList(raw.contents, `${path}.contents`),
 	};
 }
@@ -155,6 +174,8 @@ const HEADER_KEYS = [
 const CV_KEYS = [
 	...HEADER_KEYS,
 	"content",
+	"summaries",
+	"highlights",
 	"proficiencies",
 	"projects",
 	"previous",
@@ -162,16 +183,8 @@ const CV_KEYS = [
 	"ids",
 ] as const;
 
-const ARCHIVE_KEYS = [
-	"summaries",
-	"main_items",
-	"bullets",
-	"projects",
-	"declined_drafts",
-] as const;
-
-/** Reads the CV shape or the archive shape. Throws `YamlError`. */
-export function parseCvYaml(source: string): ParsedCv | ParsedArchive {
+/** Reads the file. Throws `YamlError`. */
+export function parseCvYaml(source: string): ParsedCv {
 	let root: unknown;
 	try {
 		root = parse(source);
@@ -183,26 +196,7 @@ export function parseCvYaml(source: string): ParsedCv | ParsedArchive {
 	if (!isObject(root)) {
 		throw new YamlError("The file must be a mapping at the top level.");
 	}
-	const keys = Object.keys(root);
-	// `projects` is a mapping in the CV shape and a list in the archive.
-	const archive =
-		keys.some(
-			(key) => key !== "projects" && ARCHIVE_KEYS.includes(key as never),
-		) || Array.isArray(root.projects);
-	const cv =
-		keys.some((key) => key !== "projects" && CV_KEYS.includes(key as never)) ||
-		isObject(root.projects);
-	if (archive && cv) {
-		throw new YamlError(
-			"The file mixes the CV shape (title, content, proficiencies, previous) and the archive shape (summaries, main_items, bullets, declined_drafts).",
-		);
-	}
-	if (!archive && !cv) {
-		throw new YamlError(
-			"The file is neither the CV shape (title, content, proficiencies, previous, projects) nor the archive shape (summaries, main_items, bullets, projects, declined_drafts).",
-		);
-	}
-	return archive ? parseArchive(root) : parseCv(root);
+	return parseCv(root);
 }
 
 function parseCv(root: Raw): ParsedCv {
@@ -247,10 +241,19 @@ function parseCv(root: Raw): ParsedCv {
 			: checked(root.previous, "previous", ["title", "items"]);
 
 	return {
-		shape: "cv",
 		header,
 		summary: optionalText(root.content, "content"),
 		...(summaryId === undefined ? {} : { summaryId }),
+		summaries: list(root.summaries, "summaries").map((item, index) => {
+			const path = `summaries[${index}]`;
+			const raw = checked(item, path, ["id", "title", "content", "note"]);
+			return {
+				...idOf(raw, path),
+				title: optionalText(raw.title, `${path}.title`),
+				text: text(raw.content, `${path}.content`),
+				...noteOf(raw, path),
+			};
+		}),
 		skillsTitle: optionalText(skills?.title, "proficiencies.title"),
 		skillsMinWeight:
 			skills?.min_weight === undefined
@@ -278,74 +281,48 @@ function parseCv(root: Raw): ParsedCv {
 				"period",
 				"context",
 				"contents",
+				"note",
 			]);
 			return {
 				...idOf(raw, path),
 				title: text(raw.title, `${path}.title`),
 				period: optionalText(raw.period, `${path}.period`),
 				context: optionalText(raw.context, `${path}.context`),
+				...noteOf(raw, path),
 				bullets: bulletList(raw.contents, `${path}.contents`),
 			};
 		}),
-	};
-}
-
-function parseArchive(root: Raw): ParsedArchive {
-	checked(root, "file", ARCHIVE_KEYS);
-	const titled = (value: unknown, path: string) => {
-		const raw = checked(value, path, ["id", "title", "content"]);
-		return {
-			...idOf(raw, path),
-			title: optionalText(raw.title, `${path}.title`),
-			text: text(raw.content, `${path}.content`),
-		};
-	};
-	return {
-		shape: "archive",
-		summaries: list(root.summaries, "summaries").map((item, index) =>
-			titled(item, `summaries[${index}]`),
-		),
-		highlights: list(root.main_items, "main_items").map((item, index) => {
-			const path = `main_items[${index}]`;
-			const { title, text: body, id } = titled(item, path);
-			if (title === null) throw new YamlError(`${path}.title: expected text.`);
-			return { ...(id === undefined ? {} : { id }), title, text: body };
-		}),
-		bulletGroups: list(root.bullets, "bullets").map((item, index) => {
-			const path = `bullets[${index}]`;
-			const raw = checked(item, path, ["role", "items"]);
+		highlights: list(root.highlights, "highlights").map((item, index) => {
+			const path = `highlights[${index}]`;
+			const raw = checked(item, path, ["id", "title", "content", "note"]);
 			return {
-				role: text(raw.role, `${path}.role`),
-				bullets: bulletList(raw.items, `${path}.items`),
+				...idOf(raw, path),
+				title: text(raw.title, `${path}.title`),
+				text: optionalText(raw.content, `${path}.content`),
+				...noteOf(raw, path),
 			};
 		}),
-		projects: list(root.projects, "projects").map((item, index) =>
-			project(item, `projects[${index}]`),
-		),
-		declined: list(root.declined_drafts, "declined_drafts").map(
-			(item, index) => {
-				const path = `declined_drafts[${index}]`;
-				const raw = checked(item, path, ["id", "why", "content"]);
-				return {
-					...idOf(raw, path),
-					why: text(raw.why, `${path}.why`),
-					text: text(raw.content, `${path}.content`),
-				};
-			},
-		),
 	};
 }
 
 // Writing -----------------------------------------------------------------
 
 /**
- * A revision as the CV shape, with effective values. Left-out parts (no
- * location, no projects) are not written. Skills keep their order in the CV,
- * not the order the render shows them in.
+ * A revision as a file, with effective values. Left-out parts (no location,
+ * no projects) are not written. Skills keep their order in the CV, not the
+ * order the render shows them in.
+ *
+ * By default the file is what the site's template reads, and holds only what
+ * a CV shows. With `withIds` it also writes the readable `id` of each entry,
+ * so it reads back as the same entries, and what the template ignores: the
+ * summaries after the first under `summaries` (`content` is then the first
+ * only), the highlights under `highlights`, and the note of an entry, which
+ * `notes` gives by pool item number (a bullet with a note is written as
+ * `{id, text, note}`). Nothing of this is written for a version that has none.
  */
 export function exportYaml(
 	version: Pick<StoredVersion, "revision" | "items">,
-	options: { withIds?: boolean } = {},
+	options: { withIds?: boolean; notes?: ReadonlyMap<number, string> } = {},
 ): string {
 	const { revision } = version;
 	// What the CV shows: an entry proposed for removal, and an archived one
@@ -355,14 +332,26 @@ export function exportYaml(
 	/** The `id` key of an entry, only when the ids are asked for. */
 	const idKey = (item: VersionItem) =>
 		options.withIds ? { id: item.slug } : {};
-	const bulletsOf = (id: number) =>
-		items
-			.filter((item) => item.parentId === id)
-			.flatMap((item) =>
-				item.text
-					? [options.withIds ? { id: item.slug, text: item.text } : item.text]
-					: [],
+	/** The `note` key of an entry, only when the ids are asked for and it has one. */
+	const noteKey = (item: VersionItem) => {
+		const note =
+			options.withIds && item.itemId !== null
+				? options.notes?.get(item.itemId)
+				: undefined;
+		return note ? { note } : {};
+	};
+	const bulletsOf = (id: number) => {
+		const out: unknown[] = [];
+		for (const item of items) {
+			if (item.parentId !== id || !item.text) continue;
+			out.push(
+				options.withIds
+					? { id: item.slug, text: item.text, ...noteKey(item) }
+					: item.text,
 			);
+		}
+		return out;
+	};
 
 	const out: Record<string, unknown> = {};
 	const put = (key: string, line: HeaderLine) => {
@@ -372,7 +361,23 @@ export function exportYaml(
 	put("name", "name");
 	put("title", "role");
 	for (const line of HEADER_LINES.slice(2)) put(line, line);
-	if (cv.summaries.length > 0) out.content = cv.summaries.join("\n\n");
+	const summaries = items.filter(
+		(item) => item.kind === "summary" && item.text?.trim(),
+	);
+	// With ids the first summary is `content` and the others have a key of
+	// their own; without, they are one text, which is what the site shows.
+	const extra = options.withIds ? summaries.slice(1) : [];
+	if (cv.summaries.length > 0) {
+		out.content = options.withIds ? cv.summaries[0] : cv.summaries.join("\n\n");
+	}
+	if (extra.length > 0) {
+		out.summaries = extra.map((item) => ({
+			id: item.slug,
+			...(item.title ? { title: item.title } : {}),
+			content: item.text,
+			...noteKey(item),
+		}));
+	}
 	if (options.withIds) {
 		// The header lines and the summary are plain values, so their ids
 		// go in a mapping of their own.
@@ -385,9 +390,7 @@ export function exportYaml(
 			);
 			if (cv.header[line] !== undefined && item) ids[keyOf(line)] = item.slug;
 		}
-		const summary = items.find(
-			(entry) => entry.kind === "summary" && entry.text,
-		);
+		const summary = summaries[0];
 		if (cv.summaries.length > 0 && summary) ids.content = summary.slug;
 		if (Object.keys(ids).length > 0) out.ids = ids;
 	}
@@ -413,6 +416,7 @@ export function exportYaml(
 				title: item.title,
 				...(item.link ? { link: item.link } : {}),
 				...(item.text ? { content: item.text } : {}),
+				...noteKey(item),
 				...(bulletsOf(item.id).length > 0
 					? { contents: bulletsOf(item.id) }
 					: {}),
@@ -428,11 +432,23 @@ export function exportYaml(
 				title: item.title,
 				...(item.period ? { period: item.period } : {}),
 				...(item.text ? { context: item.text } : {}),
+				...noteKey(item),
 				...(bulletsOf(item.id).length > 0
 					? { contents: bulletsOf(item.id) }
 					: {}),
 			})),
 		};
+	}
+	const highlights = options.withIds
+		? items.filter((item) => item.kind === "highlight" && item.title)
+		: [];
+	if (highlights.length > 0) {
+		out.highlights = highlights.map((item) => ({
+			id: item.slug,
+			title: item.title,
+			...(item.text ? { content: item.text } : {}),
+			...noteKey(item),
+		}));
 	}
 	return stringify(out, { lineWidth: 0 });
 }

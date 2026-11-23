@@ -6,15 +6,17 @@
 // text; a missing one is added, so importing the same file twice adds nothing
 // the second time. Where the file goes is the `target`:
 //
-// - `newVersion` (the default): the CV shape makes a version that picks the
+// - `newVersion` (the default): the file makes a version that picks the
 //   pieces in file order, with no parent (an orphan), and the file's link,
 //   period and weight as edits where the pool's differ.
-// - `version`: the CV shape is added to an existing version as ONE new
+// - `version`: the file is added to an existing version as ONE new
 //   revision, additively: what the version lacks is added in the file's place,
 //   what the file names by `id` (or says again with other link, period or
 //   weight) gets the file's content as an edit, nothing is removed.
-// - `pool`: the pieces are added to the pool only. The archive shape always
-//   goes here.
+// - `pool`: the pieces are added to the pool only.
+//
+// With `archived` every pool item the import creates is archived, and so is
+// every entry it adds to a version (there, the CV shows none of them).
 
 import { and, eq } from "drizzle-orm";
 import {
@@ -45,23 +47,18 @@ import {
 	type VersionItem,
 	type VersionItemInput,
 } from "./versions.ts";
-import {
-	type ParsedArchive,
-	type ParsedCv,
-	type ParsedProject,
-	parseCvYaml,
-} from "./yaml.ts";
+import { type ParsedCv, parseCvYaml } from "./yaml.ts";
 
 export type ImportTarget = "newVersion" | "version" | "pool";
 
 export type ImportOptions = {
-	/** The new version's name; needed for `newVersion` with the CV shape. */
+	/** The new version's name; needed for `newVersion`. */
 	name?: string;
-	/** Where the file goes. Not given: `newVersion`, and the pool for the archive shape. */
+	/** Where the file goes. Not given: `newVersion`. */
 	target?: ImportTarget;
 	/** The version `target: "version"` imports into. */
 	versionId?: number;
-	/** Every pool item the import creates is archived. */
+	/** Every pool item the import creates, and every entry it adds to a version, is archived. */
 	archived?: boolean;
 	/** The file's name, kept in the note of the revision `version` makes. */
 	fileName?: string;
@@ -79,7 +76,7 @@ export type Imported = {
 	entriesChanged: number;
 	/** Section titles the file set (`version` target, Yuri only). */
 	sectionTitlesSet: number;
-	/** The version the CV shape went into; null for the pool and the archive shape. */
+	/** The version the file went into; null for the pool. */
 	version: StoredVersion | null;
 	/** The revision this import made: 1 for a new version; null when none was made. */
 	revision: number | null;
@@ -100,8 +97,15 @@ type Piece = {
 	archived?: boolean;
 };
 
-/** A piece of the CV shape, with the index of its parent piece. */
+/** A piece of the file, with the index of its parent piece. */
 type Entry = { piece: Piece; parent: number | null };
+
+/** A kind a title names, whatever its description. */
+const describedByTitle = (piece: Piece) =>
+	(piece.kind === "experience" ||
+		piece.kind === "project" ||
+		piece.kind === "highlight") &&
+	clean(piece.text) === null;
 
 const clean = (value: string | null | undefined) => {
 	const trimmed = value?.trim();
@@ -120,15 +124,30 @@ async function openPool(
 	let reused = 0;
 	const counted = new Set<number>();
 
-	/** The pool item that says the same thing, if there is one. */
-	const find = (piece: Piece): PoolItem | undefined =>
-		items.find(
-			(item) =>
-				item.kind === piece.kind &&
-				item.parentId === (piece.parentId ?? null) &&
-				item.title === clean(piece.title) &&
-				item.text === clean(piece.text),
+	/**
+	 * The pool item that says the same thing, if there is one. An experience,
+	 * a project or a highlight the file gives no description for is the one
+	 * with that title: the file says nothing about its description.
+	 */
+	const find = (piece: Piece): PoolItem | undefined => {
+		const same = (item: PoolItem) =>
+			item.kind === piece.kind &&
+			item.parentId === (piece.parentId ?? null) &&
+			item.title === clean(piece.title);
+		return (
+			items.find((item) => same(item) && item.text === clean(piece.text)) ??
+			(describedByTitle(piece)
+				? items
+						.filter(same)
+						.sort(
+							(a, b) =>
+								Number(a.archived) - Number(b.archived) ||
+								a.position - b.position ||
+								a.id - b.id,
+						)[0]
+				: undefined)
 		);
+	};
 
 	async function create(piece: Piece): Promise<PoolItem> {
 		const input: ItemInput = {
@@ -194,26 +213,7 @@ async function openPool(
 
 type OpenPool = Awaited<ReturnType<typeof openPool>>;
 
-async function addProject(pool: OpenPool, project: ParsedProject) {
-	const item = await pool.ensure({
-		slug: project.id,
-		kind: "project",
-		title: project.title,
-		text: project.text,
-		link: project.link,
-	});
-	for (const bullet of project.bullets) {
-		await pool.ensure({
-			slug: bullet.id,
-			kind: "bullet",
-			parentId: item.id,
-			text: bullet.text,
-		});
-	}
-	return item;
-}
-
-/** The pieces of the CV shape in file order, a bullet after its parent. */
+/** The pieces of the file in file order, a bullet after its parent. */
 function entriesOf(file: ParsedCv): Entry[] {
 	const entries: Entry[] = [];
 	const add = (piece: Piece, parent: number | null = null) => {
@@ -225,6 +225,15 @@ function entriesOf(file: ParsedCv): Entry[] {
 	}
 	if (file.summary !== null && file.summary.trim() !== "") {
 		add({ slug: file.summaryId, kind: "summary", text: file.summary });
+	}
+	for (const summary of file.summaries) {
+		add({
+			slug: summary.id,
+			kind: "summary",
+			title: summary.title,
+			text: summary.text,
+			note: summary.note,
+		});
 	}
 	for (const skill of file.skills) {
 		add({
@@ -241,9 +250,18 @@ function entriesOf(file: ParsedCv): Entry[] {
 			title: experience.title,
 			text: experience.context,
 			period: experience.period,
+			note: experience.note,
 		});
 		for (const bullet of experience.bullets) {
-			add({ slug: bullet.id, kind: "bullet", text: bullet.text }, parent);
+			add(
+				{
+					slug: bullet.id,
+					kind: "bullet",
+					text: bullet.text,
+					note: bullet.note,
+				},
+				parent,
+			);
 		}
 	}
 	for (const project of file.projects) {
@@ -253,10 +271,28 @@ function entriesOf(file: ParsedCv): Entry[] {
 			title: project.title,
 			text: project.text,
 			link: project.link,
+			note: project.note,
 		});
 		for (const bullet of project.bullets) {
-			add({ slug: bullet.id, kind: "bullet", text: bullet.text }, parent);
+			add(
+				{
+					slug: bullet.id,
+					kind: "bullet",
+					text: bullet.text,
+					note: bullet.note,
+				},
+				parent,
+			);
 		}
+	}
+	for (const highlight of file.highlights) {
+		add({
+			slug: highlight.id,
+			kind: "highlight",
+			title: highlight.title,
+			text: highlight.text,
+			note: highlight.note,
+		});
 	}
 	return entries;
 }
@@ -312,7 +348,7 @@ async function importNewVersion(
 	const { name, author } = options;
 	if (name === undefined || name.trim() === "") {
 		throw new CvInputError(
-			"A name is required to import the CV shape as a new version: it names the version the file makes. (target pool adds to the pool only.)",
+			"A name is required to import as a new version: it names the version the file makes. (target pool adds to the pool only.)",
 		);
 	}
 	const pool = await openPool(db, now, author, options.archived === true);
@@ -340,6 +376,14 @@ async function importNewVersion(
 			.update(cvRevisions)
 			.set(sections)
 			.where(eq(cvRevisions.id, first.id));
+	}
+
+	// Asked to archive: every entry of the new version is, whatever the pool says.
+	if (options.archived === true) {
+		await db
+			.update(cvRevisionItems)
+			.set({ archived: true })
+			.where(eq(cvRevisionItems.revisionId, first.id));
 	}
 
 	// Where the file's link, period or weight is not the pool's, the version
@@ -487,7 +531,7 @@ async function importIntoVersion(
 						r.kind === piece.kind &&
 						r.parentId === parentRowId &&
 						r.title === clean(piece.title) &&
-						r.text === clean(piece.text),
+						(r.text === clean(piece.text) || describedByTitle(piece)),
 				);
 			}
 			if (row?.itemId != null) item = pool.byId(row.itemId);
@@ -610,81 +654,10 @@ async function importIntoVersion(
 	};
 }
 
-async function importArchive(
-	db: Db,
-	file: ParsedArchive,
-	options: ImportOptions,
-	now: Date,
-): Promise<Imported> {
-	const pool = await openPool(
-		db,
-		now,
-		options.author,
-		options.archived === true,
-	);
-	for (const summary of file.summaries) {
-		await pool.ensure({
-			slug: summary.id,
-			kind: "summary",
-			title: summary.title,
-			text: summary.text,
-		});
-	}
-	for (const highlight of file.highlights) {
-		await pool.ensure({
-			slug: highlight.id,
-			kind: "highlight",
-			title: highlight.title,
-			text: highlight.text,
-		});
-	}
-	for (const group of file.bulletGroups) {
-		const experience =
-			pool.findExperience(group.role) ??
-			(await pool.create({ kind: "experience", title: group.role }));
-		for (const bullet of group.bullets) {
-			await pool.ensure({
-				slug: bullet.id,
-				kind: "bullet",
-				parentId: experience.id,
-				text: bullet.text,
-			});
-		}
-	}
-	for (const project of file.projects) await addProject(pool, project);
-	if (file.declined.length > 0) {
-		const holder = await pool.ensure({
-			kind: "experience",
-			title: "Declined drafts",
-			archived: true,
-		});
-		for (const draft of file.declined) {
-			await pool.ensure({
-				slug: draft.id,
-				kind: "bullet",
-				parentId: holder.id,
-				text: draft.text,
-				note: draft.why,
-				archived: true,
-			});
-		}
-	}
-	return {
-		...pool.counts(),
-		entriesAdded: 0,
-		entriesChanged: 0,
-		sectionTitlesSet: 0,
-		version: null,
-		revision: null,
-	};
-}
-
 /**
- * Reads YAML text in either shape and applies it to the `target`, in one
- * transaction. Throws `YamlError` for a file that cannot be read and the
- * errors of `pool.ts` for anything it cannot store. The CV shape as a new
- * version needs `name`; the archive shape only goes to the pool, so `version`
- * refuses it.
+ * Reads YAML text and applies it to the `target`, in one transaction. Throws
+ * `YamlError` for a file that cannot be read and the errors of `pool.ts` for
+ * anything it cannot store. A new version needs `name`.
  */
 export async function importYaml(
 	db: Db,
@@ -700,13 +673,7 @@ export async function importYaml(
 	if (target !== "version" && options.versionId !== undefined) {
 		throw new CvInputError("versionId goes with target version.");
 	}
-	if (file.shape === "archive" && target === "version") {
-		throw new CvInputError(
-			"The file is in the shape of cv_archive.yml, which only adds to the pool: import it with target pool.",
-		);
-	}
 	return db.transaction((tx) => {
-		if (file.shape === "archive") return importArchive(tx, file, options, now);
 		if (target === "pool") return importPool(tx, file, options, now);
 		if (target === "version") {
 			return importIntoVersion(

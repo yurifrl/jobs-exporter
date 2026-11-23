@@ -419,11 +419,19 @@ export function cvRouter({ db, now }: CvDeps) {
 			}),
 		),
 
-		exportYaml: os.cv.exportYaml.handler(async ({ input }) => ({
-			text: exportYaml(await load(input.id, input.revision), {
-				withIds: input.withIds === "yes",
-			}),
-		})),
+		exportYaml: os.cv.exportYaml.handler(async ({ input }) => {
+			const withIds = input.withIds === "yes";
+			const version = await load(input.id, input.revision);
+			// The notes of the pool items are written with the ids, to read back.
+			const notes = withIds
+				? new Map(
+						(await listItems(db, { archived: "all" })).flatMap((item) =>
+							item.note ? [[item.id, item.note] as const] : [],
+						),
+					)
+				: undefined;
+			return { text: exportYaml(version, { withIds, notes }) };
+		}),
 
 		importYaml: os.cv.importYaml.handler(({ input, context }) =>
 			mapped(async () => {

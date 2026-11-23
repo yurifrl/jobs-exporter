@@ -2361,7 +2361,9 @@ export type CvRenderInput = z.input<typeof CvRenderInput>;
 export const CvExportYamlInput = CvRenderInput.extend({
 	/**
 	 * `yes` writes an `id` on each entry, so the file can be read back with the
-	 * same ids. Not given or `no`: the file the site reads.
+	 * same ids, and what the site's template ignores: summaries after the first
+	 * (`summaries`), highlights and notes. Not given or `no`: the file the site
+	 * reads.
 	 */
 	withIds: z.enum(["yes", "no"]).optional(),
 });
@@ -2379,19 +2381,18 @@ export const CV_IMPORT_TARGETS = ["newVersion", "version", "pool"] as const;
 
 export const CvImportInput = z.object({
 	text: z.string(),
-	/** The new version's name; needed for the CV shape with target newVersion. */
+	/** The new version's name; needed for target newVersion. */
 	name: z.string().optional(),
 	/**
-	 * Where the file goes. `newVersion` (the default): the CV shape makes a
+	 * Where the file goes. `newVersion` (the default): the file makes a
 	 * new version with no parent. `version`: it is added to the version
 	 * `versionId` as one new revision, additively (nothing is removed).
-	 * `pool`: its entries go to the pool only. The archive shape always goes
-	 * to the pool.
+	 * `pool`: its entries go to the pool only.
 	 */
 	target: z.enum(CV_IMPORT_TARGETS).optional(),
 	/** The version target `version` imports into. */
 	versionId: IdInput.optional(),
-	/** `yes`: every pool entry the import creates is archived (the pool's default), and with target version the entries it adds to that version are archived there. */
+	/** `yes`: every pool entry the import creates is archived, and every entry it adds to a version (a new one, or with target version) is archived there. */
 	archived: z.enum(["yes", "no"]).optional(),
 	/** The file's name, kept in the note of the revision target `version` makes. */
 	fileName: z.string().optional(),
@@ -2409,7 +2410,7 @@ export const CvImportOutput = z.object({
 	entriesChanged: z.number().int().nonnegative(),
 	/** Section titles the file set (target version, Yuri only). */
 	sectionTitlesSet: z.number().int().nonnegative(),
-	/** The version the file went into; null for the pool and the archive shape. */
+	/** The version the file went into; null for target pool. */
 	version: CvVersion.nullable(),
 	/** The revision the import made (1 for a new version); null when none. */
 	revision: z.number().int().positive().nullable(),

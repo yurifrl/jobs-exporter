@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toCv } from "./cv.ts";
-import { ARCHIVE_YAML, CV_YAML } from "./fixtures.ts";
+import { CV_YAML, EXTRAS_YAML } from "./fixtures.ts";
 import { importYaml } from "./import.ts";
 import { listItems, setItems as setItemsBy } from "./pool.ts";
 import type { Author } from "./tables.ts";
@@ -28,6 +28,12 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 	const state = useDatabase();
 	const load = (text: string, name?: string, now = NOW) =>
 		importYaml(state.db, text, { name, author: "yuri" }, now);
+	const loadTo = (
+		text: string,
+		options: Omit<Parameters<typeof importYaml>[2], "author">,
+		now = LATER,
+		author: Author = "yuri",
+	) => importYaml(state.db, text, { ...options, author }, now);
 	const pool = (archived: "yes" | "no" | "all" = "all") =>
 		listItems(state.db, { archived });
 
@@ -201,48 +207,56 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 		});
 	});
 
-	describe("the archive shape", () => {
-		it("adds to the pool only: highlights, bullets under their experience, projects, declined drafts archived", async () => {
+	describe("summaries, highlights and notes", () => {
+		it("adds them to the pool, bullets under the experience with that title, notes on the new items", async () => {
 			await load(CV_YAML, "Sam CV");
 			const before = (await pool()).length;
-			const { poolCreated, version } = await load(
-				ARCHIVE_YAML,
-				"ignored",
-				LATER,
-			);
-			expect(version).toBeNull();
-			// 1 summary, 1 highlight, 3 bullets under existing experiences + 1 new
-			// experience with 1 bullet, 2 projects, the holder + 2 drafts.
-			expect(poolCreated).toBe(1 + 1 + 3 + 1 + 1 + 2 + 1 + 2);
-			expect(await pool()).toHaveLength(before + poolCreated);
+			const done = await loadTo(EXTRAS_YAML, { target: "pool" });
+			expect(done.version).toBeNull();
+			// 1 summary, 1 highlight, 2 projects, 2 bullets under an existing
+			// experience, 1 under another existing one, the intern with 1 bullet,
+			// "Declined drafts" with 2 bullets.
+			expect(done).toMatchObject({
+				poolCreated: 1 + 1 + 2 + 2 + 1 + 2 + 3,
+				poolReused: 2,
+			});
+			expect(await pool()).toHaveLength(before + done.poolCreated);
 			expect(await listVersions(state.db)).toHaveLength(1);
 
 			const all = await pool();
-			const brightloom = all.find(
+			const brightloom = all.filter(
 				(i) => i.title === "Staff Platform Engineer - Brightloom",
 			);
-			const underIt = all.filter((i) => i.parentId === brightloom?.id);
-			expect(underIt.map((i) => i.text)).toEqual([
+			// The experience the file names is the one the pool has: no copy.
+			expect(brightloom).toHaveLength(1);
+			expect(
+				all.filter((i) => i.parentId === brightloom[0]?.id).map((i) => i.text),
+			).toEqual([
 				"Tech lead of the platform team: set direction, review designs and mentor",
 				"Cut the deploy pipeline from 30 minutes to 6 with remote caching",
 				'Wrote the "lamp-ctl" CLI used by 120 developers',
 				"Built the lamp-ctl release pipeline: tags, notes and rollbacks",
 				"Ran the incident review practice",
 			]);
+			const ran = all.find((i) => i.text?.startsWith("Ran the incident"));
+			expect(ran?.note).toBe('Say "blameless" in the interview');
+			expect(all.find((i) => i.title === "Notes")?.note).toBe(
+				"Kept for a rainy day",
+			);
 			const intern = all.find((i) => i.title === "Intern - Nowhere Labs");
-			expect(intern).toMatchObject({ kind: "experience", archived: false });
+			expect(intern).toMatchObject({ kind: "experience", period: "2008" });
 			expect(all.filter((i) => i.parentId === intern?.id)).toHaveLength(1);
-
 			const holder = all.find((i) => i.title === "Declined drafts");
-			expect(holder).toMatchObject({ kind: "experience", archived: true });
-			const drafts = all.filter((i) => i.parentId === holder?.id);
-			expect(drafts.map((d) => [d.text, d.note, d.archived])).toEqual([
+			expect(
+				all
+					.filter((i) => i.parentId === holder?.id)
+					.map((d) => [d.text, d.note]),
+			).toEqual([
 				[
 					"Led a security audit with a big consultancy",
 					"Removed: not backed by notes",
-					true,
 				],
-				["Improved things a lot", "Declined; too vague", true],
+				["Improved things a lot", "Declined; too vague"],
 			]);
 			expect(all.find((i) => i.kind === "highlight")).toMatchObject({
 				title: "Developer tooling",
@@ -252,27 +266,116 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 			).toBeDefined();
 		});
 
-		it("is idempotent, and hides the archived items by default", async () => {
-			const first = await load(ARCHIVE_YAML);
+		it("is idempotent, and archived brings in everything archived", async () => {
+			const first = await loadTo(EXTRAS_YAML, {
+				target: "pool",
+				archived: true,
+			});
 			expect(first.poolCreated).toBeGreaterThan(0);
 			const before = await pool();
-			const second = await load(ARCHIVE_YAML, undefined, LATER);
-			expect(second.poolCreated).toBe(0);
+			expect(before.every((i) => i.archived)).toBe(true);
+			expect(await pool("no")).toEqual([]);
+			const second = await loadTo(EXTRAS_YAML, { target: "pool" }, LATER);
+			expect(second).toMatchObject({
+				poolCreated: 0,
+				poolReused: before.length,
+			});
 			expect(await pool()).toEqual(before);
-			const visible = await pool("no");
-			expect(visible.some((i) => i.title === "Declined drafts")).toBe(false);
-			expect(visible.some((i) => i.note !== null)).toBe(false);
 		});
 
-		it("creates an experience for a role the pool does not have, once", async () => {
-			await load(ARCHIVE_YAML);
-			const experiences = (await pool()).filter((i) => i.kind === "experience");
-			expect(experiences.map((i) => i.title).sort()).toEqual([
-				"Declined drafts",
-				"Intern - Nowhere Labs",
-				"Senior Software Engineer - Quillbyte",
-				"Staff Platform Engineer - Brightloom",
-			]);
+		it("with a new version: archived puts every entry of it in archived, the CV shows none, and the pool entries it reuses stay as they were", async () => {
+			await load(CV_YAML, "Sam CV");
+			const done = await loadTo(EXTRAS_YAML, {
+				name: "Extras",
+				archived: true,
+			});
+			const items = done.version?.items ?? [];
+			expect(items.length).toBeGreaterThan(0);
+			expect(items.every((i) => i.archived)).toBe(true);
+			expect(done.version?.revision.number).toBe(1);
+			const cv = toCv(done.version as NonNullable<typeof done.version>);
+			expect(cv.experiences).toEqual([]);
+			expect(cv.summaries).toEqual([]);
+			// The experience the pool had is not archived there.
+			expect(
+				(await pool()).find(
+					(i) => i.title === "Staff Platform Engineer - Brightloom",
+				)?.archived,
+			).toBe(false);
+		});
+
+		it("into a version: the new entries arrive archived, the generated CV is the same, and the file's own notes and summaries are added", async () => {
+			const { version } = await load(CV_YAML, "Base");
+			const id = version?.id as number;
+			const before = toCv(version as NonNullable<typeof version>);
+			const done = await loadTo(EXTRAS_YAML, {
+				target: "version",
+				versionId: id,
+				archived: true,
+				fileName: "cv_archive.yml",
+			});
+			expect(done).toMatchObject({ revision: 2, entriesChanged: 0 });
+			const after = done.version as NonNullable<typeof done.version>;
+			expect(after.revision.note).toBe("import of YAML (cv_archive.yml)");
+			const added = after.items.filter(
+				(i) => !(version?.items ?? []).some((old) => old.itemId === i.itemId),
+			);
+			expect(added).toHaveLength(done.entriesAdded);
+			expect(added.every((i) => i.archived)).toBe(true);
+			expect(added.map((i) => i.kind).sort()).toEqual(
+				[
+					"summary",
+					"highlight",
+					"project",
+					"project",
+					"bullet",
+					"bullet",
+					"bullet",
+					"experience",
+					"experience",
+					"bullet",
+					"bullet",
+					"bullet",
+				].sort(),
+			);
+			expect(toCv(after)).toEqual(before);
+			expect(exportYaml(after)).toBe(
+				exportYaml(version as NonNullable<typeof version>),
+			);
+		});
+
+		it("round-trips with ids: summaries, highlights and notes read back as the same entries", async () => {
+			const first = await loadTo(
+				`${EXTRAS_YAML}\ncontent: The main summary.\n`,
+				{ name: "Extras" },
+			);
+			const version = first.version as NonNullable<typeof first.version>;
+			const notes = new Map(
+				(await pool()).flatMap((i) =>
+					i.note ? [[i.id, i.note] as const] : [],
+				),
+			);
+			const text = exportYaml(version, { withIds: true, notes });
+			expect(text).toContain("summaries:");
+			expect(text).toContain("highlights:");
+			expect(text).toContain("note: Kept for a rainy day");
+			expect(text).toContain("note: Declined; too vague");
+			const again = await loadTo(text, { name: "Again" }, LATER);
+			expect(again.poolCreated).toBe(0);
+			expect(again.entriesAdded).toBe(version.items.length - 0);
+			// The default file is the one the site reads: no extras.
+			const plain = exportYaml(version);
+			expect(plain).not.toContain("summaries:");
+			expect(plain).not.toContain("highlights:");
+			expect(plain).not.toContain("note:");
+		});
+
+		it("refuses a file in the old archive layout, saying which key", async () => {
+			await expect(
+				loadTo("main_items:\n  - title: A\n    content: B\n", {
+					target: "pool",
+				}),
+			).rejects.toThrow("file.main_items: unknown key");
 		});
 	});
 
@@ -358,23 +461,21 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 			);
 		});
 
-		it("reads an id in the archive shape too", async () => {
+		it("reads an id on a summary, a highlight and a noted bullet", async () => {
 			await load(
-				"main_items:\n  - id: big-win\n    title: Big win\n    content: Won.\nbullets:\n  - role: Dev\n    items:\n      - id: dev-one\n        text: One\n",
+				"summaries:\n  - id: big-summary\n    content: Won.\nhighlights:\n  - id: big-win\n    title: Big win\nprevious:\n  items:\n    - title: Dev\n      contents:\n        - id: dev-one\n          text: One\n          note: Why\n",
+				"Ids",
 			);
 			expect((await pool()).map((i) => i.slug)).toEqual(
-				expect.arrayContaining(["big-win", "dev-one"]),
+				expect.arrayContaining(["big-summary", "big-win", "dev-one"]),
+			);
+			expect((await pool()).find((i) => i.slug === "dev-one")?.note).toBe(
+				"Why",
 			);
 		});
 	});
 
 	describe("the target", () => {
-		const loadTo = (
-			text: string,
-			options: Omit<Parameters<typeof importYaml>[2], "author">,
-			now = LATER,
-			author: Author = "yuri",
-		) => importYaml(state.db, text, { ...options, author }, now);
 		const SMALL = `title: Dev
 proficiencies:
   title: Skills
@@ -454,27 +555,11 @@ proficiencies:
 				).toBe("Senior Software Engineer - Quillbyte");
 			});
 
-			it("takes the archived option, for a CV file and for the archive shape", async () => {
+			it("takes the archived option", async () => {
 				const done = await loadTo(CV_YAML, { target: "pool", archived: true });
 				expect((await pool()).every((i) => i.archived)).toBe(true);
 				expect(await pool("no")).toEqual([]);
-				const archive = await loadTo(ARCHIVE_YAML, { archived: true });
-				expect(archive.poolCreated).toBeGreaterThan(0);
-				expect((await pool()).every((i) => i.archived)).toBe(true);
 				expect(done.poolCreated).toBeGreaterThan(0);
-			});
-
-			it("keeps the archive shape in the pool whatever the target says, and refuses it for a version", async () => {
-				const done = await loadTo(ARCHIVE_YAML, {
-					name: "x",
-					target: "newVersion",
-				});
-				expect(done.version).toBeNull();
-				expect(await listVersions(state.db)).toEqual([]);
-				const { version } = await load(SMALL, "Base");
-				await expect(
-					loadTo(ARCHIVE_YAML, { target: "version", versionId: version?.id }),
-				).rejects.toThrow("only adds to the pool");
 			});
 
 			it("refuses a target that does not fit the other options", async () => {

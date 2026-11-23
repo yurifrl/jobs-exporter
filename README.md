@@ -48,14 +48,14 @@ The whole stack in Compose instead: `task up` (and `task down`). It has not run 
 
 `cv.listItems`, `cv.setItems` (up to 200 items), `cv.deleteItem`, `cv.listVersions`, `cv.getVersion`, `cv.createVersion` (pick pool items, or copy a version with `fromVersionId`), `cv.updateVersion`, `cv.deleteVersion` (refused while a submission has one of its revisions), `cv.setVersionItems`, `cv.removeVersionItem`, `cv.refreshVersion` ("Update from pool"), `cv.restoreRevision` (copies an earlier revision into a new newest one), `cv.merge` (brings the changes of one version into another as a new revision of pending changes; `dryRun yes` only reports), `cv.compare` (what changed between two revisions or versions), `cv.review` (Yuri accepts or rejects the changes an AI made; page and CLI only, like `mail.send`), `cv.exportYaml`, `cv.importYaml`, `cv.html`, `cv.text`, and `submissions.attachCv` (freezes the version's newest revision and writes its text to the submission; `versionId: null` detaches and leaves the text). All are API routes, MCP tools (`cv_listVersions`, ...), chat tools and CLI commands (`jobs cv listVersions`); `cv setItems` and `cv setVersionItems` take lists of objects, which flags cannot carry, so the CLI cannot run them. The deletes carry `destructiveHint` in MCP. The CV tables are not readable through `sql.query`. The page `cv.html` returns is one standalone HTML file (no outside file); PDF is the browser's print button on it.
 
-Import the two data files of the site repository with the CLI (the API must be running; `--text` takes the file's text):
+There is one file format for the CV: the one of the site's `_data/cv.yml`. Besides what the site's template reads, a file may have `summaries` (more summaries beside `content`, each `{title?, content, id?}`), `highlights` (`{title, content, id?}`), a `note` on a project or an experience, and a bullet written as `{text, note, id?}` instead of plain text; the template ignores all of these. Import a file with the CLI (the API must be running; `--text` takes the file's text):
 
 ```sh
 jobs cv importYaml --name "General" --text "$(cat _data/cv.yml)"
-jobs cv importYaml --text "$(cat _data/cv_archive.yml)"
+jobs cv importYaml --target version --version-id 3 --archived yes --text "$(cat _data/cv_archive.yml)"
 ```
 
-The first adds the CV's pieces to the pool and makes the version `General`; the second only adds to the pool (the archive's bullets go under the experience with the same title, and declined drafts become archived bullets under an archived experience "Declined drafts"). Importing the same file again adds nothing to the pool. `jobs cv exportYaml --id <version>` writes a version back in the same shape.
+The first adds the CV's pieces to the pool and makes the version `General`, with no parent (`--target pool` adds to the pool only). The second adds a file to an existing version as one new revision, nothing removed; `--archived yes` ("Add new entries as archived" on the page) creates every new pool entry archived and archives what it adds to the version, so the CV it generates does not change. Importing the same file again adds nothing. `jobs cv exportYaml --id <version>` writes a version back; with `--with-ids yes` it also writes each entry's id, the summaries after the first, highlights and notes, so the file reads back as the same entries.
 
 ### Mail, calendar and pipeline operations
 

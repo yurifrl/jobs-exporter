@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { ARCHIVE_YAML, CV_YAML } from "./fixtures.ts";
+import { CV_YAML, EXTRAS_YAML } from "./fixtures.ts";
 import type { StoredVersion } from "./versions.ts";
 import { exportYaml, parseCvYaml, YamlError } from "./yaml.ts";
 
-describe("reading the CV shape", () => {
+describe("reading the file", () => {
 	const file = parseCvYaml(CV_YAML);
-	if (file.shape !== "cv") throw new Error("expected the CV shape");
 
 	it("reads the header, the summary and the section settings", () => {
 		expect(file.header).toEqual([
@@ -102,7 +101,6 @@ previous:
         - id: shipped-it
           text: Shipped it
 `);
-		if (parsed.shape !== "cv") throw new Error("expected the CV shape");
 		expect(parsed.header).toEqual([
 			{ line: "name", text: "Sam", id: "sam-name" },
 		]);
@@ -121,32 +119,55 @@ previous:
 		});
 	});
 
-	it("reads an id on the pieces of the archive shape", () => {
+	it("reads an id and a note on summaries, highlights, notes and bullets", () => {
 		const parsed = parseCvYaml(`summaries:
   - id: short-summary
     content: Short.
-main_items:
+    note: For a startup
+highlights:
   - id: big-win
     title: Big win
     content: Won.
-bullets:
-  - role: Dev
-    items:
-      - id: dev-one
-        text: One
-declined_drafts:
-  - id: declined-one
-    why: Too long
-    content: Long text
+projects:
+  items:
+    - title: Tool
+      note: Side project
+      contents:
+        - id: tool-one
+          text: One
+          note: Say more
+previous:
+  items:
+    - title: Dev
+      note: Check the dates
+      contents:
+        - text: Two
+          note: Cut it
+        - Three
 `);
-		if (parsed.shape !== "archive")
-			throw new Error("expected the archive shape");
-		expect(parsed.summaries[0]?.id).toBe("short-summary");
-		expect(parsed.highlights[0]?.id).toBe("big-win");
-		expect(parsed.bulletGroups[0]?.bullets).toEqual([
-			{ id: "dev-one", text: "One" },
+		expect(parsed.summaries).toEqual([
+			{
+				id: "short-summary",
+				title: null,
+				text: "Short.",
+				note: "For a startup",
+			},
 		]);
-		expect(parsed.declined[0]?.id).toBe("declined-one");
+		expect(parsed.highlights).toEqual([
+			{ id: "big-win", title: "Big win", text: "Won." },
+		]);
+		expect(parsed.projects[0]).toMatchObject({
+			note: "Side project",
+			bullets: [{ id: "tool-one", text: "One", note: "Say more" }],
+		});
+		expect(parsed.experiences[0]).toMatchObject({
+			note: "Check the dates",
+			bullets: [{ text: "Two", note: "Cut it" }, { text: "Three" }],
+		});
+		// No summaries, highlights or notes: nothing of the kind.
+		const plain = parseCvYaml(CV_YAML);
+		expect(plain.summaries).toEqual([]);
+		expect(plain.highlights).toEqual([]);
 	});
 
 	it("takes a number as text, and reads a name", () => {
@@ -160,11 +181,11 @@ declined_drafts:
 	});
 });
 
-describe("reading the archive shape", () => {
-	const file = parseCvYaml(ARCHIVE_YAML);
-	if (file.shape !== "archive") throw new Error("expected the archive shape");
+describe("reading the extras", () => {
+	const file = parseCvYaml(EXTRAS_YAML);
 
-	it("reads summaries, highlights, bullet groups, projects and declined drafts", () => {
+	it("reads summaries, highlights, projects with a description and no bullets, and bullets with notes", () => {
+		expect(file.summary).toBeNull();
 		expect(file.summaries).toEqual([
 			{
 				title: "Staff Engineer",
@@ -177,18 +198,22 @@ describe("reading the archive shape", () => {
 				text: "Open-source author of Anvil CLI, a build planner.",
 			},
 		]);
-		expect(file.bulletGroups.map((g) => [g.role, g.bullets.length])).toEqual([
+		expect(file.experiences.map((e) => [e.title, e.bullets.length])).toEqual([
 			["Staff Platform Engineer - Brightloom", 2],
 			["Senior Software Engineer - Quillbyte", 1],
 			["Intern - Nowhere Labs", 1],
+			["Declined drafts", 2],
 		]);
-		expect(file.projects.map((p) => p.title)).toEqual(["Tiny Forge", "Notes"]);
-		expect(file.declined).toEqual([
+		expect(file.projects.map((p) => [p.title, p.text, p.note])).toEqual([
+			["Tiny Forge", "A toy build system.", undefined],
+			["Notes", "Private notes tooling.", "Kept for a rainy day"],
+		]);
+		expect(file.experiences[3]?.bullets).toEqual([
 			{
-				why: "Removed: not backed by notes",
 				text: "Led a security audit with a big consultancy",
+				note: "Removed: not backed by notes",
 			},
-			{ why: "Declined; too vague", text: "Improved things a lot" },
+			{ text: "Improved things a lot", note: "Declined; too vague" },
 		]);
 	});
 });
@@ -197,8 +222,11 @@ describe("refusing a file", () => {
 	const bad: [string, string][] = [
 		["title: [", "not valid YAML"],
 		["- a\n- b\n", "mapping at the top level"],
-		["hello: world\n", "neither the CV shape"],
-		["title: x\nbullets: []\n", "mixes the CV shape"],
+		["hello: world\n", "file.hello: unknown key"],
+		// The keys of the old archive file are not part of the format.
+		["title: x\nbullets: []\n", "file.bullets: unknown key"],
+		["main_items:\n  - title: A\n", "file.main_items: unknown key"],
+		["declined_drafts: []\n", "file.declined_drafts: unknown key"],
 		["title: x\nproficiences: {}\n", "file.proficiences: unknown key"],
 		[
 			"proficiencies:\n  items:\n    - title: Go\n      weight: high\n",
@@ -218,7 +246,11 @@ describe("refusing a file", () => {
 		],
 		["projects:\n  items:\n    - link: x\n", "projects.items[0].title"],
 		["summaries:\n  - title: A\n", "summaries[0].content: expected text"],
-		["main_items:\n  - content: A\n", "main_items[0].title: expected text"],
+		["highlights:\n  - content: A\n", "highlights[0].title: expected text"],
+		[
+			"previous:\n  items:\n    - title: A\n      contents:\n        - text: B\n          why: x\n",
+			"contents[0].why: unknown key",
+		],
 		["title: a\ntitle: b\n", "not valid YAML"],
 	];
 	for (const [source, message] of bad) {
@@ -229,7 +261,7 @@ describe("refusing a file", () => {
 	}
 });
 
-describe("writing the CV shape", () => {
+describe("writing the file", () => {
 	const revision = {
 		id: 1,
 		number: 1,
@@ -360,10 +392,94 @@ previous:
 		expect(exportYaml({ revision, items })).not.toContain("id:");
 		// What was written reads back, ids included.
 		const parsed = parseCvYaml(withIds);
-		if (parsed.shape !== "cv") throw new Error("expected the CV shape");
 		expect(parsed.experiences[0]?.bullets).toEqual([
 			{ id: "did-thing", text: "Did a thing" },
 		]);
+	});
+
+	it("writes the summaries after the first, highlights and notes only with ids, and the site's file is the same with or without them", () => {
+		const job = item("experience", {
+			slug: "dev-acme",
+			title: "Dev - Acme",
+			itemId: 10,
+		});
+		const items = [
+			item("summary", { slug: "main-summary", text: "One." }),
+			item("summary", { slug: "second-summary", title: "Short", text: "Two." }),
+			item("highlight", { slug: "big-win", title: "Big win", text: "Won." }),
+			job,
+			item("bullet", {
+				slug: "did-thing",
+				itemId: 11,
+				parentId: job.id,
+				text: "Did a thing",
+			}),
+			item("bullet", {
+				slug: "plain",
+				itemId: 12,
+				parentId: job.id,
+				text: "Plain",
+			}),
+			item("summary", { slug: "gone", text: "Archived.", archived: true }),
+		];
+		const notes = new Map([
+			[10, "Check the dates"],
+			[11, "Say more"],
+		]);
+		const plain = exportYaml({ revision, items }, { notes });
+		expect(plain).toBe(`content: |-
+  One.
+
+  Two.
+previous:
+  title: Experience
+  items:
+    - title: Dev - Acme
+      contents:
+        - Did a thing
+        - Plain
+`);
+		expect(
+			exportYaml({ revision, items }, { withIds: true, notes }),
+		).toBe(`content: One.
+summaries:
+  - id: second-summary
+    title: Short
+    content: Two.
+ids:
+  content: main-summary
+previous:
+  title: Experience
+  items:
+    - id: dev-acme
+      title: Dev - Acme
+      note: Check the dates
+      contents:
+        - id: did-thing
+          text: Did a thing
+          note: Say more
+        - id: plain
+          text: Plain
+highlights:
+  - id: big-win
+    title: Big win
+    content: Won.
+`);
+		// A version with none of these writes the same file with ids as before.
+		const bare = [
+			item("summary", { slug: "sam-summary", text: "One." }),
+			item("skill", { slug: "go-skill", title: "Go", weight: 8 }),
+		];
+		const withIds = exportYaml({ revision, items: bare }, { withIds: true });
+		expect(withIds).not.toContain("summaries:");
+		expect(withIds).not.toContain("highlights:");
+		expect(withIds).not.toContain("note:");
+		expect(withIds).toBe(
+			exportYaml(
+				{ revision, items: bare },
+				{ withIds: true, notes: new Map() },
+			),
+		);
 	});
 
 	it("writes an empty version as nothing", () => {

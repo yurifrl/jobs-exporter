@@ -968,7 +968,7 @@ export const contract = {
 				method: "GET",
 				path: "/cv/versions/{id}/yaml",
 				summary:
-					"Export a CV version's revision (the newest by default) as YAML in the shape of the site's cv.yml, with the effective values; withIds yes writes an id on each entry, so the file reads back with the same ids",
+					"Export a CV version's revision (the newest by default) as YAML in the format of the site's cv.yml, with the effective values; withIds yes writes an id on each entry, so the file reads back with the same ids, and also what the site ignores: summaries after the first, highlights and notes",
 			})
 			.input(CvExportYamlInput)
 			.output(CvText),
@@ -977,7 +977,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/yaml",
 				summary:
-					"Import YAML text. target newVersion (the default) with the shape of the site's cv.yml (needs name) adds its pieces to the pool and makes a new version of them, with no parent; target version (with versionId) adds the file to that version as one new revision, additively: what the version lacks is added in the file's place, what the file names by id or says with another link, period or weight becomes an edit, nothing is removed, section titles are applied only for Yuri, and an AI's additions and changes wait for review; target pool only adds to the pool. The shape of cv_archive.yml always goes to the pool. archived yes creates every new pool entry archived, and with target version adds what the file brings into that version archived too. A piece already in the pool is not added again; an id key on a piece names a new pool item; a file that does not parse refuses the whole import. The answer counts what happened",
+					"Import YAML text in the one CV format (the site's cv.yml, which also accepts summaries, highlights, and a note on a project, an experience or a bullet written as text and note). target newVersion (the default, needs name) adds its pieces to the pool and makes a new version of them, with no parent; target version (with versionId) adds the file to that version as one new revision, additively: what the version lacks is added in the file's place, what the file names by id or says with another link, period or weight becomes an edit, nothing is removed, section titles are applied only for Yuri, and an AI's additions and changes wait for review; target pool only adds to the pool. archived yes creates every new pool entry archived, and what the file adds to a version (a new one, or with target version) is archived there too: it stays in the version and the CV shows none of it. A piece already in the pool is not added again; an id key on a piece names a new pool item; a file that does not parse refuses the whole import. The answer counts what happened",
 			})
 			.input(CvImportInput)
 			.output(CvImportOutput),

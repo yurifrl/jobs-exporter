@@ -20,7 +20,7 @@ const TARGETS: { id: ImportTarget; label: string; hint: string }[] = [
 	{
 		id: "pool",
 		label: "Pool only",
-		hint: "The entries are added to the pool and no version is made. The shape of cv_archive.yml always goes here.",
+		hint: "The entries are added to the pool and no version is made.",
 	},
 ];
 
@@ -60,10 +60,9 @@ function resultLink(
 }
 
 /**
- * Import YAML (a dialog): the shape of the site's `cv.yml` becomes a new
- * version with no parent, goes into one existing version as a new revision,
- * or only adds its entries to the pool; the shape of `cv_archive.yml` only
- * adds to the pool. Opened from the versions list (all three targets) or from
+ * Import YAML (a dialog): a file in the CV format becomes a new version with
+ * no parent, goes into one existing version as a new revision, or only adds
+ * its entries to the pool. Opened from the versions list (all three targets) or from
  * a version's More menu (`into`: that version only).
  */
 export function CvImport({
@@ -208,7 +207,7 @@ export function CvImport({
 					)}
 					{target === "newVersion" && (
 						<label htmlFor={`${prefix}-name`}>
-							<span>Name of the new version (for the shape of cv.yml)</span>
+							<span>Name of the new version</span>
 							<input
 								id={`${prefix}-name`}
 								value={name}
@@ -244,9 +243,9 @@ export function CvImport({
 							checked={archived}
 							onChange={(event) => setArchived(event.target.checked)}
 						/>{" "}
-						{target === "version"
-							? "Add new entries as archived"
-							: "Add new pool entries as archived"}
+						{target === "pool"
+							? "Add new pool entries as archived"
+							: "Add new entries as archived"}
 					</label>
 					{error !== null && (
 						<p className="field-error" role="alert">

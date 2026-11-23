@@ -67,39 +67,48 @@ previous:
       period: 2009 to 2011
 `;
 
-export const ARCHIVE_YAML = `# Ideas removed from the CV, kept for reference.
+// What the CV format holds beyond what the site shows: more summaries,
+// highlights, a note on an entry and on a bullet, a declined draft as a
+// bullet with a note. Roles match the ones in CV_YAML, bar the intern.
+export const EXTRAS_YAML = `# Ideas removed from the CV, kept for reference.
 
 summaries:
   - title: Staff Engineer
     content: "Staff engineer across product and platform, with an eye on cost."
 
-main_items:
+highlights:
   - title: Developer tooling
     content: Open-source author of Anvil CLI, a build planner.
 
-bullets:
-  - role: "Staff Platform Engineer - Brightloom"
-    items:
-      - "Built the lamp-ctl release pipeline: tags, notes and rollbacks"
-      - Ran the incident review practice
-  - role: "Senior Software Engineer - Quillbyte"
-    items:
-      - "Moved the sync service to a queue"
-  - role: "Intern - Nowhere Labs"
-    items:
-      - "Wrote the lab inventory script"
-
 projects:
+  title: Projects
+  items:
     - title: Tiny Forge
       link: https://example.com/forge
       content: A toy build system.
     - title: Notes
       content: Private notes tooling.
+      note: Kept for a rainy day
 
-# Drafts that were proposed but declined, kept as ideas.
-declined_drafts:
-  - why: "Removed: not backed by notes"
-    content: "Led a security audit with a big consultancy"
-  - why: "Declined; too vague"
-    content: "Improved things a lot"
+previous:
+  title: Professional Experience
+  items:
+    - title: Staff Platform Engineer - Brightloom
+      contents:
+        - "Built the lamp-ctl release pipeline: tags, notes and rollbacks"
+        - text: Ran the incident review practice
+          note: Say "blameless" in the interview
+    - title: Senior Software Engineer - Quillbyte
+      contents:
+        - "Moved the sync service to a queue"
+    - title: Intern - Nowhere Labs
+      period: 2008
+      contents:
+        - "Wrote the lab inventory script"
+    - title: Declined drafts
+      contents:
+        - text: Led a security audit with a big consultancy
+          note: "Removed: not backed by notes"
+        - text: Improved things a lot
+          note: Declined; too vague
 `;

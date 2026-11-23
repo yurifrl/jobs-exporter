@@ -1737,15 +1737,15 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			).toBe("CONFLICT");
 		});
 
-		test("importYaml with the archive shape only adds to the pool; a file that does not parse is a BAD_REQUEST", async () => {
-			const archive = await call(
+		test("importYaml takes summaries, highlights and notes, and a file that does not parse is a BAD_REQUEST", async () => {
+			const text =
+				"summaries:\n  - title: Staff\n    content: A paragraph\nprevious:\n  items:\n    - title: Dev - Acme\n      contents:\n        - text: A draft\n          note: no\n";
+			const pool = await call(
 				router().cv.importYaml,
-				{
-					text: "summaries:\n  - title: Staff\n    content: A paragraph\ndeclined_drafts:\n  - why: no\n    content: A draft\n",
-				},
+				{ text, target: "pool", archived: "yes" },
 				cli,
 			);
-			expect(archive).toEqual({
+			expect(pool).toEqual({
 				poolCreated: 3,
 				poolReused: 0,
 				entriesAdded: 0,
@@ -1754,9 +1754,40 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				version: null,
 				revision: null,
 			});
-			expect(
-				(await call(router().cv.listItems, {}, cli)).items.map((i) => i.kind),
-			).toEqual(["summary"]);
+			const items = (
+				await call(router().cv.listItems, { archived: "yes" }, cli)
+			).items;
+			expect(items.map((i) => i.kind).sort()).toEqual([
+				"bullet",
+				"experience",
+				"summary",
+			]);
+			expect(items.find((i) => i.kind === "bullet")?.note).toBe("no");
+			// A new version of the same file, all archived, and the file back with notes.
+			const made = await call(
+				router().cv.importYaml,
+				{ text, name: "Notes", archived: "yes" },
+				cli,
+			);
+			expect(made.version?.items.every((i) => i.archived)).toBe(true);
+			const id = made.version?.id as number;
+			const plain = (await call(router().cv.exportYaml, { id }, cli)).text;
+			expect(plain).toBe("{}\n");
+			await call(
+				router().cv.setVersionItems,
+				{
+					id,
+					items: made.version?.items.map((i) => ({
+						id: i.id,
+						archived: false,
+					})) as never,
+				},
+				cli,
+			);
+			const withIds = (
+				await call(router().cv.exportYaml, { id, withIds: "yes" }, cli)
+			).text;
+			expect(withIds).toContain("note: no");
 			const error = await failure(
 				call(router().cv.importYaml, { text: "title: [", name: "x" }, cli),
 			);

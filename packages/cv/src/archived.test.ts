@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toCv } from "./cv.ts";
-import { ARCHIVE_YAML, CV_YAML } from "./fixtures.ts";
+import { CV_YAML } from "./fixtures.ts";
 import { importYaml } from "./import.ts";
 import { merge } from "./merge.ts";
 import { CvConflictError, setItems as setItemsBy } from "./pool.ts";
@@ -529,7 +529,6 @@ describe.skipIf(!databaseUrl)("archived entries of a version", () => {
 			const zig = done.version?.items.find((i) => i.title === "Zig");
 			expect(zig).toMatchObject({ archived: true });
 			expect(toCv(done.version as never).skills).not.toContain("Zig");
-			void ARCHIVE_YAML;
 		});
 	});
 });
