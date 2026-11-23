@@ -21,7 +21,7 @@ import { linkFeedPostings, pruneLocalLinks } from "./postings.ts";
 
 export type LinkStoredDeps = {
 	db: PostgresJsDatabase;
-	settings: Pick<RunSettings, "ceiling" | "timeZone" | "blockedPlugins">;
+	settings: Pick<RunSettings, "timeZone" | "blockedPlugins">;
 	now: () => Date;
 	/**
 	 * Starts the classifier sweep (D70, proposed) after stored postings were
@@ -61,7 +61,6 @@ export async function runFeedLink(
 ): Promise<RunAttempt> {
 	const { db, settings } = deps;
 	const result = await admit(db, request, {
-		ceiling: settings.ceiling,
 		timeZone: settings.timeZone,
 		now: deps.now(),
 	});

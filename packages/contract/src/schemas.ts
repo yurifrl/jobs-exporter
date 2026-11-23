@@ -470,7 +470,10 @@ export type SourcePutSetsInput = z.input<typeof SourcePutSetsInput>;
 export const Budget = z.object({
 	/** The calendar month counted, `YYYY-MM`, in the app's time zone. */
 	month: z.string().regex(/^\d{4}-\d{2}$/),
-	/** `MONTHLY_RECORD_CEILING`; null when not set, which refuses every paid run. */
+	/**
+	 * The most provider records paid sources may bill in a calendar month,
+	 * a setting stored in the database; null means no monthly limit.
+	 */
 	ceiling: z.number().int().nonnegative().nullable(),
 	/** Records billed by runs finished this month, plus the cap of every `unknown` run. */
 	recordsUsed: z.number().int().nonnegative(),
@@ -480,6 +483,12 @@ export const Budget = z.object({
 	refusingPaidRuns: z.boolean(),
 });
 export type Budget = z.infer<typeof Budget>;
+
+export const BudgetUpdateInput = z.object({
+	/** A whole number of 0 or more (at most what the database stores); null removes the monthly limit. */
+	ceiling: z.number().int().nonnegative().max(2_147_483_647).nullable(),
+});
+export type BudgetUpdateInput = z.input<typeof BudgetUpdateInput>;
 
 // Postings ---------------------------------------------------------------
 

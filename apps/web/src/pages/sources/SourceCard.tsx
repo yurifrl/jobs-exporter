@@ -40,7 +40,7 @@ export function explainCannotRun(source: Source): string {
 		return `${name} will not run: it searches by title, and there is no enabled global filter to take one from. Add or switch on a global filter above.`;
 	}
 	if (reason.includes("monthly ceiling")) {
-		return `${name} will not run: it bills provider records, and no monthly ceiling is set. Set MONTHLY_RECORD_CEILING and restart the API.`;
+		return `${name} will not run: it bills provider records, and no monthly ceiling is set. Set a monthly record limit under Config in the Global filters box above.`;
 	}
 	if (reason.includes("no plugin")) {
 		return `${name} will not run: none of its plugins loaded.`;

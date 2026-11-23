@@ -10,6 +10,7 @@
 
 import { and, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { readCeiling } from "./ceiling.ts";
 import {
 	plugins,
 	type RecordLimit,
@@ -22,8 +23,6 @@ type Db = PostgresJsDatabase;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 export type BudgetOptions = {
-	/** `MONTHLY_RECORD_CEILING`. Undefined refuses every billed run. */
-	ceiling: number | undefined;
 	/** IANA zone the month is counted in, for example `America/Sao_Paulo`. */
 	timeZone: string;
 	/** The time of admission; also the run's `started_at`. Default: now. */
@@ -88,8 +87,9 @@ export type MonthUsage = {
  *
  * 1. refuses when the same filter, plugin and set already have a `running`
  *    run (two sets of one filter on one source may run together);
- * 2. for a plugin that bills per record, refuses when no ceiling is set or
- *    when usage + this cap would exceed it, and records the run as `refused`;
+ * 2. for a plugin that bills per record, refuses when usage + this cap would
+ *    exceed the stored ceiling (`readCeiling`; no ceiling, no refusal), and
+ *    records the run as `refused`;
  * 3. otherwise inserts the run as `running`, holding its cap.
  */
 export async function admit(
@@ -100,10 +100,7 @@ export async function admit(
 	if (!Number.isInteger(run.recordCap) || run.recordCap < 0) {
 		throw new RangeError("recordCap must be a whole number of 0 or more");
 	}
-	const { ceiling, timeZone } = options;
-	if (ceiling !== undefined && (!Number.isFinite(ceiling) || ceiling < 0)) {
-		throw new RangeError("ceiling must be a number of 0 or more");
-	}
+	const { timeZone } = options;
 	const now = options.now ?? new Date();
 
 	return db.transaction(async (tx) => {
@@ -134,6 +131,8 @@ export async function admit(
 		}
 
 		if (run.billsPerRecord) {
+			// Read here, under the lock: the ceiling in force at this decision.
+			const ceiling = await readCeiling(tx);
 			const refusal = await budgetRefusal(tx, run.recordCap, ceiling, {
 				timeZone,
 				now,
@@ -194,11 +193,11 @@ export async function refuseRun(
 async function budgetRefusal(
 	tx: Tx,
 	cap: number,
-	ceiling: number | undefined,
+	ceiling: number | null,
 	month: { timeZone: string; now: Date },
 ): Promise<{ reason: AdmitRefusal; message: string } | undefined> {
-	// No ceiling configured means no monthly limit (Yuri's call, 2026-11-21).
-	if (ceiling === undefined) return undefined;
+	// No ceiling set means no monthly limit (Yuri's call, 2026-11-21).
+	if (ceiling === null) return undefined;
 	const { used } = await usageIn(tx, month.timeZone, month.now);
 	if (used + cap > ceiling) {
 		return {

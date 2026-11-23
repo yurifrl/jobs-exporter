@@ -1,5 +1,5 @@
 import type { Budget } from "@exporter/contract";
-import { monthUsage, runs } from "@exporter/runs";
+import { monthUsage, readCeiling, runs } from "@exporter/runs";
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { RunSettings } from "../config.ts";
@@ -8,7 +8,7 @@ import type { Admit } from "./base.ts";
 /** What the budget check and the budget operation read. */
 export type BudgetDeps = {
 	db: PostgresJsDatabase;
-	settings: Pick<RunSettings, "ceiling" | "timeZone">;
+	settings: Pick<RunSettings, "timeZone">;
 	now: () => Date;
 };
 
@@ -34,6 +34,7 @@ export async function readBudget({
 	now,
 }: BudgetDeps): Promise<Budget> {
 	const at = now();
+	const ceiling = await readCeiling(db);
 	const usage = await monthUsage(db, { timeZone: settings.timeZone, now: at });
 	const [held] = await db
 		.select({
@@ -50,19 +51,19 @@ export async function readBudget({
 	const recordsHeld = held?.held ?? 0;
 	return {
 		month: monthLabel(usage.monthStart, settings.timeZone),
-		ceiling: settings.ceiling ?? null,
+		ceiling,
 		recordsUsed: usage.used - recordsHeld,
 		recordsHeld,
-		refusingPaidRuns: refusal(settings.ceiling, usage.used) !== undefined,
+		refusingPaidRuns: refusal(ceiling, usage.used) !== undefined,
 	};
 }
 
 function refusal(
-	ceiling: number | undefined,
+	ceiling: number | null,
 	used: number,
 ): { code: string; reason: string } | undefined {
-	// No ceiling configured means no monthly limit (Yuri's call, 2026-11-21).
-	if (ceiling === undefined) return undefined;
+	// No ceiling set means no monthly limit (Yuri's call, 2026-11-21).
+	if (ceiling === null) return undefined;
 	if (used >= ceiling) {
 		return {
 			code: "over_ceiling",
@@ -73,17 +74,19 @@ function refusal(
 }
 
 /**
- * The effect gate's check for every `costly` call: refused when no ceiling
- * is set or the month's records used and held have reached it. This is the
+ * The effect gate's check for every `costly` call: refused when the month's
+ * records used and held have reached the stored ceiling (none set: no limit),
+ * read at the time of the call. This is the
  * safety net; `filters.run` still admits each run with its own cap in the
  * transaction that inserts it (`admit` from `@exporter/runs`).
  */
 export function budgetGate(deps: BudgetDeps): Admit {
 	return async () => {
-		const { ceiling, timeZone } = deps.settings;
+		const { timeZone } = deps.settings;
+		const ceiling = await readCeiling(deps.db);
 		// No query needed to refuse when there is no ceiling.
 		const used =
-			ceiling === undefined
+			ceiling === null
 				? 0
 				: (await monthUsage(deps.db, { timeZone, now: deps.now() })).used;
 		const refused = refusal(ceiling, used);

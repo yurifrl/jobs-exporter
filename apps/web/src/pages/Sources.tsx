@@ -93,6 +93,7 @@ export function Sources() {
 							schedules.data !== null && schedules.data.error === null
 						}
 						retention={retention.data}
+						budget={budget.data}
 						refresh={refresh}
 					/>
 				)}
@@ -102,6 +103,9 @@ export function Sources() {
 					failure={retention.failure}
 					what="Could not load retention"
 				/>
+			)}
+			{budget.failure !== null && (
+				<ErrorNote failure={budget.failure} what="Could not load the budget" />
 			)}
 			{schedules.data?.error != null && (
 				<p className="muted small">

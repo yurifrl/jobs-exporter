@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
 	boolean,
+	check,
 	integer,
 	jsonb,
 	pgTable,
@@ -128,3 +130,22 @@ export const sources = pgTable("sources", {
 		.notNull()
 		.default({}),
 });
+
+/**
+ * The spending limit (D72): one row, `id` 1. `monthly_record_ceiling` is the
+ * most provider records paid sources (LinkedIn, Wellfound) may bill in a
+ * calendar month; null means no monthly limit. Edited on the Sources page
+ * (`budget.update`). Seeded with null by the migration; `readCeiling` treats
+ * a missing row as null, so a database made without the migration still works.
+ */
+export const runBudget = pgTable(
+	"run_budget",
+	{
+		id: integer("id").primaryKey().default(1),
+		monthlyRecordCeiling: integer("monthly_record_ceiling"),
+	},
+	(t) => [
+		check("run_budget_single_row_check", sql`${t.id} = 1`),
+		check("run_budget_ceiling_check", sql`${t.monthlyRecordCeiling} >= 0`),
+	],
+);

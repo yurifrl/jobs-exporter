@@ -181,6 +181,7 @@ Decided during the design draft and its review (2026-11-21). The v1 design is `d
     - A row expires only when it is past the TTL, not kept, its source is on, and a later successful fetch of that source did not see it. A source that is off or failing loses nothing.
     - Himalayas and Jobicy are paged newest first and cannot be re-read whole; each sync re-reads the last TTL days, so a job there older than the TTL expires while still open. Greenhouse, Lever, Ashby, Remotive, RemoteOK and We Work Remotely are re-read whole.
     - Monthly ceiling: only switching a paid source on needs one. A paid source that was already on keeps running with none set, as decided on 2026-11-21 (Yuri declined to revisit it on 2026-11-22).
+    - The monthly ceiling is now a setting on the Sources page (Config), stored in the database (`run_budget`, migration 0014, edited with `budget.update`, a person only), replacing `MONTHLY_RECORD_CEILING`, which is no longer read.
     - Workplace also drops paid results: a LinkedIn result labelled on-site or hybrid is not linked by a remote filter. Only the title rule gives a loose link.
     - A filter's old `sources` restriction is dropped with no replacement; its old location became a LinkedIn custom set.
     - After a fetch the classifier takes only postings that need it or whose payload changed, so whole-list re-reads do not resend every job to Jev.

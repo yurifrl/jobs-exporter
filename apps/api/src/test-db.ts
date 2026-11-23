@@ -22,7 +22,7 @@ import {
 	rawPostings,
 	rawRetention,
 } from "@exporter/postings";
-import { plugins, runs, sources } from "@exporter/runs";
+import { plugins, runBudget, runs, sources } from "@exporter/runs";
 import { POSTINGS_VIEWS_SQL } from "@exporter/store";
 import {
 	submissionFieldOptions,
@@ -41,6 +41,7 @@ export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 /** Every table the API reads or writes. */
 export const TABLES = {
 	runs,
+	runBudget,
 	plugins,
 	filters,
 	filterPostings,
@@ -106,7 +107,7 @@ export async function createTestDatabase(
 		async reset() {
 			await db.execute(
 				sql.raw(
-					"truncate runs, plugins, sources, filter_source_sets, filters, filter_postings, filter_dismissals, jobs, raw_postings, raw_retention, posting_origins, posting_classifications, companies, company_people, submissions, submission_stages, submission_fields, submission_field_options, submission_field_values restart identity cascade",
+					"truncate runs, run_budget, plugins, sources, filter_source_sets, filters, filter_postings, filter_dismissals, jobs, raw_postings, raw_retention, posting_origins, posting_classifications, companies, company_people, submissions, submission_stages, submission_fields, submission_field_options, submission_field_values restart identity cascade",
 				),
 			);
 		},

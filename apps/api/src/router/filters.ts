@@ -168,7 +168,7 @@ const LINK_FIELDS = ["title", "workplace", "enabled"] as const;
 
 export function filtersRouter(deps: FiltersDeps) {
 	const { db, settings } = deps;
-	const budget = { ceiling: settings.ceiling, timeZone: settings.timeZone };
+	const budget = { timeZone: settings.timeZone };
 	const linking: LinkStoredDeps = {
 		db,
 		settings,

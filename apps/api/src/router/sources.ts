@@ -25,6 +25,7 @@ import {
 	isAttended,
 	type JsonSchema,
 	plugins,
+	readCeiling,
 	runs,
 	sources,
 } from "@exporter/runs";
@@ -216,6 +217,7 @@ export function sourcesRouter(deps: SourcesDeps) {
 			return row ? toRun(row) : null;
 		};
 		const hasTitledFilter = globals.some((f) => f.enabled && f.title !== "");
+		const ceiling = await readCeiling(db);
 
 		return sourceRows.map((row): Source => {
 			const primary = primaries.get(row.name) ?? null;
@@ -229,9 +231,9 @@ export function sourcesRouter(deps: SourcesDeps) {
 				cannotRunReason = "no plugin of this source is loaded";
 			} else if (primary.kind === "search" && !hasTitledFilter) {
 				cannotRunReason = "no enabled filter with a title to ask it for";
-			} else if (bills && settings.ceiling === undefined) {
+			} else if (bills && ceiling === null) {
 				cannotRunReason =
-					"it bills provider records and no monthly ceiling is set (MONTHLY_RECORD_CEILING)";
+					"it bills provider records and no monthly ceiling is set (set one in Config)";
 			}
 			return {
 				name: row.name,
@@ -342,9 +344,9 @@ export function sourcesRouter(deps: SourcesDeps) {
 					if (!isAttended(context.startedBy)) {
 						refuseUnattended(context.startedBy, `turning on "${input.name}"`);
 					}
-					if (settings.ceiling === undefined) {
+					if ((await readCeiling(db)) === null) {
 						throw new ORPCError("FORBIDDEN", {
-							message: `Refused: "${input.name}" bills provider records, and no monthly ceiling is set. Set MONTHLY_RECORD_CEILING, then turn it on`,
+							message: `Refused: "${input.name}" bills provider records, and no monthly ceiling is set. Set one (budget.update, or Config on the Sources page), then turn it on`,
 							data: { reason: "no_ceiling" },
 						});
 					}

@@ -4,6 +4,7 @@ import type { OperationMeta } from "./effect.ts";
 import {
 	AddStageInput,
 	Budget,
+	BudgetUpdateInput,
 	ById,
 	ClassifierStatus,
 	CompaniesListInput,
@@ -166,7 +167,7 @@ export const contract = {
 				method: "POST",
 				path: "/filters/{id}/run",
 				summary:
-					"Run a filter now on every source that is on: a search source (LinkedIn, Wellfound) gets one run per custom set, billing provider records against the monthly ceiling; a feed source only matches stored postings; returns run IDs at once",
+					"Run a filter now on every source that is on: a search source (LinkedIn, Wellfound) gets one run per custom set, billing provider records against the monthly ceiling (see budget.get); a feed source only matches stored postings; returns run IDs at once",
 			})
 			.input(FilterRunInput)
 			.output(FilterRunOutput),
@@ -210,9 +211,20 @@ export const contract = {
 				method: "GET",
 				path: "/budget",
 				summary:
-					"Show the monthly record ceiling, records used and held this month, and whether paid runs are refused",
+					"Show the monthly record ceiling (a setting stored in the database; none means no limit), records used and held this month, and whether paid runs are refused",
 			})
 			.input(NoInput)
+			.output(Budget),
+		// A person decides how much may be spent: not a chat, MCP or schedule tool.
+		update: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "PUT",
+				path: "/budget",
+				summary:
+					"Set the monthly record ceiling (a whole number of 0 or more) or remove the limit with null. Takes effect at the next run; returns what budget.get returns",
+			})
+			.input(BudgetUpdateInput)
 			.output(Budget),
 	},
 
@@ -338,7 +350,7 @@ export const contract = {
 				method: "POST",
 				path: "/sql",
 				summary:
-					"Last resort, after postings.list and the stats tools: run one read-only SELECT over the jobs database (tables and views postings, visible_jobs, visible_classifications, filters, filter_source_sets, sources, raw_retention, runs, plugins; no descriptions). Select only the columns you need (not *) and add a LIMIT; 5-second limit, at most 1,000 rows, result cut to about 40,000 characters",
+					"Last resort, after postings.list and the stats tools: run one read-only SELECT over the jobs database (tables and views postings, visible_jobs, visible_classifications, filters, filter_source_sets, sources, raw_retention, run_budget, runs, plugins; no descriptions). Select only the columns you need (not *) and add a LIMIT; 5-second limit, at most 1,000 rows, result cut to about 40,000 characters",
 			})
 			.input(SqlQueryInput)
 			.output(SqlQueryOutput),
@@ -360,7 +372,7 @@ export const contract = {
 				method: "PATCH",
 				path: "/sources/{name}",
 				summary:
-					"Change a source: switch it on or off (a source that bills per record needs a monthly ceiling, and only the page or the CLI may switch it on), replace its settings, or create or delete its accept-everything filter (feed sources only); does not fetch",
+					"Change a source: switch it on or off (a source that bills per record needs a monthly ceiling, set with budget.update, and only the page or the CLI may switch it on), replace its settings, or create or delete its accept-everything filter (feed sources only); does not fetch",
 			})
 			.input(SourceUpdateInput)
 			.output(Source),

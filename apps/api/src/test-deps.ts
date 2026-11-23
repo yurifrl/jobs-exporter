@@ -1,6 +1,6 @@
 /**
  * Dependencies for tests that need no database: a connection that is never
- * reachable, the default run settings without a ceiling, and a workflow
+ * reachable, the default run settings, and a workflow
  * starter that records what it was asked to start. Used by tests only.
  */
 import type { SearchRunWorkflowArgs } from "@exporter/contract/workflows";
@@ -17,7 +17,6 @@ import type { RouterDeps } from "./router/index.ts";
 import type { RunPing, StartSearchRun } from "./temporal.ts";
 
 export const testSettings: RunSettings = {
-	ceiling: undefined,
 	timeZone: DEFAULT_TIMEZONE,
 	defaultMaxAgeDays: DEFAULT_MAX_AGE_DAYS,
 	defaultCap: DEFAULT_CAP,

@@ -14,7 +14,7 @@ import { postingClassifications } from "@exporter/classify";
 import type { StartedBy } from "@exporter/contract";
 import { filterPostings, filterSourceSets, filters } from "@exporter/filters";
 import { jobs, rawPostings } from "@exporter/postings";
-import { plugins, runs, sources } from "@exporter/runs";
+import { plugins, runs, setCeiling, sources } from "@exporter/runs";
 import { call, ORPCError } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -121,6 +121,9 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 		);
 	}
 
+	/** The monthly record ceiling, as the page sets it (null: no limit). */
+	const ceiling = (n: number | null) => setCeiling(db, n);
+
 	const on = (...names: string[]) =>
 		Promise.all(
 			names.map((name) =>
@@ -161,7 +164,8 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 			await db
 				.insert(filterPostings)
 				.values({ filterId: filter.id, postingId: first, firstRunId: 1 });
-			const r = router({ ceiling: 1000 });
+			await ceiling(1000);
+			const r = router();
 			await call(
 				r.sources.putSets,
 				{
@@ -266,17 +270,19 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 
 		test("says why a source cannot run: no titled filter, or no ceiling", async () => {
 			await on("linkedin");
-			const reason = async (settings: Partial<RunSettings>) =>
-				(await call(router(settings).sources.list, {}, cli)).sources.find(
+			const reason = async (limit: number | null) => {
+				await ceiling(limit);
+				return (await call(router().sources.list, {}, cli)).sources.find(
 					(s) => s.name === "linkedin",
 				)?.cannotRunReason;
-			expect(await reason({ ceiling: 100 })).toContain("no enabled filter");
+			};
+			expect(await reason(100)).toContain("no enabled filter");
 			await addFilter();
-			expect(await reason({})).toContain("no monthly ceiling");
-			expect(await reason({ ceiling: 100 })).toBeNull();
+			expect(await reason(null)).toContain("no monthly ceiling");
+			expect(await reason(100)).toBeNull();
 			// A disabled filter does not count.
 			await db.update(filters).set({ enabled: false });
-			expect(await reason({ ceiling: 100 })).toContain("no enabled filter");
+			expect(await reason(100)).toContain("no enabled filter");
 		});
 
 		test("leaves out the plugins the API blocks", async () => {
@@ -299,12 +305,13 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 			);
 			expect(noCeiling.code).toBe("FORBIDDEN");
 			expect(noCeiling.data?.reason).toBe("no_ceiling");
-			expect(noCeiling.message).toContain("MONTHLY_RECORD_CEILING");
+			expect(noCeiling.message).toContain("budget.update");
 
+			await ceiling(100);
 			for (const who of ["chat", "mcp", "schedule"] as const) {
 				const refused = await failure(
 					call(
-						router({ ceiling: 100 }).sources.update,
+						router().sources.update,
 						{ name: "linkedin", enabled: true },
 						as(who),
 					),
@@ -318,11 +325,32 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 			expect(still?.enabled).toBe(false);
 
 			const updated = await call(
-				router({ ceiling: 100 }).sources.update,
+				router().sources.update,
 				{ name: "linkedin", enabled: true },
 				as("page"),
 			);
 			expect(updated).toMatchObject({ name: "linkedin", enabled: true });
+		});
+
+		test("a source that bills is refused with no ceiling, and switches on once the page has set one", async () => {
+			const r = router();
+			const refused = await failure(
+				call(r.sources.update, { name: "linkedin", enabled: true }, as("page")),
+			);
+			expect(refused.data?.reason).toBe("no_ceiling");
+			await call(r.budget.update, { ceiling: 2000 }, as("page"));
+			expect(
+				await call(
+					r.sources.update,
+					{ name: "linkedin", enabled: true },
+					as("page"),
+				),
+			).toMatchObject({ name: "linkedin", enabled: true });
+			// Removing the limit later does not switch it off: a paid run of a
+			// source that is already on is admitted with no ceiling.
+			await call(r.budget.update, { ceiling: null }, as("page"));
+			const { sources: listed } = await call(r.sources.list, {}, cli);
+			expect(listed.find((s) => s.name === "linkedin")?.enabled).toBe(true);
 		});
 
 		test("a free source may be switched on or off by an agent", async () => {
@@ -485,7 +513,8 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 
 		test("replaces the sets of a pair; bumps changed_at only where the values changed; keeps a row's ID", async () => {
 			const filter = await addFilter();
-			const r = router({ ceiling: 100 });
+			await ceiling(100);
+			const r = router();
 			await call(
 				r.sources.putSets,
 				{
@@ -567,7 +596,8 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 
 		test("a source has at most one source-wide set, kept apart from the filters' sets", async () => {
 			const filter = await addFilter();
-			const r = router({ ceiling: 100 });
+			await ceiling(100);
+			const r = router();
 			const many = await failure(
 				call(
 					r.sources.putSets,
@@ -610,7 +640,8 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 		});
 
 		test("refuses values the plugin does not accept, an unknown filter and a filter of one source", async () => {
-			const r = router({ ceiling: 100 });
+			await ceiling(100);
+			const r = router();
 			const wrongType = await failure(
 				call(
 					r.sources.putSets,
@@ -675,7 +706,8 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 		});
 
 		test("a cap is for a source that bills, and only for a person", async () => {
-			const r = router({ ceiling: 100 });
+			await ceiling(100);
+			const r = router();
 			const free = await failure(
 				call(
 					r.sources.putSets,
@@ -735,7 +767,8 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 			const filter = await addFilter("backend engineer", 100);
 			await db.delete(runs);
 			const starter = recordingStarter();
-			const r = router({ ceiling: 1000 }, { startSearchRun: starter });
+			await ceiling(1000);
+			const r = router({}, { startSearchRun: starter });
 			await call(
 				r.sources.putSets,
 				{
@@ -771,7 +804,8 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 		test("the same set cannot run twice at once, another set of the filter can", async () => {
 			await on("linkedin");
 			const filter = await addFilter();
-			const r = router({ ceiling: 1000 });
+			await ceiling(1000);
+			const r = router();
 			await call(
 				r.sources.putSets,
 				{
@@ -815,7 +849,8 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 			// Creating the filter linked the feed's stored rows (a local_link run).
 			await db.delete(runs);
 			const starter = recordingStarter();
-			const r = router({ ceiling: 1000 }, { startSearchRun: starter });
+			await ceiling(1000);
+			const r = router({}, { startSearchRun: starter });
 			const output = await call(r.filters.run, { id: filter.id }, cli);
 			// Only the feed source is on.
 			expect((await runRows()).map((x) => x.plugin)).toEqual([
@@ -857,9 +892,10 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 				})
 				.returning();
 			const starter = recordingStarter();
+			await ceiling(1000);
 			const error = await failure(
 				call(
-					router({ ceiling: 1000 }, { startSearchRun: starter }).filters.run,
+					router({}, { startSearchRun: starter }).filters.run,
 					{ id: blank?.id as number },
 					cli,
 				),
@@ -872,7 +908,8 @@ describe.skipIf(!TEST_DATABASE_URL)("sources (Postgres)", () => {
 		test("a source-wide cap beats the filter's, and a set's beats both", async () => {
 			await on("linkedin");
 			const filter = await addFilter("backend engineer", 100);
-			const r = router({ ceiling: 10_000 });
+			await ceiling(10_000);
+			const r = router();
 			await call(
 				r.sources.putSets,
 				{

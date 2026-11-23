@@ -6,9 +6,9 @@
  *   required variable stops the process with a message naming it.
  *   `DATABASE_URL` is read at start too, by `openReadWrite` in
  *   `@exporter/store`.
- * - the runs' (`readRunSettings`): the spending limit and the defaults of a
- *   new filter, also checked once at start. All are optional; a missing
- *   `MONTHLY_RECORD_CEILING` means no monthly limit.
+ * - the runs' (`readRunSettings`): the time zone and the defaults of a new
+ *   filter, also checked once at start. All are optional. (The monthly record
+ *   ceiling is not here: it is a setting in the database, `budget.update`.)
  * - the chat's (`readChatConfig`), checked only when the chat route is
  *   called, so the server starts and serves `ping` without a model key.
  */
@@ -78,8 +78,6 @@ export function readServerConfig(env: Env = process.env): ServerConfig {
 }
 
 export type RunSettings = {
-	/** `MONTHLY_RECORD_CEILING`. Undefined means no monthly limit. */
-	ceiling: number | undefined;
 	/** `APP_TIMEZONE`, the zone the month is counted in. */
 	timeZone: string;
 	/** `DEFAULT_MAX_AGE_DAYS`, for a filter created without one. */
@@ -159,7 +157,6 @@ export function readRunSettings(env: Env = process.env): RunSettings {
 		);
 	}
 	return {
-		ceiling: wholeNumber(env, "MONTHLY_RECORD_CEILING", 0),
 		timeZone,
 		defaultMaxAgeDays:
 			wholeNumber(env, "DEFAULT_MAX_AGE_DAYS", 1, 365) ?? DEFAULT_MAX_AGE_DAYS,

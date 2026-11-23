@@ -18,7 +18,7 @@ import {
 	writeLinks,
 } from "@exporter/filters";
 import { jobs, rawPostings } from "@exporter/postings";
-import { plugins, runs, sources } from "@exporter/runs";
+import { plugins, runs, setCeiling, sources } from "@exporter/runs";
 import { call, ORPCError } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -42,6 +42,7 @@ if (!TEST_DATABASE_URL) {
 
 const pong = async () => ({ reply: "pong" as const, worker: "test" });
 const cli = { context: { startedBy: "cli" as StartedBy } };
+const as = (startedBy: StartedBy) => ({ context: { startedBy } });
 
 /** What a call failed with. */
 async function failure(promise: Promise<unknown>) {
@@ -72,6 +73,9 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 	beforeEach(async () => {
 		await test_db.reset();
 	});
+
+	/** The monthly record ceiling, as the page sets it (null: no limit). */
+	const ceiling = (n: number | null) => setCeiling(db, n);
 
 	function router(
 		settings: Partial<RunSettings> = {},
@@ -250,8 +254,9 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			await addPlugin();
 			const filter = await addFilter();
 			const starter = recordingStarter();
+			await ceiling(1000);
 			const output = await call(
-				router({ ceiling: 1000 }, { startSearchRun: starter }).filters.run,
+				router({}, { startSearchRun: starter }).filters.run,
 				{ id: filter.id },
 				{ context: { startedBy: "page" } },
 			);
@@ -330,9 +335,10 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				recordCap: 20,
 			});
 			const starter = recordingStarter();
+			await ceiling(60);
 			const error = await failure(
 				call(
-					router({ ceiling: 60 }, { startSearchRun: starter }).filters.run,
+					router({}, { startSearchRun: starter }).filters.run,
 					{ id: filter.id },
 					cli,
 				),
@@ -360,8 +366,9 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				recordCap: 60,
 				recordsBilled: 60,
 			});
+			await ceiling(60);
 			const error = await failure(
-				call(router({ ceiling: 60 }).filters.run, { id: filter.id }, cli),
+				call(router().filters.run, { id: filter.id }, cli),
 			);
 			expect(error.data?.reason).toBe("over_ceiling");
 			// filters.run admits itself: the refusal leaves a refused run.
@@ -376,7 +383,8 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			await addPlugin();
 			const filter = await addFilter();
 			const starter = recordingStarter();
-			const r = router({ ceiling: 1000 }, { startSearchRun: starter });
+			await ceiling(1000);
+			const r = router({}, { startSearchRun: starter });
 			await call(r.filters.run, { id: filter.id }, cli);
 			const error = await failure(call(r.filters.run, { id: filter.id }, cli));
 			expect(error.code).toBe("CONFLICT");
@@ -391,10 +399,10 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			const unreachable: StartSearchRun = async ({ runId }) => {
 				throw new StartFailed(`run ${runId}: no Temporal`, false, undefined);
 			};
+			await ceiling(1000);
 			const error = await failure(
 				call(
-					router({ ceiling: 1000 }, { startSearchRun: unreachable }).filters
-						.run,
+					router({}, { startSearchRun: unreachable }).filters.run,
 					{ id: filter.id },
 					cli,
 				),
@@ -407,7 +415,8 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 		test("a named plugin that is not loaded, or a source with no plugin, is a bad request", async () => {
 			await addPlugin();
 			const filter = await addFilter();
-			const r = router({ ceiling: 1000 });
+			await ceiling(1000);
+			const r = router();
 			expect(
 				(
 					await failure(
@@ -434,9 +443,10 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 		test("runs fake.local only when the API has it switched on", async () => {
 			await addPlugin("fake.local");
 			const filter = await addFilter();
+			await ceiling(1000);
 			const off = await failure(
 				call(
-					router({ ceiling: 1000 }).filters.run,
+					router().filters.run,
 					{ id: filter.id, plugin: "fake.local" },
 					cli,
 				),
@@ -445,11 +455,9 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			expect(await db.select().from(runs)).toEqual([]);
 
 			const starter = recordingStarter();
+			await ceiling(1000);
 			const on = await call(
-				router(
-					{ ceiling: 1000, blockedPlugins: [] },
-					{ startSearchRun: starter },
-				).filters.run,
+				router({ blockedPlugins: [] }, { startSearchRun: starter }).filters.run,
 				{ id: filter.id, source: "fake" },
 				cli,
 			);
@@ -474,8 +482,9 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				},
 			]);
 			const starter = recordingStarter();
+			await ceiling(1000);
 			const output = await call(
-				router({ ceiling: 1000 }, { startSearchRun: starter }).filters.run,
+				router({}, { startSearchRun: starter }).filters.run,
 				{ id: filter.id, source: "greenhouse" },
 				cli,
 			);
@@ -507,7 +516,8 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				{ source: "lever", title: "Backend Engineer" },
 			]);
 			const starter = recordingStarter();
-			const r = router({ ceiling: 1000 }, { startSearchRun: starter });
+			await ceiling(1000);
+			const r = router({}, { startSearchRun: starter });
 			const filter = await call(
 				r.filters.create,
 				{ title: "backend engineer" },
@@ -578,10 +588,11 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 		test("over HTTP, a refusal is a 403 naming the reason", async () => {
 			await addPlugin();
 			const filter = await addFilter();
+			await ceiling(0);
 			const app = createApp({
 				...testDeps(pong, {
 					db,
-					settings: { ...testSettings, ceiling: 0 },
+					settings: testSettings,
 				}),
 				allowedHosts: allowedHosts(4400),
 			});
@@ -639,8 +650,9 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 				recordCap: 60,
 				recordsBilled: 60,
 			});
+			await ceiling(60);
 			const output = await call(
-				router({ ceiling: 60 }).feeds.sync,
+				router().feeds.sync,
 				{ plugin: "himalayas.api" },
 				cli,
 			);
@@ -733,7 +745,8 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 					recordsBilled: 0,
 				},
 			]);
-			const budget = await call(router({ ceiling: 100 }).budget.get, {}, cli);
+			await ceiling(100);
+			const budget = await call(router().budget.get, {}, cli);
 			expect(budget).toMatchObject({
 				ceiling: 100,
 				recordsUsed: 15,
@@ -742,9 +755,11 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 			});
 			expect(budget.month).toMatch(/^\d{4}-\d{2}$/);
 
-			expect(
-				await call(router({ ceiling: 65 }).budget.get, {}, cli),
-			).toMatchObject({ refusingPaidRuns: true });
+			await ceiling(65);
+			expect(await call(router().budget.get, {}, cli)).toMatchObject({
+				refusingPaidRuns: true,
+			});
+			await ceiling(null);
 			expect(await call(router().budget.get, {}, cli)).toMatchObject({
 				ceiling: null,
 				// No ceiling: no monthly limit.
@@ -754,13 +769,80 @@ describe.skipIf(!TEST_DATABASE_URL)("operations (Postgres)", () => {
 
 		test("names the month in the app's time zone", async () => {
 			// 02:00 UTC on 1 December is still November in São Paulo.
+			await ceiling(10);
 			const budget = await call(
-				router({ ceiling: 10 }, { now: () => new Date("2026-12-01T02:00:00Z") })
-					.budget.get,
+				router({}, { now: () => new Date("2026-12-01T02:00:00Z") }).budget.get,
 				{},
 				cli,
 			);
 			expect(budget.month).toBe("2026-11");
+		});
+	});
+
+	describe("budget.update", () => {
+		test("sets the ceiling, clears it with null, and returns what budget.get returns", async () => {
+			const r = router();
+			expect(await call(r.budget.get, {}, cli)).toMatchObject({
+				ceiling: null,
+			});
+			const set = await call(r.budget.update, { ceiling: 2000 }, as("page"));
+			expect(set).toMatchObject({
+				ceiling: 2000,
+				recordsUsed: 0,
+				recordsHeld: 0,
+				refusingPaidRuns: false,
+			});
+			expect(await call(r.budget.get, {}, as("mcp"))).toEqual(set);
+			expect(
+				(await call(r.budget.update, { ceiling: 0 }, cli)).refusingPaidRuns,
+			).toBe(true);
+			expect(await call(r.budget.update, { ceiling: null }, cli)).toMatchObject(
+				{ ceiling: null, refusingPaidRuns: false },
+			);
+			expect(await call(r.budget.get, {}, cli)).toMatchObject({
+				ceiling: null,
+			});
+		});
+
+		test("rejects a negative or fractional ceiling and keeps the old one", async () => {
+			await ceiling(500);
+			for (const bad of [-1, 1.5]) {
+				await expect(
+					call(router().budget.update, { ceiling: bad }, cli),
+				).rejects.toThrow();
+			}
+			expect(await call(router().budget.get, {}, cli)).toMatchObject({
+				ceiling: 500,
+			});
+		});
+
+		test("is refused for chat, MCP and the schedule", async () => {
+			await ceiling(500);
+			for (const who of ["chat", "mcp", "schedule"] as const) {
+				const refused = await failure(
+					call(router().budget.update, { ceiling: 1 }, as(who)),
+				);
+				expect(refused.code).toBe("FORBIDDEN");
+				expect(refused.data?.reason).toBe("attended_only");
+			}
+			expect(await call(router().budget.get, {}, cli)).toMatchObject({
+				ceiling: 500,
+			});
+		});
+
+		test("applies to the next run: admission reads the stored value", async () => {
+			await addPlugin();
+			const filter = await addFilter({ cap: 100 });
+			const starter = recordingStarter();
+			const r = router({}, { startSearchRun: starter });
+			await call(r.budget.update, { ceiling: 50 }, cli);
+			const refused = await failure(
+				call(r.filters.run, { id: filter.id }, cli),
+			);
+			expect(refused.data?.reason).toBe("over_ceiling");
+			await call(r.budget.update, { ceiling: 1000 }, cli);
+			await call(r.filters.run, { id: filter.id }, cli);
+			expect(starter.started).toHaveLength(1);
 		});
 	});
 

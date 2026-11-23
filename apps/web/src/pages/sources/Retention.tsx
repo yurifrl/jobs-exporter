@@ -83,6 +83,7 @@ export function Retention({
 				</label>
 				<button
 					type="submit"
+					aria-label="Save retention days"
 					disabled={
 						retention === null ||
 						actions.isBusy("ttl") ||

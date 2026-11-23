@@ -104,6 +104,8 @@ export const READONLY_GRANTS: Record<string, readonly string[]> = {
 	],
 	// The retention setting: days a raw row may go unseen before it expires (D72).
 	raw_retention: ["id", "ttl_days"],
+	// The monthly record ceiling; null is no limit (D72).
+	run_budget: ["id", "monthly_record_ceiling"],
 	// Which sources are on, and their settings (D72).
 	sources: ["name", "enabled", "settings"],
 	// What differs per filter on a source (D72).

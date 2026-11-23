@@ -32,7 +32,7 @@ Today he cannot answer that:
 *   **Fresh postings (D28).** A search fetches postings no older than a configurable age, 5 days by default.
 *   **Sources, two ways to fetch (D29, D56).** LinkedIn and Wellfound are searched live through a provider. Greenhouse and the remote job boards are synced into the local database and searched locally.
 *   **One stored copy (D34, D51).** A posting seen again in a later run, returned by two searches, or fetched through two providers is stored once. One job listed on two sources is merged when one posting links to the other. Pairs with no link stay separate in v1 and are counted twice; how often that happens is measured before anything more is built.
-*   **A hard spending limit (D31, D53).** Every search has a record cap. A monthly ceiling, counted in billed records and set outside the app, refuses every paid run once reached.
+*   **A hard spending limit (D31, D53).** Every search has a record cap. A monthly ceiling, counted in billed records and set by Yuri on the Sources page (stored in the database, D72), refuses every paid run once reached.
 *   **One definition, four interfaces (D24).** HTTP API, command-line tool, MCP server and chat tools.
 *   **An admin page (D23, D33).** Create and run searches, see run status, filter stored postings, and chat with an AI about them.
 *   **AI access (D2, D32).** An AI agent that can reach the local MCP endpoint, or the in-page chat, can read stored postings and start paid searches. It cannot change the monthly ceiling.
@@ -104,7 +104,7 @@ Today he cannot answer that:
 | Long operations | Start, status and list are separate operations (D44) |
 | Repeats across sources | Exact links only in v1; measure, then decide (D51) |
 | Remote job boards | Himalayas, Remotive, RemoteOK, We Work Remotely, Jobicy (D52) |
-| Spending limit | A monthly ceiling in billed records, read from the environment (D53) |
+| Spending limit | A monthly ceiling in billed records, a setting stored in the database and edited on the Sources page (D53, D72) |
 | First provider test | One capped Bright Data fetch in milestone 1 (D54) |
 | LinkedIn providers | Bright Data and Apify both in v1 (D55) |
 | Wellfound | A search plugin through an Apify actor, in milestone 5 (D56) |
@@ -154,7 +154,7 @@ Today he cannot answer that:
 
 React and Vite, no router library: the place is the URL hash (`#sources`, `#runs?filter=3`, `#postings`, `#posting/12`, `#insights`, `#classifier`, `#tools`; `#filters` and `#searches` open Sources). Tabs: Sources, Runs, Postings, Insights, Classifier, Tools. The page talks to the API through the contract's typed client only.
 
-**Sources (D72)** is one page, `apps/web/src/pages/Sources.tsx` with its parts in `pages/sources/`. The top box lists the global filters (`filters.*`): title, workplace, max age, cap, schedule, an on/off switch, the postings count, and Fetch now, Edit, Remove postings and Delete (each with its confirmation); an add form; and the one retention setting with "Sweep now" (`retention.*`). Below it, one card per source from `sources.list`, in the order the API returns them: switch (`sources.update`), what the source accepts, the counts `raw`, `postings` and `expiring`, and, for a source that bills per record, the month's usage and ceiling (`budget.get`). A source that cannot run says why in an alert row. A feed source adds its last sync and Fetch now (`feeds.sync`), its settings and "accept everything". A card's global filters are collapsed to one line; opened, each filter shows the values it will use on that source, a "customized here" tag, its last run, and Run, Edit and Reset. Edit is a form drawn from the plugin's JSON Schema (`SchemaForm`, plus a Cap field on a source that bills per record) with Override (replace the filter's sets on that source, or only the edited set when the filter has several), Add as another search (append a set), or "apply to every global filter on this source" (the source-wide set, `sources.putSets` with a null filter). Every write reads again what it changed without closing what is open, and a refusal or error shows beside its control. The pure part of the schema form (schema to fields, draft, values) is `schemaForm.ts`, tested with `bun test`.
+**Sources (D72)** is one page, `apps/web/src/pages/Sources.tsx` with its parts in `pages/sources/`. The top box lists the global filters (`filters.*`): title, workplace, max age, cap, schedule, an on/off switch, the postings count, and Fetch now, Edit, Remove postings and Delete (each with its confirmation); an add form; and a collapsed "Config" section with the monthly record limit (`budget.update`, with this month's usage) and the one retention setting with "Sweep now" (`retention.*`). Below it, one card per source from `sources.list`, in the order the API returns them: switch (`sources.update`), what the source accepts, the counts `raw`, `postings` and `expiring`, and, for a source that bills per record, the month's usage and ceiling (`budget.get`). A source that cannot run says why in an alert row. A feed source adds its last sync and Fetch now (`feeds.sync`), its settings and "accept everything". A card's global filters are collapsed to one line; opened, each filter shows the values it will use on that source, a "customized here" tag, its last run, and Run, Edit and Reset. Edit is a form drawn from the plugin's JSON Schema (`SchemaForm`, plus a Cap field on a source that bills per record) with Override (replace the filter's sets on that source, or only the edited set when the filter has several), Add as another search (append a set), or "apply to every global filter on this source" (the source-wide set, `sources.putSets` with a null filter). Every write reads again what it changed without closing what is open, and a refusal or error shows beside its control. The pure part of the schema form (schema to fields, draft, values) is `schemaForm.ts`, tested with `bun test`.
 
 The Postings and Insights filters add "Kept only" (`keep=yes`).
 
@@ -211,7 +211,7 @@ The API and the worker share the Temporal task queue, the workflow names and the
 | `filters.removePostings` | write | filter ID | how many postings were removed. Records a dismissal for each posting the filter links to, then deletes the links; linking skips dismissed pairs from then on. Only a person (page or CLI) may call it |
 | `filters.run` | costly | filter ID; optional source; optional plugin name | run IDs, immediately. Runs the filter on every source that is on (or the one named): one run per custom set on a search source, a local link on a feed source |
 | `sources.list` | read | none | each source: on or off, kind, whether it bills per record, plugins, the JSON Schemas of its custom fields and settings, settings, accept-everything, stored, posting and expiring counts, whether it can run now and why not, the source-wide set, and per global filter its fetches (sets resolved) with the last run |
-| `sources.update` | write | source name; any of `enabled`, `settings`, `acceptAll` | the source. A source whose primary plugin bills per record cannot be switched on without `MONTHLY_RECORD_CEILING`, and only a person (page or CLI) may switch it on. `settings` replaces the settings, checked against the plugin's schema. `acceptAll` creates or deletes the source's accept-everything filter (feed sources only) |
+| `sources.update` | write | source name; any of `enabled`, `settings`, `acceptAll` | the source. A source whose primary plugin bills per record cannot be switched on without a monthly ceiling (`budget.update`), and only a person (page or CLI) may switch it on. `settings` replaces the settings, checked against the plugin's schema. `acceptAll` creates or deletes the source's accept-everything filter (feed sources only) |
 | `sources.putSets` | write | source name; filter ID (left out: the source-wide set); a list of sets (`custom` values, optional `cap`) | the source. Replaces all sets of that pair; a row whose `custom` did not change keeps its ID and its `changed_at`. A cap needs a source that bills per record and a person (page or CLI) |
 | `feeds.sync` | costly | plugin name | run ID, immediately |
 | `runs.list` | read | optional filter ID, optional status | runs, newest first |
@@ -220,14 +220,15 @@ The API and the worker share the Temporal task queue, the workflow names and the
 | `postings.get` | read | posting ID | one posting with its description, and the other postings of the same job |
 | `postings.keep` | write | posting ID, `keep` true or false | the ID and `keep`. A kept posting never expires; NOT_FOUND unless the ID is a posting in the view. An agent may call it |
 | `stats.byFilter` | read | none | per filter: jobs, postings, whether a run hit the cap, pay per currency with the count that had pay |
-| `budget.get` | read | none | ceiling, records used this month, records held by unfinished runs, and whether paid runs are being refused |
+| `budget.get` | read | none | ceiling (null: no monthly limit), records used this month, records held by unfinished runs, and whether paid runs are being refused |
+| `budget.update` | write | `ceiling`, a whole number of 0 or more, or null to remove the limit | what `budget.get` returns. Only a person (page or CLI) may call it |
 | `plugins.list` | read | none | each plugin: source, provider, kind, last success, last error, load error |
 | `sql.query` | read | one SELECT statement | rows |
 | `retention.get` | read | none | the TTL in days (default 7) |
 | `retention.update` | write | `ttlDays`, 1 to 365 | the TTL. Only a person (page or CLI) may call it |
 | `retention.sweep` | write | none | rows expired now, per source and in total. Only a person (page or CLI) or the daily Schedule `exporter-sweep` may call it |
 
-There are no operations that change the ceiling. A filter's cap can be changed through `filters.update` (at most 500), by anyone including the AI; the ceiling bounds the total whatever the caps are.
+Only a person (page or CLI) can change the ceiling: `budget.update` is refused for chat, MCP and the schedule. A filter's cap can be changed through `filters.update` (at most 500), by anyone including the AI; the ceiling bounds the total whatever the caps are.
 
 `sql.query` runs under a Postgres role that can read the `exporter` database only, has no rights on Temporal's databases, and has no read right on `postings.description`, and none on the raw tables (`raw_postings`, `posting_origins`, `filter_postings`, `filter_dismissals`, `posting_classifications`, `jobs`): it reads the `postings` view and the views `visible_classifications` and `visible_jobs` (D72). It has a 5-second time limit and returns at most 1,000 rows. Leaving out the description keeps answers small; it is not a security boundary, because `postings.get` gives the model a description on request.
 
@@ -469,7 +470,7 @@ The package takes postings in its own input format and never reads the `postings
 ### The spending limit
 
 *   **Unit.** Billed records. A record's price is an optional environment value per plugin, used only to show an amount of money beside the count.
-*   **Where it is set.** `MONTHLY_RECORD_CEILING` in the environment. No operation, page or tool changes it.
+*   **Where it is set.** In the database (`run_budget`, migration 0014), on the Sources page under Config or with `budget.update`; null means no monthly limit. Only a person (page or CLI) may change it; chat, MCP and the schedule are refused. It was the environment variable `MONTHLY_RECORD_CEILING` before D72; that variable is no longer read.
 *   **What counts.** For the current month: records billed on finished runs, plus the cap of every unfinished run, plus the cap of every `unknown` run.
 *   **What it refuses.** Every run of a plugin that bills per record, whoever started it.
 *   **If a provider ignores the cap.** The milestone 1 fetch shows whether Bright Data bills only up to the limit. A plugin that does not is marked as not enforcing the limit and cannot run unattended. Its runs record the records actually billed, which may exceed the cap.
@@ -533,7 +534,7 @@ scripts/
 
 *   **A provider does not behave as assumed.** Bright Data's HTTP API has never been called. Its documentation gives the endpoints, a coarse `time_range` instead of a date filter, and a price; whether the record limit caps billing, and whether the job ID and apply link come back as documented, are unknown. *Mitigation:* one capped fetch in milestone 1, before the data model is built on it. *If it fails:* `linkedin.apify` becomes the primary, or the design changes.
 *   **The 70% test fails.** In one test, Bright Data's location and remote inputs returned on-site roles. *Mitigation:* filtering is redone locally, and the test names a second provider to try. *If both fail:* the pass mark or the source changes, by Yuri's decision.
-*   **The AI spends the month's budget.** A posting's text could steer the model into starting searches. *Mitigation:* the ceiling is outside the app's reach and admits runs in one transaction. *Residual:* a misled AI can use up the month and leave nothing for the schedule.
+*   **The AI spends the month's budget.** A posting's text could steer the model into starting searches. *Mitigation:* only a person (page or CLI) can change the ceiling, not chat, MCP or the schedule, and the admit step enforces it in one transaction. *Residual:* a misled AI can use up the month and leave nothing for the schedule.
 *   **A paid run is lost.** A trigger whose outcome is unknown is billed but not downloaded. *Mitigation:* it counts at its cap. *Residual:* up to one cap of records per such failure.
 *   **A local web page calls the API.** *Mitigation:* the Host and Origin check. *Residual:* a local program can still call it.
 *   **Job-site content reaches the browser.** *Mitigation:* descriptions are stored and shown as plain text.
@@ -695,7 +696,6 @@ Status per milestone (2026-11-22, live on this machine, outside Compose):
 | `API_HOST` | api | M1 | `127.0.0.1`; the API's Dockerfile sets `0.0.0.0` |
 | `ANTHROPIC_API_KEY`, `CHAT_MODEL` | api, only when `/chat` is called | M1 (chat check) | none; model name set by Yuri |
 | `BRIGHTDATA_API_TOKEN` | the plugin, through `ctx.env`: `record-fixture` in M1; worker from M2 | M1 | none. Compose does not pass it to the worker in M1 |
-| `MONTHLY_RECORD_CEILING` | api | M2 | none; a missing value refuses every paid run |
 | `DEFAULT_RECORD_CAP`, `DEFAULT_MAX_AGE_DAYS` | api | M2 | set after M1; 5 |
 | `APP_TIMEZONE` | api | M2 | `America/Sao_Paulo` |
 | `LINKEDIN_PRIMARY` | api | M2 | `linkedin.brightdata` |
@@ -763,7 +763,7 @@ Each has a `package.json`, a `tsconfig.json`, and a `src/index.ts` that exports 
 | File | Action | M | What and why |
 | --- | --- | --- | --- |
 | `packages/runs/src/tables.ts` | Create | M2 | The `runs` and `plugins` tables. |
-| `packages/runs/src/admit.ts` | Create | M2 | The admit step: in one transaction, sum the month's usage, refuse or insert the run. Takes the ceiling, time zone and connection as arguments. |
+| `packages/runs/src/admit.ts` | Create | M2 | The admit step: in one transaction, sum the month's usage, refuse or insert the run. Reads the ceiling from `run_budget` in the same transaction; takes the time zone and connection as arguments. |
 | `packages/runs/src/admit.test.ts` | Create | M2 | Cases: under the ceiling; exactly at it; an unfinished run holding its cap; an `unknown` run counting at its cap; a new month; two admissions at once, of which one is refused; a duplicate unfinished run for the same search and plugin; no ceiling set. |
 | `packages/filters/src/tables.ts` | Create | M2 | The `filters`, `filter_postings` and `filter_dismissals` tables (`searches` and `search_postings` until D72). |
 | `packages/filters/src/link.ts` | Create | M2 | The linking rules (workplace and title since D72), `writeLinks` and `removePostings`. |

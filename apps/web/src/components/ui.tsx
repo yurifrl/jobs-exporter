@@ -65,7 +65,7 @@ export function useLoad<T>(load: () => Promise<T>): Loaded<T> & {
 
 const REFUSAL_TEXT: Record<Refusal, string> = {
 	no_ceiling:
-		"Refused: no monthly record ceiling is set (MONTHLY_RECORD_CEILING), so every paid run is refused.",
+		"Refused: no monthly record limit is set, so a paid source cannot be switched on. Set one under Config on the Sources page.",
 	over_ceiling:
 		"Refused: this month's records used and held have reached the monthly ceiling.",
 	already_running:

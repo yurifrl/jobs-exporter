@@ -15,7 +15,7 @@ import { os } from "./base.ts";
 
 export type FeedsDeps = {
 	db: PostgresJsDatabase;
-	settings: Pick<RunSettings, "ceiling" | "timeZone">;
+	settings: Pick<RunSettings, "timeZone">;
 	startFeedSync: StartFeedSync;
 	now: () => Date;
 };
@@ -61,7 +61,6 @@ export function feedsRouter(deps: FeedsDeps) {
 					billsPerRecord: false,
 				},
 				{
-					ceiling: settings.ceiling,
 					timeZone: settings.timeZone,
 					now: deps.now(),
 				},

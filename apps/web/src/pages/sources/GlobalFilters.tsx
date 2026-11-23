@@ -2,6 +2,7 @@
 // that adds one. A global filter applies to every source that is on.
 
 import {
+	type Budget,
 	cronProblem,
 	FILTER_WORKPLACES,
 	type Filter,
@@ -11,7 +12,7 @@ import {
 	MAX_FILTER_CAP,
 	type Retention as RetentionData,
 } from "@exporter/contract";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useState } from "react";
 import { client } from "../../client.ts";
 import {
 	ErrorNote,
@@ -164,6 +165,7 @@ export function GlobalFilters({
 	nextRuns,
 	schedulesKnown,
 	retention,
+	budget,
 	refresh,
 }: {
 	/** The global filters (`source` null). */
@@ -175,6 +177,8 @@ export function GlobalFilters({
 	/** False when Temporal could not be asked, so "not scheduled yet" would be a guess. */
 	schedulesKnown: boolean;
 	retention: RetentionData | null;
+	/** The monthly record limit and this month's usage; null while they load. */
+	budget: Budget | null;
 	refresh: Refresh;
 }) {
 	const actions = useActions();
@@ -271,10 +275,7 @@ export function GlobalFilters({
 					fetch.
 				</span>
 			</div>
-			<Retention
-				retention={retention}
-				onChanged={() => refresh("retention", "sources", "stats")}
-			/>
+			<Config retention={retention} budget={budget} refresh={refresh} />
 			{filters.length === 0 ? (
 				<p className="empty">
 					{
@@ -490,6 +491,152 @@ export function GlobalFilters({
 }
 
 type Note = { text: string; runs?: boolean };
+
+/**
+ * The box's Config section, closed until opened: the monthly record limit and
+ * the retention setting. It stays open (and keeps what is typed) while the
+ * data behind it is read again.
+ */
+function Config({
+	retention,
+	budget,
+	refresh,
+}: {
+	retention: RetentionData | null;
+	budget: Budget | null;
+	refresh: Refresh;
+}) {
+	const [open, setOpen] = useState(false);
+	const parts: string[] = [];
+	if (budget !== null) {
+		parts.push(
+			budget.ceiling === null
+				? "no monthly limit"
+				: `monthly limit ${formatNumber(budget.ceiling)}`,
+		);
+	}
+	if (retention !== null) {
+		parts.push(
+			`rows expire after ${retention.ttlDays} ${retention.ttlDays === 1 ? "day" : "days"}`,
+		);
+	}
+	return (
+		<div className="source-filters config">
+			<button
+				type="button"
+				className="disclosure"
+				aria-expanded={open}
+				onClick={() => setOpen(!open)}
+			>
+				{open ? "▾" : "▸"} Config
+				{parts.length === 0 ? "" : ` · ${parts.join(" · ")}`}
+			</button>
+			{open && (
+				<div className="sf-body">
+					<MonthlyLimit budget={budget} refresh={refresh} />
+					<Retention
+						retention={retention}
+						onChanged={() => refresh("retention", "sources", "stats")}
+					/>
+				</div>
+			)}
+		</div>
+	);
+}
+
+/** The monthly record limit: a whole number of 0 or more, empty for no limit. */
+function MonthlyLimit({
+	budget,
+	refresh,
+}: {
+	budget: Budget | null;
+	refresh: Refresh;
+}) {
+	const actions = useActions();
+	/** What is stored, as typed in the field; undefined while it loads. */
+	const stored =
+		budget === null
+			? undefined
+			: budget.ceiling === null
+				? ""
+				: String(budget.ceiling);
+	const [limit, setLimit] = useState("");
+	useEffect(() => {
+		if (stored !== undefined) setLimit(stored);
+	}, [stored]);
+
+	async function save() {
+		const text = limit.trim();
+		if (text !== "" && !/^\d+$/.test(text)) {
+			actions.setFailure(
+				"limit",
+				inputFailure(
+					new Error(
+						"The limit must be a whole number of 0 or more, or empty for no limit.",
+					),
+				),
+			);
+			return;
+		}
+		const ceiling = text === "" ? null : Number(text);
+		if (await actions.run("limit", () => client.budget.update({ ceiling }))) {
+			refresh("budget", "sources");
+		}
+	}
+
+	const failure = actions.failure("limit");
+	return (
+		<div className="retention">
+			<form
+				className="inline-form"
+				onSubmit={(event) => {
+					event.preventDefault();
+					void save();
+				}}
+			>
+				<label className="inline-label">
+					Monthly record limit
+					<input
+						className="narrow"
+						type="number"
+						min={0}
+						step={1}
+						placeholder="no limit"
+						value={limit}
+						disabled={stored === undefined}
+						onChange={(e) => setLimit(e.target.value)}
+					/>
+				</label>
+				<button
+					type="submit"
+					aria-label="Save monthly record limit"
+					disabled={
+						stored === undefined ||
+						actions.isBusy("limit") ||
+						limit.trim() === stored
+					}
+				>
+					{actions.isBusy("limit") ? "Saving…" : "Save"}
+				</button>
+				<span className="small muted">
+					billed this month:{" "}
+					{budget === null
+						? "…"
+						: budget.ceiling === null
+							? `${formatNumber(budget.recordsUsed)}, no monthly limit set`
+							: `${formatNumber(budget.recordsUsed)} / ${formatNumber(budget.ceiling)}`}
+				</span>
+			</form>
+			<p className="muted small">
+				The most results paid sources (LinkedIn, Wellfound) may bill in a
+				calendar month. Empty means no limit.
+			</p>
+			{failure !== null && (
+				<ErrorNote failure={failure} what="Could not save the limit" />
+			)}
+		</div>
+	);
+}
 
 function EditRow({
 	filter,

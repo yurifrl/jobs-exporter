@@ -37,6 +37,7 @@ describe("the contract", () => {
 			"runs.get",
 			"runs.abandon",
 			"budget.get",
+			"budget.update",
 			"postings.list",
 			"postings.get",
 			"postings.keep",
@@ -319,6 +320,29 @@ describe("filters", () => {
 		expect(removePostings["~orpc"].route.method).toBe("POST");
 		const input = zodShape(removePostings["~orpc"].inputSchema);
 		expect(input.parse({ id: "4" })).toEqual({ id: 4 });
+	});
+});
+
+describe("budget", () => {
+	it("get is a read; update is a write only a person calls, by PUT", () => {
+		const { get, update } = contract.budget;
+		expect(effectOf(get)).toBe("read");
+		expect(get["~orpc"].meta.attendedOnly).toBeUndefined();
+		expect(effectOf(update)).toBe("write");
+		expect(update["~orpc"].meta.attendedOnly).toBe(true);
+		expect(update["~orpc"].meta.alsoSchedule).toBeUndefined();
+		expect(update["~orpc"].route.method).toBe("PUT");
+	});
+
+	it("takes a whole number of 0 or more, or null for no limit", () => {
+		const input = zodShape(contract.budget.update["~orpc"].inputSchema);
+		expect(input.parse({ ceiling: 2000 })).toEqual({ ceiling: 2000 });
+		expect(input.parse({ ceiling: 0 })).toEqual({ ceiling: 0 });
+		expect(input.parse({ ceiling: null })).toEqual({ ceiling: null });
+		for (const bad of [-1, 2.5, "100", 2_147_483_648]) {
+			expect(input.safeParse({ ceiling: bad }).success).toBe(false);
+		}
+		expect(input.safeParse({}).success).toBe(false);
 	});
 });
 

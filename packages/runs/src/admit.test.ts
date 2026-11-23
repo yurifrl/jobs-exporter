@@ -17,7 +17,8 @@ import {
 	refuseRun,
 	setProviderRunId,
 } from "./admit.ts";
-import { plugins, runs } from "./tables.ts";
+import { readCeiling, setCeiling } from "./ceiling.ts";
+import { plugins, runBudget, runs } from "./tables.ts";
 
 const URL = process.env.TEST_DATABASE_URL;
 if (!URL) {
@@ -75,7 +76,7 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 		db = open(4);
 		const statements = await generateMigration(
 			generateDrizzleJson({}),
-			generateDrizzleJson({ runs, plugins }),
+			generateDrizzleJson({ runs, plugins, runBudget }),
 		);
 		for (const statement of statements) await db.execute(sql.raw(statement));
 	});
@@ -86,13 +87,13 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 	});
 
 	beforeEach(async () => {
-		await db.execute(sql`truncate runs, plugins restart identity`);
+		await db.execute(sql`truncate runs, plugins, run_budget restart identity`);
 	});
 
 	/** A run admitted and finished with `billed` records, at `at`. */
 	async function finished(billed: number, at = NOW, filterId = 99) {
+		await setCeiling(db, null);
 		const result = await admit(db, request({ filterId, recordCap: billed }), {
-			ceiling: 1_000_000,
 			timeZone: ZONE,
 			now: at,
 		});
@@ -104,8 +105,8 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 	}
 
 	it("admits a run under the ceiling and holds its cap", async () => {
+		await setCeiling(db, 100);
 		const result = await admit(db, request(), {
-			ceiling: 100,
 			timeZone: ZONE,
 			now: NOW,
 		});
@@ -117,8 +118,8 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 
 	it("admits a run that reaches the ceiling exactly, and refuses one past it", async () => {
 		await finished(60);
+		await setCeiling(db, 100);
 		const at = await admit(db, request({ recordCap: 40 }), {
-			ceiling: 100,
 			timeZone: ZONE,
 			now: NOW,
 		});
@@ -126,8 +127,8 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 
 		await db.execute(sql`truncate runs restart identity`);
 		await finished(60);
+		await setCeiling(db, 100);
 		const past = await admit(db, request({ recordCap: 41 }), {
-			ceiling: 100,
 			timeZone: ZONE,
 			now: NOW,
 		});
@@ -135,15 +136,14 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 	});
 
 	it("counts an unfinished run at its cap, then at the records billed", async () => {
+		await setCeiling(db, 100);
 		const first = await admit(db, request({ filterId: 2, recordCap: 70 }), {
-			ceiling: 100,
 			timeZone: ZONE,
 			now: NOW,
 		});
 		if (!first.ok) throw new Error(first.message);
 
 		const refused = await admit(db, request({ recordCap: 40 }), {
-			ceiling: 100,
 			timeZone: ZONE,
 			now: NOW,
 		});
@@ -168,7 +168,6 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 		).toBe(true);
 		expect((await monthUsage(db, { timeZone: ZONE, now: NOW })).used).toBe(10);
 		const admitted = await admit(db, request({ recordCap: 40 }), {
-			ceiling: 100,
 			timeZone: ZONE,
 			now: NOW,
 		});
@@ -176,8 +175,8 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 	});
 
 	it("keeps counting an unknown run at its full cap", async () => {
+		await setCeiling(db, 100);
 		const first = await admit(db, request({ filterId: 2, recordCap: 70 }), {
-			ceiling: 100,
 			timeZone: ZONE,
 			now: NOW,
 		});
@@ -193,7 +192,6 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 
 		expect((await monthUsage(db, { timeZone: ZONE, now: NOW })).used).toBe(70);
 		const refused = await admit(db, request({ recordCap: 40 }), {
-			ceiling: 100,
 			timeZone: ZONE,
 			now: NOW,
 		});
@@ -203,7 +201,8 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 	it("counts the month in the given time zone", async () => {
 		// 23:30 on 31 October in São Paulo is 02:30 on 1 November in UTC.
 		await finished(100, new Date("2026-11-01T02:30:00Z"));
-		const options = { ceiling: 100, now: NOW };
+		await setCeiling(db, 100);
+		const options = { now: NOW };
 
 		// In São Paulo the run belongs to October, so November is empty.
 		const usage = await monthUsage(db, { timeZone: ZONE, now: NOW });
@@ -226,13 +225,13 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 	});
 
 	it("lets only one of several simultaneous admissions pass", async () => {
+		await setCeiling(db, 100);
 		// Separate connections, so the transactions really run at once.
 		const connections = Array.from({ length: 6 }, () => open(1));
 		await Promise.all(connections.map((c) => c.execute(sql`select 1`)));
 		const results = await Promise.all(
 			connections.map((c, i) =>
 				admit(c, request({ filterId: 10 + i, recordCap: 60 }), {
-					ceiling: 100,
 					timeZone: ZONE,
 					now: NOW,
 				}),
@@ -246,7 +245,8 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 	});
 
 	it("keys the unfinished-run check by set: two sets of one filter run together, the same set twice does not", async () => {
-		const options = { ceiling: 1000, timeZone: ZONE, now: NOW };
+		const options = { timeZone: ZONE, now: NOW };
+		await setCeiling(db, 1000);
 		expect((await admit(db, request({ setId: 7 }), options)).ok).toBe(true);
 		expect((await admit(db, request({ setId: 8 }), options)).ok).toBe(true);
 		expect(await admit(db, request({ setId: 7 }), options)).toMatchObject({
@@ -282,7 +282,8 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 	});
 
 	it("refuses a second unfinished run of the same filter and plugin", async () => {
-		const options = { ceiling: 1000, timeZone: ZONE, now: NOW };
+		const options = { timeZone: ZONE, now: NOW };
+		await setCeiling(db, 1000);
 		expect((await admit(db, request(), options)).ok).toBe(true);
 		expect(await admit(db, request(), options)).toMatchObject({
 			ok: false,
@@ -302,9 +303,10 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 		]);
 	});
 
-	it("admits billed runs with no limit when no ceiling is set", async () => {
+	it("admits billed runs with no limit when no ceiling is set, or the row is missing", async () => {
+		// beforeEach leaves no row: the same as no limit.
+		expect(await readCeiling(db)).toBeNull();
 		const result = await admit(db, request({ recordCap: 1_000_000 }), {
-			ceiling: undefined,
 			timeZone: ZONE,
 			now: NOW,
 		});
@@ -314,7 +316,7 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 		const free = await admit(
 			db,
 			request({ kind: "feed_sync", filterId: null, billsPerRecord: false }),
-			{ ceiling: undefined, timeZone: ZONE, now: NOW },
+			{ timeZone: ZONE, now: NOW },
 		);
 		expect(free.ok).toBe(true);
 		expect((await monthUsage(db, { timeZone: ZONE, now: NOW })).used).toBe(
@@ -322,9 +324,67 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 		);
 	});
 
+	it("reads the stored ceiling at each decision, so a change applies to the next run", async () => {
+		await setCeiling(db, 100);
+		const over = request({ recordCap: 150 });
+		expect(await admit(db, over, { timeZone: ZONE, now: NOW })).toMatchObject({
+			ok: false,
+			reason: "over_ceiling",
+		});
+
+		// Raised: the same request is admitted.
+		await setCeiling(db, 200);
+		expect((await admit(db, over, { timeZone: ZONE, now: NOW })).ok).toBe(true);
+
+		// Lowered to what is held: the next run is refused.
+		await setCeiling(db, 150);
+		expect(
+			await admit(db, request({ filterId: 2, recordCap: 1 }), {
+				timeZone: ZONE,
+				now: NOW,
+			}),
+		).toMatchObject({ ok: false, reason: "over_ceiling" });
+
+		// Removed: no limit.
+		await setCeiling(db, null);
+		expect(
+			(
+				await admit(db, request({ filterId: 2, recordCap: 1 }), {
+					timeZone: ZONE,
+					now: NOW,
+				})
+			).ok,
+		).toBe(true);
+	});
+
+	it("reads and sets the ceiling: a whole number of 0 or more, or null for no limit", async () => {
+		expect(await readCeiling(db)).toBeNull();
+		expect(await setCeiling(db, 2000)).toBe(2000);
+		expect(await readCeiling(db)).toBe(2000);
+		expect(await setCeiling(db, 0)).toBe(0);
+		expect(await readCeiling(db)).toBe(0);
+		expect(await setCeiling(db, null)).toBeNull();
+		expect(await readCeiling(db)).toBeNull();
+		expect(await db.select().from(runBudget)).toEqual([
+			{ id: 1, monthlyRecordCeiling: null },
+		]);
+
+		await setCeiling(db, 50);
+		for (const bad of [
+			-1,
+			2.5,
+			Number.NaN,
+			Number.POSITIVE_INFINITY,
+			2 ** 31,
+		]) {
+			await expect(setCeiling(db, bad)).rejects.toThrow(RangeError);
+		}
+		expect(await readCeiling(db)).toBe(50);
+	});
+
 	it("saves the provider run ID only while the run is running", async () => {
+		await setCeiling(db, 100);
 		const result = await admit(db, request(), {
-			ceiling: 100,
 			timeZone: ZONE,
 			now: NOW,
 		});
@@ -337,8 +397,8 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 	});
 
 	it("lets a workflow that triggered finish an unknown run", async () => {
+		await setCeiling(db, 100);
 		const result = await admit(db, request({ recordCap: 50 }), {
-			ceiling: 100,
 			timeZone: ZONE,
 			now: NOW,
 		});
@@ -397,7 +457,8 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 			kind: "search",
 			enforcesRecordLimit: "yes",
 		});
-		const options = { ceiling: 1000, timeZone: ZONE, now: NOW };
+		const options = { timeZone: ZONE, now: NOW };
+		await setCeiling(db, 1000);
 		const first = await admit(db, request({ recordCap: 50 }), options);
 		if (!first.ok) throw new Error(first.message);
 		await finishRun(db, first.runId, {
@@ -424,8 +485,8 @@ describe.skipIf(!URL)("admit (Postgres)", () => {
 	});
 
 	it("does not mark a run that fetched up to its cap", async () => {
+		await setCeiling(db, 100);
 		const result = await admit(db, request({ recordCap: 50 }), {
-			ceiling: 100,
 			timeZone: ZONE,
 			now: NOW,
 		});

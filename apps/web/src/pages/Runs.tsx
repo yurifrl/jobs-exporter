@@ -392,8 +392,8 @@ function BudgetBar({ budget }: { budget: Budget }) {
 	if (ceiling === null) {
 		return (
 			<p>
-				<strong className="bad">No monthly record ceiling is set</strong>{" "}
-				(MONTHLY_RECORD_CEILING), so every paid run is refused.{" "}
+				<strong>No monthly record limit is set</strong> (Config on the Sources
+				page), so paid runs are not limited.{" "}
 				<span className="muted">
 					{month}: {formatNumber(recordsUsed)} used, {formatNumber(recordsHeld)}{" "}
 					held.

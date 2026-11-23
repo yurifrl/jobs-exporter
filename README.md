@@ -44,7 +44,7 @@ The whole stack in Compose instead: `task up` (and `task down`). It has not run 
 | `himalayas.api`, `remotive.api`, `remoteok.api`, `weworkremotely.rss`, `jobicy.api` | Remote job boards | Public feeds, synced as a whole; filters link what matches. |
 | `greenhouse.api`, `lever.api`, `ashby.api` | Company career boards (211, 31 and 124 boards) | Public job-board APIs, one request per board. |
 
-A source is **off** until it is turned on (`jobs sources update --name remotive --enabled`); an off source is never fetched, scheduled or linked to filters, and the sources that ran before migration 0012 are on. A source that bills provider records (LinkedIn, Wellfound) needs `MONTHLY_RECORD_CEILING` and a person (page or CLI) to turn it on. LinkedIn takes `locations` per filter (`jobs sources putSets --source linkedin --filter-id 3 --sets '[{"custom":{"locations":["Brazil","Portugal"]}}]'`, several in one provider run); Greenhouse, Lever and Ashby take `companies` (`--settings '{"companies":["gitlab"]}'`); a feed source can accept everything (`--accept-all`).
+A source is **off** until it is turned on (`jobs sources update --name remotive --enabled`); an off source is never fetched, scheduled or linked to filters, and the sources that ran before migration 0012 are on. A source that bills provider records (LinkedIn, Wellfound) needs a monthly record limit (a setting under Config on the Sources page, `jobs budget update --ceiling 2000`, stored in the database) and a person (page or CLI) to turn it on. LinkedIn takes `locations` per filter (`jobs sources putSets --source linkedin --filter-id 3 --sets '[{"custom":{"locations":["Brazil","Portugal"]}}]'`, several in one provider run); Greenhouse, Lever and Ashby take `companies` (`--settings '{"companies":["gitlab"]}'`); a feed source can accept everything (`--accept-all`).
 
 Feeds of a source that is on sync every `FEED_SYNC_INTERVAL_HOURS` (24), spread over the interval. A sync cut short by a restart resumes from its last board or page.
 
@@ -76,7 +76,6 @@ Secrets come from 1Password: `.env.op` holds `op://` references only, and `task 
 | `APIFY_TOKEN` | worker | Loads `linkedin.apify` and `wellfound.apify`. Not set yet. |
 | `ANTHROPIC_API_KEY`, `CHAT_MODEL` | api | The chat. Not set yet; everything else works without them. |
 | `DEFAULT_CAP`, `DEFAULT_MAX_AGE_DAYS` | api | Defaults of a new filter (250, 1). The cap is at most 500. |
-| `MONTHLY_RECORD_CEILING` | api | Optional. Unset means no monthly limit, and a source that bills provider records cannot be turned on. |
 | `LINKEDIN_PRIMARY` | api | Which LinkedIn plugin a filter uses. Default `linkedin.brightdata`. |
 | `APP_TIMEZONE` | api | Zone for schedules and the month. |
 | `FEED_SYNC_INTERVAL_HOURS` | api | Feed schedule interval, 1 to 720. Default 24. |

@@ -97,6 +97,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"postings VIEW",
 				"raw_postings BASE TABLE",
 				"raw_retention BASE TABLE",
+				"run_budget BASE TABLE",
 				"runs BASE TABLE",
 				"sources BASE TABLE",
 				"submission_field_options BASE TABLE",
@@ -201,6 +202,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		await readonly`SELECT id, enabled, source, title_changed_at FROM filters`;
 		await readonly`SELECT name, enabled, settings FROM sources`;
 		await readonly`SELECT id, ttl_days FROM raw_retention`;
+		await readonly`SELECT id, monthly_record_ceiling FROM run_budget`;
 		await readonly`SELECT id, keep FROM postings`;
 		await readonly`SELECT id, source, filter_id, custom, cap FROM filter_source_sets`;
 	});
@@ -961,6 +963,62 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			expect(await up`SELECT id FROM postings`).toHaveLength(0);
 			expect(await up`SELECT id FROM visible_jobs`).toHaveLength(0);
 			expect(bId).toBeDefined();
+		} finally {
+			await up.end({ timeout: 5 });
+			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
+		}
+	});
+
+	it("seed the monthly record ceiling with no limit, kept to one row and 0 or more: data survives 0014", async () => {
+		const upgraded = `${database}_up12`;
+		await admin`CREATE DATABASE ${admin(upgraded)}`;
+		const upUrl = new URL(env.DATABASE_URL as string);
+		upUrl.pathname = `/${upgraded}`;
+		const up = postgres(upUrl.href, { max: 1, onnotice: () => {} });
+		try {
+			const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
+			const journal = JSON.parse(
+				readFileSync(`${folder}/meta/_journal.json`, "utf8"),
+			) as { entries: { tag: string }[] };
+			const apply = async (tag: string) => {
+				const file = readFileSync(`${folder}/${tag}.sql`, "utf8");
+				for (const statement of file.split("--> statement-breakpoint")) {
+					if (statement.trim()) await up.unsafe(statement);
+				}
+			};
+			const tags = journal.entries.map((entry) => entry.tag);
+			const last = tags.indexOf("0014_run_budget");
+			expect(last).toBeGreaterThan(0);
+			for (const tag of tags.slice(0, last)) await apply(tag);
+
+			// The database as it was before: a run and a source, no budget table.
+			await up`
+				INSERT INTO runs (plugin, kind, started_by, status, record_cap)
+				VALUES ('linkedin.brightdata', 'search', 'cli', 'ok', 50)`;
+			await up`INSERT INTO sources (name, enabled) VALUES ('linkedin', true)`;
+			await expect(up`SELECT 1 FROM run_budget`).rejects.toMatchObject({
+				code: "42P01",
+			});
+
+			await apply("0014_run_budget");
+
+			// One row with no limit, kept to one row and to 0 or more.
+			expect(
+				await up`SELECT id, monthly_record_ceiling FROM run_budget`,
+			).toEqual([{ id: 1, monthly_record_ceiling: null }]);
+			await up`UPDATE run_budget SET monthly_record_ceiling = 2000`;
+			await up`UPDATE run_budget SET monthly_record_ceiling = 0`;
+			await up`UPDATE run_budget SET monthly_record_ceiling = NULL`;
+			await expect(
+				up`INSERT INTO run_budget (id, monthly_record_ceiling) VALUES (2, 10)`,
+			).rejects.toMatchObject({ code: "23514" });
+			await expect(
+				up`UPDATE run_budget SET monthly_record_ceiling = -1`,
+			).rejects.toMatchObject({ code: "23514" });
+
+			// Nothing else changed.
+			expect(await up`SELECT 1 FROM runs`).toHaveLength(1);
+			expect(await up`SELECT 1 FROM sources`).toHaveLength(1);
 		} finally {
 			await up.end({ timeout: 5 });
 			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;

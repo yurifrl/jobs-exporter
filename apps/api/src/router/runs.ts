@@ -1,5 +1,5 @@
 import type { Run } from "@exporter/contract";
-import { finishRun, runs } from "@exporter/runs";
+import { finishRun, runs, setCeiling } from "@exporter/runs";
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, type SQL } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -88,5 +88,9 @@ export function runsRouter(db: PostgresJsDatabase) {
 export function budgetRouter(deps: BudgetDeps) {
 	return {
 		get: os.budget.get.handler(() => readBudget(deps)),
+		update: os.budget.update.handler(async ({ input }) => {
+			await setCeiling(deps.db, input.ceiling);
+			return readBudget(deps);
+		}),
 	};
 }

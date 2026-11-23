@@ -16,6 +16,7 @@ export {
 	setProviderRunId,
 } from "./admit.ts";
 export { ATTENDED, isAttended, unattendedRefusal } from "./attended.ts";
+export { readCeiling, setCeiling } from "./ceiling.ts";
 export type {
 	JsonSchema,
 	RecordLimit,
@@ -23,4 +24,4 @@ export type {
 	RunStatus,
 	StartedBy,
 } from "./tables.ts";
-export { plugins, runs, sources } from "./tables.ts";
+export { plugins, runBudget, runs, sources } from "./tables.ts";
