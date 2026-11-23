@@ -2,10 +2,19 @@ import { describe, expect, it } from "vitest";
 import { toCv } from "./cv.ts";
 import { ARCHIVE_YAML, CV_YAML } from "./fixtures.ts";
 import { importYaml } from "./import.ts";
-import { listItems, setItems } from "./pool.ts";
+import { listItems, setItems as setItemsBy } from "./pool.ts";
+import type { Author } from "./tables.ts";
 import { databaseUrl, useDatabase } from "./testdb.ts";
 import { getVersion, listVersions } from "./versions.ts";
 import { exportYaml, parseCvYaml } from "./yaml.ts";
+
+// Most pool writes in these tests are Yuri's: the author goes last, "yuri" when not given.
+const setItems = (
+	db: Parameters<typeof setItemsBy>[0],
+	inputs: Parameters<typeof setItemsBy>[1],
+	now: Date,
+	author: Author = "yuri",
+) => setItemsBy(db, inputs, now, author);
 
 const NOW = new Date("2026-11-22T10:00:00Z");
 const LATER = new Date("2026-11-22T11:00:00Z");
@@ -13,7 +22,7 @@ const LATER = new Date("2026-11-22T11:00:00Z");
 describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 	const state = useDatabase();
 	const load = (text: string, name?: string, now = NOW) =>
-		importYaml(state.db, text, { name }, now);
+		importYaml(state.db, text, { name, author: "yuri" }, now);
 	const pool = (archived: "yes" | "no" | "all" = "all") =>
 		listItems(state.db, { archived });
 
@@ -81,7 +90,10 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 			const before = await pool();
 			const second = await load(CV_YAML, "Two", LATER);
 			expect(second.itemsAdded).toBe(0);
-			expect(await pool()).toEqual(before);
+			// The same items, now in two versions.
+			expect(await pool()).toEqual(
+				before.map((item) => ({ ...item, usedIn: item.usedIn + 1 })),
+			);
 			expect(second.version?.items.map((i) => i.itemId)).toEqual(
 				first.version?.items.map((i) => i.itemId),
 			);
@@ -262,5 +274,92 @@ describe.skipIf(!databaseUrl)("importing YAML against Postgres", () => {
 	it("reads back a version after an import", async () => {
 		const { version } = await load(CV_YAML, "Sam CV");
 		expect(await getVersion(state.db, version?.id as number)).toEqual(version);
+	});
+
+	describe("readable ids", () => {
+		it("gives the pieces of a file without ids generated ones", async () => {
+			const { version } = await load(CV_YAML, "Sam CV");
+			const slugs = (version?.items ?? []).map((i) => i.slug);
+			expect(new Set(slugs).size).toBe(slugs.length);
+			expect(slugs).toContain("skill-go");
+			expect(slugs).toContain("kubernetes");
+			expect(slugs).toContain("staff-platform-engineer");
+			expect(slugs).toContain("anvil-cli");
+			expect(slugs).toContain("parses-plan-file-yaml");
+			expect((await pool()).map((i) => i.slug).sort()).toEqual(
+				[...slugs].sort(),
+			);
+		});
+
+		it("reads the ids of a file with them, and writes them back with withIds", async () => {
+			const { version } = await load(CV_YAML, "Sam CV");
+			const withIds = exportYaml(version as NonNullable<typeof version>, {
+				withIds: true,
+			});
+			expect(withIds).toContain("id: kubernetes");
+			// The same text, with ids, into an empty pool: the ids are kept.
+			await state.client.unsafe(
+				"truncate cv_revision_items, cv_revisions, cv_versions, cv_items restart identity cascade",
+			);
+			const again = await load(withIds, "With ids", LATER);
+			expect(again.itemsAdded).toBe(6 + 1 + 6 + 4 + 5 + 3 + 3);
+			expect((again.version?.items ?? []).map((i) => i.slug)).toEqual(
+				(version?.items ?? []).map((i) => i.slug),
+			);
+			expect(exportYaml(again.version as never, { withIds: true })).toBe(
+				withIds,
+			);
+			// Without the option the file is the plain one.
+			expect(parseCvYaml(exportYaml(again.version as never))).toEqual(
+				parseCvYaml(CV_YAML),
+			);
+		});
+
+		it("uses the id of a new piece, and gives a generated one when it is taken", async () => {
+			await load(
+				"title: Dev\nproficiencies:\n  items:\n    - id: my-go\n      title: Go\n      weight: 9\n",
+				"One",
+			);
+			expect((await pool()).map((i) => i.slug)).toContain("my-go");
+			// An id the pool has is not worth failing the import for: the new item
+			// gets a generated one, and so does one an entry of a version has.
+			const taken = await load(
+				"title: Dev\nproficiencies:\n  items:\n    - id: my-go\n      title: Rust\n      weight: 4\n",
+				"Two",
+				LATER,
+			);
+			expect(taken.version?.items.find((i) => i.title === "Rust")?.slug).toBe(
+				"rust",
+			);
+			await state.client.unsafe(
+				"update cv_revision_items set slug = 'kept-id' where base_title = 'Rust'",
+			);
+			const entryId = await load(
+				"title: Dev\nproficiencies:\n  items:\n    - id: kept-id\n      title: Zig\n      weight: 4\n",
+				"Four",
+				LATER,
+			);
+			expect(entryId.version?.items.find((i) => i.title === "Zig")?.slug).toBe(
+				"zig",
+			);
+			// A piece that is in the pool already keeps the pool's id.
+			const same = await load(
+				"title: Dev\nproficiencies:\n  items:\n    - id: other-go\n      title: Go\n      weight: 9\n",
+				"Three",
+				LATER,
+			);
+			expect(same.version?.items.find((i) => i.title === "Go")?.slug).toBe(
+				"my-go",
+			);
+		});
+
+		it("reads an id in the archive shape too", async () => {
+			await load(
+				"main_items:\n  - id: big-win\n    title: Big win\n    content: Won.\nbullets:\n  - role: Dev\n    items:\n      - id: dev-one\n        text: One\n",
+			);
+			expect((await pool()).map((i) => i.slug)).toEqual(
+				expect.arrayContaining(["big-win", "dev-one"]),
+			);
+		});
 	});
 });

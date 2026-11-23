@@ -1,19 +1,70 @@
 import { describe, expect, it } from "vitest";
-import { deleteItem, setItems } from "./pool.ts";
+import {
+	CvConflictError,
+	CvInputError,
+	CvNotFoundError,
+	deleteItem,
+	setItems as setItemsBy,
+} from "./pool.ts";
+import type { Author } from "./tables.ts";
 import { databaseUrl, useDatabase } from "./testdb.ts";
 import {
-	createVersion,
+	createVersion as createVersionBy,
 	deleteVersion,
 	freezeVersion,
 	getVersion,
 	listVersions,
-	refreshVersion,
-	removeVersionItem,
+	refreshVersion as refreshVersionBy,
+	removeVersionItem as removeVersionItemBy,
+	restoreRevision,
 	revisionIds,
-	setVersionItems,
-	updateVersion,
+	setVersionItems as setVersionItemsBy,
+	updateVersion as updateVersionBy,
 	versionOfRevision,
 } from "./versions.ts";
+
+// Most tests are Yuri's edits: these take the author last, "yuri" when not given.
+const createVersion = (
+	db: Parameters<typeof createVersionBy>[0],
+	input: Parameters<typeof createVersionBy>[1],
+	now: Date,
+	author: Author = "yuri",
+) => createVersionBy(db, input, now, author);
+const setVersionItems = (
+	db: Parameters<typeof setVersionItemsBy>[0],
+	versionId: number,
+	items: Parameters<typeof setVersionItemsBy>[2],
+	now: Date,
+	author: Author = "yuri",
+) => setVersionItemsBy(db, versionId, items, now, author);
+const removeVersionItem = (
+	db: Parameters<typeof removeVersionItemBy>[0],
+	versionId: number,
+	ref: Parameters<typeof removeVersionItemBy>[2],
+	now: Date,
+	author: Author = "yuri",
+) => removeVersionItemBy(db, versionId, ref, now, author);
+const updateVersion = (
+	db: Parameters<typeof updateVersionBy>[0],
+	versionId: number,
+	changes: Parameters<typeof updateVersionBy>[2],
+	now: Date,
+	author: Author = "yuri",
+) => updateVersionBy(db, versionId, changes, now, author);
+const refreshVersion = (
+	db: Parameters<typeof refreshVersionBy>[0],
+	versionId: number,
+	now: Date,
+	author: Author = "yuri",
+) => refreshVersionBy(db, versionId, now, author);
+
+// Most pool writes in these tests are Yuri's: the author goes last, "yuri" when not given.
+const setItems = (
+	db: Parameters<typeof setItemsBy>[0],
+	inputs: Parameters<typeof setItemsBy>[1],
+	now: Date,
+	author: Author = "yuri",
+) => setItemsBy(db, inputs, now, author);
 
 const NOW = new Date("2026-11-22T10:00:00Z");
 const LATER = new Date("2026-11-22T11:00:00Z");
@@ -82,8 +133,15 @@ describe.skipIf(!databaseUrl)("CV versions against Postgres", () => {
 		versionId: number,
 		items: Parameters<typeof setVersionItems>[2],
 		now = LATER,
+		author: Author = "yuri",
 	) => {
-		const result = await setVersionItems(state.db, versionId, items, now);
+		const result = await setVersionItems(
+			state.db,
+			versionId,
+			items,
+			now,
+			author,
+		);
 		if (!result) throw new Error("no version");
 		return result;
 	};
@@ -835,5 +893,659 @@ describe.skipIf(!databaseUrl)("CV versions against Postgres", () => {
 			);
 			expect(left[0]).toEqual({ r: 0, i: 0 });
 		});
+	});
+
+	describe("readable ids and entry keys", () => {
+		it("shows a pool item's id on its entry, and gives each entry its own key", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go, ids.job]);
+			expect(version.items.map((i) => i.slug)).toEqual([
+				"skill-go",
+				"engineer-acme",
+				"cut-build-time",
+				"ran-call",
+			]);
+			const keys = version.items.map((i) => i.entryKey);
+			expect(new Set(keys).size).toBe(keys.length);
+		});
+
+		it("gives an entry that exists only here an id made from its content, with -2 on a clash", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go]);
+			const added = await edit(version.id, [
+				{ kind: "skill", title: "Elixir", weight: 5 },
+				{ kind: "skill", title: "Elixir", weight: 6 },
+				{ kind: "skill", title: "Go", weight: 7 },
+			]);
+			expect(
+				added.items.filter((i) => i.itemId === null).map((i) => i.slug),
+			).toEqual(["elixir", "elixir-2", "skill-go-2"]);
+			// The row's own column holds it; the pool's id is not copied there.
+			const stored = await state.client.unsafe(
+				"select slug from cv_revision_items where item_id is not null",
+			);
+			expect(stored[0]?.slug).toBeNull();
+		});
+
+		it("takes the id given for such an entry, renames it, and refuses a bad or taken one", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go]);
+			const added = await edit(version.id, [
+				{ kind: "skill", title: "Elixir", weight: 5, slug: "functional-lang" },
+				{ kind: "skill", title: "Zig", weight: 5 },
+			]);
+			const elixir = added.items.find((i) => i.title === "Elixir");
+			expect(elixir?.slug).toBe("functional-lang");
+			const renamed = await edit(version.id, [
+				{ id: elixir?.id, slug: "beam-lang" },
+			]);
+			expect(renamed.items.find((i) => i.title === "Elixir")?.slug).toBe(
+				"beam-lang",
+			);
+			// Its own id again is not a clash.
+			await edit(version.id, [{ id: elixir?.id, slug: "beam-lang" }]);
+			await expect(
+				edit(version.id, [{ id: elixir?.id, slug: "Not Valid" }]),
+			).rejects.toThrow(CvInputError);
+			await expect(
+				edit(version.id, [{ id: elixir?.id, slug: "zig" }]),
+			).rejects.toThrow(CvConflictError);
+			// A pool item's id is the pool's to rename.
+			await expect(
+				edit(version.id, [{ id: row(renamed, ids.go).id, slug: "golang" }]),
+			).rejects.toThrow(/cv\.setItems/);
+			await expect(
+				edit(version.id, [{ itemId: ids.rust, slug: "rusty" }]),
+			).rejects.toThrow(CvInputError);
+		});
+
+		it("accepts a readable id for an entry, a pool item and a parent", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go, ids.job]);
+			const edited = await edit(version.id, [
+				{ id: "skill-go", weight: 10 },
+				{ itemId: "rust" },
+				{ kind: "bullet", parentId: "engineer-acme", text: "Wrote docs" },
+				{ id: "cut-build-time", text: "Cut build time in half" },
+			]);
+			expect(row(edited, ids.go).weight).toBe(10);
+			expect(row(edited, ids.rust)).toMatchObject({ slug: "rust" });
+			const docs = edited.items.find((i) => i.text === "Wrote docs");
+			expect(docs?.parentId).toBe(row(edited, ids.job).id);
+			expect(row(edited, ids.b1).text).toBe("Cut build time in half");
+
+			await expect(edit(version.id, [{ id: "nothing-here" }])).rejects.toThrow(
+				CvNotFoundError,
+			);
+			await expect(
+				edit(version.id, [{ itemId: "nothing-here" }]),
+			).rejects.toThrow(CvNotFoundError);
+			await expect(
+				edit(version.id, [
+					{ kind: "bullet", parentId: "nothing-here", text: "x" },
+				]),
+			).rejects.toThrow(CvNotFoundError);
+		});
+
+		it("reads a readable id on a frozen revision as the copy's entry", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go]);
+			await freezeVersion(state.db, version.id, NOW);
+			const edited = await edit(version.id, [{ id: "skill-go", weight: 2 }]);
+			expect(edited.revision.number).toBe(2);
+			expect(row(edited, ids.go).weight).toBe(2);
+		});
+
+		it("removes an entry by readable id", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go, ids.rust]);
+			const left = await removeVersionItem(state.db, version.id, "rust", LATER);
+			expect(left?.items.map((i) => i.itemId)).toEqual([ids.go]);
+			expect(
+				await removeVersionItem(state.db, version.id, "rust", LATER),
+			).toBeNull();
+			expect(
+				await removeVersionItem(state.db, version.id, "no-such-id", LATER),
+			).toBeNull();
+		});
+
+		it("picks pool items by readable id when creating a version", async () => {
+			const ids = await seed();
+			const version = await createVersion(
+				state.db,
+				{ name: "By id", itemIds: ["rust", ids.go, "skill-go"] },
+				NOW,
+			);
+			expect(version.items.map((i) => i.itemId)).toEqual([ids.rust, ids.go]);
+			await expect(
+				createVersion(state.db, { name: "Bad", itemIds: ["nope"] }, NOW),
+			).rejects.toThrow(CvNotFoundError);
+		});
+
+		it("keeps an entry's key in the copy of a frozen revision, in an update from the pool, and in a copy of the version", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go, ids.job]);
+			const own = await edit(version.id, [
+				{ kind: "skill", title: "Zig", weight: 3 },
+			]);
+			const keyOf = (v: typeof own) =>
+				new Map(v.items.map((i) => [i.slug, i.entryKey]));
+			const before = keyOf(own);
+			expect(before.size).toBe(5);
+
+			await freezeVersion(state.db, version.id, LATER);
+			const copied = await edit(
+				version.id,
+				[{ id: "skill-go", weight: 1 }],
+				LATEST,
+			);
+			expect(copied.revision.number).toBe(2);
+			expect(keyOf(copied)).toEqual(before);
+
+			const refreshed = await refreshVersion(state.db, version.id, LATEST);
+			expect(refreshed?.version.revision.number).toBe(3);
+			expect(keyOf(refreshed?.version as typeof own)).toEqual(before);
+
+			const duplicate = await createVersion(
+				state.db,
+				{ name: "Copy", fromVersionId: version.id },
+				LATEST,
+			);
+			expect(keyOf(duplicate)).toEqual(before);
+			expect(duplicate.items.find((i) => i.title === "Zig")?.slug).toBe("zig");
+
+			// A new entry gets a key no other entry has.
+			const more = await edit(version.id, [{ itemId: ids.rust }], LATEST);
+			const all = [...keyOf(more).values()];
+			expect(new Set(all).size).toBe(all.length);
+		});
+
+		it("keeps the id on an entry when its pool item is deleted", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go, ids.job]);
+			await deleteItem(state.db, "skill-go");
+			// The experience takes its bullets with it.
+			await deleteItem(state.db, ids.job);
+			const kept = await getVersion(state.db, version.id);
+			expect(kept?.items.map((i) => [i.itemId, i.slug])).toEqual([
+				[null, "skill-go"],
+				[null, "engineer-acme"],
+				[null, "cut-build-time"],
+				[null, "ran-call"],
+			]);
+			// And it still answers to that id.
+			const edited = await edit(version.id, [{ id: "skill-go", weight: 2 }]);
+			expect(edited.items.find((i) => i.slug === "skill-go")?.weight).toBe(2);
+		});
+
+		it("refuses a slug the database does not allow, and two entries with one id in a revision", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go]);
+			const added = await edit(version.id, [
+				{ kind: "skill", title: "Zig", weight: 3 },
+			]);
+			await expect(
+				state.client.unsafe(
+					"update cv_revision_items set slug = 'UPPER' where item_id is null",
+				),
+			).rejects.toThrow();
+			await expect(
+				state.client.unsafe(
+					`insert into cv_revision_items (revision_id, kind, position, slug, base_title, base_weight)
+					 select revision_id, kind, 9, slug, 'Dup', 1 from cv_revision_items where item_id is null`,
+				),
+			).rejects.toThrow();
+			expect(added.items.find((i) => i.title === "Zig")?.slug).toBe("zig");
+		});
+	});
+
+	describe("who wrote a revision, and where a version came from", () => {
+		/** The newest revision's rows by readable id: key, and the review columns. */
+		const marks = async (versionId: number) =>
+			state.client.unsafe(
+				`select coalesce(ri.slug, i.slug) as slug, ri.entry_key, ri.review, ri.reason, ri.removed
+				 from cv_revision_items ri left join cv_items i on i.id = ri.item_id
+				 where ri.revision_id = (select id from cv_revisions where version_id = ${versionId} order by number desc limit 1)
+				 order by ri.id`,
+			);
+
+		it("records who made a version and who wrote its first revision", async () => {
+			const ids = await seed();
+			const yuri = await createVersion(
+				state.db,
+				{ name: "A", itemIds: [ids.go] },
+				NOW,
+			);
+			expect(yuri).toMatchObject({
+				createdBy: "yuri",
+				fromVersionId: null,
+				fromVersionName: null,
+				fromRevisionNumber: null,
+				revision: { author: "yuri" },
+				revisions: [{ number: 1, author: "yuri" }],
+			});
+			const claude = await createVersion(
+				state.db,
+				{ name: "B", itemIds: [ids.go] },
+				NOW,
+				"claude",
+			);
+			expect(claude).toMatchObject({
+				createdBy: "claude",
+				revision: { author: "claude" },
+			});
+		});
+
+		it("records the revision a version was copied from, and forgets it when that version is deleted", async () => {
+			const ids = await seed();
+			const base = await make("Base", [ids.go]);
+			await edit(base.id, [{ id: "skill-go", weight: 2 }]);
+			const copy = await createVersion(
+				state.db,
+				{ name: "Copy", fromVersionId: base.id },
+				LATEST,
+				"claude",
+			);
+			expect(copy).toMatchObject({
+				createdBy: "claude",
+				fromVersionId: base.id,
+				fromVersionName: "Base",
+				fromRevisionNumber: 1,
+				revision: { author: "claude", number: 1 },
+			});
+			// The newest revision of a source with two is the one copied.
+			await edit(
+				base.id,
+				[{ kind: "skill", title: "Zig", weight: 3 }],
+				LATER,
+				"claude",
+			);
+			const second = await createVersion(
+				state.db,
+				{ name: "Second", fromVersionId: base.id },
+				LATEST,
+			);
+			expect(second).toMatchObject({
+				fromRevisionNumber: 2,
+				createdBy: "yuri",
+			});
+
+			const listed = await listVersions(state.db);
+			expect(listed.find((v) => v.name === "Base")).toMatchObject({
+				revisionCount: 2,
+				fromVersionId: null,
+				createdBy: "yuri",
+			});
+			expect(listed.find((v) => v.name === "Copy")).toMatchObject({
+				fromVersionId: base.id,
+				fromVersionName: "Base",
+				fromRevisionNumber: 1,
+				createdBy: "claude",
+				revisionCount: 1,
+			});
+
+			expect(await deleteVersion(state.db, base.id)).toBe(true);
+			const after = await getVersion(state.db, copy.id);
+			expect(after).toMatchObject({
+				fromVersionId: null,
+				fromVersionName: null,
+				fromRevisionNumber: null,
+				createdBy: "claude",
+			});
+			const stored = await state.client.unsafe(
+				"select from_version_id, from_revision_id from cv_versions where name = 'Copy'",
+			);
+			expect(stored[0]).toEqual({
+				from_version_id: null,
+				from_revision_id: null,
+			});
+		});
+
+		it("edits in place for the same author, and copies the revision when the other author edits", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go, ids.job]);
+			const keys = (v: typeof version) =>
+				v.items.map((i) => [i.slug, i.entryKey]);
+			const first = keys(version);
+
+			const same = await edit(version.id, [{ id: "skill-go", weight: 5 }]);
+			expect(same.revisions).toHaveLength(1);
+			expect(same.revision.author).toBe("yuri");
+
+			const claude = await edit(
+				version.id,
+				[{ id: "skill-go", weight: 6 }],
+				LATER,
+				"claude",
+			);
+			expect(claude.revisions.map((r) => [r.number, r.author, r.note])).toEqual(
+				[
+					[1, "yuri", "created"],
+					[2, "claude", "Claude's edit of revision 1"],
+				],
+			);
+			expect(claude.revision).toMatchObject({ number: 2, author: "claude" });
+			expect(keys(claude)).toEqual(first);
+			// The revision Yuri wrote is as he left it.
+			const before = await getVersion(state.db, version.id, 1);
+			expect(row(before as typeof version, ids.go).weight).toBe(5);
+			expect(row(claude, ids.go).weight).toBe(6);
+
+			const again = await edit(
+				version.id,
+				[{ id: "skill-go", weight: 7 }],
+				LATEST,
+				"claude",
+			);
+			expect(again.revisions).toHaveLength(2);
+			expect(row(again, ids.go).weight).toBe(7);
+
+			const back = await edit(
+				version.id,
+				[{ id: "skill-go", weight: 8 }],
+				LATEST,
+				"yuri",
+			);
+			expect(back.revisions.map((r) => [r.number, r.author, r.note])).toEqual([
+				[1, "yuri", "created"],
+				[2, "claude", "Claude's edit of revision 1"],
+				[3, "yuri", "Yuri's edit of revision 2"],
+			]);
+			expect(keys(back)).toEqual(first);
+		});
+
+		it("applies the rule to removing an entry, with the caller's numbers mapped to the copy", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go, ids.rust]);
+			const rustRow = row(version, ids.rust).id;
+			const left = await removeVersionItem(
+				state.db,
+				version.id,
+				rustRow,
+				LATER,
+				"claude",
+			);
+			expect(left?.revision).toMatchObject({ number: 2, author: "claude" });
+			// Claude's removal waits for Yuri: the entry stays, marked.
+			expect(left?.items.map((i) => [i.itemId, i.removed])).toEqual([
+				[ids.go, false],
+				[ids.rust, true],
+			]);
+			const first = await getVersion(state.db, version.id, 1);
+			expect(first?.items).toHaveLength(2);
+			// Same author again: in place.
+			const more = await removeVersionItem(
+				state.db,
+				version.id,
+				"skill-go",
+				LATEST,
+				"claude",
+			);
+			expect(more?.revision.number).toBe(2);
+			expect(more?.items.every((i) => i.removed)).toBe(true);
+		});
+
+		it("applies the rule to Yuri's section titles, but not to a rename or a submission link", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go]);
+			const renamed = await updateVersion(
+				state.db,
+				version.id,
+				{ name: "Renamed", submissionId: 5 },
+				LATER,
+				"claude",
+			);
+			expect(renamed?.revisions).toHaveLength(1);
+			expect(renamed).toMatchObject({ name: "Renamed", submissionId: 5 });
+			const same = await updateVersion(
+				state.db,
+				version.id,
+				{ skillsTitle: "Stack" },
+				LATER,
+			);
+			expect(same?.revisions).toHaveLength(1);
+			expect(same?.revision.skillsTitle).toBe("Stack");
+			// Claude's revision is not changed under it: his title edit copies it.
+			await edit(version.id, [{ id: "skill-go", weight: 1 }], LATER, "claude");
+			const other = await updateVersion(
+				state.db,
+				version.id,
+				{ projectsTitle: "Work" },
+				LATEST,
+				"yuri",
+			);
+			expect(other?.revisions.map((r) => [r.number, r.author])).toEqual([
+				[1, "yuri"],
+				[2, "claude"],
+				[3, "yuri"],
+			]);
+			expect(other?.revision).toMatchObject({
+				skillsTitle: "Stack",
+				projectsTitle: "Work",
+			});
+			// A title that does not change makes no revision.
+			const nothing = await updateVersion(
+				state.db,
+				version.id,
+				{ projectsTitle: "Work" },
+				LATEST,
+				"yuri",
+			);
+			expect(nothing?.revisions).toHaveLength(3);
+		});
+
+		it("copies a frozen revision for any author, and records who wrote the copy", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go, ids.job]);
+			const first = version.items.map((i) => [i.slug, i.entryKey]);
+			await freezeVersion(state.db, version.id, LATER);
+			const byYuri = await edit(version.id, [{ id: "skill-go", weight: 1 }]);
+			expect(byYuri.revisions.map((r) => [r.author, r.frozen, r.note])).toEqual(
+				[
+					["yuri", true, "created"],
+					["yuri", false, "copy of revision 1 before edit"],
+				],
+			);
+			await freezeVersion(state.db, version.id, LATER);
+			const byClaude = await edit(
+				version.id,
+				[{ id: "skill-go", weight: 2 }],
+				LATEST,
+				"claude",
+			);
+			expect(byClaude.revisions.map((r) => [r.author, r.note])).toEqual([
+				["yuri", "created"],
+				["yuri", "copy of revision 1 before edit"],
+				["claude", "copy of revision 2 before edit"],
+			]);
+			expect(byClaude.items.map((i) => [i.slug, i.entryKey])).toEqual(first);
+		});
+
+		it("keeps the review marks, the reasons and the review base when it copies", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go, ids.rust]);
+			const revisionId = version.revision.id;
+			await state.client.unsafe(
+				`update cv_revision_items set review = 'pending', reason = 'asks for Go' where item_id = ${ids.go}`,
+			);
+			await state.client.unsafe(
+				`update cv_revision_items set review = 'pending', removed = true where item_id = ${ids.rust}`,
+			);
+			await state.client.unsafe(
+				`update cv_revisions set review_base_revision_id = ${revisionId} where id = ${revisionId}`,
+			);
+			const before = await marks(version.id);
+			await edit(version.id, [{ itemId: ids.job }], LATER, "claude");
+			const copied = await marks(version.id);
+			expect(copied.slice(0, 2)).toEqual(before);
+			expect(copied[0]).toMatchObject({
+				review: "pending",
+				reason: "asks for Go",
+				removed: false,
+			});
+			expect(copied[1]).toMatchObject({ review: "pending", removed: true });
+			const [revision] = await state.client.unsafe(
+				"select review_base_revision_id from cv_revisions where number = 2",
+			);
+			expect(revision?.review_base_revision_id).toBe(revisionId);
+		});
+
+		it("records the author of an update from the pool and keeps the keys", async () => {
+			const ids = await seed();
+			const version = await make("V", [ids.go, ids.job]);
+			const first = version.items.map((i) => [i.slug, i.entryKey]);
+			const refreshed = await refreshVersion(
+				state.db,
+				version.id,
+				LATER,
+				"claude",
+			);
+			expect(refreshed?.version.revision).toMatchObject({
+				number: 2,
+				author: "claude",
+			});
+			expect(refreshed?.version.items.map((i) => [i.slug, i.entryKey])).toEqual(
+				first,
+			);
+			const next = await refreshVersion(state.db, version.id, LATEST);
+			expect(next?.version.revision).toMatchObject({
+				number: 3,
+				author: "yuri",
+			});
+		});
+
+		describe("restoring a revision", () => {
+			it("copies an old revision into a new newest one, keys kept, written by the caller", async () => {
+				const ids = await seed();
+				const version = await make("V", [ids.go, ids.job]);
+				const first = version.items.map((i) => ({
+					slug: i.slug,
+					entryKey: i.entryKey,
+					title: i.title,
+					text: i.text,
+					weight: i.weight,
+				}));
+				await freezeVersion(state.db, version.id, NOW);
+				await edit(version.id, [
+					{ id: "skill-go", weight: 2 },
+					{ id: "cut-build-time", text: "Cut it" },
+					{ kind: "skill", title: "Zig", weight: 3 },
+				]);
+				await updateVersion(
+					state.db,
+					version.id,
+					{ skillsTitle: "Stack" },
+					LATER,
+				);
+
+				const restored = await restoreRevision(
+					state.db,
+					version.id,
+					1,
+					LATEST,
+					"claude",
+				);
+				expect(restored?.revision).toMatchObject({
+					number: 3,
+					author: "claude",
+					note: "restored from revision 1",
+					frozen: false,
+					skillsTitle: "Skills",
+				});
+				expect(restored?.revisions).toHaveLength(3);
+				expect(
+					restored?.items.map((i) => ({
+						slug: i.slug,
+						entryKey: i.entryKey,
+						title: i.title,
+						text: i.text,
+						weight: i.weight,
+					})),
+				).toEqual(first);
+				// Nothing about the old revision changed.
+				const old = await getVersion(state.db, version.id, 1);
+				expect(old?.items).toHaveLength(first.length);
+			});
+
+			it("copies the review marks, the reasons and the entries proposed for removal too, accepting nothing", async () => {
+				const ids = await seed();
+				const version = await make("V", [ids.go, ids.rust, ids.job]);
+				await state.client.unsafe(
+					`update cv_revision_items set review = 'pending', reason = 'why' where item_id = ${ids.go}`,
+				);
+				await state.client.unsafe(
+					`update cv_revision_items set review = 'pending', removed = true where item_id in (${ids.rust}, ${ids.job}, ${ids.b1}, ${ids.b2})`,
+				);
+				const before = await marks(version.id);
+				const restored = await restoreRevision(
+					state.db,
+					version.id,
+					1,
+					LATER,
+					"yuri",
+				);
+				expect(restored?.revision.number).toBe(2);
+				expect(restored?.items).toHaveLength(5);
+				expect(await marks(version.id)).toEqual(before);
+				expect(restored?.pending).toBe(5);
+			});
+
+			it("restores a frozen revision as a new revision that is not frozen", async () => {
+				const ids = await seed();
+				const version = await make("V", [ids.go]);
+				await freezeVersion(state.db, version.id, LATER);
+				const restored = await restoreRevision(
+					state.db,
+					version.id,
+					1,
+					LATEST,
+					"yuri",
+				);
+				expect(restored?.revisions.map((r) => [r.number, r.frozen])).toEqual([
+					[1, true],
+					[2, false],
+				]);
+				expect(restored?.revision.note).toBe("restored from revision 1");
+				// Yuri's next edit is in place, in the restored revision.
+				const edited = await edit(
+					version.id,
+					[{ id: "skill-go", weight: 3 }],
+					LATEST,
+				);
+				expect(edited.revisions).toHaveLength(2);
+				expect(edited.revision.number).toBe(2);
+			});
+
+			it("restores the newest revision too, and is null for a missing version or revision", async () => {
+				const ids = await seed();
+				const version = await make("V", [ids.go]);
+				const same = await restoreRevision(
+					state.db,
+					version.id,
+					1,
+					LATER,
+					"yuri",
+				);
+				expect(same?.revisions).toHaveLength(2);
+				expect(
+					await restoreRevision(state.db, version.id, 9, LATER, "yuri"),
+				).toBeNull();
+				expect(
+					await restoreRevision(state.db, 999, 1, LATER, "yuri"),
+				).toBeNull();
+			});
+		});
+	});
+
+	it("never has one entry key twice in a revision (the database holds it)", async () => {
+		const ids = await seed();
+		const version = await make("V", [ids.go]);
+		await expect(
+			state.client.unsafe(
+				`insert into cv_revision_items (revision_id, kind, position, base_title, base_weight, entry_key)
+				 select revision_id, kind, 5, 'Dup', 1, entry_key from cv_revision_items where item_id = ${ids.go}`,
+			),
+		).rejects.toThrow();
+		expect(version.items).toHaveLength(1);
 	});
 });

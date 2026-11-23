@@ -104,6 +104,9 @@ describe("the contract", () => {
 			"cv.setVersionItems",
 			"cv.removeVersionItem",
 			"cv.refreshVersion",
+			"cv.compare",
+			"cv.review",
+			"cv.restoreRevision",
 			"cv.exportYaml",
 			"cv.importYaml",
 			"cv.html",
@@ -690,6 +693,9 @@ describe("cv", () => {
 			["setVersionItems", "POST /cv/versions/{id}/items"],
 			["removeVersionItem", "DELETE /cv/versions/{id}/items/{itemId}"],
 			["refreshVersion", "POST /cv/versions/{id}/refresh"],
+			["compare", "GET /cv/versions/{id}/compare"],
+			["review", "POST /cv/versions/{id}/review"],
+			["restoreRevision", "POST /cv/versions/{id}/restore"],
 			["exportYaml", "GET /cv/versions/{id}/yaml"],
 			["importYaml", "POST /cv/yaml"],
 			["html", "GET /cv/versions/{id}/html"],
@@ -698,11 +704,12 @@ describe("cv", () => {
 		expect(route("deleteItem")).toBe("DELETE /cv/items/{id}");
 	});
 
-	it("reads are GET and read, the rest write, and every one is open to MCP and the chat", () => {
+	it("reads are GET and read, the rest write, and every one is open to MCP and the chat except the review, which only a person may call", () => {
 		const reads = [
 			"listItems",
 			"listVersions",
 			"getVersion",
+			"compare",
 			"exportYaml",
 			"html",
 			"text",
@@ -715,7 +722,11 @@ describe("cv", () => {
 			expect(procedure["~orpc"].route.method === "GET", name).toBe(
 				reads.includes(name),
 			);
-			expect(procedure["~orpc"].meta.attendedOnly, name).toBeUndefined();
+			if (name === "review") {
+				expect(procedure["~orpc"].meta.attendedOnly, name).toBe(true);
+			} else {
+				expect(procedure["~orpc"].meta.attendedOnly, name).toBeUndefined();
+			}
 		}
 		expect(effectOf(contract.submissions.attachCv)).toBe("write");
 	});
@@ -815,6 +826,121 @@ describe("cv", () => {
 			id: 1,
 			itemId: 7,
 		});
+	});
+
+	it("takes a number or a readable id wherever an item is named, and refuses a malformed id", () => {
+		const cv = (name: keyof typeof contract.cv) =>
+			zodShape(contract.cv[name]["~orpc"].inputSchema);
+		expect(cv("deleteItem").parse({ id: "7" })).toEqual({ id: 7 });
+		expect(cv("deleteItem").parse({ id: 7 })).toEqual({ id: 7 });
+		expect(cv("deleteItem").parse({ id: "tech-lead-sre-team" })).toEqual({
+			id: "tech-lead-sre-team",
+		});
+		for (const bad of [
+			"Tech Lead",
+			"ab",
+			"x".repeat(61),
+			"double--hyphen",
+			"",
+		]) {
+			expect(cv("deleteItem").safeParse({ id: bad }).success, bad).toBe(false);
+		}
+		expect(
+			cv("removeVersionItem").parse({ id: 1, itemId: "skill-go" }),
+		).toEqual({ id: 1, itemId: "skill-go" });
+		expect(
+			cv("createVersion").parse({ name: "V", itemIds: [1, "2", "skill-go"] }),
+		).toEqual({ name: "V", itemIds: [1, 2, "skill-go"] });
+		const set = cv("setItems");
+		expect(
+			set.safeParse({
+				items: [
+					{ id: "skill-go", slug: "golang" },
+					{
+						kind: "bullet",
+						parentId: "engineer-acme",
+						text: "x",
+						slug: "x-bullet",
+					},
+				],
+			}).success,
+		).toBe(true);
+		expect(set.safeParse({ items: [{ slug: "Not Valid" }] }).success).toBe(
+			false,
+		);
+		const setVersion = cv("setVersionItems");
+		expect(
+			setVersion.safeParse({
+				id: 1,
+				items: [
+					{ id: "skill-go", weight: 2 },
+					{ itemId: "rust" },
+					{ kind: "skill", title: "Zig", slug: "zig-lang" },
+				],
+			}).success,
+		).toBe(true);
+		expect(
+			setVersion.safeParse({ id: 1, items: [{ id: 1, slug: "A" }] }).success,
+		).toBe(false);
+		expect(cv("exportYaml").parse({ id: 1, withIds: "yes" })).toEqual({
+			id: 1,
+			withIds: "yes",
+		});
+		expect(
+			cv("exportYaml").safeParse({ id: 1, withIds: "maybe" }).success,
+		).toBe(false);
+	});
+
+	it("review takes decisions or all, one of them, and only a person may call it", () => {
+		const review = zodShape(contract.cv.review["~orpc"].inputSchema);
+		expect(
+			review.parse({
+				id: "3",
+				decisions: [
+					{ entry: "skill-go", decision: "accept" },
+					{ entry: 4, decision: "reject" },
+				],
+			}),
+		).toEqual({
+			id: 3,
+			decisions: [
+				{ entry: "skill-go", decision: "accept" },
+				{ entry: 4, decision: "reject" },
+			],
+		});
+		expect(review.parse({ id: 3, all: "accept" })).toEqual({
+			id: 3,
+			all: "accept",
+		});
+		expect(review.safeParse({ id: 3 }).success).toBe(false);
+		expect(
+			review.safeParse({
+				id: 3,
+				all: "accept",
+				decisions: [{ entry: 1, decision: "accept" }],
+			}).success,
+		).toBe(false);
+		expect(review.safeParse({ id: 3, all: "reject" }).success).toBe(false);
+		expect(
+			review.safeParse({ id: 3, decisions: [{ entry: 1, decision: "maybe" }] })
+				.success,
+		).toBe(false);
+		expect(effectOf(contract.cv.review)).toBe("write");
+		expect(contract.cv.review["~orpc"].meta.attendedOnly).toBe(true);
+	});
+
+	it("restoreRevision takes a version and a revision number, and is not attended only", () => {
+		const restore = zodShape(contract.cv.restoreRevision["~orpc"].inputSchema);
+		expect(restore.parse({ id: "3", revision: "2" })).toEqual({
+			id: 3,
+			revision: 2,
+		});
+		expect(restore.safeParse({ id: 3 }).success).toBe(false);
+		expect(restore.safeParse({ id: 3, revision: 0 }).success).toBe(false);
+		expect(effectOf(contract.cv.restoreRevision)).toBe("write");
+		expect(
+			contract.cv.restoreRevision["~orpc"].meta.attendedOnly,
+		).toBeUndefined();
 	});
 
 	it("importYaml takes text and an optional name, attachCv takes a version ID or null", () => {

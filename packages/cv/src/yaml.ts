@@ -8,7 +8,7 @@
 import { parse, stringify } from "yaml";
 import { toCv } from "./cv.ts";
 import { HEADER_LINES, type HeaderLine } from "./tables.ts";
-import type { StoredVersion } from "./versions.ts";
+import type { StoredVersion, VersionItem } from "./versions.ts";
 
 /** A file that does not parse, or a part of it that cannot be read. */
 export class YamlError extends Error {
@@ -18,40 +18,50 @@ export class YamlError extends Error {
 	}
 }
 
+/**
+ * A bullet of a file: a plain text, or a mapping with `text` and an `id`.
+ * Every piece of a file may carry an `id`, the readable id of its pool item.
+ */
+export type ParsedBullet = { text: string; id?: string };
+
 export type ParsedProject = {
+	id?: string;
 	title: string;
 	link: string | null;
 	text: string | null;
-	bullets: string[];
+	bullets: ParsedBullet[];
 };
 
 /** The CV shape, in file order. */
 export type ParsedCv = {
 	shape: "cv";
-	header: { line: HeaderLine; text: string }[];
+	header: { line: HeaderLine; text: string; id?: string }[];
 	summary: string | null;
+	/** The `ids` key: the id of the summary. */
+	summaryId?: string;
 	skillsTitle: string | null;
 	skillsMinWeight: number | null;
-	skills: { title: string; weight: number }[];
+	skills: { id?: string; title: string; weight: number }[];
 	projectsTitle: string | null;
 	projects: ParsedProject[];
 	experienceTitle: string | null;
 	experiences: {
+		id?: string;
 		title: string;
 		period: string | null;
 		context: string | null;
-		bullets: string[];
+		bullets: ParsedBullet[];
 	}[];
 };
 
 /** The archive shape, in file order. */
 export type ParsedArchive = {
 	shape: "archive";
-	summaries: { title: string | null; text: string }[];
-	highlights: { title: string; text: string }[];
-	bulletGroups: { role: string; bullets: string[] }[];
+	summaries: { id?: string; title: string | null; text: string }[];
+	highlights: { id?: string; title: string; text: string }[];
+	bulletGroups: { role: string; bullets: ParsedBullet[] }[];
 	projects: ParsedProject[];
-	declined: { why: string; text: string }[];
+	declined: { id?: string; why: string; text: string }[];
 };
 
 // Reading -----------------------------------------------------------------
@@ -91,8 +101,21 @@ function list(value: unknown, path: string): unknown[] {
 	return value;
 }
 
-const textList = (value: unknown, path: string) =>
-	list(value, path).map((item, index) => text(item, `${path}[${index}]`));
+/** The `id` key of a piece, when it has one. */
+const idOf = (raw: Raw, path: string): { id?: string } => {
+	const id = optionalText(raw.id, `${path}.id`);
+	return id === null ? {} : { id };
+};
+
+/** A bullet: a text, or a mapping with `text` and an `id`. */
+function bullet(value: unknown, path: string): ParsedBullet {
+	if (!isObject(value)) return { text: text(value, path) };
+	const raw = checked(value, path, ["id", "text"]);
+	return { text: text(raw.text, `${path}.text`), ...idOf(raw, path) };
+}
+
+const bulletList = (value: unknown, path: string) =>
+	list(value, path).map((item, index) => bullet(item, `${path}[${index}]`));
 
 function integer(value: unknown, path: string): number {
 	if (typeof value !== "number" || !Number.isInteger(value)) {
@@ -102,16 +125,24 @@ function integer(value: unknown, path: string): number {
 }
 
 function project(value: unknown, path: string): ParsedProject {
-	const raw = checked(value, path, ["title", "link", "content", "contents"]);
+	const raw = checked(value, path, [
+		"id",
+		"title",
+		"link",
+		"content",
+		"contents",
+	]);
 	return {
+		...idOf(raw, path),
 		title: text(raw.title, `${path}.title`),
 		link: optionalText(raw.link, `${path}.link`),
 		text: optionalText(raw.content, `${path}.content`),
-		bullets: textList(raw.contents, `${path}.contents`),
+		bullets: bulletList(raw.contents, `${path}.contents`),
 	};
 }
 
-const CV_KEYS = [
+/** The header lines as the file writes them (`title` is the role). */
+const HEADER_KEYS = [
 	"name",
 	"title",
 	"location",
@@ -119,10 +150,16 @@ const CV_KEYS = [
 	"linkedin",
 	"github",
 	"languages",
+] as const;
+
+const CV_KEYS = [
+	...HEADER_KEYS,
 	"content",
 	"proficiencies",
 	"projects",
 	"previous",
+	/** Only with ids: the ids of the header lines and the summary, by key. */
+	"ids",
 ] as const;
 
 const ARCHIVE_KEYS = [
@@ -171,6 +208,12 @@ export function parseCvYaml(source: string): ParsedCv | ParsedArchive {
 function parseCv(root: Raw): ParsedCv {
 	checked(root, "file", CV_KEYS);
 	const header: ParsedCv["header"] = [];
+	const ids: Raw =
+		root.ids === undefined || root.ids === null
+			? {}
+			: checked(root.ids, "ids", [...HEADER_KEYS, "content"]);
+	const idFor = (key: string) => idOf({ id: ids[key] }, `ids.${key}`);
+	const summaryId = idFor("content").id;
 	const lines: [HeaderLine, string][] = [
 		["name", "name"],
 		["role", "title"],
@@ -183,7 +226,7 @@ function parseCv(root: Raw): ParsedCv {
 	for (const [line, key] of lines) {
 		const value = optionalText(root[key], key);
 		if (value !== null && value.trim() !== "")
-			header.push({ line, text: value });
+			header.push({ line, text: value, ...idFor(key) });
 	}
 
 	const skills =
@@ -207,6 +250,7 @@ function parseCv(root: Raw): ParsedCv {
 		shape: "cv",
 		header,
 		summary: optionalText(root.content, "content"),
+		...(summaryId === undefined ? {} : { summaryId }),
 		skillsTitle: optionalText(skills?.title, "proficiencies.title"),
 		skillsMinWeight:
 			skills?.min_weight === undefined
@@ -214,8 +258,9 @@ function parseCv(root: Raw): ParsedCv {
 				: integer(skills.min_weight, "proficiencies.min_weight"),
 		skills: list(skills?.items, "proficiencies.items").map((item, index) => {
 			const path = `proficiencies.items[${index}]`;
-			const raw = checked(item, path, ["title", "weight"]);
+			const raw = checked(item, path, ["id", "title", "weight"]);
 			return {
+				...idOf(raw, path),
 				title: text(raw.title, `${path}.title`),
 				weight: integer(raw.weight, `${path}.weight`),
 			};
@@ -228,16 +273,18 @@ function parseCv(root: Raw): ParsedCv {
 		experiences: list(previous?.items, "previous.items").map((item, index) => {
 			const path = `previous.items[${index}]`;
 			const raw = checked(item, path, [
+				"id",
 				"title",
 				"period",
 				"context",
 				"contents",
 			]);
 			return {
+				...idOf(raw, path),
 				title: text(raw.title, `${path}.title`),
 				period: optionalText(raw.period, `${path}.period`),
 				context: optionalText(raw.context, `${path}.context`),
-				bullets: textList(raw.contents, `${path}.contents`),
+				bullets: bulletList(raw.contents, `${path}.contents`),
 			};
 		}),
 	};
@@ -246,8 +293,9 @@ function parseCv(root: Raw): ParsedCv {
 function parseArchive(root: Raw): ParsedArchive {
 	checked(root, "file", ARCHIVE_KEYS);
 	const titled = (value: unknown, path: string) => {
-		const raw = checked(value, path, ["title", "content"]);
+		const raw = checked(value, path, ["id", "title", "content"]);
 		return {
+			...idOf(raw, path),
 			title: optionalText(raw.title, `${path}.title`),
 			text: text(raw.content, `${path}.content`),
 		};
@@ -259,16 +307,16 @@ function parseArchive(root: Raw): ParsedArchive {
 		),
 		highlights: list(root.main_items, "main_items").map((item, index) => {
 			const path = `main_items[${index}]`;
-			const { title, text: body } = titled(item, path);
+			const { title, text: body, id } = titled(item, path);
 			if (title === null) throw new YamlError(`${path}.title: expected text.`);
-			return { title, text: body };
+			return { ...(id === undefined ? {} : { id }), title, text: body };
 		}),
 		bulletGroups: list(root.bullets, "bullets").map((item, index) => {
 			const path = `bullets[${index}]`;
 			const raw = checked(item, path, ["role", "items"]);
 			return {
 				role: text(raw.role, `${path}.role`),
-				bullets: textList(raw.items, `${path}.items`),
+				bullets: bulletList(raw.items, `${path}.items`),
 			};
 		}),
 		projects: list(root.projects, "projects").map((item, index) =>
@@ -277,8 +325,9 @@ function parseArchive(root: Raw): ParsedArchive {
 		declined: list(root.declined_drafts, "declined_drafts").map(
 			(item, index) => {
 				const path = `declined_drafts[${index}]`;
-				const raw = checked(item, path, ["why", "content"]);
+				const raw = checked(item, path, ["id", "why", "content"]);
 				return {
+					...idOf(raw, path),
 					why: text(raw.why, `${path}.why`),
 					text: text(raw.content, `${path}.content`),
 				};
@@ -296,13 +345,23 @@ function parseArchive(root: Raw): ParsedArchive {
  */
 export function exportYaml(
 	version: Pick<StoredVersion, "revision" | "items">,
+	options: { withIds?: boolean } = {},
 ): string {
-	const { items, revision } = version;
+	const { revision } = version;
+	// What the CV shows: an entry proposed for removal is left out.
+	const items = version.items.filter((item) => !item.removed);
 	const cv = toCv(version);
+	/** The `id` key of an entry, only when the ids are asked for. */
+	const idKey = (item: VersionItem) =>
+		options.withIds ? { id: item.slug } : {};
 	const bulletsOf = (id: number) =>
 		items
 			.filter((item) => item.parentId === id)
-			.flatMap((item) => (item.text ? [item.text] : []));
+			.flatMap((item) =>
+				item.text
+					? [options.withIds ? { id: item.slug, text: item.text } : item.text]
+					: [],
+			);
 
 	const out: Record<string, unknown> = {};
 	const put = (key: string, line: HeaderLine) => {
@@ -313,13 +372,35 @@ export function exportYaml(
 	put("title", "role");
 	for (const line of HEADER_LINES.slice(2)) put(line, line);
 	if (cv.summaries.length > 0) out.content = cv.summaries.join("\n\n");
+	if (options.withIds) {
+		// The header lines and the summary are plain values, so their ids
+		// go in a mapping of their own.
+		const ids: Record<string, string> = {};
+		const keyOf = (line: HeaderLine) => (line === "role" ? "title" : line);
+		for (const line of HEADER_LINES) {
+			const item = items.find(
+				(entry) =>
+					entry.kind === "header" && entry.title === line && entry.text,
+			);
+			if (cv.header[line] !== undefined && item) ids[keyOf(line)] = item.slug;
+		}
+		const summary = items.find(
+			(entry) => entry.kind === "summary" && entry.text,
+		);
+		if (cv.summaries.length > 0 && summary) ids.content = summary.slug;
+		if (Object.keys(ids).length > 0) out.ids = ids;
+	}
 
 	const skills = items.filter((item) => item.kind === "skill");
 	if (skills.length > 0) {
 		out.proficiencies = {
 			title: revision.skillsTitle,
 			min_weight: revision.skillsMinWeight,
-			items: skills.map((item) => ({ title: item.title, weight: item.weight })),
+			items: skills.map((item) => ({
+				...idKey(item),
+				title: item.title,
+				weight: item.weight,
+			})),
 		};
 	}
 	const projects = items.filter((item) => item.kind === "project");
@@ -327,6 +408,7 @@ export function exportYaml(
 		out.projects = {
 			title: revision.projectsTitle,
 			items: projects.map((item) => ({
+				...idKey(item),
 				title: item.title,
 				...(item.link ? { link: item.link } : {}),
 				...(item.text ? { content: item.text } : {}),
@@ -341,6 +423,7 @@ export function exportYaml(
 		out.previous = {
 			title: revision.experienceTitle,
 			items: experiences.map((item) => ({
+				...idKey(item),
 				title: item.title,
 				...(item.period ? { period: item.period } : {}),
 				...(item.text ? { context: item.text } : {}),

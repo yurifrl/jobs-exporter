@@ -40,8 +40,8 @@ describe("reading the CV shape", () => {
 				link: "https://github.com/sam-rivers/anvil",
 				text: "A command line tool that forges build plans.",
 				bullets: [
-					"Parses a plan file: YAML in, a task graph out",
-					"Runs tasks in parallel with a shared cache",
+					{ text: "Parses a plan file: YAML in, a task graph out" },
+					{ text: "Runs tasks in parallel with a shared cache" },
 				],
 			},
 			{
@@ -54,7 +54,7 @@ describe("reading the CV shape", () => {
 				title: "Quill",
 				link: "https://example.com/quill",
 				text: null,
-				bullets: ["Tiny text editor for the terminal"],
+				bullets: [{ text: "Tiny text editor for the terminal" }],
 			},
 		]);
 		expect(file.experiences.map((e) => [e.title, e.period])).toEqual([
@@ -64,11 +64,89 @@ describe("reading the CV shape", () => {
 			["Freelance Developer", "2009 to 2011"],
 		]);
 		expect(file.experiences[0]?.bullets).toEqual([
-			"Tech lead of the platform team: set direction, review designs and mentor",
-			"Cut the deploy pipeline from 30 minutes to 6 with remote caching",
-			'Wrote the "lamp-ctl" CLI used by 120 developers',
+			{
+				text: "Tech lead of the platform team: set direction, review designs and mentor",
+			},
+			{
+				text: "Cut the deploy pipeline from 30 minutes to 6 with remote caching",
+			},
+			{ text: 'Wrote the "lamp-ctl" CLI used by 120 developers' },
 		]);
 		expect(file.experiences[2]?.context).toBeNull();
+	});
+
+	it("reads an id on every kind of piece, and on a bullet written as a mapping", () => {
+		const parsed = parseCvYaml(`name: Sam
+content: One.
+ids:
+  name: sam-name
+  content: sam-summary
+proficiencies:
+  items:
+    - id: go-skill
+      title: Go
+      weight: 8
+projects:
+  items:
+    - id: anvil-cli
+      title: Anvil
+      contents:
+        - id: anvil-parser
+          text: Parses plans
+        - Plain bullet
+previous:
+  items:
+    - id: dev-acme
+      title: Dev - Acme
+      contents:
+        - id: shipped-it
+          text: Shipped it
+`);
+		if (parsed.shape !== "cv") throw new Error("expected the CV shape");
+		expect(parsed.header).toEqual([
+			{ line: "name", text: "Sam", id: "sam-name" },
+		]);
+		expect(parsed.summaryId).toBe("sam-summary");
+		expect(parsed.skills[0]?.id).toBe("go-skill");
+		expect(parsed.projects[0]).toMatchObject({
+			id: "anvil-cli",
+			bullets: [
+				{ id: "anvil-parser", text: "Parses plans" },
+				{ text: "Plain bullet" },
+			],
+		});
+		expect(parsed.experiences[0]).toMatchObject({
+			id: "dev-acme",
+			bullets: [{ id: "shipped-it", text: "Shipped it" }],
+		});
+	});
+
+	it("reads an id on the pieces of the archive shape", () => {
+		const parsed = parseCvYaml(`summaries:
+  - id: short-summary
+    content: Short.
+main_items:
+  - id: big-win
+    title: Big win
+    content: Won.
+bullets:
+  - role: Dev
+    items:
+      - id: dev-one
+        text: One
+declined_drafts:
+  - id: declined-one
+    why: Too long
+    content: Long text
+`);
+		if (parsed.shape !== "archive")
+			throw new Error("expected the archive shape");
+		expect(parsed.summaries[0]?.id).toBe("short-summary");
+		expect(parsed.highlights[0]?.id).toBe("big-win");
+		expect(parsed.bulletGroups[0]?.bullets).toEqual([
+			{ id: "dev-one", text: "One" },
+		]);
+		expect(parsed.declined[0]?.id).toBe("declined-one");
 	});
 
 	it("takes a number as text, and reads a name", () => {
@@ -162,6 +240,7 @@ describe("writing the CV shape", () => {
 		skillsMinWeight: 2,
 		projectsTitle: "Projects",
 		experienceTitle: "Experience",
+		author: "yuri" as const,
 		createdAt: new Date(),
 	};
 	let next = 0;
@@ -171,6 +250,8 @@ describe("writing the CV shape", () => {
 	): StoredVersion["items"][number] => ({
 		id: ++next,
 		itemId: null,
+		slug: `${kind}-${next}`,
+		entryKey: next,
 		parentId: null,
 		kind,
 		position: 0,
@@ -182,6 +263,15 @@ describe("writing the CV shape", () => {
 		overridden: [],
 		base: { title: null, text: null, link: null, period: null, weight: null },
 		baseChanged: false,
+		review: null,
+		reason: null,
+		removed: false,
+		reviewBaseRevisionId: null,
+		change: null,
+		before: null,
+		archived: false,
+		poolContentBy: null,
+		usedIn: 0,
 		...fields,
 	});
 
@@ -226,6 +316,53 @@ previous:
       contents:
         - Did a thing
 `);
+	});
+
+	it("writes an id on each entry when asked, and the plain file otherwise", () => {
+		const job = item("experience", { slug: "dev-acme", title: "Dev - Acme" });
+		const items = [
+			item("header", { slug: "sam-name", title: "name", text: "Sam" }),
+			item("header", { slug: "sam-role", title: "role", text: "Engineer" }),
+			item("summary", { slug: "sam-summary", text: "One." }),
+			item("skill", { slug: "go-skill", title: "Go", weight: 8 }),
+			job,
+			item("bullet", {
+				slug: "did-thing",
+				parentId: job.id,
+				text: "Did a thing",
+			}),
+		];
+		const withIds = exportYaml({ revision, items }, { withIds: true });
+		expect(withIds).toBe(`name: Sam
+title: Engineer
+content: One.
+ids:
+  name: sam-name
+  title: sam-role
+  content: sam-summary
+proficiencies:
+  title: Skills
+  min_weight: 2
+  items:
+    - id: go-skill
+      title: Go
+      weight: 8
+previous:
+  title: Experience
+  items:
+    - id: dev-acme
+      title: Dev - Acme
+      contents:
+        - id: did-thing
+          text: Did a thing
+`);
+		expect(exportYaml({ revision, items })).not.toContain("id:");
+		// What was written reads back, ids included.
+		const parsed = parseCvYaml(withIds);
+		if (parsed.shape !== "cv") throw new Error("expected the CV shape");
+		expect(parsed.experiences[0]?.bullets).toEqual([
+			{ id: "did-thing", text: "Did a thing" },
+		]);
 	});
 
 	it("writes an empty version as nothing", () => {

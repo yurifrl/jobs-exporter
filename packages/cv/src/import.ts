@@ -7,21 +7,25 @@
 // file order, with the file's link, period and weight as edits where the
 // pool's differ. The archive shape only adds to the pool.
 
+import { and, eq } from "drizzle-orm";
 import {
+	CvConflictError,
 	CvInputError,
 	type Db,
 	type ItemInput,
 	type PoolItem,
 	setItems,
 } from "./pool.ts";
-import { cvItems, type Kind } from "./tables.ts";
 import {
-	createVersion,
-	type StoredVersion,
-	setVersionItems,
-	updateVersion,
-	type VersionItemInput,
-} from "./versions.ts";
+	type Author,
+	cvItems,
+	cvRevisionItems,
+	cvRevisions,
+	type Kind,
+	MAX_WEIGHT,
+	MIN_WEIGHT,
+} from "./tables.ts";
+import { createVersion, getVersion, type StoredVersion } from "./versions.ts";
 import {
 	type ParsedArchive,
 	type ParsedCv,
@@ -38,6 +42,8 @@ export type Imported = {
 
 /** What the file says about one piece. */
 type Piece = {
+	/** The file's `id` for the piece; a new pool item takes it. */
+	slug?: string;
 	kind: Kind;
 	parentId?: number;
 	title?: string | null;
@@ -50,7 +56,7 @@ type Piece = {
 };
 
 /** The pool while a file is applied: the items, found and added. */
-async function openPool(db: Db, now: Date) {
+async function openPool(db: Db, now: Date, author: Author) {
 	const items: PoolItem[] = await db.select().from(cvItems);
 	let added = 0;
 
@@ -70,6 +76,7 @@ async function openPool(db: Db, now: Date) {
 		);
 		if (found) return found;
 		const input: ItemInput = {
+			slug: piece.slug,
 			kind: piece.kind,
 			parentId: piece.parentId ?? null,
 			title: piece.title,
@@ -80,7 +87,16 @@ async function openPool(db: Db, now: Date) {
 			note: piece.note,
 			archived: piece.archived,
 		};
-		const [created] = await setItems(db, [input], now);
+		// An id of the file that another item already has is not worth failing
+		// the import for: the new item gets a generated one.
+		const [created] = await setItems(db, [input], now, author).catch(
+			(error) => {
+				if (error instanceof CvConflictError && input.slug !== undefined) {
+					return setItems(db, [{ ...input, slug: undefined }], now, author);
+				}
+				throw error;
+			},
+		);
 		if (!created) throw new Error("The CV item was not stored.");
 		items.push(created);
 		added += 1;
@@ -107,13 +123,19 @@ type OpenPool = Awaited<ReturnType<typeof openPool>>;
 
 async function addProject(pool: OpenPool, project: ParsedProject) {
 	const item = await pool.ensure({
+		slug: project.id,
 		kind: "project",
 		title: project.title,
 		text: project.text,
 		link: project.link,
 	});
 	for (const bullet of project.bullets) {
-		await pool.ensure({ kind: "bullet", parentId: item.id, text: bullet });
+		await pool.ensure({
+			slug: bullet.id,
+			kind: "bullet",
+			parentId: item.id,
+			text: bullet.text,
+		});
 	}
 	return item;
 }
@@ -123,13 +145,14 @@ async function importCv(
 	file: ParsedCv,
 	name: string | undefined,
 	now: Date,
+	author: Author,
 ): Promise<Imported> {
 	if (name === undefined || name.trim() === "") {
 		throw new CvInputError(
 			"A name is required to import the CV shape: it names the version the file makes.",
 		);
 	}
-	const pool = await openPool(db, now);
+	const pool = await openPool(db, now, author);
 	/** The pool item of each piece, with what the file says that may differ. */
 	const picks: {
 		item: PoolItem;
@@ -138,19 +161,24 @@ async function importCv(
 		weight?: number | null;
 	}[] = [];
 
-	for (const { line, text } of file.header) {
+	for (const { line, text, id } of file.header) {
 		picks.push({
-			item: await pool.ensure({ kind: "header", title: line, text }),
+			item: await pool.ensure({ slug: id, kind: "header", title: line, text }),
 		});
 	}
 	if (file.summary !== null && file.summary.trim() !== "") {
 		picks.push({
-			item: await pool.ensure({ kind: "summary", text: file.summary }),
+			item: await pool.ensure({
+				slug: file.summaryId,
+				kind: "summary",
+				text: file.summary,
+			}),
 		});
 	}
 	for (const skill of file.skills) {
 		picks.push({
 			item: await pool.ensure({
+				slug: skill.id,
 				kind: "skill",
 				title: skill.title,
 				weight: skill.weight,
@@ -160,6 +188,7 @@ async function importCv(
 	}
 	for (const experience of file.experiences) {
 		const item = await pool.ensure({
+			slug: experience.id,
 			kind: "experience",
 			title: experience.title,
 			text: experience.context,
@@ -169,9 +198,10 @@ async function importCv(
 		for (const bullet of experience.bullets) {
 			picks.push({
 				item: await pool.ensure({
+					slug: bullet.id,
 					kind: "bullet",
 					parentId: item.id,
-					text: bullet,
+					text: bullet.text,
 				}),
 			});
 		}
@@ -181,9 +211,10 @@ async function importCv(
 		picks.push({ item, link: project.link });
 		for (const bullet of project.bullets) {
 			const found = await pool.ensure({
+				slug: bullet.id,
 				kind: "bullet",
 				parentId: item.id,
-				text: bullet,
+				text: bullet.text,
 			});
 			picks.push({ item: found });
 		}
@@ -193,6 +224,7 @@ async function importCv(
 		db,
 		{ name, itemIds: picks.map((pick) => pick.item.id), withBullets: false },
 		now,
+		author,
 	);
 	const sections = {
 		...(file.skillsTitle === null ? {} : { skillsTitle: file.skillsTitle }),
@@ -206,33 +238,60 @@ async function importCv(
 			? {}
 			: { experienceTitle: file.experienceTitle }),
 	};
-	let version: StoredVersion = created;
+	// The file is the first revision itself, so what it says is written into
+	// that revision directly: it is no edit of Claude's to review.
+	const [first] = await db
+		.select({ id: cvRevisions.id })
+		.from(cvRevisions)
+		.where(eq(cvRevisions.versionId, created.id));
+	if (!first) throw new Error("The CV revision was not stored.");
 	if (Object.keys(sections).length > 0) {
-		version = (await updateVersion(db, created.id, sections, now)) ?? version;
+		const { skillsMinWeight } = sections;
+		if (
+			skillsMinWeight !== undefined &&
+			(skillsMinWeight < MIN_WEIGHT || skillsMinWeight > MAX_WEIGHT)
+		) {
+			throw new CvInputError(
+				`skillsMinWeight is a whole number from ${MIN_WEIGHT} to ${MAX_WEIGHT}.`,
+			);
+		}
+		await db
+			.update(cvRevisions)
+			.set(sections)
+			.where(eq(cvRevisions.id, first.id));
 	}
 
 	// Where the file's link, period or weight is not the pool's, the version
 	// keeps the file's as an edit.
-	const edits: VersionItemInput[] = [];
 	for (const pick of picks) {
-		const row = version.items.find((item) => item.itemId === pick.item.id);
-		if (!row) continue;
-		const edit: VersionItemInput = { id: row.id };
-		for (const field of ["link", "period", "weight"] as const) {
-			const wanted = pick[field];
-			if (
-				wanted !== undefined &&
-				wanted !== null &&
-				wanted !== pick.item[field]
-			) {
-				Object.assign(edit, { [field]: wanted });
-			}
+		const edit: Partial<typeof cvRevisionItems.$inferInsert> = {};
+		if (pick.link != null && pick.link !== pick.item.link) {
+			edit.overrideLink = pick.link;
 		}
-		if (Object.keys(edit).length > 1) edits.push(edit);
+		if (pick.period != null && pick.period !== pick.item.period) {
+			edit.overridePeriod = pick.period;
+		}
+		if (pick.weight != null && pick.weight !== pick.item.weight) {
+			if (pick.weight < MIN_WEIGHT || pick.weight > MAX_WEIGHT) {
+				throw new CvInputError(
+					`The weight of ${pick.item.title ?? "an item"} is a whole number from ${MIN_WEIGHT} to ${MAX_WEIGHT}.`,
+				);
+			}
+			edit.overrideWeight = pick.weight;
+		}
+		if (Object.keys(edit).length === 0) continue;
+		await db
+			.update(cvRevisionItems)
+			.set(edit)
+			.where(
+				and(
+					eq(cvRevisionItems.revisionId, first.id),
+					eq(cvRevisionItems.itemId, pick.item.id),
+				),
+			);
 	}
-	if (edits.length > 0) {
-		version = (await setVersionItems(db, version.id, edits, now)) ?? version;
-	}
+	const version = await getVersion(db, created.id);
+	if (!version) throw new Error("The CV version was not stored.");
 	return { itemsAdded: pool.added(), version };
 }
 
@@ -240,10 +299,12 @@ async function importArchive(
 	db: Db,
 	file: ParsedArchive,
 	now: Date,
+	author: Author,
 ): Promise<Imported> {
-	const pool = await openPool(db, now);
+	const pool = await openPool(db, now, author);
 	for (const summary of file.summaries) {
 		await pool.ensure({
+			slug: summary.id,
 			kind: "summary",
 			title: summary.title,
 			text: summary.text,
@@ -251,6 +312,7 @@ async function importArchive(
 	}
 	for (const highlight of file.highlights) {
 		await pool.ensure({
+			slug: highlight.id,
 			kind: "highlight",
 			title: highlight.title,
 			text: highlight.text,
@@ -262,9 +324,10 @@ async function importArchive(
 			(await pool.ensure({ kind: "experience", title: group.role }));
 		for (const bullet of group.bullets) {
 			await pool.ensure({
+				slug: bullet.id,
 				kind: "bullet",
 				parentId: experience.id,
-				text: bullet,
+				text: bullet.text,
 			});
 		}
 	}
@@ -277,6 +340,7 @@ async function importArchive(
 		});
 		for (const draft of file.declined) {
 			await pool.ensure({
+				slug: draft.id,
 				kind: "bullet",
 				parentId: holder.id,
 				text: draft.text,
@@ -296,13 +360,13 @@ async function importArchive(
 export async function importYaml(
 	db: Db,
 	source: string,
-	options: { name?: string },
+	options: { name?: string; author: Author },
 	now: Date,
 ): Promise<Imported> {
 	const file = parseCvYaml(source);
 	return db.transaction((tx) =>
 		file.shape === "cv"
-			? importCv(tx, file, options.name, now)
-			: importArchive(tx, file, now),
+			? importCv(tx, file, options.name, now, options.author)
+			: importArchive(tx, file, now, options.author),
 	);
 }

@@ -18,6 +18,7 @@ import {
 	type SubmissionSummary,
 } from "@exporter/contract";
 import {
+	CvConflictError,
 	freezeVersion,
 	renderText as renderCvText,
 	toCv,
@@ -590,7 +591,15 @@ export function submissionsRouter({
 					throw notFound("submission", input.id);
 				}
 				// The newest revision is frozen, so what Yuri attached stays.
-				const version = await freezeVersion(tx, versionId, now());
+				// Refused while changes of an AI's wait for Yuri's review.
+				const version = await freezeVersion(tx, versionId, now()).catch(
+					(error: unknown) => {
+						if (error instanceof CvConflictError) {
+							throw new ORPCError("CONFLICT", { message: error.message });
+						}
+						throw error;
+					},
+				);
 				if (!version) throw notFound("CV version", versionId);
 				await updateSubmission(
 					tx,

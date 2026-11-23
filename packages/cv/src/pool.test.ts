@@ -1,16 +1,115 @@
 import { describe, expect, it } from "vitest";
 import {
+	CvConflictError,
 	CvInputError,
 	CvNotFoundError,
+	checkSlug,
 	deleteItem,
+	freeSlug,
 	type ItemInput,
 	listItems,
-	setItems,
+	setItems as setItemsBy,
+	slugFrom,
 } from "./pool.ts";
+import type { Author } from "./tables.ts";
 import { databaseUrl, useDatabase } from "./testdb.ts";
+
+// Most pool writes in these tests are Yuri's: the author goes last, "yuri" when not given.
+const setItems = (
+	db: Parameters<typeof setItemsBy>[0],
+	inputs: Parameters<typeof setItemsBy>[1],
+	now: Date,
+	author: Author = "yuri",
+) => setItemsBy(db, inputs, now, author);
 
 const NOW = new Date("2026-11-22T10:00:00Z");
 const LATER = new Date("2026-11-22T11:00:00Z");
+const LATEST = new Date("2026-11-22T12:00:00Z");
+
+describe("readable ids", () => {
+	it("makes an id from the title, else the first words of the text, else the kind", () => {
+		expect(slugFrom("experience", "Tech Lead - SRE Team", null)).toBe(
+			"tech-lead-sre-team",
+		);
+		// Common words are left out, numbers are kept, and four words are enough.
+		expect(
+			slugFrom("bullet", null, "Cut the deploy pipeline from 30 minutes"),
+		).toBe("cut-deploy-pipeline-30");
+		expect(
+			slugFrom(
+				"bullet",
+				null,
+				"Tech lead of the platform team: set direction, review designs and mentor",
+			),
+		).toBe("tech-lead-platform-team");
+		expect(
+			slugFrom(
+				"bullet",
+				null,
+				"one two three four five six seven eight nine ten eleven",
+			),
+		).toBe("one-two-three-four");
+		// Nothing but common words: they are used.
+		expect(slugFrom("bullet", null, "To be or not to be")).toBe("be-not-be");
+		expect(slugFrom("summary", null, "The of and")).toBe("the-of-and");
+		expect(slugFrom("summary", null, "Líder técnico: gestão e ação!")).toBe(
+			"lider-tecnico-gestao-e",
+		);
+		expect(slugFrom("highlight", " -- ", null)).toBe("highlight");
+	});
+
+	it("puts the kind in front of what is too short or only digits", () => {
+		expect(slugFrom("skill", "Go", null)).toBe("skill-go");
+		expect(slugFrom("skill", "C", null)).toBe("skill-c");
+		expect(slugFrom("highlight", "2024", null)).toBe("highlight-2024");
+	});
+
+	it("cuts a long one to fit, at a word", () => {
+		// At most 32 characters, cut at a hyphen.
+		const slug = slugFrom(
+			"experience",
+			"extraordinarily responsible infrastructure engineering",
+			null,
+		);
+		expect(slug).toBe("extraordinarily-responsible");
+		const unbroken = slugFrom("experience", "x".repeat(100), null);
+		expect(unbroken).toBe("x".repeat(32));
+	});
+
+	it("adds -2, -3 on a clash, and keeps the result in 60 characters", () => {
+		expect(freeSlug("go-skill", new Set())).toBe("go-skill");
+		expect(freeSlug("go-skill", new Set(["go-skill"]))).toBe("go-skill-2");
+		expect(freeSlug("go-skill", new Set(["go-skill", "go-skill-2"]))).toBe(
+			"go-skill-3",
+		);
+		const long = "x".repeat(60);
+		const next = freeSlug(long, new Set([long]));
+		expect(next).toBe(`${"x".repeat(58)}-2`);
+		expect(next.length).toBe(60);
+	});
+
+	it("accepts lower case letters, digits and single hyphens, 3 to 60 characters", () => {
+		for (const good of ["abc", "a-b", "tech-lead-2", "a1b", "x".repeat(60)]) {
+			expect(() => checkSlug(good, "Item 1")).not.toThrow();
+		}
+		for (const bad of [
+			"ab",
+			"x".repeat(61),
+			"Upper",
+			"two  spaces",
+			"with space",
+			"double--hyphen",
+			"-lead",
+			"trail-",
+			"under_score",
+			"ação",
+			"2024",
+			"",
+		]) {
+			expect(() => checkSlug(bad, "Item 1"), bad).toThrow(CvInputError);
+		}
+	});
+});
 
 describe.skipIf(!databaseUrl)("the pool of CV items against Postgres", () => {
 	const state = useDatabase();
@@ -198,5 +297,112 @@ describe.skipIf(!databaseUrl)("the pool of CV items against Postgres", () => {
 		expect(await deleteItem(state.db, exp?.id as number)).toBe(true);
 		expect(await listItems(state.db, { archived: "all" })).toEqual([]);
 		expect(await deleteItem(state.db, exp?.id as number)).toBe(false);
+	});
+
+	describe("readable ids", () => {
+		it("gives a new item an id from its title or text, with -2 and -3 on a clash", async () => {
+			const [a, b, c] = await put([
+				experience("Tech Lead - SRE Team"),
+				experience("Tech Lead - SRE Team"),
+				experience("Tech Lead - SRE Team"),
+			]);
+			expect([a?.slug, b?.slug, c?.slug]).toEqual([
+				"tech-lead-sre-team",
+				"tech-lead-sre-team-2",
+				"tech-lead-sre-team-3",
+			]);
+			const [bullet] = await put([
+				{
+					kind: "bullet",
+					parentId: a?.id,
+					text: "Cut the deploy pipeline to 6 minutes",
+				},
+			]);
+			expect(bullet?.slug).toBe("cut-deploy-pipeline-6");
+			const listed = await listItems(state.db, { archived: "all" });
+			expect(listed.map((i) => i.slug)).toContain("tech-lead-sre-team-2");
+		});
+
+		it("takes the id given on a new item, and refuses a taken or malformed one", async () => {
+			const [skill] = await put([
+				{ kind: "skill", title: "Go", weight: 9, slug: "golang" },
+			]);
+			expect(skill?.slug).toBe("golang");
+			await expect(
+				put([{ kind: "skill", title: "Rust", weight: 5, slug: "golang" }]),
+			).rejects.toThrow(CvConflictError);
+			await expect(
+				put([{ kind: "skill", title: "Rust", weight: 5, slug: "Rust Lang" }]),
+			).rejects.toThrow(CvInputError);
+			await expect(
+				put([{ kind: "skill", title: "Rust", weight: 5, slug: "ab" }]),
+			).rejects.toThrow(/not a valid id/);
+			// Nothing of the refused call was stored.
+			expect(await listItems(state.db, { archived: "all" })).toHaveLength(1);
+		});
+
+		it("renames an item, leaves its own id alone, and says who has a taken one", async () => {
+			const [go, rust] = await put([
+				{ kind: "skill", title: "Go", weight: 9 },
+				{ kind: "skill", title: "Rust", weight: 5 },
+			]);
+			const [renamed] = await put([{ id: go?.id, slug: "golang" }], LATER);
+			expect(renamed).toMatchObject({ slug: "golang", updatedAt: LATER });
+			const [same] = await put([{ id: go?.id, slug: "golang" }], LATEST);
+			expect(same?.updatedAt).toEqual(LATER);
+			await expect(put([{ id: rust?.id, slug: "golang" }])).rejects.toThrow(
+				new RegExp(`CV item ${go?.id}`),
+			);
+			await expect(put([{ id: rust?.id, slug: "Nope" }])).rejects.toThrow(
+				CvInputError,
+			);
+			await expect(
+				put([{ id: rust?.id, slug: "rust" }]),
+			).resolves.toBeDefined();
+		});
+
+		it("accepts a readable id wherever an item is named", async () => {
+			const [exp] = await put([experience("Engineer - Acme")]);
+			const [bullet] = await put([
+				{ kind: "bullet", parentId: "engineer-acme", text: "Built a thing" },
+			]);
+			expect(bullet?.parentId).toBe(exp?.id);
+			const [changed] = await put([
+				{ id: "built-thing", text: "Built two things" },
+			]);
+			expect(changed).toMatchObject({
+				id: bullet?.id,
+				text: "Built two things",
+			});
+			const [other] = await put([experience("Engineer - Beta")]);
+			const [moved] = await put([
+				{ id: "built-thing", parentId: "engineer-beta" },
+			]);
+			expect(moved?.parentId).toBe(other?.id);
+			// A number as text is the number.
+			const [byNumber] = await put([{ id: String(bullet?.id), note: "n" }]);
+			expect(byNumber?.note).toBe("n");
+
+			await expect(put([{ id: "no-such-id", note: "x" }])).rejects.toThrow(
+				CvNotFoundError,
+			);
+			await expect(
+				put([{ kind: "bullet", parentId: "no-such-id", text: "x" }]),
+			).rejects.toThrow(CvNotFoundError);
+			expect(await deleteItem(state.db, "no-such-id")).toBe(false);
+			expect(await deleteItem(state.db, "engineer-beta")).toBe(true);
+			expect(await deleteItem(state.db, "engineer-beta")).toBe(false);
+		});
+
+		it("is held by the database too: no malformed id, no two items with one id", async () => {
+			const [skill] = await put([{ kind: "skill", title: "Go", weight: 9 }]);
+			await expect(
+				state.client.unsafe("update cv_items set slug = 'Bad Id'"),
+			).rejects.toThrow();
+			await put([{ kind: "skill", title: "Rust", weight: 5 }]);
+			await expect(
+				state.client.unsafe(`update cv_items set slug = '${skill?.slug}'`),
+			).rejects.toThrow();
+		});
 	});
 });

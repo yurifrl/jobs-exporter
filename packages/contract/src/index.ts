@@ -28,15 +28,21 @@ import {
 	CompanyCreateInput,
 	CompanyDetail,
 	CompanyUpdateInput,
+	CvCompareInput,
+	CvComparison,
 	CvCreateVersionInput,
+	CvExportYamlInput,
 	CvHtmlInput,
 	CvImportInput,
 	CvImportOutput,
+	CvItemRefInput,
 	CvItemsOutput,
 	CvListItemsInput,
 	CvRefreshOutput,
 	CvRemoveVersionItemInput,
 	CvRenderInput,
+	CvRestoreRevisionInput,
+	CvReviewInput,
 	CvSetItemsInput,
 	CvSetVersionItemsInput,
 	CvText,
@@ -814,7 +820,7 @@ export const contract = {
 				method: "GET",
 				path: "/cv/items",
 				summary:
-					"List the pool of CV items (header lines, summaries, skills, experiences, projects, bullets, highlights), optionally one kind; archived items are hidden unless archived is yes or all",
+					"List the pool of CV items (header lines, summaries, skills, experiences, projects, bullets, highlights), optionally one kind; archived items are hidden unless archived is yes or all. Each item has a readable id (slug) such as tech-lead-sre-team, which can be used in place of its number",
 			})
 			.input(CvListItemsInput)
 			.output(CvItemsOutput),
@@ -823,7 +829,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/items",
 				summary:
-					"Add or change up to 200 items of the CV pool: an item with id is changed, one without is created (kind required; a bullet needs parentId, an experience or project). Do not edit the pool unless Yuri asked; edit a version instead",
+					"Add or change up to 200 items of the CV pool: an item with id (its number or readable id) is changed, one without is created (kind required; a bullet needs parentId, an experience or project). slug names a new item or renames one: lower case letters, digits and single hyphens, 3 to 60 characters, with a letter; a taken one is refused, and a new item without one gets an id made from its title or text. Do not edit the pool unless Yuri asked; edit a version instead. A text you change in the pool shows in each version that updates from the pool as a change for Yuri to review; reviewed: true (Yuri marking text as read) is for a person only",
 			})
 			.input(CvSetItemsInput)
 			.output(CvItemsOutput),
@@ -832,16 +838,16 @@ export const contract = {
 				method: "DELETE",
 				path: "/cv/items/{id}",
 				summary:
-					"Delete an item of the CV pool, and its bullets; versions keep their copies; cannot be undone",
+					"Delete an item of the CV pool (by number or readable id), and its bullets; versions keep their copies; cannot be undone",
 			})
-			.input(ById)
+			.input(CvItemRefInput)
 			.output(NoOutput),
 		listVersions: read
 			.route({
 				method: "GET",
 				path: "/cv/versions",
 				summary:
-					"List the CV versions with their newest revision, whether it is frozen and the linked submission",
+					"List the CV versions with their newest revision, whether it is frozen, the linked submission, who made each and from which version and revision, how many changes wait for Yuri's review (pending), the newest revision attached to a submission (sentRevisionNumber), how many entries the pool has newer text for (poolNewer) and what changed since it was copied (changes)",
 			})
 			.input(NoInput)
 			.output(CvVersionsOutput),
@@ -850,7 +856,7 @@ export const contract = {
 				method: "GET",
 				path: "/cv/versions/{id}",
 				summary:
-					"Get a CV version with the items of its newest revision, or of the revision number asked for; each item has its effective values, the fields Yuri edited and the pool's base text",
+					"Get a CV version with the items of its newest revision, or of the revision number asked for; each item has its effective values, the fields Yuri edited, the pool's base text, its readable id (slug, usable in place of its number) and an entryKey that stays the same in every copy of the entry. A pending entry (review pending: an AI changed it and Yuri has not looked yet) has its reason, its change and what it was; removed entries are not in the CV. Each revision has its author and what it changed against the one before. withPool yes adds the pool items the revision does not have",
 			})
 			.input(CvVersionGetInput)
 			.output(CvVersion),
@@ -859,7 +865,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/versions",
 				summary:
-					"Make a CV version by picking pool items (itemIds, in order; bullets of a picked experience or project come too unless withBullets is false), or as a copy of another version's newest revision (fromVersionId). To tailor a CV for a submission, copy a version with fromVersionId and submissionId, edit the copy with cv.setVersionItems and tell Yuri to review it on the page",
+					"Make a CV version by picking pool items (itemIds, in order, numbers or readable ids; bullets of a picked experience or project come too unless withBullets is false), or as a copy of another version's newest revision (fromVersionId). To tailor a CV for a submission, copy a version with fromVersionId and submissionId, edit the copy with cv.setVersionItems and tell Yuri to review it on the page",
 			})
 			.input(CvCreateVersionInput)
 			.output(CvVersion),
@@ -868,7 +874,7 @@ export const contract = {
 				method: "PATCH",
 				path: "/cv/versions/{id}",
 				summary:
-					"Rename a CV version, link it to a submission (null clears), or change the section titles and the minimum skill weight of its newest revision",
+					"Rename a CV version, link it to a submission (null clears), set its brief (what the posting asks for and the gaps; null clears), or change the section titles and the minimum skill weight of its newest revision",
 			})
 			.input(CvUpdateVersionInput)
 			.output(CvVersion),
@@ -886,7 +892,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/versions/{id}/items",
 				summary:
-					"Change a CV version's newest revision (a frozen one is copied first): per entry, id edits an item (a value is an edit, null removes the edit), itemId adds a pool item, kind adds an item that exists only in this version. Up to 200 entries; exactly one of id, itemId, kind each",
+					"Change a CV version's newest revision (a frozen one is copied first, and so is one written by the other author: Yuri's and Claude's edits never share a revision): per entry, id edits an item (a value is an edit, null removes the edit), itemId adds a pool item, kind adds an item that exists only in this version. id, itemId and parentId take a number or a readable id (slug). slug names an item that exists only here (with kind) or renames one (with id); an item from the pool has the pool's id. Up to 200 entries; exactly one of id, itemId, kind each",
 			})
 			.input(CvSetVersionItemsInput)
 			.output(CvVersion),
@@ -895,7 +901,7 @@ export const contract = {
 				method: "DELETE",
 				path: "/cv/versions/{id}/items/{itemId}",
 				summary:
-					"Remove an item, and its bullets, from a CV version's newest revision (a frozen one is copied first); itemId is the item's ID in that revision; the pool keeps it",
+					"Remove an item, and its bullets, from a CV version's newest revision (a frozen one is copied first); itemId is the item's ID in that revision or its readable id; the pool keeps it",
 			})
 			.input(CvRemoveVersionItemInput)
 			.output(CvVersion),
@@ -908,21 +914,49 @@ export const contract = {
 			})
 			.input(ById)
 			.output(CvRefreshOutput),
+		compare: read
+			.route({
+				method: "GET",
+				path: "/cv/versions/{id}/compare",
+				summary:
+					"Compare a revision of a CV version (the newest by default) with the one before it, with another revision (withRevision), or with another version (withVersionId, its newest revision or withRevision). Entries are matched across revisions; each entry of the shown revision has its change (added, reworded, moved, removed, fromPool: the pool's text changed, editKept: Yuri's edit was kept over a pool change) and what it was; entries only the other side has come back as removed. Counts per change are included",
+			})
+			.input(CvCompareInput)
+			.output(CvComparison),
+		review: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "POST",
+				path: "/cv/versions/{id}/review",
+				summary:
+					"Accept or reject the changes an AI made to a CV version, one decision per entry (decisions) or all of them (all: accept). Page and CLI only: an AI cannot accept its own changes. The first decision on an AI's revision makes a revision of Yuri's",
+			})
+			.input(CvReviewInput)
+			.output(CvVersion),
+		restoreRevision: write
+			.route({
+				method: "POST",
+				path: "/cv/versions/{id}/restore",
+				summary:
+					'Copy an earlier revision of a CV version (revision is its number; a frozen one too) into a new newest revision, with the note "restored from revision N" and the caller as its author; nothing is lost, the revisions in between are kept',
+			})
+			.input(CvRestoreRevisionInput)
+			.output(CvVersion),
 		exportYaml: read
 			.route({
 				method: "GET",
 				path: "/cv/versions/{id}/yaml",
 				summary:
-					"Export a CV version's revision (the newest by default) as YAML in the shape of the site's cv.yml, with the effective values",
+					"Export a CV version's revision (the newest by default) as YAML in the shape of the site's cv.yml, with the effective values; withIds yes writes an id on each entry, so the file reads back with the same ids",
 			})
-			.input(CvRenderInput)
+			.input(CvExportYamlInput)
 			.output(CvText),
 		importYaml: write
 			.route({
 				method: "POST",
 				path: "/cv/yaml",
 				summary:
-					"Import YAML text into the CV pool. The shape of the site's cv.yml (needs name) adds its pieces to the pool and makes a version of them; the shape of cv_archive.yml only adds to the pool. A piece already in the pool is not added again; a file that does not parse refuses the whole import",
+					"Import YAML text into the CV pool. The shape of the site's cv.yml (needs name) adds its pieces to the pool and makes a version of them; the shape of cv_archive.yml only adds to the pool. A piece already in the pool is not added again; an id key on a piece names a new pool item; a file that does not parse refuses the whole import",
 			})
 			.input(CvImportInput)
 			.output(CvImportOutput),

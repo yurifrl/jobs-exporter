@@ -200,9 +200,12 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"value_date",
 		"value_boolean",
 	],
-	// The CV pool, versions and revisions (SM3, S25): whole tables.
+	// The CV pool, versions and revisions (SM3, S25; SM7 adds ids, authors and
+	// review marks): whole tables.
 	cv_items: [
 		"id",
+		"slug",
+		"content_by",
 		"kind",
 		"parent_id",
 		"title",
@@ -216,7 +219,17 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"created_at",
 		"updated_at",
 	],
-	cv_versions: ["id", "name", "submission_id", "created_at", "updated_at"],
+	cv_versions: [
+		"id",
+		"name",
+		"submission_id",
+		"from_version_id",
+		"from_revision_id",
+		"created_by",
+		"brief",
+		"created_at",
+		"updated_at",
+	],
 	cv_revisions: [
 		"id",
 		"version_id",
@@ -227,6 +240,8 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"experience_title",
 		"frozen_at",
 		"note",
+		"author",
+		"review_base_revision_id",
 		"created_at",
 	],
 	cv_revision_items: [
@@ -247,6 +262,12 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"override_period",
 		"override_weight",
 		"base_changed",
+		"entry_key",
+		"slug",
+		"review",
+		"review_base_revision_id",
+		"reason",
+		"removed",
 	],
 	// Linked Gmail threads and drafts (SM5, S25): whole tables.
 	submission_threads: [

@@ -820,6 +820,21 @@ describe("cv", () => {
 				"/api/cv/versions/3/refresh",
 			],
 			[
+				["cv", "compare", "--id", "3", "--with-version-id", "2"],
+				"GET",
+				"/api/cv/versions/3/compare",
+			],
+			[
+				["cv", "review", "--id", "3", "--all", "accept"],
+				"POST",
+				"/api/cv/versions/3/review",
+			],
+			[
+				["cv", "restoreRevision", "--id", "3", "--revision", "2"],
+				"POST",
+				"/api/cv/versions/3/restore",
+			],
+			[
 				["cv", "removeVersionItem", "--id", "3", "--item-id", "9"],
 				"DELETE",
 				"/api/cv/versions/3/items/9",
@@ -848,6 +863,29 @@ describe("cv", () => {
 		}
 	});
 
+	it("takes a readable id wherever an item is named, as text", async () => {
+		seen.length = 0;
+		await jobs(["cv", "deleteItem", "--id", "tech-lead-sre-team"], real);
+		expect(seen[0]).toMatchObject({
+			method: "DELETE",
+			path: "/api/cv/items/tech-lead-sre-team",
+		});
+		await jobs(
+			["cv", "removeVersionItem", "--id", "3", "--item-id", "skill-go"],
+			real,
+		);
+		expect(seen[1]).toMatchObject({
+			method: "DELETE",
+			path: "/api/cv/versions/3/items/skill-go",
+		});
+		await jobs(["cv", "exportYaml", "--id", "3", "--with-ids", "yes"], real);
+		expect(seen[2]).toMatchObject({
+			method: "GET",
+			path: "/api/cv/versions/3/yaml",
+			query: "?withIds=yes",
+		});
+	});
+
 	it("sends the item IDs as a list and the version to attach in the body", async () => {
 		await jobs(
 			[
@@ -862,7 +900,9 @@ describe("cv", () => {
 			],
 			real,
 		);
-		expect(seen[0]?.body).toEqual({ name: "Acme", itemIds: [1, 2] });
+		// Text, because an item may be named by its readable id too; the API
+		// reads a number as text as the number.
+		expect(seen[0]?.body).toEqual({ name: "Acme", itemIds: ["1", "2"] });
 		await jobs(
 			["submissions", "attachCv", "--id", "4", "--version-id", "3"],
 			real,

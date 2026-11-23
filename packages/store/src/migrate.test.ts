@@ -7,8 +7,18 @@
 //   TEST_DATABASE_URL=postgres://postgres:<password>@127.0.0.1:<port>/postgres bun run test
 
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import {
+	cpSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { migrate as applyMigrations } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -1210,12 +1220,12 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		);
 		const version = one(
 			await owner<{ id: number }[]>`
-			INSERT INTO cv_versions (name, submission_id) VALUES ('Acme CV', ${submission.id})
+			INSERT INTO cv_versions (name, submission_id, created_by) VALUES ('Acme CV', ${submission.id}, 'yuri')
 			RETURNING id`,
 		);
 		const revision = one(
 			await owner<{ id: number }[]>`
-			INSERT INTO cv_revisions (version_id, number) VALUES (${version.id}, 1)
+			INSERT INTO cv_revisions (version_id, number, author) VALUES (${version.id}, 1, 'yuri')
 			RETURNING id`,
 		);
 		await owner`UPDATE submissions SET cv_revision_id = ${revision.id}
@@ -1237,26 +1247,80 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 
 	it("refuse a CV bullet with no parent, a parent on anything else, and a blank or untrimmed version name", async () => {
 		await expect(
-			owner`INSERT INTO cv_items (kind, text, position) VALUES ('bullet', 'x', 0)`,
+			owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('yuri', 'bullet-x', 'bullet', 'x', 0)`,
 		).rejects.toMatchObject({ code: "23514" });
 		const item = one(
 			await owner<{ id: number }[]>`
-			INSERT INTO cv_items (kind, title, position) VALUES ('experience', 'A - B', 0)
+			INSERT INTO cv_items (content_by, slug, kind, title, position) VALUES ('yuri', 'a-b', 'experience', 'A - B', 0)
 			RETURNING id`,
 		);
 		await expect(
-			owner`INSERT INTO cv_items (kind, title, parent_id, position)
-				VALUES ('project', 'P', ${item.id}, 0)`,
+			owner`INSERT INTO cv_items (content_by, slug, kind, title, parent_id, position)
+				VALUES ('yuri', 'project-p', 'project', 'P', ${item.id}, 0)`,
 		).rejects.toMatchObject({ code: "23514" });
 		await expect(
-			owner`INSERT INTO cv_items (kind, text, position) VALUES ('poem', 'x', 0)`,
+			owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('yuri', 'poem-x', 'poem', 'x', 0)`,
 		).rejects.toMatchObject({ code: "23514" });
 		for (const name of ["", "  ", " Acme"]) {
 			await expect(
-				owner`INSERT INTO cv_versions (name) VALUES (${name})`,
+				owner`INSERT INTO cv_versions (name, created_by) VALUES (${name}, 'yuri')`,
 				name,
 			).rejects.toMatchObject({ code: "23514" });
 		}
+	});
+
+	it("refuse a CV id that is malformed or used twice, an unknown author, and a removed mark that is not pending", async () => {
+		for (const slug of [
+			"ab",
+			"Upper",
+			"two--hyphens",
+			"-lead",
+			"x".repeat(61),
+		]) {
+			await expect(
+				owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('yuri', ${slug}, 'summary', 'x', 0)`,
+				slug,
+			).rejects.toMatchObject({ code: "23514" });
+		}
+		await owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('yuri', 'same-id', 'summary', 'x', 0)`;
+		await expect(
+			owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('robot', 'by-robot', 'summary', 'x', 0)`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('yuri', 'same-id', 'summary', 'y', 1)`,
+		).rejects.toMatchObject({ code: "23505" });
+		await expect(
+			owner`INSERT INTO cv_versions (name, created_by) VALUES ('Robot', 'robot')`,
+		).rejects.toMatchObject({ code: "23514" });
+		const version = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO cv_versions (name, created_by) VALUES ('Ids', 'claude') RETURNING id`,
+		);
+		await expect(
+			owner`INSERT INTO cv_revisions (version_id, number, author) VALUES (${version.id}, 1, 'robot')`,
+		).rejects.toMatchObject({ code: "23514" });
+		const revision = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO cv_revisions (version_id, number, author) VALUES (${version.id}, 1, 'claude') RETURNING id`,
+		);
+		const entry = (more: string) =>
+			owner.unsafe(
+				`INSERT INTO cv_revision_items (revision_id, kind, position, base_title, ${more.split("=")[0]}) VALUES (${revision.id}, 'skill', 0, 'Zig', ${more.split("=")[1]})`,
+			);
+		await expect(entry("slug='Bad Id'")).rejects.toMatchObject({
+			code: "23514",
+		});
+		await expect(entry("removed=true")).rejects.toMatchObject({
+			code: "23514",
+		});
+		await expect(
+			entry(`review_base_revision_id=${revision.id}`),
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(entry("review='accepted'")).rejects.toMatchObject({
+			code: "23514",
+		});
+		await entry("slug='zig'");
+		await expect(entry("slug='zig'")).rejects.toMatchObject({ code: "23505" });
 	});
 
 	it("refuse the read-only role the mail tables and a person's email", async () => {
@@ -1503,5 +1567,126 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			owner`INSERT INTO submissions (title, company_name, form_url)
 				VALUES ('T', 'C', 'javascript:x')`,
 		).rejects.toMatchObject({ code: "23514" });
+	});
+});
+
+// The CV ids migration (0021, SM7) on a database that already holds CV rows.
+describe.skipIf(!TEST_URL)("migration 0021 on a database with CV rows", () => {
+	const database = `exporter_test_${randomBytes(4).toString("hex")}`;
+	const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
+	const before = mkdtempSync(join(tmpdir(), "exporter-migrations-"));
+	let admin: postgres.Sql;
+	let owner: postgres.Sql;
+
+	beforeAll(async () => {
+		const base = new URL(TEST_URL as string);
+		admin = postgres(base.href, { max: 1, onnotice: () => {} });
+		await admin`CREATE DATABASE ${admin(database)}`;
+		const url = new URL(base.href);
+		url.pathname = `/${database}`;
+		owner = postgres(url.href, { max: 1, onnotice: () => {} });
+
+		// The migrations up to 0020: a copy of the folder, its journal cut.
+		cpSync(folder, before, { recursive: true });
+		const journalPath = join(before, "meta", "_journal.json");
+		const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
+			entries: { idx: number }[];
+		};
+		journal.entries = journal.entries.filter((entry) => entry.idx <= 20);
+		writeFileSync(journalPath, JSON.stringify(journal));
+	});
+
+	afterAll(async () => {
+		await owner?.end({ timeout: 5 });
+		if (admin) {
+			await admin`DROP DATABASE IF EXISTS ${admin(database)} WITH (FORCE)`;
+			await admin.end({ timeout: 5 });
+		}
+		rmSync(before, { recursive: true, force: true });
+	});
+
+	it("names each pool item, keys the entries across revisions and sets the author", async () => {
+		await applyMigrations(drizzle(owner), { migrationsFolder: before });
+		await owner`INSERT INTO cv_items (kind, title, position) VALUES ('skill', 'Go', 0)`;
+		await owner`INSERT INTO cv_items (kind, title, position) VALUES ('experience', 'Dev - Acme', 0)`;
+		await owner`INSERT INTO cv_items (kind, text, parent_id, position) VALUES ('bullet', 'Did it', 2, 0)`;
+		await owner`INSERT INTO cv_versions (name) VALUES ('A'), ('B')`;
+		await owner`INSERT INTO cv_revisions (version_id, number) VALUES (1, 1), (1, 2), (1, 3), (2, 1)`;
+		// Version A, revision 1 (id 1): the skill, the experience, its bullet,
+		// and an entry that exists only here. Revisions 2 and 3 copy them.
+		for (const revision of [1, 2, 3]) {
+			await owner`INSERT INTO cv_revision_items (revision_id, item_id, kind, position, base_title)
+				VALUES (${revision}, 1, 'skill', 0, 'Go')`;
+			const [parent] = await owner<{ id: number }[]>`
+				INSERT INTO cv_revision_items (revision_id, item_id, kind, position, base_title)
+				VALUES (${revision}, 2, 'experience', 0, 'Dev - Acme') RETURNING id`;
+			await owner`INSERT INTO cv_revision_items (revision_id, item_id, parent_id, kind, position, base_text)
+				VALUES (${revision}, 3, ${parent?.id as number}, 'bullet', 0, 'Did it')`;
+			await owner`INSERT INTO cv_revision_items (revision_id, item_id, kind, position, base_title)
+				VALUES (${revision}, NULL, 'skill', 1, 'Zig')`;
+		}
+		await owner`INSERT INTO cv_revision_items (revision_id, item_id, kind, position, base_title)
+			VALUES (4, 1, 'skill', 0, 'Go')`;
+
+		await applyMigrations(drizzle(owner), { migrationsFolder: folder });
+
+		expect(
+			await owner`SELECT id, slug, content_by FROM cv_items ORDER BY id`,
+		).toEqual([
+			{ id: 1, slug: "skill-1", content_by: "yuri" },
+			{ id: 2, slug: "experience-2", content_by: "yuri" },
+			{ id: 3, slug: "bullet-3", content_by: "yuri" },
+		]);
+		expect(
+			await owner`SELECT id, created_by FROM cv_versions ORDER BY id`,
+		).toEqual([
+			{ id: 1, created_by: "yuri" },
+			{ id: 2, created_by: "yuri" },
+		]);
+		expect(await owner`SELECT DISTINCT author FROM cv_revisions`).toEqual([
+			{ author: "yuri" },
+		]);
+
+		const rows = await owner<
+			{
+				id: number;
+				revision_id: number;
+				item_id: number | null;
+				entry_key: number;
+				slug: string | null;
+				removed: boolean;
+			}[]
+		>`SELECT id, revision_id, item_id, entry_key, slug, removed FROM cv_revision_items ORDER BY id`;
+		const keyOf = (revision: number, item: number | null, title?: string) => {
+			const found = rows.find(
+				(row) => row.revision_id === revision && row.item_id === item,
+			);
+			expect(found, `${revision}/${item}/${title}`).toBeDefined();
+			return found?.entry_key;
+		};
+		const first = rows.filter((row) => row.revision_id === 1);
+		// The oldest revision keys each row by its own id.
+		for (const row of first) expect(row.entry_key).toBe(row.id);
+		// A later revision takes the key of the same pool item before it.
+		for (const item of [1, 2, 3]) {
+			expect(keyOf(2, item)).toBe(keyOf(1, item));
+			expect(keyOf(3, item)).toBe(keyOf(1, item));
+		}
+		// Another version's entry for the same pool item has its own key.
+		expect(keyOf(4, 1)).not.toBe(keyOf(1, 1));
+		// An entry with no pool item cannot be matched: its own id each time.
+		const own = rows.filter((row) => row.item_id === null);
+		expect(own).toHaveLength(3);
+		for (const row of own) expect(row.entry_key).toBe(row.id);
+		// Nothing is marked, and no entry has its own id yet.
+		expect(rows.every((row) => row.slug === null && !row.removed)).toBe(true);
+
+		// A new entry takes a number after every key in use.
+		const [added] = await owner<{ entry_key: number }[]>`
+			INSERT INTO cv_revision_items (revision_id, item_id, kind, position, base_title)
+			VALUES (4, 2, 'experience', 1, 'Dev - Acme') RETURNING entry_key`;
+		expect(added?.entry_key).toBeGreaterThan(
+			Math.max(...rows.map((r) => r.entry_key)),
+		);
 	});
 });

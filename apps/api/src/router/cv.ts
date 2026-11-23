@@ -1,8 +1,17 @@
-import type { CvItem, CvVersion, CvVersionSummary } from "@exporter/contract";
+import {
+	AI_CALLERS,
+	type CvAuthor,
+	type CvItem,
+	type CvRevision,
+	type CvVersion,
+	type CvVersionSummary,
+	type StartedBy,
+} from "@exporter/contract";
 import {
 	CvConflictError,
 	CvInputError,
 	CvNotFoundError,
+	compareRevisions,
 	createVersion,
 	deleteItem,
 	deleteVersion,
@@ -12,16 +21,20 @@ import {
 	listItems,
 	listVersions,
 	type PoolItem,
+	type RevisionInfo,
 	refreshVersion,
 	removeVersionItem,
 	renderHtml,
 	renderText,
+	restoreRevision,
+	reviewVersion,
 	revisionIds,
 	type StoredVersion,
 	setItems,
 	setVersionItems,
 	toCv,
 	updateVersion,
+	usedInCounts,
 	type VersionSummary,
 	YamlError,
 } from "@exporter/cv";
@@ -36,13 +49,23 @@ export type CvDeps = {
 	now: () => Date;
 };
 
-function notFound(what: string, id: number): ORPCError<"NOT_FOUND", unknown> {
+function notFound(
+	what: string,
+	id: number | string,
+): ORPCError<"NOT_FOUND", unknown> {
 	return new ORPCError("NOT_FOUND", { message: `No ${what} with ID ${id}` });
 }
 
-function toItem(item: PoolItem): CvItem {
+/** An AI caller (chat, MCP, an agent) writes as Claude; the page and the CLI as Yuri. */
+const authorOf = (startedBy: StartedBy): CvAuthor =>
+	AI_CALLERS.includes(startedBy) ? "claude" : "yuri";
+
+function toItem(item: PoolItem, usedIn: number): CvItem {
 	return {
 		id: item.id,
+		slug: item.slug,
+		contentBy: item.contentBy,
+		usedIn,
 		kind: item.kind,
 		parentId: item.parentId,
 		title: item.title,
@@ -58,32 +81,46 @@ function toItem(item: PoolItem): CvItem {
 	};
 }
 
+function toRevisionInfo(revision: RevisionInfo): CvRevision {
+	return {
+		id: revision.id,
+		number: revision.number,
+		frozen: revision.frozen,
+		frozenAt: revision.frozenAt?.toISOString() ?? null,
+		note: revision.note,
+		skillsTitle: revision.skillsTitle,
+		skillsMinWeight: revision.skillsMinWeight,
+		projectsTitle: revision.projectsTitle,
+		experienceTitle: revision.experienceTitle,
+		author: revision.author,
+		createdAt: revision.createdAt.toISOString(),
+	};
+}
+
 export function toVersion(version: StoredVersion): CvVersion {
 	const { revision } = version;
 	return {
 		id: version.id,
 		name: version.name,
 		submissionId: version.submissionId,
-		revision: {
-			id: revision.id,
-			number: revision.number,
-			frozen: revision.frozen,
-			frozenAt: revision.frozenAt?.toISOString() ?? null,
-			note: revision.note,
-			skillsTitle: revision.skillsTitle,
-			skillsMinWeight: revision.skillsMinWeight,
-			projectsTitle: revision.projectsTitle,
-			experienceTitle: revision.experienceTitle,
-			createdAt: revision.createdAt.toISOString(),
-		},
+		brief: version.brief,
+		pending: version.pending,
+		fromVersionId: version.fromVersionId,
+		fromVersionName: version.fromVersionName,
+		fromRevisionNumber: version.fromRevisionNumber,
+		createdBy: version.createdBy,
+		revision: toRevisionInfo(revision),
 		revisions: version.revisions.map((r) => ({
 			id: r.id,
 			number: r.number,
 			frozen: r.frozen,
 			note: r.note,
+			author: r.author,
+			counts: r.counts,
 			createdAt: r.createdAt.toISOString(),
 		})),
 		items: version.items,
+		...(version.pool === undefined ? {} : { pool: version.pool }),
 	};
 }
 
@@ -111,8 +148,12 @@ async function mapped<T>(run: () => Promise<T>): Promise<T> {
 
 export function cvRouter({ db, now }: CvDeps) {
 	/** The version, or the NOT_FOUND for it (and the revision asked for). */
-	async function load(id: number, revision?: number): Promise<StoredVersion> {
-		const version = await getVersion(db, id, revision);
+	async function load(
+		id: number,
+		revision?: number,
+		withPool = false,
+	): Promise<StoredVersion> {
+		const version = await getVersion(db, id, revision, { withPool });
 		if (!version) {
 			throw new ORPCError("NOT_FOUND", {
 				message:
@@ -137,13 +178,25 @@ export function cvRouter({ db, now }: CvDeps) {
 		listItems: os.cv.listItems.handler(async ({ input }) => ({
 			items: (
 				await listItems(db, { kind: input.kind, archived: input.archived })
-			).map(toItem),
+			).map((item) => toItem(item, item.usedIn)),
 		})),
 
-		setItems: os.cv.setItems.handler(({ input }) =>
-			mapped(async () => ({
-				items: (await setItems(db, input.items, now())).map(toItem),
-			})),
+		setItems: os.cv.setItems.handler(({ input, context }) =>
+			mapped(async () => {
+				const items = await setItems(
+					db,
+					input.items,
+					now(),
+					authorOf(context.startedBy),
+				);
+				const used = await usedInCounts(
+					db,
+					items.map((item) => item.id),
+				);
+				return {
+					items: items.map((item) => toItem(item, used.get(item.id) ?? 0)),
+				};
+			}),
 		),
 
 		deleteItem: os.cv.deleteItem.handler(async ({ input }) => {
@@ -158,21 +211,50 @@ export function cvRouter({ db, now }: CvDeps) {
 		})),
 
 		getVersion: os.cv.getVersion.handler(async ({ input }) =>
-			toVersion(await load(input.id, input.revision)),
+			toVersion(await load(input.id, input.revision, input.withPool === "yes")),
 		),
 
-		createVersion: os.cv.createVersion.handler(({ input }) =>
+		compare: os.cv.compare.handler(({ input }) =>
 			mapped(async () => {
-				await checkSubmission(input.submissionId);
-				return toVersion(await createVersion(db, input, now()));
+				const result = await compareRevisions(db, input.id, {
+					revision: input.revision,
+					withRevision: input.withRevision,
+					withVersionId: input.withVersionId,
+				});
+				const side = (s: typeof result.shown) => ({
+					versionId: s.versionId,
+					versionName: s.versionName,
+					revision: toRevisionInfo(s.revision),
+				});
+				return {
+					shown: side(result.shown),
+					other: side(result.other),
+					entries: result.entries,
+					counts: result.counts,
+				};
 			}),
 		),
 
-		updateVersion: os.cv.updateVersion.handler(({ input }) =>
+		createVersion: os.cv.createVersion.handler(({ input, context }) =>
+			mapped(async () => {
+				await checkSubmission(input.submissionId);
+				return toVersion(
+					await createVersion(db, input, now(), authorOf(context.startedBy)),
+				);
+			}),
+		),
+
+		updateVersion: os.cv.updateVersion.handler(({ input, context }) =>
 			mapped(async () => {
 				const { id, ...changes } = input;
 				await checkSubmission(changes.submissionId);
-				const updated = await updateVersion(db, id, changes, now());
+				const updated = await updateVersion(
+					db,
+					id,
+					changes,
+					now(),
+					authorOf(context.startedBy),
+				);
 				if (!updated) throw notFound("CV version", id);
 				return toVersion(updated);
 			}),
@@ -200,31 +282,46 @@ export function cvRouter({ db, now }: CvDeps) {
 			return {};
 		}),
 
-		setVersionItems: os.cv.setVersionItems.handler(({ input }) =>
+		setVersionItems: os.cv.setVersionItems.handler(({ input, context }) =>
 			mapped(async () => {
-				const version = await setVersionItems(db, input.id, input.items, now());
+				const version = await setVersionItems(
+					db,
+					input.id,
+					input.items,
+					now(),
+					authorOf(context.startedBy),
+				);
 				if (!version) throw notFound("CV version", input.id);
 				return toVersion(version);
 			}),
 		),
 
-		removeVersionItem: os.cv.removeVersionItem.handler(async ({ input }) => {
-			const version = await removeVersionItem(
+		removeVersionItem: os.cv.removeVersionItem.handler(
+			async ({ input, context }) => {
+				const version = await removeVersionItem(
+					db,
+					input.id,
+					input.itemId,
+					now(),
+					authorOf(context.startedBy),
+					input.reason,
+				);
+				if (!version) {
+					throw new ORPCError("NOT_FOUND", {
+						message: `No CV version ${input.id} with item ${input.itemId} in its newest revision`,
+					});
+				}
+				return toVersion(version);
+			},
+		),
+
+		refreshVersion: os.cv.refreshVersion.handler(async ({ input, context }) => {
+			const result = await refreshVersion(
 				db,
 				input.id,
-				input.itemId,
 				now(),
+				authorOf(context.startedBy),
 			);
-			if (!version) {
-				throw new ORPCError("NOT_FOUND", {
-					message: `No CV version ${input.id} with item ${input.itemId} in its newest revision`,
-				});
-			}
-			return toVersion(version);
-		}),
-
-		refreshVersion: os.cv.refreshVersion.handler(async ({ input }) => {
-			const result = await refreshVersion(db, input.id, now());
 			if (!result) throw notFound("CV version", input.id);
 			return {
 				version: toVersion(result.version),
@@ -233,16 +330,53 @@ export function cvRouter({ db, now }: CvDeps) {
 			};
 		}),
 
+		// Only Yuri decides (the operation is `attendedOnly`), so the decision is
+		// always his: the first one on a revision of Claude's makes a revision of
+		// his.
+		review: os.cv.review.handler(({ input }) =>
+			mapped(async () => {
+				const decided = await reviewVersion(
+					db,
+					input.id,
+					input.decisions === undefined
+						? { all: "accept" }
+						: { decisions: input.decisions },
+					now(),
+					"yuri",
+				);
+				if (!decided) throw notFound("CV version", input.id);
+				return toVersion(decided);
+			}),
+		),
+
+		restoreRevision: os.cv.restoreRevision.handler(({ input, context }) =>
+			mapped(async () => {
+				// The version and the revision asked for must exist: a clear message.
+				await load(input.id, input.revision);
+				const restored = await restoreRevision(
+					db,
+					input.id,
+					input.revision,
+					now(),
+					authorOf(context.startedBy),
+				);
+				if (!restored) throw notFound("CV version", input.id);
+				return toVersion(restored);
+			}),
+		),
+
 		exportYaml: os.cv.exportYaml.handler(async ({ input }) => ({
-			text: exportYaml(await load(input.id, input.revision)),
+			text: exportYaml(await load(input.id, input.revision), {
+				withIds: input.withIds === "yes",
+			}),
 		})),
 
-		importYaml: os.cv.importYaml.handler(({ input }) =>
+		importYaml: os.cv.importYaml.handler(({ input, context }) =>
 			mapped(async () => {
 				const { itemsAdded, version } = await importYaml(
 					db,
 					input.text,
-					{ name: input.name },
+					{ name: input.name, author: authorOf(context.startedBy) },
 					now(),
 				);
 				return {

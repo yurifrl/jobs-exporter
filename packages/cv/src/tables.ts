@@ -12,6 +12,7 @@ import {
 	text,
 	timestamp,
 	unique,
+	uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
@@ -44,6 +45,22 @@ export type HeaderLine = (typeof HEADER_LINES)[number];
 export const MIN_WEIGHT = 1;
 export const MAX_WEIGHT = 10;
 
+/** Who wrote a version or a revision: Yuri, or an AI caller. */
+export const AUTHORS = ["yuri", "claude"] as const;
+export type Author = (typeof AUTHORS)[number];
+
+/**
+ * The readable id of an item: lower case letters, digits and single hyphens,
+ * 3 to 60 characters. The same rule is a check constraint on the two `slug`
+ * columns.
+ */
+export const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+export const SLUG_MIN = 3;
+export const SLUG_MAX = 60;
+
+const slugCheck = (slug: AnyPgColumn) =>
+	sql`${slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(${slug}) between ${sql.raw(String(SLUG_MIN))} and ${sql.raw(String(SLUG_MAX))}`;
+
 /** `'a', 'b'` for a check constraint. */
 const quoted = (values: readonly string[]) =>
 	sql.raw(values.map((value) => `'${value}'`).join(", "));
@@ -56,6 +73,8 @@ export const cvItems = pgTable(
 	"cv_items",
 	{
 		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		/** The readable id, such as `tech-lead-sre-team`; Yuri may rename it. */
+		slug: text("slug").notNull().unique(),
 		kind: text("kind").$type<Kind>().notNull(),
 		parentId: integer("parent_id").references((): AnyPgColumn => cvItems.id, {
 			onDelete: "cascade",
@@ -67,6 +86,12 @@ export const cvItems = pgTable(
 		period: text("period"),
 		/** 1 to 10, for a skill. */
 		weight: integer("weight"),
+		/**
+		 * Who last wrote the content (title, text, link, period, weight): Yuri,
+		 * or an AI caller. A version that takes Claude's text when it updates from
+		 * the pool shows it as a change to review.
+		 */
+		contentBy: text("content_by").$type<Author>().notNull(),
 		/** Order among the items of the same kind and parent; ties by `id`. */
 		position: integer("position").notNull(),
 		/** For example why a draft was declined. */
@@ -78,6 +103,11 @@ export const cvItems = pgTable(
 	},
 	(t) => [
 		index("cv_items_parent_id_idx").on(t.parentId),
+		check("cv_items_slug_check", slugCheck(t.slug)),
+		check(
+			"cv_items_content_by_check",
+			sql`${t.contentBy} in (${quoted(AUTHORS)})`,
+		),
 		check("cv_items_kind_check", sql`${t.kind} in (${quoted(KINDS)})`),
 		check(
 			"cv_items_parent_check",
@@ -99,6 +129,19 @@ export const cvVersions = pgTable(
 		 * migrations.
 		 */
 		submissionId: integer("submission_id"),
+		/** The version this one was copied from; null when that one is deleted. */
+		fromVersionId: integer("from_version_id").references(
+			(): AnyPgColumn => cvVersions.id,
+			{ onDelete: "set null" },
+		),
+		/** The revision that was copied; null with its version. */
+		fromRevisionId: integer("from_revision_id").references(
+			(): AnyPgColumn => cvRevisions.id,
+			{ onDelete: "set null" },
+		),
+		createdBy: text("created_by").$type<Author>().notNull(),
+		/** What the posting asks for and the gaps, written by the agent. */
+		brief: text("brief"),
 		createdAt: at("created_at").notNull().defaultNow(),
 		updatedAt: at("updated_at").notNull().defaultNow(),
 	},
@@ -106,6 +149,10 @@ export const cvVersions = pgTable(
 		check(
 			"cv_versions_name_check",
 			sql`${t.name} = btrim(${t.name}) and ${t.name} <> ''`,
+		),
+		check(
+			"cv_versions_created_by_check",
+			sql`${t.createdBy} in (${quoted(AUTHORS)})`,
 		),
 	],
 );
@@ -131,10 +178,26 @@ export const cvRevisions = pgTable(
 		frozenAt: at("frozen_at"),
 		/** "created", "update from the pool", "copy of revision 2 before edit". */
 		note: text("note"),
+		/** Who wrote the revision: one author each. */
+		author: text("author").$type<Author>().notNull(),
+		/**
+		 * For a revision written by Claude: the revision it was copied from, set
+		 * on every such revision. May point into another version. Null for
+		 * Yuri's revisions. Where each pending entry is compared with is on the
+		 * entry (`cv_revision_items.review_base_revision_id`).
+		 */
+		reviewBaseRevisionId: integer("review_base_revision_id").references(
+			(): AnyPgColumn => cvRevisions.id,
+			{ onDelete: "set null" },
+		),
 		createdAt: at("created_at").notNull().defaultNow(),
 	},
 	(t) => [
 		unique("cv_revisions_version_id_number_unique").on(t.versionId, t.number),
+		check(
+			"cv_revisions_author_check",
+			sql`${t.author} in (${quoted(AUTHORS)})`,
+		),
 	],
 );
 
@@ -173,8 +236,55 @@ export const cvRevisionItems = pgTable(
 		overrideWeight: integer("override_weight"),
 		/** Set by an update when the pool's text changed under an edit. */
 		baseChanged: boolean("base_changed").notNull().default(false),
+		/**
+		 * The same number in every copy of this entry, so revisions and versions
+		 * of one family can be matched. A new entry takes the next number; a
+		 * copy gives its own number explicitly.
+		 */
+		entryKey: integer("entry_key").notNull().generatedByDefaultAsIdentity(),
+		/**
+		 * The readable id of an entry that has no pool item; an entry with one
+		 * shows the pool's id. Unique inside a revision.
+		 */
+		slug: text("slug"),
+		/** `pending` while Yuri has not looked at Claude's change; else null. */
+		review: text("review").$type<"pending">(),
+		/**
+		 * For a pending entry: the revision it is compared with, the one Claude's
+		 * revision was copied from when the entry first became pending. Kept
+		 * through every copy while the entry stays pending; null otherwise (and
+		 * when that revision is deleted).
+		 */
+		reviewBaseRevisionId: integer("review_base_revision_id").references(
+			(): AnyPgColumn => cvRevisions.id,
+			{ onDelete: "set null" },
+		),
+		/** Claude's one line on why, set with the change. */
+		reason: text("reason"),
+		/** Claude proposes to remove this entry. Only with `review = 'pending'`. */
+		removed: boolean("removed").notNull().default(false),
 	},
 	(t) => [
+		uniqueIndex("cv_revision_items_revision_id_entry_key_idx").on(
+			t.revisionId,
+			t.entryKey,
+		),
+		uniqueIndex("cv_revision_items_revision_id_slug_idx")
+			.on(t.revisionId, t.slug)
+			.where(sql`${t.slug} is not null`),
+		check(
+			"cv_revision_items_slug_check",
+			sql`${t.slug} is null or (${slugCheck(t.slug)})`,
+		),
+		check("cv_revision_items_review_check", sql`${t.review} = 'pending'`),
+		check(
+			"cv_revision_items_review_base_check",
+			sql`${t.reviewBaseRevisionId} is null or ${t.review} is not null`,
+		),
+		check(
+			"cv_revision_items_removed_check",
+			sql`not ${t.removed} or ${t.review} is not null`,
+		),
 		index("cv_revision_items_revision_id_idx").on(t.revisionId),
 		index("cv_revision_items_item_id_idx").on(t.itemId),
 		check("cv_revision_items_kind_check", sql`${t.kind} in (${quoted(KINDS)})`),

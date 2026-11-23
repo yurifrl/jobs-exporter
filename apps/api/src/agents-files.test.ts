@@ -90,9 +90,10 @@ describe("the agent files in agents/", () => {
 	test("take the submission's ID as a number, the input that links the run to it", () => {
 		for (const agent of agents) {
 			const input = agent.inputs.find((i) => i.name === "submissionId");
+			// The cv-tailor may be given a version to change instead.
 			expect(input, agent.name).toMatchObject({
 				type: "number",
-				required: true,
+				required: agent.name !== "cv-tailor",
 			});
 		}
 	});
@@ -158,6 +159,32 @@ describe("the agent files in agents/", () => {
 				agent.name === "follow-up-writer",
 			);
 		}
+	});
+
+	test("cv-tailor can copy or change a version, writes the brief, and gives a reason with every change", () => {
+		const tailor = byName.get("cv-tailor");
+		expect([...(tailor?.inputs ?? [])].map((input) => input.name)).toEqual([
+			"submissionId",
+			"fromVersionId",
+			"versionId",
+			"instruction",
+		]);
+		// Either one alone is enough: a job to make a version for, or a version to change.
+		const required = (tailor?.inputs ?? [])
+			.filter((input) => input.required)
+			.map((input) => input.name);
+		expect(required).toEqual([]);
+		const flat = tailor?.instructions.replace(/\s+/g, " ") ?? "";
+		expect(flat).toMatch(/submissionId alone means: make a new version/);
+		expect(flat).toMatch(/versionId alone means: change that version/);
+		expect(flat).toMatch(/work from the instruction alone/);
+		expect(tailor?.tools).toContain("cv.updateVersion");
+		expect(tailor?.tools).not.toContain("cv.review");
+		const text = tailor?.instructions.replace(/\s+/g, " ") ?? "";
+		expect(text).toMatch(/send a reason with every change/i);
+		expect(text).toMatch(/brief/i);
+		expect(text).toMatch(/lower case with hyphens/i);
+		expect(text).toMatch(/cannot accept or reject/i);
 	});
 
 	test("form-reader reads with submissions.readForm, adds fields with setFields, then calls the field-filler", () => {

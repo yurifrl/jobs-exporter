@@ -436,7 +436,12 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 
 	it("an attached CV is printed from its frozen revision and handed to the driver", async () => {
 		const id = await submission();
-		const version = await createVersion(db, { name: "CV for Acme" }, NOW);
+		const version = await createVersion(
+			db,
+			{ name: "CV for Acme" },
+			NOW,
+			"yuri",
+		);
 		await updateSubmission(db, id, { cvRevisionId: version.revision.id }, NOW);
 		await setFields(db, {
 			submissionId: id,

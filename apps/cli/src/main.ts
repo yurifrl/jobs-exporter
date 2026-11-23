@@ -92,6 +92,26 @@ function isScalarKind(type: unknown): type is FlagKind {
 	return typeof type === "string" && SCALAR_KINDS.includes(type);
 }
 
+/**
+ * The kind of a shape one flag can carry: a scalar, or a choice between
+ * numbers and text (a CV item's number or its readable id), which the flag
+ * carries as text. Undefined for any other shape.
+ */
+function scalarKind(schema: JsonSchema): FlagKind | undefined {
+	if (isScalarKind(schema.type)) return schema.type;
+	const options = schema.anyOf;
+	if (
+		options !== undefined &&
+		options.length > 0 &&
+		options.every(
+			(option) => isScalarKind(option.type) && option.type !== "boolean",
+		)
+	) {
+		return "string";
+	}
+	return undefined;
+}
+
 /** `filterId` and `filter_id` both become `filter-id`. */
 function toFlagName(key: string): string {
 	return key
@@ -149,22 +169,16 @@ function kindOf(
 	}
 	// `--x` and `--no-x` cannot both mean something for a true-or-false field
 	// or a list, so only text, numbers and choices may be null.
-	if (
-		isScalarKind(property.type) &&
-		!(nullable && property.type === "boolean")
-	) {
-		return {
-			kind: property.type,
-			many: false,
-			nullable,
-			choices: property.enum,
-		};
+	const kind = scalarKind(property);
+	if (kind !== undefined && !(nullable && kind === "boolean")) {
+		return { kind, many: false, nullable, choices: property.enum };
 	}
 	const item = property.items;
 	if (property.type === "array" && item) {
-		if (!nullable && isScalarKind(item.type) && item.type !== "boolean") {
+		const itemKind = scalarKind(item);
+		if (!nullable && itemKind !== undefined && itemKind !== "boolean") {
 			return {
-				kind: item.type,
+				kind: itemKind,
 				many: true,
 				nullable: false,
 				choices: item.enum,

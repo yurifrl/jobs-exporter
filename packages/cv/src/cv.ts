@@ -50,7 +50,9 @@ export const showPeriod = (period: string) => period.replace(" to ", " – ");
 
 /** The revision of a version, as a plain object. Highlights are not in a CV. */
 export function toCv(version: Pick<StoredVersion, "revision" | "items">): Cv {
-	const { items, revision } = version;
+	const { revision } = version;
+	// An entry Claude proposes to remove is not in the CV until Yuri decides.
+	const items = version.items.filter((item) => !item.removed);
 	const bulletsOf = (parent: VersionItem) =>
 		items
 			.filter((item) => item.parentId === parent.id)

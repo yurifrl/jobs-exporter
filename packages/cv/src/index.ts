@@ -1,3 +1,4 @@
+export type { Before, Change, ChangeCounts } from "./compare.ts";
 export { type Cv, toCv } from "./cv.ts";
 export { type Imported, importYaml } from "./import.ts";
 export {
@@ -11,7 +12,10 @@ export {
 	type ListItemsQuery,
 	listItems,
 	type PoolItem,
+	type PoolListItem,
+	type Ref,
 	setItems,
+	usedInCounts,
 } from "./pool.ts";
 export {
 	renderHtml,
@@ -20,6 +24,8 @@ export {
 	type TemplateName,
 } from "./render.ts";
 export {
+	AUTHORS,
+	type Author,
 	cvItems,
 	cvRevisionItems,
 	cvRevisions,
@@ -30,18 +36,27 @@ export {
 	type Kind,
 	MAX_WEIGHT,
 	MIN_WEIGHT,
+	SLUG_MAX,
+	SLUG_MIN,
+	SLUG_PATTERN,
 } from "./tables.ts";
 export {
+	type Comparison,
 	type CreateVersionInput,
+	compareRevisions,
 	createVersion,
 	deleteVersion,
 	freezeVersion,
 	getVersion,
 	listVersions,
+	type PoolEntry,
 	type Refreshed,
+	type ReviewInput,
 	type RevisionInfo,
 	refreshVersion,
 	removeVersionItem,
+	restoreRevision,
+	reviewVersion,
 	revisionIds,
 	type StoredVersion,
 	setVersionItems,

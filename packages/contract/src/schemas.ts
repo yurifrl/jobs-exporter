@@ -1763,8 +1763,39 @@ export type CvTemplate = (typeof CV_TEMPLATES)[number];
 /** The most items one `cv.setItems` or `cv.setVersionItems` call takes. */
 export const MAX_CV_ITEMS_PER_CALL = 200;
 
+/**
+ * The readable id of a CV item or entry, such as `tech-lead-sre-team`: lower
+ * case letters, digits and single hyphens, 3 to 60 characters, at least one
+ * letter. The `@exporter/cv` package repeats the rule.
+ */
+const CvSlug = z
+	.string()
+	.min(3)
+	.max(60)
+	.regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, {
+		message:
+			"an id is lower case letters, digits and single hyphens, 3 to 60 characters",
+	})
+	.refine((value) => /[a-z]/.test(value), {
+		message: "an id needs at least one letter",
+	});
+
+/**
+ * A CV item or entry named in an input: its number, or its readable id. A
+ * number as text (a path or a flag) is the number.
+ */
+const CvRef = z.union([IdInput, CvSlug]).meta({
+	description: "The number, or the readable id such as tech-lead-sre-team",
+});
+
+/** Who wrote a CV version or revision: Yuri (the page, the CLI), or Claude (chat, MCP, agents). */
+export const CV_AUTHORS = ["yuri", "claude"] as const;
+export type CvAuthor = (typeof CV_AUTHORS)[number];
+
 export const CvItem = z.object({
 	id: Id,
+	/** The readable id, such as `tech-lead-sre-team`; it can be used in place of the number. */
+	slug: z.string(),
 	kind: z.enum(CV_KINDS),
 	/** The experience or project of a bullet. */
 	parentId: Id.nullable(),
@@ -1778,6 +1809,10 @@ export const CvItem = z.object({
 	position: z.number().int(),
 	note: z.string().nullable(),
 	archived: z.boolean(),
+	/** Who last wrote the content: a version that takes Claude's text when it updates from the pool shows it as a change to review. */
+	contentBy: z.enum(CV_AUTHORS),
+	/** In how many versions the newest revision has it. */
+	usedIn: z.number().int().nonnegative(),
 	createdAt: Timestamp,
 	updatedAt: Timestamp,
 });
@@ -1785,12 +1820,18 @@ export type CvItem = z.infer<typeof CvItem>;
 
 /** One item of `cv.setItems`. Unknown keys are refused. */
 export const CvItemInput = z.strictObject({
-	/** The item to change; without it one is created. */
-	id: Id.optional(),
+	/** The item to change, by number or readable id; without it one is created. */
+	id: CvRef.optional(),
+	/**
+	 * The readable id: given on a new item, or to rename one. A new item
+	 * without one gets an id made from its title or text. A taken id is a
+	 * conflict.
+	 */
+	slug: CvSlug.optional(),
 	/** Required to create; never changes after. */
 	kind: z.enum(CV_KINDS).optional(),
-	/** The experience or project a bullet belongs to. */
-	parentId: Id.nullable().optional(),
+	/** The experience or project a bullet belongs to, by number or readable id. */
+	parentId: CvRef.nullable().optional(),
 	title: z.string().nullable().optional(),
 	text: z.string().nullable().optional(),
 	link: z.string().nullable().optional(),
@@ -1801,6 +1842,11 @@ export const CvItemInput = z.strictObject({
 	position: z.number().int().min(0).optional(),
 	note: z.string().nullable().optional(),
 	archived: z.boolean().optional(),
+	/**
+	 * `true` on an existing item: Yuri has read its text, so the content is
+	 * his from now on. Refused for chat, MCP and agents.
+	 */
+	reviewed: z.boolean().optional(),
 });
 export type CvItemInput = z.input<typeof CvItemInput>;
 
@@ -1827,11 +1873,39 @@ const CvContent = z.object({
 	weight: z.number().int().nullable(),
 });
 
+/** What kind of change an entry shows, computed by comparing it with another revision. */
+export const CV_CHANGES = [
+	"added",
+	"removed",
+	"reworded",
+	"moved",
+	"fromPool",
+	"editKept",
+] as const;
+export type CvChange = (typeof CV_CHANGES)[number];
+
+/** The other side's entry in a comparison, or the review base's for a pending change. */
+export const CvBefore = CvContent.extend({
+	position: z.number().int(),
+	/** The `entryKey` of the entry's parent; null for a top-level entry. */
+	parentKey: Id.nullable(),
+	/** What the pool said then. */
+	base: CvContent,
+});
+export type CvBefore = z.infer<typeof CvBefore>;
+
 export const CvVersionItem = z.object({
 	/** The ID in this revision; a new revision has new IDs. */
 	id: Id,
 	/** The pool item; null for one that exists only in this version. */
 	itemId: Id.nullable(),
+	/**
+	 * The readable id: the pool item's, else the entry's own. It can be used
+	 * in place of `id`, and it stays when a revision is copied.
+	 */
+	slug: z.string(),
+	/** The same number in every copy of this entry, in every revision and version copied from it. */
+	entryKey: Id,
 	parentId: Id.nullable(),
 	kind: z.enum(CV_KINDS),
 	position: z.number().int(),
@@ -1847,8 +1921,56 @@ export const CvVersionItem = z.object({
 	base: CvContent,
 	/** The pool's text changed under an edit and nobody looked at it yet. */
 	baseChanged: z.boolean(),
+	/** `pending`: Claude changed it and Yuri has not looked yet. */
+	review: z.enum(["pending"]).nullable(),
+	/** Claude's one line on why. */
+	reason: z.string().nullable(),
+	/** Claude proposes to remove it: it is left out of every render until Yuri decides. */
+	removed: z.boolean(),
+	/**
+	 * For a pending entry: the revision it is compared with (each pending
+	 * entry has its own, so a partial review keeps them apart); null otherwise.
+	 */
+	reviewBaseRevisionId: Id.nullable(),
+	/** For a pending entry: what Claude changed, against the review base; else null. */
+	change: z.enum(CV_CHANGES).nullable(),
+	/** For a pending entry: the review base's entry; null for one Claude added. */
+	before: CvBefore.nullable(),
+	/** The pool item is archived (kept, hidden from pickers); false for an entry that exists only here. */
+	archived: z.boolean(),
+	/** Who last wrote the pool item's content; null for an entry that exists only here. */
+	poolContentBy: z.enum(CV_AUTHORS).nullable(),
+	/** In how many other versions the pool item is in the newest revision. */
+	usedIn: z.number().int().nonnegative(),
 });
 export type CvVersionItem = z.infer<typeof CvVersionItem>;
+
+/** How many entries changed, by kind of change, between two revisions. */
+export const CvChangeCounts = z.object({
+	added: z.number().int().nonnegative(),
+	removed: z.number().int().nonnegative(),
+	reworded: z.number().int().nonnegative(),
+	moved: z.number().int().nonnegative(),
+	fromPool: z.number().int().nonnegative(),
+	editKept: z.number().int().nonnegative(),
+});
+export type CvChangeCounts = z.infer<typeof CvChangeCounts>;
+
+/** A pool item that a revision does not have. */
+export const CvPoolEntry = CvContent.extend({
+	id: Id,
+	slug: z.string(),
+	kind: z.enum(CV_KINDS),
+	/** The experience or project of a bullet. */
+	parent: z.object({ id: Id, slug: z.string() }).nullable(),
+	position: z.number().int(),
+	archived: z.boolean(),
+	/** Who last wrote the pool item's content. */
+	contentBy: z.enum(CV_AUTHORS),
+	/** In how many versions the newest revision has it. */
+	usedIn: z.number().int().nonnegative(),
+});
+export type CvPoolEntry = z.infer<typeof CvPoolEntry>;
 
 export const CvRevision = z.object({
 	id: Id,
@@ -1860,13 +1982,29 @@ export const CvRevision = z.object({
 	skillsMinWeight: z.number().int(),
 	projectsTitle: z.string(),
 	experienceTitle: z.string(),
+	/** Who wrote the revision. An edit by the other author makes a new revision. */
+	author: z.enum(CV_AUTHORS),
 	createdAt: Timestamp,
 });
 export type CvRevision = z.infer<typeof CvRevision>;
 
-export const CvVersion = z.object({
+/** Where a version came from and who made it. */
+const CvOrigin = z.object({
+	/** The version this one was copied from; null for none, or when that one was deleted. */
+	fromVersionId: Id.nullable(),
+	fromVersionName: z.string().nullable(),
+	/** The number of the revision that was copied, in that version. */
+	fromRevisionNumber: z.number().int().min(1).nullable(),
+	createdBy: z.enum(CV_AUTHORS),
+});
+
+export const CvVersion = CvOrigin.extend({
 	id: Id,
 	name: z.string(),
+	/** What the posting asks for and the gaps, written by the agent. */
+	brief: z.string().nullable(),
+	/** How many entries of `revision` wait for Yuri's review. */
+	pending: z.number().int().nonnegative(),
 	/** The submission the version was made for. */
 	submissionId: Id.nullable(),
 	/** The revision `items` belongs to: the newest unless asked for another. */
@@ -1879,20 +2017,44 @@ export const CvVersion = z.object({
 			number: z.number().int().min(1),
 			frozen: z.boolean(),
 			note: z.string().nullable(),
+			author: z.enum(CV_AUTHORS),
+			/**
+			 * What changed against the revision before it (the first: against the
+			 * revision the version was copied from); null when there is none.
+			 */
+			counts: CvChangeCounts.nullable(),
 			createdAt: Timestamp,
 		}),
 	),
 	/** In CV order, a bullet after its parent. */
 	items: z.array(CvVersionItem),
+	/** With withPool yes: the pool items this revision does not have. */
+	pool: z.array(CvPoolEntry).optional(),
 });
 export type CvVersion = z.infer<typeof CvVersion>;
 
-export const CvVersionSummary = z.object({
+export const CvVersionSummary = CvOrigin.extend({
 	id: Id,
 	name: z.string(),
 	submissionId: Id.nullable(),
 	/** The newest revision's number. */
 	revisionNumber: z.number().int().min(1),
+	revisionCount: z.number().int().min(1),
+	/** Entries of the newest revision that wait for Yuri's review. */
+	pending: z.number().int().nonnegative(),
+	/** The newest revision that is frozen (attached to a submission); null when none. */
+	sentRevisionNumber: z.number().int().min(1).nullable(),
+	/** Entries of the newest revision whose pool item says something else than the entry's copy. */
+	poolNewer: z.number().int().nonnegative(),
+	/** Against the revision the version was made from; null when it has none, or it is gone. */
+	changes: z
+		.object({
+			reworded: z.number().int().nonnegative(),
+			added: z.number().int().nonnegative(),
+			removed: z.number().int().nonnegative(),
+			moved: z.number().int().nonnegative(),
+		})
+		.nullable(),
 	frozen: z.boolean(),
 	itemCount: z.number().int().nonnegative(),
 	updatedAt: Timestamp,
@@ -1908,20 +2070,24 @@ export const CvVersionGetInput = z.object({
 	id: IdInput,
 	/** A revision number; left out means the newest. */
 	revision: z.coerce.number().int().min(1).optional(),
+	/** `yes` adds `pool`: the pool items this revision does not have. */
+	withPool: z.enum(["yes", "no"]).optional(),
 });
 export type CvVersionGetInput = z.input<typeof CvVersionGetInput>;
 
 export const CvCreateVersionInput = z.object({
 	/** Not used by another version. */
 	name: NonBlank,
-	/** Pool items to pick, in this order. */
-	itemIds: z.array(Id).max(1000).optional(),
+	/** Pool items to pick, in this order, by number or readable id. */
+	itemIds: z.array(CvRef).max(1000).optional(),
 	/** Also pick the bullets of a picked experience or project. Default true. */
 	withBullets: z.boolean().optional(),
 	/** Copy the newest revision of this version instead of picking items. */
 	fromVersionId: Id.optional(),
 	/** The submission the version is for. */
 	submissionId: Id.optional(),
+	/** What the posting asks for and the gaps. */
+	brief: z.string().optional(),
 });
 export type CvCreateVersionInput = z.input<typeof CvCreateVersionInput>;
 
@@ -1935,6 +2101,8 @@ export const CvUpdateVersionInput = z.object({
 	skillsMinWeight: z.number().int().min(1).max(10).optional(),
 	projectsTitle: NonBlank.optional(),
 	experienceTitle: NonBlank.optional(),
+	/** What the posting asks for and the gaps; null clears it. */
+	brief: z.string().nullable().optional(),
 });
 export type CvUpdateVersionInput = z.input<typeof CvUpdateVersionInput>;
 
@@ -1944,14 +2112,27 @@ export type CvUpdateVersionInput = z.input<typeof CvUpdateVersionInput>;
  * an item that exists only in this version.
  */
 export const CvVersionItemInput = z.strictObject({
-	/** A revision item to change: an edit, or for an item only here its text. */
-	id: Id.optional(),
-	/** A pool item to add. */
-	itemId: Id.optional(),
+	/**
+	 * A revision item to change, by its number in the newest revision or its
+	 * readable id: an edit, or for an item only here its text.
+	 */
+	id: CvRef.optional(),
+	/** A pool item to add, by number or readable id. */
+	itemId: CvRef.optional(),
 	/** The kind of an item that exists only in this version. */
 	kind: z.enum(CV_KINDS).optional(),
-	/** For a bullet only here: the revision item of its experience or project. */
-	parentId: Id.optional(),
+	/** For a bullet only here: the revision item of its experience or project, by number or readable id. */
+	parentId: CvRef.optional(),
+	/**
+	 * The readable id of an item that exists only in this version: given with
+	 * kind, or with id to rename it. An item from the pool has the pool's id.
+	 */
+	slug: CvSlug.optional(),
+	/**
+	 * One line on why Claude makes this change, naming what the posting asks
+	 * for. Kept with a change of an AI's; Yuri's own edits keep none.
+	 */
+	reason: z.string().max(500).optional(),
 	position: z.number().int().min(0).optional(),
 	/** A value is an edit; null removes the edit. */
 	title: z.string().nullable().optional(),
@@ -1970,10 +2151,79 @@ export type CvSetVersionItemsInput = z.input<typeof CvSetVersionItemsInput>;
 
 export const CvRemoveVersionItemInput = z.object({
 	id: IdInput,
-	/** The revision item to remove (its ID in the newest revision). */
-	itemId: IdInput,
+	/** The revision item to remove: its ID in the newest revision, or its readable id. */
+	itemId: CvRef,
+	/** One line on why an AI removes it; kept with the change. */
+	reason: z.string().max(500).optional(),
 });
 export type CvRemoveVersionItemInput = z.input<typeof CvRemoveVersionItemInput>;
+
+export const CvReviewInput = z
+	.object({
+		id: IdInput,
+		/** One decision per entry that waits, by its number or readable id. */
+		decisions: z
+			.array(
+				z.strictObject({
+					entry: CvRef,
+					decision: z.enum(["accept", "reject"]),
+				}),
+			)
+			.min(1)
+			.max(MAX_CV_ITEMS_PER_CALL)
+			.optional()
+			.meta({
+				flag: "json",
+				description:
+					'The decisions, as a JSON list: [{"entry":"skill-go","decision":"accept"}]',
+			}),
+		/** Accept every change that waits. */
+		all: z.enum(["accept"]).optional(),
+	})
+	.refine(
+		(input) => (input.decisions === undefined) !== (input.all === undefined),
+		{
+			message: "give decisions or all, not both and not neither",
+		},
+	);
+export type CvReviewInput = z.input<typeof CvReviewInput>;
+
+export const CvCompareInput = z.object({
+	id: IdInput,
+	/** The revision to show, by number; left out means the newest. */
+	revision: z.coerce.number().int().min(1).optional(),
+	/** Compare with this revision of the same version (or of withVersionId). */
+	withRevision: z.coerce.number().int().min(1).optional(),
+	/** Compare with this version's newest revision, or its withRevision. */
+	withVersionId: IdInput.optional(),
+});
+export type CvCompareInput = z.input<typeof CvCompareInput>;
+
+const CvCompareSide = z.object({
+	versionId: Id,
+	versionName: z.string(),
+	revision: CvRevision,
+});
+
+export const CvComparison = z.object({
+	shown: CvCompareSide,
+	other: CvCompareSide,
+	/**
+	 * The shown revision's entries in CV order, each with its `change` and
+	 * `before` (the other side's entry). Entries only the other side has come
+	 * back as `removed`, after the sibling they followed there.
+	 */
+	entries: z.array(CvVersionItem),
+	counts: CvChangeCounts,
+});
+export type CvComparison = z.infer<typeof CvComparison>;
+
+export const CvRestoreRevisionInput = z.object({
+	id: IdInput,
+	/** The revision to copy, by number; a frozen one too. */
+	revision: z.coerce.number().int().min(1),
+});
+export type CvRestoreRevisionInput = z.input<typeof CvRestoreRevisionInput>;
 
 export const CvRefreshOutput = z.object({
 	version: CvVersion,
@@ -1984,12 +2234,25 @@ export const CvRefreshOutput = z.object({
 });
 export type CvRefreshOutput = z.infer<typeof CvRefreshOutput>;
 
+/** The input of an operation on one CV item of the pool, by number or readable id. */
+export const CvItemRefInput = z.object({ id: CvRef });
+export type CvItemRefInput = z.input<typeof CvItemRefInput>;
+
 export const CvRenderInput = z.object({
 	id: IdInput,
 	/** A revision number; left out means the newest. */
 	revision: z.coerce.number().int().min(1).optional(),
 });
 export type CvRenderInput = z.input<typeof CvRenderInput>;
+
+export const CvExportYamlInput = CvRenderInput.extend({
+	/**
+	 * `yes` writes an `id` on each entry, so the file can be read back with the
+	 * same ids. Not given or `no`: the file the site reads.
+	 */
+	withIds: z.enum(["yes", "no"]).optional(),
+});
+export type CvExportYamlInput = z.input<typeof CvExportYamlInput>;
 
 export const CvHtmlInput = CvRenderInput.extend({
 	template: z.enum(CV_TEMPLATES).optional(),

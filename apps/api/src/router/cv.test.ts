@@ -253,7 +253,16 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 					id: version.id,
 					name: "Acme CV",
 					submissionId: null,
+					fromVersionId: null,
+					fromVersionName: null,
+					fromRevisionNumber: null,
+					createdBy: "yuri",
 					revisionNumber: 1,
+					revisionCount: 1,
+					pending: 0,
+					sentRevisionNumber: null,
+					poolNewer: 0,
+					changes: null,
 					frozen: false,
 					itemCount: 4,
 					updatedAt: clock.toISOString(),
@@ -706,6 +715,785 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 		});
 	});
 
+	describe("readable ids", () => {
+		test("listItems and getVersion return them, and a new item gets one from its title", async () => {
+			const { go, job, b1 } = await seed();
+			expect([go.slug, job.slug, b1.slug]).toEqual([
+				"skill-go",
+				"engineer-acme",
+				"cut-build-time",
+			]);
+			const listed = await call(router().cv.listItems, {}, cli);
+			expect(listed.items.map((i) => i.slug)).toContain("engineer-acme");
+			const version = await makeVersion("V", [go.id, job.id]);
+			expect(version.items.map((i) => i.slug)).toEqual([
+				"skill-go",
+				"engineer-acme",
+				"cut-build-time",
+				"ran-call",
+			]);
+			expect(version.items.every((i) => i.entryKey > 0)).toBe(true);
+		});
+
+		test("setItems renames, a taken id is a CONFLICT and a malformed one a BAD_REQUEST", async () => {
+			const { go, rust } = await seed();
+			const [renamed] = await setItems([{ id: go.id, slug: "golang" }]);
+			expect(renamed?.slug).toBe("golang");
+			const taken = await failure(
+				call(
+					router().cv.setItems,
+					{ items: [{ id: rust.id, slug: "golang" }] },
+					cli,
+				),
+			);
+			expect(taken.code).toBe("CONFLICT");
+			expect(taken.message).toContain("already used");
+			for (const slug of ["Not Valid", "ab", "x".repeat(61), "2024"]) {
+				const bad = await failure(
+					call(router().cv.setItems, { items: [{ id: rust.id, slug }] }, cli),
+				);
+				expect(bad.code, slug).toBe("BAD_REQUEST");
+			}
+		});
+
+		test("a readable id stands for the number in the pool and version operations", async () => {
+			const { go, rust, job } = await seed();
+			const [changed] = await setItems([{ id: "skill-go", weight: 3 }]);
+			expect(changed).toMatchObject({ id: go.id, weight: 3 });
+			const [bullet] = await setItems([
+				{ kind: "bullet", parentId: "engineer-acme", text: "Wrote docs" },
+			]);
+			expect(bullet?.parentId).toBe(job.id);
+			const version = await call(
+				router().cv.createVersion,
+				{ name: "By id", itemIds: ["skill-go", rust.id] },
+				cli,
+			);
+			expect(version.items.map((i) => i.itemId)).toEqual([go.id, rust.id]);
+			const edited = await call(
+				router().cv.setVersionItems,
+				{
+					id: version.id,
+					items: [{ id: "rust", weight: 8 }, { itemId: "engineer-acme" }],
+				},
+				cli,
+			);
+			expect(rowOf(edited, rust.id).weight).toBe(8);
+			expect(
+				edited.items.find((i) => i.slug === "engineer-acme"),
+			).toBeDefined();
+			const removed = await call(
+				router().cv.removeVersionItem,
+				{ id: version.id, itemId: "rust" },
+				cli,
+			);
+			expect(removed.items.some((i) => i.itemId === rust.id)).toBe(false);
+			await call(router().cv.deleteItem, { id: "skill-go" }, cli);
+			expect(
+				(
+					await call(router().cv.listItems, { archived: "all" }, cli)
+				).items.some((i) => i.id === go.id),
+			).toBe(false);
+		});
+
+		test("an unknown id is NOT_FOUND, a number or id of another shape a BAD_REQUEST", async () => {
+			const { go } = await seed();
+			const version = await makeVersion("V", [go.id]);
+			for (const [name, input] of [
+				["deleteItem", { id: "nothing-here" }],
+				["setItems", { items: [{ id: "nothing-here", note: "x" }] }],
+				["createVersion", { name: "X", itemIds: ["nothing-here"] }],
+				[
+					"setVersionItems",
+					{ id: version.id, items: [{ id: "nothing-here" }] },
+				],
+				[
+					"setVersionItems",
+					{ id: version.id, items: [{ itemId: "nothing-here" }] },
+				],
+				["removeVersionItem", { id: version.id, itemId: "nothing-here" }],
+			] as const) {
+				const error = await failure(
+					call((router().cv as never)[name], input as never, cli),
+				);
+				expect(error.code, name).toBe("NOT_FOUND");
+			}
+			const bad = await failure(
+				call(router().cv.deleteItem, { id: "Not An Id" }, cli),
+			);
+			expect(bad.code).toBe("BAD_REQUEST");
+		});
+
+		test("the routes take a readable id in the path, and exportYaml writes ids when asked", async () => {
+			const app = createApp({ ...deps(), allowedHosts: allowedHosts(4400) });
+			const send = (method: string, path: string) =>
+				app.fetch(new Request(`${BASE}/api${path}`, { method, headers: HOST }));
+			const { go, job } = await seed();
+			const version = await makeVersion("V", [go.id, job.id]);
+			const plain = await send("GET", `/cv/versions/${version.id}/yaml`);
+			expect(((await plain.json()) as { text: string }).text).not.toContain(
+				"id:",
+			);
+			const withIds = await send(
+				"GET",
+				`/cv/versions/${version.id}/yaml?withIds=yes`,
+			);
+			const { text } = (await withIds.json()) as { text: string };
+			expect(text).toContain("id: skill-go");
+			expect(text).toContain("id: engineer-acme");
+			expect(text).toContain("id: cut-build-time");
+
+			const gone = await send(
+				"DELETE",
+				`/cv/versions/${version.id}/items/skill-go`,
+			);
+			expect(gone.status).toBe(200);
+			const after = await call(router().cv.getVersion, { id: version.id }, cli);
+			expect(after.items.some((i) => i.itemId === go.id)).toBe(false);
+			const removed = await send("DELETE", "/cv/items/engineer-acme");
+			expect(removed.status).toBe(200);
+			const missing = await send("DELETE", "/cv/items/engineer-acme");
+			expect(missing.status).toBe(404);
+		});
+	});
+
+	describe("authors and restoring", () => {
+		test("the page and the CLI write as Yuri; chat, MCP and agents as Claude", async () => {
+			const { go } = await seed();
+			for (const [startedBy, author] of [
+				["page", "yuri"],
+				["cli", "yuri"],
+				["chat", "claude"],
+				["mcp", "claude"],
+				["agent", "claude"],
+			] as const) {
+				const version = await call(
+					router().cv.createVersion,
+					{ name: `By ${startedBy}`, itemIds: [go.id] },
+					as(startedBy),
+				);
+				expect(version, startedBy).toMatchObject({
+					createdBy: author,
+					revision: { author },
+					fromVersionId: null,
+				});
+			}
+		});
+
+		test("an edit by the other author is a new revision, an edit by the same author is not", async () => {
+			const { go, rust } = await seed();
+			const version = await makeVersion("V", [go.id, rust.id]);
+			const page = as("page");
+			const mcp = as("mcp");
+			const same = await call(
+				router().cv.setVersionItems,
+				{ id: version.id, items: [{ id: "skill-go", weight: 5 }] },
+				page,
+			);
+			expect(same.revisions).toHaveLength(1);
+			const claude = await call(
+				router().cv.setVersionItems,
+				{ id: version.id, items: [{ id: "skill-go", weight: 6 }] },
+				mcp,
+			);
+			expect(claude.revisions.map((r) => [r.number, r.author, r.note])).toEqual(
+				[
+					[1, "yuri", "created"],
+					[2, "claude", "Claude's edit of revision 1"],
+				],
+			);
+			expect(claude.revision.author).toBe("claude");
+			// Removing, and section titles, follow the same rule.
+			const removed = await call(
+				router().cv.removeVersionItem,
+				{ id: version.id, itemId: "rust" },
+				page,
+			);
+			expect(removed.revisions.map((r) => [r.number, r.author])).toEqual([
+				[1, "yuri"],
+				[2, "claude"],
+				[3, "yuri"],
+			]);
+			// Only Yuri changes the section titles.
+			const refused = await failure(
+				call(
+					router().cv.updateVersion,
+					{ id: version.id, skillsTitle: "Stack" },
+					mcp,
+				),
+			);
+			expect(refused.code).toBe("BAD_REQUEST");
+			expect(refused.message).toContain("Only Yuri changes the section titles");
+			await call(
+				router().cv.setVersionItems,
+				{ id: version.id, items: [{ id: "skill-go", weight: 2 }] },
+				mcp,
+			);
+			const titled = await call(
+				router().cv.updateVersion,
+				{ id: version.id, skillsTitle: "Stack" },
+				page,
+			);
+			expect(titled.revision).toMatchObject({ number: 5, author: "yuri" });
+			const renamed = await call(
+				router().cv.updateVersion,
+				{ id: version.id, name: "Renamed" },
+				page,
+			);
+			expect(renamed.revisions).toHaveLength(5);
+			const refreshed = await call(
+				router().cv.refreshVersion,
+				{ id: version.id },
+				page,
+			);
+			expect(refreshed.version.revision).toMatchObject({
+				number: 6,
+				author: "yuri",
+			});
+			const listed = await call(router().cv.listVersions, {}, cli);
+			expect(listed.versions[0]).toMatchObject({
+				revisionCount: 6,
+				createdBy: "yuri",
+			});
+		});
+
+		test("a copy of a version says where it came from", async () => {
+			const { go } = await seed();
+			const base = await makeVersion("Base", [go.id]);
+			const copy = await call(
+				router().cv.createVersion,
+				{ name: "Tailored", fromVersionId: base.id },
+				as("agent"),
+			);
+			expect(copy).toMatchObject({
+				createdBy: "claude",
+				fromVersionId: base.id,
+				fromVersionName: "Base",
+				fromRevisionNumber: 1,
+			});
+			const read = await call(router().cv.getVersion, { id: copy.id }, cli);
+			expect(read).toEqual(copy);
+			await call(router().cv.deleteVersion, { id: base.id }, cli);
+			const after = await call(router().cv.getVersion, { id: copy.id }, cli);
+			expect(after).toMatchObject({
+				fromVersionId: null,
+				fromVersionName: null,
+				fromRevisionNumber: null,
+				createdBy: "claude",
+			});
+		});
+
+		test("importYaml writes the version as the caller", async () => {
+			const imported = await call(
+				router().cv.importYaml,
+				{ text: CV_YAML, name: "By Claude" },
+				as("mcp"),
+			);
+			expect(imported.version).toMatchObject({
+				createdBy: "claude",
+				revision: { author: "claude" },
+			});
+			expect(imported.version?.revisions).toHaveLength(1);
+		});
+
+		test("restoreRevision copies an old revision as a new one, written by the caller", async () => {
+			const { go, rust } = await seed();
+			const version = await makeVersion("V", [go.id, rust.id]);
+			await call(
+				router().cv.setVersionItems,
+				{ id: version.id, items: [{ id: "skill-go", weight: 1 }] },
+				as("mcp"),
+			);
+			const restored = await call(
+				router().cv.restoreRevision,
+				{ id: version.id, revision: 1 },
+				as("page"),
+			);
+			expect(restored.revision).toMatchObject({
+				number: 3,
+				author: "yuri",
+				note: "restored from revision 1",
+			});
+			expect(rowOf(restored, go.id).weight).toBe(9);
+			expect(restored.items.map((i) => [i.slug, i.entryKey])).toEqual(
+				version.items.map((i) => [i.slug, i.entryKey]),
+			);
+			const byClaude = await call(
+				router().cv.restoreRevision,
+				{ id: version.id, revision: "2" },
+				as("chat"),
+			);
+			expect(byClaude.revision).toMatchObject({ number: 4, author: "claude" });
+			expect(rowOf(byClaude, go.id).weight).toBe(1);
+		});
+
+		test("restoreRevision restores a frozen revision, and says what is missing", async () => {
+			const { go } = await seed();
+			const version = await makeVersion("V", [go.id]);
+			const id = await newSubmission();
+			await call(
+				router().submissions.attachCv,
+				{ id, versionId: version.id },
+				cli,
+			);
+			const restored = await call(
+				router().cv.restoreRevision,
+				{ id: version.id, revision: 1 },
+				cli,
+			);
+			expect(restored.revisions.map((r) => [r.number, r.frozen])).toEqual([
+				[1, true],
+				[2, false],
+			]);
+			const noRevision = await failure(
+				call(router().cv.restoreRevision, { id: version.id, revision: 9 }, cli),
+			);
+			expect(noRevision.code).toBe("NOT_FOUND");
+			const noVersion = await failure(
+				call(router().cv.restoreRevision, { id: 999, revision: 1 }, cli),
+			);
+			expect(noVersion.code).toBe("NOT_FOUND");
+		});
+
+		test("restoreRevision has a route, and an AI caller may call it", async () => {
+			const app = createApp({ ...deps(), allowedHosts: allowedHosts(4400) });
+			const { go } = await seed();
+			const version = await makeVersion("V", [go.id]);
+			const response = await app.fetch(
+				new Request(`${BASE}/api/cv/versions/${version.id}/restore`, {
+					method: "POST",
+					headers: { ...HOST, "content-type": "application/json" },
+					body: JSON.stringify({ revision: 1 }),
+				}),
+			);
+			expect(response.status).toBe(200);
+			expect(((await response.json()) as CvVersion).revision.number).toBe(2);
+		});
+	});
+
+	describe("review", () => {
+		const page = as("page");
+		/** A version of Yuri's that Claude (through MCP) has changed four ways. */
+		async function proposal() {
+			const { go, rust, job } = await seed();
+			const version = await makeVersion("V", [go.id, rust.id, job.id]);
+			const claude = await call(
+				router().cv.setVersionItems,
+				{
+					id: version.id,
+					items: [
+						{
+							id: "cut-build-time",
+							text: "Cut build time by half",
+							reason: "the posting asks for speed",
+						},
+						{ id: "ran-call", position: 0 },
+					],
+				},
+				as("mcp"),
+			);
+			await call(
+				router().cv.removeVersionItem,
+				{ id: version.id, itemId: "rust", reason: "not asked for" },
+				as("mcp"),
+			);
+			return { version, claude };
+		}
+
+		test("getVersion shows pending entries with their reason, change and what they were", async () => {
+			const { version } = await proposal();
+			const read = await call(router().cv.getVersion, { id: version.id }, page);
+			expect(read.pending).toBe(3);
+			const bullet = read.items.find((i) => i.slug === "cut-build-time");
+			expect(bullet).toMatchObject({
+				review: "pending",
+				reason: "the posting asks for speed",
+				change: "reworded",
+				removed: false,
+				before: { text: "Cut build time", position: 0 },
+			});
+			expect(read.items.find((i) => i.slug === "rust")).toMatchObject({
+				removed: true,
+				change: "removed",
+				reason: "not asked for",
+			});
+			expect(read.items.find((i) => i.slug === "skill-go")).toMatchObject({
+				review: null,
+				change: null,
+				before: null,
+			});
+			const html = await call(router().cv.html, { id: version.id }, page);
+			expect(html.text).not.toContain("Rust");
+			expect(html.text).toContain("Cut build time by half");
+		});
+
+		test("accepts and rejects one entry each, and the first decision makes Yuri's revision", async () => {
+			const { version } = await proposal();
+			const done = await call(
+				router().cv.review,
+				{
+					id: version.id,
+					decisions: [
+						{ entry: "cut-build-time", decision: "reject" },
+						{ entry: "rust", decision: "accept" },
+					],
+				},
+				page,
+			);
+			expect(done.revisions.map((r) => [r.number, r.author])).toEqual([
+				[1, "yuri"],
+				[2, "claude"],
+				[3, "yuri"],
+			]);
+			expect(done.pending).toBe(1);
+			expect(done.items.some((i) => i.slug === "rust")).toBe(false);
+			expect(done.items.find((i) => i.slug === "cut-build-time")?.text).toBe(
+				"Cut build time",
+			);
+			const all = await call(
+				router().cv.review,
+				{ id: version.id, all: "accept" },
+				cli,
+			);
+			expect(all.pending).toBe(0);
+			expect(all.revisions).toHaveLength(3);
+		});
+
+		test("refuses an entry that does not wait with BAD_REQUEST, and a missing version with NOT_FOUND", async () => {
+			const { version } = await proposal();
+			const bad = await failure(
+				call(
+					router().cv.review,
+					{
+						id: version.id,
+						decisions: [{ entry: "skill-go", decision: "accept" }],
+					},
+					page,
+				),
+			);
+			expect(bad.code).toBe("BAD_REQUEST");
+			expect(
+				(
+					await failure(
+						call(router().cv.review, { id: 999, all: "accept" }, page),
+					)
+				).code,
+			).toBe("NOT_FOUND");
+			// decisions or all, one of them.
+			for (const input of [
+				{ id: version.id },
+				{
+					id: version.id,
+					all: "accept",
+					decisions: [{ entry: "rust", decision: "accept" }],
+				},
+			] as const) {
+				const error = await failure(
+					call(router().cv.review, input as never, page),
+				);
+				expect(error.code).toBe("BAD_REQUEST");
+			}
+		});
+
+		test("is refused for chat, MCP and agent callers, and is not an MCP tool", async () => {
+			const { version } = await proposal();
+			for (const startedBy of ["chat", "mcp", "agent"] as const) {
+				const error = await failure(
+					call(
+						router().cv.review,
+						{ id: version.id, all: "accept" },
+						as(startedBy),
+					),
+				);
+				expect(error.code, startedBy).toBe("FORBIDDEN");
+			}
+			const app = createApp({ ...deps(), allowedHosts: allowedHosts(4400) });
+			const client = new Client({ name: "cv-review-test", version: "0.0.0" });
+			await client.connect(
+				new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
+					fetch: (input, init) => {
+						const request = new Request(String(input), init);
+						request.headers.set("host", HOST.host);
+						return app.fetch(request);
+					},
+				}),
+			);
+			try {
+				const names = (await client.listTools()).tools.map((t) => t.name);
+				expect(names).not.toContain("cv_review");
+				expect(names).toContain("cv_restoreRevision");
+			} finally {
+				await client.close();
+			}
+		});
+
+		test("keeps a reason only on an AI's change, and stores the brief", async () => {
+			const { go } = await seed();
+			const version = await call(
+				router().cv.createVersion,
+				{ name: "Briefed", itemIds: [go.id], brief: "Wants Go." },
+				page,
+			);
+			expect(version.brief).toBe("Wants Go.");
+			const byYuri = await call(
+				router().cv.setVersionItems,
+				{
+					id: version.id,
+					items: [{ id: "skill-go", weight: 3, reason: "mine" }],
+				},
+				page,
+			);
+			expect(byYuri.items[0]).toMatchObject({ reason: null, review: null });
+			const briefed = await call(
+				router().cv.updateVersion,
+				{ id: version.id, brief: "Wants Go and Rust. Gap: Zig." },
+				as("agent"),
+			);
+			expect(briefed.brief).toBe("Wants Go and Rust. Gap: Zig.");
+			expect(briefed.revisions).toHaveLength(1);
+			const cleared = await call(
+				router().cv.updateVersion,
+				{ id: version.id, brief: null },
+				page,
+			);
+			expect(cleared.brief).toBeNull();
+		});
+
+		test("a version with changes waiting cannot be attached, and can after they are decided", async () => {
+			const { version } = await proposal();
+			const id = await newSubmission();
+			const refused = await failure(
+				call(
+					router().submissions.attachCv,
+					{ id, versionId: version.id },
+					page,
+				),
+			);
+			expect(refused.code).toBe("CONFLICT");
+			expect(refused.message).toContain("3 changes wait for review");
+			expect(refused.message).toContain("#cvversion/");
+			await call(router().cv.review, { id: version.id, all: "accept" }, page);
+			const attached = await call(
+				router().submissions.attachCv,
+				{ id, versionId: version.id },
+				page,
+			);
+			expect(attached.cvRevisionId).not.toBeNull();
+			expect(attached.cvText).not.toContain("Rust");
+		});
+	});
+
+	describe("comparing", () => {
+		const page = as("page");
+
+		test("compare, listVersions and getVersion carry what the page needs", async () => {
+			const { go, rust, job } = await seed();
+			const version = await makeVersion("V", [go.id, rust.id, job.id]);
+			await call(
+				router().submissions.attachCv,
+				{ id: await newSubmission(), versionId: version.id },
+				page,
+			);
+			await call(
+				router().cv.setVersionItems,
+				{
+					id: version.id,
+					items: [
+						{ id: "cut-build-time", text: "Cut it in half", reason: "speed" },
+						{ kind: "skill", title: "Elixir", weight: 2 },
+					],
+				},
+				as("mcp"),
+			);
+			const compared = await call(
+				router().cv.compare,
+				{ id: version.id },
+				as("chat"),
+			);
+			expect(compared.shown.revision.number).toBe(2);
+			expect(compared.other).toMatchObject({ versionName: "V" });
+			expect(compared.other.revision).toMatchObject({
+				number: 1,
+				frozen: true,
+			});
+			expect(compared.counts).toMatchObject({
+				added: 1,
+				reworded: 1,
+				removed: 0,
+			});
+			expect(
+				compared.entries.filter((e) => e.change).map((e) => [e.slug, e.change]),
+			).toEqual([
+				["elixir", "added"],
+				["cut-build-time", "reworded"],
+			]);
+			const withFirst = await call(
+				router().cv.compare,
+				{ id: version.id, withRevision: "1" },
+				page,
+			);
+			expect(withFirst.counts).toEqual(compared.counts);
+			const missing = await failure(
+				call(router().cv.compare, { id: version.id, revision: 9 }, page),
+			);
+			expect(missing.code).toBe("NOT_FOUND");
+			const noEarlier = await failure(
+				call(router().cv.compare, { id: version.id, revision: 1 }, page),
+			);
+			expect(noEarlier.code).toBe("BAD_REQUEST");
+
+			const listed = await call(router().cv.listVersions, {}, page);
+			expect(listed.versions[0]).toMatchObject({
+				revisionCount: 2,
+				pending: 2,
+				sentRevisionNumber: 1,
+				poolNewer: 0,
+				changes: null,
+			});
+			const read = await call(
+				router().cv.getVersion,
+				{ id: version.id, withPool: "yes" },
+				page,
+			);
+			expect(read.revisions.map((r) => r.counts)).toEqual([
+				null,
+				expect.objectContaining({ added: 1, reworded: 1 }),
+			]);
+			expect(read.items.find((i) => i.slug === "skill-go")).toMatchObject({
+				archived: false,
+				usedIn: 0,
+			});
+			// The header line is the one pool item the version does not have.
+			expect(read.pool?.map((p) => p.slug)).toEqual(["name"]);
+			expect(
+				(await call(router().cv.getVersion, { id: version.id }, page)).pool,
+			).toBeUndefined();
+		});
+
+		test("listItems and setItems return how many versions have each item, and the pool comes with withPool", async () => {
+			const { go, rust } = await seed();
+			await makeVersion("A", [go.id]);
+			await makeVersion("B", [go.id]);
+			const listed = await call(router().cv.listItems, {}, page);
+			expect(listed.items.find((i) => i.id === go.id)?.usedIn).toBe(2);
+			expect(listed.items.find((i) => i.id === rust.id)?.usedIn).toBe(0);
+			const [changed] = await setItems([{ id: go.id, note: "n" }]);
+			expect(changed?.usedIn).toBe(2);
+			const version = await makeVersion("C", [rust.id]);
+			const read = await call(
+				router().cv.getVersion,
+				{ id: version.id, withPool: "yes" },
+				page,
+			);
+			expect(read.pool?.find((p) => p.id === go.id)).toMatchObject({
+				slug: "skill-go",
+				kind: "skill",
+				parent: null,
+				usedIn: 2,
+				archived: false,
+			});
+			expect(read.pool?.some((p) => p.id === rust.id)).toBe(false);
+		});
+
+		test("compare has a route and is an MCP tool", async () => {
+			const app = createApp({ ...deps(), allowedHosts: allowedHosts(4400) });
+			const { go } = await seed();
+			const version = await makeVersion("V", [go.id]);
+			await call(
+				router().cv.setVersionItems,
+				{ id: version.id, items: [{ id: "skill-go", weight: 2 }] },
+				as("mcp"),
+			);
+			const response = await app.fetch(
+				new Request(
+					`${BASE}/api/cv/versions/${version.id}/compare?withRevision=1`,
+					{
+						headers: HOST,
+					},
+				),
+			);
+			expect(response.status).toBe(200);
+			const body = (await response.json()) as { counts: { reworded: number } };
+			expect(body.counts.reworded).toBe(1);
+		});
+	});
+
+	describe("pool text", () => {
+		test("setItems writes contentBy by caller, and reviewed is for a person only", async () => {
+			const [mine] = await setItems([
+				{ kind: "skill", title: "Mine", weight: 5 },
+			]);
+			expect(mine?.contentBy).toBe("yuri");
+			const [theirs] = await call(
+				router().cv.setItems,
+				{ items: [{ kind: "skill", title: "Theirs", weight: 5 }] },
+				as("mcp"),
+			).then((r) => r.items);
+			expect(theirs?.contentBy).toBe("claude");
+			const [edited] = await call(
+				router().cv.setItems,
+				{ items: [{ id: "mine", weight: 7 }] },
+				as("chat"),
+			).then((r) => r.items);
+			expect(edited?.contentBy).toBe("claude");
+			for (const startedBy of ["chat", "mcp", "agent"] as const) {
+				const refused = await failure(
+					call(
+						router().cv.setItems,
+						{ items: [{ id: "theirs", reviewed: true }] },
+						as(startedBy),
+					),
+				);
+				expect(refused.code, startedBy).toBe("BAD_REQUEST");
+				expect(refused.message).toContain("only Yuri marks");
+			}
+			const [read] = await call(
+				router().cv.setItems,
+				{ items: [{ id: "theirs", reviewed: true }] },
+				as("page"),
+			).then((r) => r.items);
+			expect(read?.contentBy).toBe("yuri");
+			const listed = await call(router().cv.listItems, {}, as("page"));
+			expect(listed.items.map((i) => [i.slug, i.contentBy])).toEqual([
+				["mine", "claude"],
+				["theirs", "yuri"],
+			]);
+		});
+
+		test("a version shows the pool's Claude-written text as a change after Update from pool", async () => {
+			await setItems([{ kind: "skill", title: "Alpha", weight: 5 }]);
+			const [alpha] = await call(router().cv.listItems, {}, cli).then(
+				(r) => r.items,
+			);
+			const version = await makeVersion("V", [alpha?.id as number]);
+			await call(
+				router().cv.setItems,
+				{ items: [{ id: "alpha", weight: 7 }] },
+				as("mcp"),
+			);
+			const refreshed = await call(
+				router().cv.refreshVersion,
+				{ id: version.id },
+				as("page"),
+			);
+			const entry = refreshed.version.items[0];
+			expect(entry).toMatchObject({
+				review: "pending",
+				reason: "Claude changed this pool entry.",
+				change: "reworded",
+				poolContentBy: "claude",
+				weight: 7,
+			});
+			expect(refreshed.version.pending).toBe(1);
+			const withPool = await call(
+				router().cv.getVersion,
+				{ id: version.id, withPool: "yes" },
+				as("page"),
+			);
+			expect(withPool.pool).toEqual([]);
+		});
+	});
+
 	describe("YAML and the renders", () => {
 		test("importYaml with the CV shape needs a name and makes the pool and a version", async () => {
 			const noName = await failure(
@@ -868,6 +1656,8 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 					"cv_setVersionItems",
 					"cv_removeVersionItem",
 					"cv_refreshVersion",
+					"cv_restoreRevision",
+					"cv_compare",
 					"cv_exportYaml",
 					"cv_importYaml",
 					"cv_html",

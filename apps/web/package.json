@@ -25,6 +25,7 @@
 		"@orpc/contract": "catalog:",
 		"@orpc/openapi-client": "catalog:",
 		"ai": "7.0.173",
+		"diff": "^9.0.0",
 		"react": "19.3.1",
 		"react-dom": "19.3.1"
 	}
