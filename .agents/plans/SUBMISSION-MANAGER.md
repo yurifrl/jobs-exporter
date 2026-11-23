@@ -182,6 +182,18 @@ The submitting half of SM4 is built in the same worktree and branch, `.worktrees
 - The page: the Apply panel of a submission, and `#submission/<id>/apply` as the approval screen. Settings `SUBMIT_DRIVER`, `PLAYWRIGHT_WS_URL`, `EVIDENCE_DIR`; Compose has a `playwright` service and `task playwright`.
 - `AGENTS.md`'s browser rule now says reading goes through Firecrawl Local and filling goes through the submit step only (S45).
 
+## SM7 built on 2026-11-23
+
+SM7 is built on branch `cv-page` (worktree `.worktrees/cv-page`), merged into `main` by fast-forward and migrated on the real database the same day (migrations 0021 to 0023; a dump was taken before each). It follows `docs/designs/submission-manager-sm7.md` (S46 to S56).
+
+- `packages/cv`: readable ids (`slug`), entry keys, who made a version and wrote a revision, the rule that a new revision starts when the other author edits, Claude's changes as pending entries with a reason and a review base per entry, `cv.review` (`attendedOnly`), `cv.compare`, `cv.restoreRevision`, `cv.merge` (table `cv_merges`), `cv.addRestOfPool`, who last wrote a pool entry's text (`content_by`), archived per entry of a CV, and YAML import into a new version, an existing version or the pool only.
+- `submissions.attachCv` refuses a version with pending changes or whose newest revision Claude wrote.
+- The page: `apps/web/src/pages/cv/` replaces `Cv.tsx` and `CvVersionDetail.tsx`.
+- The 113 entries of the real pool were given readable ids.
+- Two independent reviews (steps 1 to 4, and merge) found defects in the first design and build; their fixes are in, and the design was corrected.
+- Not run: `cv-tailor` from the page with a real model (agents are off), a merge and a YAML import by an AI caller in a browser. The page has no automated tests (S38).
+- The CLI takes list inputs as `--items '<json>'` or `--items-file <path>`.
+
 ## Review of 2026-11-22
 
 Seven reviewers read this plan and the code. Their merged findings, the alternatives rejected and 22 open decisions are in `concepts_brief.md` at the repository root. S21 and S23 settled two contradictions it found. Still open: which version holds the answer bank, CV rendering, evidence and feature switches.
@@ -198,7 +210,7 @@ SM1 to SM3 follow S21 (agreed). SM5 was built before SM4 (S43). SM4 is built in 
 | SM4 | Built on 2026-11-22 in two halves. Reading: Greenhouse by API, any other public page through Firecrawl Local, LinkedIn link only (`submissions.readForm`). Submitting after Yuri's click (S4, S20, S27, S45): a browser driver chosen by `SUBMIT_DRIVER` (Playwright in its own container, or Firecrawl, written and off), the fill plan, attempts with evidence (final address, page text, two screenshots), approval tied to the values by a fingerprint, `submissions.requestApproval` for an AI to hand Yuri the decision. Found on 2026-11-22: only Greenhouse gives a form's questions without the employer's key; Ashby and Lever do not, and none of the three accepts a submission without that key, so every submit is a browser action. |
 | SM5 | Email threads and drafts, pipeline view, calendar, through `gws` (S43). Built before SM4. |
 | SM6 | Agent jobs: one file per agent, chained, run by the app's own worker, behind a switch (S44). Built on 2026-11-22; ax comes later. |
-| SM7 | Agreed on 2026-11-23 (S48 still proposed), being built in `.worktrees/cv-page`: the CV as a page with readable ids, review of Claude's changes, the versions list and history (S46 to S53). |
+| SM7 | Built on 2026-11-23: the CV as a page with readable ids, review of Claude's changes, the versions list and history, YAML import targets, fork and merge, archived per CV (S46 to S56; S48 is the author's choice). |
 
 ## Moved from PLAN.md on 2026-11-22
 

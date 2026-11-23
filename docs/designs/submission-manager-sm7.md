@@ -238,7 +238,7 @@ Slice 6 is the first point where Yuri can use the page for what he needs now.
 
 ## Fork and merge (S54)
 
-Agreed by Yuri on 2026-11-23, after the first build. Not built yet.
+Agreed by Yuri on 2026-11-23, after the first build. Built the same day, with these corrections from its review: a merge is refused while either version has pending changes; the base is the revision the most recent merge in either direction brought in; with no base every rewording is a conflict; a difference that comes only from "Update from pool" is not merged; a revision a fork or merge is measured from is never edited in place.
 
 - **Fork.** "Duplicate" is renamed "Fork" on the page. It is `cv.createVersion` with `fromVersionId`, as built.
 - **Merge.** `cv.merge` brings the changes of one version (the source) into another (the target). The page offers it two ways: "Pull from <parent>" on a fork, and "Merge into <other>" on any version. Both are the same operation with the versions swapped.
@@ -251,7 +251,7 @@ Agreed by Yuri on 2026-11-23, after the first build. Not built yet.
 
 ## Archived per CV (S56)
 
-Agreed by Yuri on 2026-11-23: "archived means that it is there but when I generate the HTML it will not appear; a CV is a complete thing; when we fork we fork archived as well, and we can decide to show or hide differently." Not built yet. It replaces S50's reading of archived on a version's page.
+Agreed by Yuri on 2026-11-23: "archived means that it is there but when I generate the HTML it will not appear; a CV is a complete thing; when we fork we fork archived as well, and we can decide to show or hide differently." Built the same day; existing entries all start shown, so no CV changed. It replaces S50's reading of archived on a version's page.
 
 - **The setting.** Every entry of a revision is shown or archived (`cv_revision_items.archived`, a new migration). An archived entry stays in the CV. The page shows it faded in its place, and "Hide archived" hides it.
 - **Outputs.** An archived entry, and the bullets of an archived parent, are left out of `toCv`: the HTML, the plain text, the YAML export and the snapshot sent with a submission.
