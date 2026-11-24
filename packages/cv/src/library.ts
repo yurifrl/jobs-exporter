@@ -1,19 +1,19 @@
-// Database functions for the pool of CV items. See "Package packages/cv" in
-// docs/designs/submission-manager-sm3.md.
+// Database functions for the library of CV items. See "The model" and
+// "Behaviour" in docs/designs/submission-manager-sm8.md.
 //
 // A missing row gives `null` or `false`. A bad input throws `CvInputError`;
 // a row an input names that does not exist throws `CvNotFoundError`. Functions
 // that write take the clock; none reads it. Nothing here reads another
 // package's tables.
 
-import { and, eq, inArray, isNotNull, isNull, max, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, max, notInArray } from "drizzle-orm";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
 import {
 	type Author,
 	cvItems,
-	cvRevisionItems,
-	cvRevisions,
+	cvPicks,
+	cvVersions,
 	HEADER_LINES,
 	KINDS,
 	type Kind,
@@ -43,7 +43,7 @@ export class CvNotFoundError extends Error {
 	}
 }
 
-/** An input clashes with what is stored: a taken name, a version in use. */
+/** An input clashes with what is stored: a taken name or id, an item in use. */
 export class CvConflictError extends Error {
 	constructor(message: string) {
 		super(message);
@@ -69,13 +69,14 @@ export const CONTENT_FIELDS = [
 ] as const;
 export type ContentField = (typeof CONTENT_FIELDS)[number];
 
-export type PoolItem = typeof cvItems.$inferSelect;
+/** A row of the library. */
+export type ItemRow = typeof cvItems.$inferSelect;
 
 const blank = (value: string | null) => value === null || value.trim() === "";
 
 // Readable ids -------------------------------------------------------------
 
-/** A pool item or an entry of a version, by its number or its readable id. */
+/** A library item, by its number or its readable id. */
 export type Ref = number | string;
 
 /** The number a reference holds when it is one: `7` or `"7"`. */
@@ -84,7 +85,7 @@ export function refNumber(ref: Ref): number | null {
 	return /^\d+$/.test(ref) ? Number(ref) : null;
 }
 
-/** `entry-12`: what an entry is called when it has no other id. */
+/** `entry-12`: kept for the rows a migration gave an id to. */
 export const RESERVED_SLUG = /^entry-\d+$/;
 
 /**
@@ -100,7 +101,7 @@ export function checkSlug(slug: string, where: string) {
 		!RESERVED_SLUG.test(slug);
 	if (!fits) {
 		throw new CvInputError(
-			`${where}: "${slug}" is not a valid id. Use lower case letters, digits and single hyphens, ${SLUG_MIN} to ${SLUG_MAX} characters, with at least one letter; entry-<number> is kept for entries with no id.`,
+			`${where}: "${slug}" is not a valid id. Use lower case letters, digits and single hyphens, ${SLUG_MIN} to ${SLUG_MAX} characters, with at least one letter; entry-<number> is kept.`,
 		);
 	}
 }
@@ -189,7 +190,7 @@ export function freeSlug(base: string, taken: ReadonlySet<string>): string {
 	}
 }
 
-/** The pool item a reference names, or null. */
+/** The library item a reference names, or null. */
 export async function findItemId(db: Db, ref: Ref): Promise<number | null> {
 	const number = refNumber(ref);
 	if (number !== null) return number;
@@ -201,7 +202,11 @@ export async function findItemId(db: Db, ref: Ref): Promise<number | null> {
 }
 
 /** Like `findItemId`, for an input: an unknown id is `CvNotFoundError`. */
-async function itemIdOf(db: Db, ref: Ref, where: string): Promise<number> {
+export async function itemIdOf(
+	db: Db,
+	ref: Ref,
+	where: string,
+): Promise<number> {
 	const id = await findItemId(db, ref);
 	if (id === null) {
 		throw new CvNotFoundError(`${where}: no CV item with the id "${ref}".`);
@@ -275,7 +280,6 @@ export type ItemInput = {
 	weight?: number | null;
 	position?: number;
 	note?: string | null;
-	archived?: boolean;
 	/**
 	 * `true` on an existing item: Yuri has read its text, so the content is
 	 * his from now on. Refused for an AI caller.
@@ -285,77 +289,112 @@ export type ItemInput = {
 
 export type ListItemsQuery = {
 	kind?: Kind;
-	/** `no` (the default) hides archived items, `yes` shows only them. */
-	archived?: "yes" | "no" | "all";
+	/** Only the items this CV does not pick. */
+	notInVersionId?: number;
 };
 
-/** A pool item with the number of versions that have it. */
-export type PoolListItem = PoolItem & { usedIn: number };
+/** The CVs that pick an item. */
+export type UsedIn = { id: number; name: string };
 
-/**
- * For each pool item, in how many versions its newest revision has it (an
- * entry proposed for removal does not count), except the version
- * `exceptVersionId`. An item no version has is not in the map.
- */
-export async function usedInCounts(
+/** A library item with the item it is a version of and the CVs that pick it. */
+export type LibraryItem = Omit<ItemRow, "versionOf"> & {
+	versionOf: { id: number; slug: string } | null;
+	usedIn: UsedIn[];
+};
+
+/** For each item, the CVs that pick it (by name). An item no CV picks is not in the map. */
+export async function usedInOf(
 	db: Db,
-	itemIds: readonly number[],
-	exceptVersionId?: number,
-): Promise<Map<number, number>> {
-	if (itemIds.length === 0) return new Map();
+	itemIds?: readonly number[],
+): Promise<Map<number, UsedIn[]>> {
+	if (itemIds?.length === 0) return new Map();
 	const rows = await db
 		.select({
-			id: cvRevisionItems.itemId,
-			count: sql<number>`count(distinct ${cvRevisions.versionId})::int`,
+			itemId: cvPicks.itemId,
+			id: cvVersions.id,
+			name: cvVersions.name,
 		})
-		.from(cvRevisionItems)
-		.innerJoin(cvRevisions, eq(cvRevisions.id, cvRevisionItems.revisionId))
+		.from(cvPicks)
+		.innerJoin(cvVersions, eq(cvVersions.id, cvPicks.versionId))
 		.where(
-			and(
-				inArray(cvRevisionItems.itemId, [...itemIds]),
-				eq(cvRevisionItems.removed, false),
-				sql`${cvRevisions.number} = (select max(newer.number) from cv_revisions newer where newer.version_id = ${cvRevisions.versionId})`,
-				exceptVersionId === undefined
-					? undefined
-					: ne(cvRevisions.versionId, exceptVersionId),
-			),
+			itemIds === undefined ? undefined : inArray(cvPicks.itemId, [...itemIds]),
 		)
-		.groupBy(cvRevisionItems.itemId);
-	return new Map(
-		rows.flatMap((row) => (row.id === null ? [] : [[row.id, row.count]])),
+		.orderBy(asc(cvVersions.name));
+	const used = new Map<number, UsedIn[]>();
+	for (const row of rows) {
+		used.set(row.itemId, [
+			...(used.get(row.itemId) ?? []),
+			{ id: row.id, name: row.name },
+		]);
+	}
+	return used;
+}
+
+/** The library's order: by kind, then parent, then position, then ID. */
+export const inLibraryOrder = (a: ItemRow, b: ItemRow) =>
+	KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) ||
+	(a.parentId ?? 0) - (b.parentId ?? 0) ||
+	a.position - b.position ||
+	a.id - b.id;
+
+/** Rows as the library lists them: `versionOf` as the item's id and readable id. */
+export async function toLibraryItems(
+	db: Db,
+	rows: readonly ItemRow[],
+): Promise<LibraryItem[]> {
+	const roots = new Map(
+		(
+			await db
+				.select({ id: cvItems.id, slug: cvItems.slug })
+				.from(cvItems)
+				.where(
+					inArray(
+						cvItems.id,
+						rows.flatMap((row) =>
+							row.versionOf === null ? [] : [row.versionOf],
+						),
+					),
+				)
+		).map((row) => [row.id, row.slug]),
 	);
+	const used = await usedInOf(
+		db,
+		rows.map((row) => row.id),
+	);
+	return rows.map(({ versionOf, ...row }) => ({
+		...row,
+		versionOf:
+			versionOf === null
+				? null
+				: { id: versionOf, slug: roots.get(versionOf) ?? "" },
+		usedIn: used.get(row.id) ?? [],
+	}));
 }
 
 /** Items by kind, then parent, then position, then ID. */
 export async function listItems(
 	db: Db,
 	query: ListItemsQuery = {},
-): Promise<PoolListItem[]> {
-	const archived = query.archived ?? "no";
+): Promise<LibraryItem[]> {
+	const picked =
+		query.notInVersionId === undefined
+			? []
+			: (
+					await db
+						.select({ id: cvPicks.itemId })
+						.from(cvPicks)
+						.where(eq(cvPicks.versionId, query.notInVersionId))
+				).map((row) => row.id);
 	const rows = await db
 		.select()
 		.from(cvItems)
 		.where(
 			and(
 				query.kind === undefined ? undefined : eq(cvItems.kind, query.kind),
-				archived === "all"
-					? undefined
-					: eq(cvItems.archived, archived === "yes"),
+				picked.length === 0 ? undefined : notInArray(cvItems.id, picked),
 			),
 		);
-	const used = await usedInCounts(
-		db,
-		rows.map((row) => row.id),
-	);
-	return rows
-		.map((row) => ({ ...row, usedIn: used.get(row.id) ?? 0 }))
-		.sort(
-			(a, b) =>
-				KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) ||
-				(a.parentId ?? 0) - (b.parentId ?? 0) ||
-				a.position - b.position ||
-				a.id - b.id,
-		);
+	return toLibraryItems(db, rows.sort(inLibraryOrder));
 }
 
 /** Blank text is no text; the rest is trimmed. */
@@ -389,17 +428,6 @@ async function checkSlugFree(db: Db, slug: string, where: string) {
 			`${where}: the id "${slug}" is already used by CV item ${taken.id}.`,
 		);
 	}
-	// An id is one namespace: an entry that exists only in a version has it too.
-	const [entry] = await db
-		.select({ id: cvRevisionItems.id })
-		.from(cvRevisionItems)
-		.where(eq(cvRevisionItems.slug, slug))
-		.limit(1);
-	if (entry) {
-		throw new CvConflictError(
-			`${where}: the id "${slug}" is already used by an entry of a CV version.`,
-		);
-	}
 }
 
 /** The id of a new item: the one given, or one made from its content. */
@@ -416,18 +444,14 @@ async function newSlug(
 		return given;
 	}
 	const rows = await db.select({ slug: cvItems.slug }).from(cvItems);
-	const entries = await db
-		.selectDistinct({ slug: cvRevisionItems.slug })
-		.from(cvRevisionItems)
-		.where(isNotNull(cvRevisionItems.slug));
 	return freeSlug(
 		slugFrom(kind, content.title, content.text),
-		new Set([
-			...rows.map((row) => row.slug),
-			...entries.flatMap((row) => (row.slug === null ? [] : [row.slug])),
-		]),
+		new Set(rows.map((row) => row.slug)),
 	);
 }
+
+const REFUSED =
+	"An AI caller does not change what an item says: make a new version of it with cv.newItemVersion and pick that instead.";
 
 async function setOne(
 	tx: Db,
@@ -435,10 +459,10 @@ async function setOne(
 	now: Date,
 	where: string,
 	author: Author,
-): Promise<PoolItem> {
+): Promise<ItemRow> {
 	if (input.reviewed !== undefined && author === "claude") {
 		throw new CvInputError(
-			`${where}: only Yuri marks the text of a pool entry as read (reviewed).`,
+			`${where}: only Yuri marks the text of an item as read (reviewed).`,
 		);
 	}
 	const given = {
@@ -478,20 +502,8 @@ async function setOne(
 		};
 		checkContent(kind, content, where);
 		let { position } = input;
-		if (position === undefined) {
-			const [last] = await tx
-				.select({ last: max(cvItems.position) })
-				.from(cvItems)
-				.where(
-					and(
-						eq(cvItems.kind, kind),
-						parentId === null
-							? isNull(cvItems.parentId)
-							: eq(cvItems.parentId, parentId),
-					),
-				);
-			position = (last?.last ?? -1) + 1;
-		}
+		if (position === undefined)
+			position = await nextPosition(tx, kind, parentId);
 		const slug = await newSlug(tx, input.slug, kind, content, where);
 		const [created] = await tx
 			.insert(cvItems)
@@ -503,7 +515,6 @@ async function setOne(
 				contentBy: author,
 				position,
 				note: input.note ?? null,
-				archived: input.archived ?? false,
 				createdAt: now,
 				updatedAt: now,
 			})
@@ -525,6 +536,7 @@ async function setOne(
 			? input.parentId
 			: await itemIdOf(tx, input.parentId, where);
 	if (parentId !== undefined && parentId !== current.parentId) {
+		if (author === "claude") throw new CvInputError(`${where}: ${REFUSED}`);
 		if (current.kind !== "bullet" || parentId === null) {
 			throw new CvInputError(`${where}: only a bullet has a parent.`);
 		}
@@ -532,6 +544,7 @@ async function setOne(
 	}
 	let slug = current.slug;
 	if (input.slug !== undefined && input.slug !== current.slug) {
+		if (author === "claude") throw new CvInputError(`${where}: ${REFUSED}`);
 		checkSlug(input.slug, where);
 		await checkSlugFree(tx, input.slug, where);
 		slug = input.slug;
@@ -546,14 +559,16 @@ async function setOne(
 		weight: given.weight === undefined ? current.weight : given.weight,
 		position: input.position ?? current.position,
 		note: input.note === undefined ? current.note : input.note,
-		archived: input.archived ?? current.archived,
 	};
 	checkContent(current.kind, merged, where);
 	// The last to write the content: whoever changes it, or Yuri when he says
-	// he has read it. A rename, an archive, a note or a position leaves it.
+	// he has read it. A rename, a note or a position leaves it.
 	const contentChanged = CONTENT_FIELDS.some(
 		(field) => merged[field] !== current[field],
 	);
+	if (contentChanged && author === "claude") {
+		throw new CvInputError(`${where}: ${REFUSED}`);
+	}
 	const contentBy = contentChanged
 		? author
 		: input.reviewed === true
@@ -572,46 +587,173 @@ async function setOne(
 	return updated ?? current;
 }
 
+/** The position after the last of the items of this kind and parent. */
+async function nextPosition(
+	db: Db,
+	kind: Kind,
+	parentId: number | null,
+): Promise<number> {
+	const [last] = await db
+		.select({ last: max(cvItems.position) })
+		.from(cvItems)
+		.where(
+			and(
+				eq(cvItems.kind, kind),
+				parentId === null
+					? isNull(cvItems.parentId)
+					: eq(cvItems.parentId, parentId),
+			),
+		);
+	return (last?.last ?? -1) + 1;
+}
+
 /**
  * Creates the items that have no `id` and changes the others, in one
  * transaction, and returns them in input order. Writes nothing to an item
  * that does not differ. `author` is who writes: it becomes `contentBy` of
- * an item it creates or whose content it changes.
+ * an item it creates or whose content it changes. An AI caller creates items
+ * and changes `note` and `position`; it never changes what an existing item
+ * says, its id or its parent.
  */
 export async function setItems(
 	db: Db,
 	inputs: readonly ItemInput[],
 	now: Date,
 	author: Author,
-): Promise<PoolItem[]> {
+): Promise<LibraryItem[]> {
 	return db.transaction(async (tx) => {
-		const items: PoolItem[] = [];
+		const rows: ItemRow[] = [];
 		for (const [index, input] of inputs.entries()) {
-			items.push(await setOne(tx, input, now, `Item ${index + 1}`, author));
+			rows.push(await setOne(tx, input, now, `Item ${index + 1}`, author));
 		}
-		return items;
+		return toLibraryItems(tx, rows);
 	});
 }
 
+/** The kinds that can have a new wording: the others are edited in place. */
+export const VERSIONED_KINDS: readonly Kind[] = [
+	"header",
+	"summary",
+	"skill",
+	"bullet",
+	"highlight",
+];
+
+/** The root id of an id: any `-v<n>` ending removed. */
+export const rootSlug = (slug: string) => slug.replace(/-v\d+$/, "");
+
+/** What a new version of an item changes; the fields not given are copied. */
+export type ItemVersionInput = {
+	title?: string | null;
+	text?: string | null;
+	link?: string | null;
+	period?: string | null;
+	weight?: number | null;
+};
+
 /**
- * Deletes an item and its bullets. Revision items keep their copies. Returns
- * false when the item is missing.
+ * Copies an item as `<root>-v<n>` (the next number not in use): the same kind
+ * and parent, the fields not given, and `versionOf` the root item. Only header
+ * lines, summaries, skills, bullets and highlights have versions: an
+ * experience's or a project's own fields are edited in place.
+ */
+export async function createItemVersion(
+	tx: Db,
+	ref: Ref,
+	changes: ItemVersionInput,
+	now: Date,
+	author: Author,
+): Promise<ItemRow> {
+	const where = "Item version";
+	const id = await itemIdOf(tx, ref, where);
+	const [original] = await tx.select().from(cvItems).where(eq(cvItems.id, id));
+	if (!original) throw new CvNotFoundError(`${where}: no CV item ${ref}.`);
+	if (!VERSIONED_KINDS.includes(original.kind)) {
+		throw new CvInputError(
+			`${where}: an ${original.kind} has no versions; edit its title, dates, context and link in place with cv.setItems (the change shows in every CV that has it).`,
+		);
+	}
+	const [root] =
+		original.versionOf === null
+			? [original]
+			: await tx
+					.select()
+					.from(cvItems)
+					.where(eq(cvItems.id, original.versionOf));
+	const base = rootSlug((root ?? original).slug);
+	const taken = new Set(
+		(await tx.select({ slug: cvItems.slug }).from(cvItems)).map(
+			(row) => row.slug,
+		),
+	);
+	let slug = "";
+	for (let n = 2; slug === ""; n++) {
+		const suffix = `-v${n}`;
+		const candidate = cutSlug(base, SLUG_MAX - suffix.length) + suffix;
+		if (!taken.has(candidate)) slug = candidate;
+	}
+	const given = {
+		title: clean(changes.title),
+		text: clean(changes.text),
+		link: clean(changes.link),
+		period: clean(changes.period),
+		weight: changes.weight,
+	};
+	const content: Content = {
+		title: given.title === undefined ? original.title : given.title,
+		text: given.text === undefined ? original.text : given.text,
+		link: given.link === undefined ? original.link : given.link,
+		period: given.period === undefined ? original.period : given.period,
+		weight: given.weight === undefined ? original.weight : given.weight,
+	};
+	checkContent(original.kind, content, where);
+	const [created] = await tx
+		.insert(cvItems)
+		.values({
+			slug,
+			kind: original.kind,
+			parentId: original.parentId,
+			versionOf: (root ?? original).id,
+			...content,
+			contentBy: author,
+			position: original.position,
+			createdAt: now,
+			updatedAt: now,
+		})
+		.returning();
+	if (!created) throw new Error("The CV item was not stored.");
+	return created;
+}
+
+/**
+ * Deletes an item and its bullets. Refused (`CvConflictError`, naming the CVs)
+ * while a CV picks the item or one of its bullets. Snapshots keep their
+ * copies. Returns false when the item is missing.
  */
 export async function deleteItem(db: Db, ref: Ref): Promise<boolean> {
 	return db.transaction(async (tx) => {
 		const id = await findItemId(tx, ref);
 		if (id === null) return false;
-		// The entries that copied the item (and its bullets) keep its id.
-		await tx.execute(sql`
-			update cv_revision_items ri set slug = i.slug
-			from cv_items i
-			where ri.item_id = i.id and ri.slug is null
-				and (i.id = ${id} or i.parent_id = ${id})
-				and not exists (
-					select 1 from cv_revision_items o
-					where o.revision_id = ri.revision_id and o.slug = i.slug
-				)
-		`);
+		const [found] = await tx.select().from(cvItems).where(eq(cvItems.id, id));
+		if (!found) return false;
+		const family = [
+			id,
+			...(
+				await tx
+					.select({ id: cvItems.id })
+					.from(cvItems)
+					.where(eq(cvItems.parentId, id))
+			).map((row) => row.id),
+		];
+		const used = await usedInOf(tx, family);
+		const names = [
+			...new Set([...used.values()].flatMap((cvs) => cvs.map((cv) => cv.name))),
+		].sort();
+		if (names.length > 0) {
+			throw new CvConflictError(
+				`CV item "${found.slug}" (or one of its bullets) is picked by ${names.map((name) => `"${name}"`).join(", ")}; remove it from ${names.length === 1 ? "that CV" : "those CVs"} first.`,
+			);
+		}
 		const deleted = await tx
 			.delete(cvItems)
 			.where(eq(cvItems.id, id))

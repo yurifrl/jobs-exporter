@@ -1,15 +1,15 @@
 // The two renders of a CV: one static HTML page and plain text. Pure: no
-// database. See "Render" in docs/designs/submission-manager-sm3.md.
+// database. See "Templates" in docs/designs/submission-manager-sm8.md.
 
 import { type Cv, showPeriod, splitTitle } from "./cv.ts";
+import type { TemplateName } from "./tables.ts";
+import { classic } from "./templates/classic.ts";
 import { site } from "./templates/site.ts";
 
 /** A template is one file that turns a CV into a complete HTML document. */
-export const TEMPLATES = { site } as const;
-export type TemplateName = keyof typeof TEMPLATES;
-export const TEMPLATE_NAMES = Object.keys(TEMPLATES) as TemplateName[];
+const TEMPLATES: Record<TemplateName, (cv: Cv) => string> = { site, classic };
 
-/** The CV as one HTML document, in the named template (the first by default). */
+/** The CV as one HTML document, in the named template (`site` by default). */
 export function renderHtml(cv: Cv, template: TemplateName = "site"): string {
 	return TEMPLATES[template](cv);
 }
@@ -26,6 +26,7 @@ export function renderText(cv: Cv): string {
 	if (top.length > 0) blocks.push(top.join("\n"));
 	const contact = [
 		header.location,
+		header.phone,
 		header.email,
 		header.linkedin === undefined ? undefined : withoutScheme(header.linkedin),
 		header.github === undefined ? undefined : withoutScheme(header.github),

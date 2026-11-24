@@ -1,5 +1,5 @@
 // A CV as a YAML file, and back. Pure: no database. See "YAML" in
-// docs/designs/submission-manager-sm3.md.
+// docs/designs/submission-manager-sm8.md.
 //
 // One format: the one of the site's `_data/cv.yml`. It also accepts keys the
 // site's template ignores, so a file can hold everything a CV pool can:
@@ -7,9 +7,8 @@
 // project or an experience, and a bullet written as `{text, note, id}`.
 
 import { parse, stringify } from "yaml";
-import { toCv } from "./cv.ts";
+import { type CvSource, type CvSourceItem, toCv } from "./cv.ts";
 import { HEADER_LINES, type HeaderLine } from "./tables.ts";
-import type { StoredVersion, VersionItem } from "./versions.ts";
 
 /** A file that does not parse, or a part of it that cannot be read. */
 export class YamlError extends Error {
@@ -165,6 +164,7 @@ const HEADER_KEYS = [
 	"name",
 	"title",
 	"location",
+	"phone",
 	"email",
 	"linkedin",
 	"github",
@@ -212,6 +212,7 @@ function parseCv(root: Raw): ParsedCv {
 		["name", "name"],
 		["role", "title"],
 		["location", "location"],
+		["phone", "phone"],
 		["email", "email"],
 		["linkedin", "linkedin"],
 		["github", "github"],
@@ -307,37 +308,36 @@ function parseCv(root: Raw): ParsedCv {
 
 // Writing -----------------------------------------------------------------
 
+/** What `exportYaml` writes: the CV's picked items in CV order, with their readable ids and notes. */
+export type YamlSource = Omit<CvSource, "items"> & {
+	items: readonly (CvSourceItem & { slug: string; note?: string | null })[];
+};
+
 /**
- * A revision as a file, with effective values. Left-out parts (no location,
- * no projects) are not written. Skills keep their order in the CV, not the
- * order the render shows them in.
+ * A CV as a file, as it would be if every mark were accepted. Left-out parts
+ * (no location, no projects) are not written. Skills keep their order in the
+ * CV, not the order the render shows them in.
  *
  * By default the file is what the site's template reads, and holds only what
  * a CV shows. With `withIds` it also writes the readable `id` of each entry,
  * so it reads back as the same entries, and what the template ignores: the
  * summaries after the first under `summaries` (`content` is then the first
- * only), the highlights under `highlights`, and the note of an entry, which
- * `notes` gives by pool item number (a bullet with a note is written as
- * `{id, text, note}`). Nothing of this is written for a version that has none.
+ * only), the highlights under `highlights`, and the note of an entry (a
+ * bullet with a note is written as `{id, text, note}`). Nothing of this is
+ * written for a CV that has none.
  */
 export function exportYaml(
-	version: Pick<StoredVersion, "revision" | "items">,
-	options: { withIds?: boolean; notes?: ReadonlyMap<number, string> } = {},
+	source: YamlSource,
+	options: { withIds?: boolean } = {},
 ): string {
-	const { revision } = version;
-	// What the CV shows: an entry proposed for removal, and an archived one
-	// (with the bullets of an archived parent, which no parent asks for), is left out.
-	const items = version.items.filter((item) => !item.removed && !item.archived);
-	const cv = toCv(version);
+	const items = source.items.filter((item) => item.pending !== "removed");
+	const cv = toCv(source);
+	type Item = (typeof items)[number];
 	/** The `id` key of an entry, only when the ids are asked for. */
-	const idKey = (item: VersionItem) =>
-		options.withIds ? { id: item.slug } : {};
+	const idKey = (item: Item) => (options.withIds ? { id: item.slug } : {});
 	/** The `note` key of an entry, only when the ids are asked for and it has one. */
-	const noteKey = (item: VersionItem) => {
-		const note =
-			options.withIds && item.itemId !== null
-				? options.notes?.get(item.itemId)
-				: undefined;
+	const noteKey = (item: Item) => {
+		const note = options.withIds ? item.note : undefined;
 		return note ? { note } : {};
 	};
 	const bulletsOf = (id: number) => {
@@ -398,8 +398,8 @@ export function exportYaml(
 	const skills = items.filter((item) => item.kind === "skill");
 	if (skills.length > 0) {
 		out.proficiencies = {
-			title: revision.skillsTitle,
-			min_weight: revision.skillsMinWeight,
+			title: source.skillsTitle,
+			min_weight: source.skillsMinWeight,
 			items: skills.map((item) => ({
 				...idKey(item),
 				title: item.title,
@@ -410,7 +410,7 @@ export function exportYaml(
 	const projects = items.filter((item) => item.kind === "project");
 	if (projects.length > 0) {
 		out.projects = {
-			title: revision.projectsTitle,
+			title: source.projectsTitle,
 			items: projects.map((item) => ({
 				...idKey(item),
 				title: item.title,
@@ -426,7 +426,7 @@ export function exportYaml(
 	const experiences = items.filter((item) => item.kind === "experience");
 	if (experiences.length > 0) {
 		out.previous = {
-			title: revision.experienceTitle,
+			title: source.experienceTitle,
 			items: experiences.map((item) => ({
 				...idKey(item),
 				title: item.title,

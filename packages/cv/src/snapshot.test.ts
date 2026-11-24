@@ -1,0 +1,285 @@
+import { describe, expect, it } from "vitest";
+import { toCv } from "./cv.ts";
+import {
+	CvConflictError,
+	deleteItem,
+	type ItemInput,
+	type LibraryItem,
+	setItems,
+} from "./library.ts";
+import { renderHtml } from "./render.ts";
+import {
+	getSnapshot,
+	getSnapshotById,
+	snapshotId,
+	snapshotVersion,
+	versionOfRevision,
+} from "./snapshot.ts";
+import { databaseUrl, useDatabase } from "./testdb.ts";
+import {
+	createVersion,
+	deleteVersion,
+	getVersion,
+	setPicks,
+	updateVersion,
+} from "./versions.ts";
+
+const NOW = new Date("2026-11-22T10:00:00Z");
+const LATER = new Date("2026-11-22T11:00:00Z");
+const LATEST = new Date("2026-11-22T12:00:00Z");
+
+describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
+	const state = useDatabase();
+
+	const mk = async (items: ItemInput[]) =>
+		(await setItems(state.db, items, NOW, "yuri")) as LibraryItem[];
+
+	async function world() {
+		const [name, summary, go, job, project] = (await mk([
+			{ kind: "header", title: "name", text: "Sam Rivers" },
+			{ kind: "summary", text: "Builds platforms." },
+			{ kind: "skill", title: "Go", weight: 9 },
+			{ kind: "experience", title: "Lead - Acme", period: "2020 to Present" },
+			{ kind: "project", title: "Anvil" },
+		])) as [LibraryItem, LibraryItem, LibraryItem, LibraryItem, LibraryItem];
+		const [bullet] = await mk([
+			{ kind: "bullet", parentId: job.id, text: "Cut the build to 6 minutes" },
+		]);
+		const cv = await createVersion(
+			state.db,
+			{
+				name: "Main",
+				itemIds: [name.id, summary.id, go.id, job.id, project.id],
+			},
+			NOW,
+			"yuri",
+		);
+		await setPicks(
+			state.db,
+			cv.id,
+			{ add: [{ item: (bullet as LibraryItem).id }] },
+			NOW,
+			"yuri",
+		);
+		return {
+			name,
+			summary,
+			go,
+			job,
+			project,
+			bullet: bullet as LibraryItem,
+			cv,
+		};
+	}
+
+	it("is refused while the CV needs approval or has a mark, and written otherwise", async () => {
+		const w = await world();
+		await setPicks(
+			state.db,
+			w.cv.id,
+			{ remove: [w.go.id], reason: "x" },
+			LATER,
+			"claude",
+		);
+		await expect(snapshotVersion(state.db, w.cv.id, LATER)).rejects.toThrow(
+			CvConflictError,
+		);
+		await expect(snapshotVersion(state.db, w.cv.id, LATER)).rejects.toThrow(
+			/has not approved/,
+		);
+		expect(await snapshotId(state.db, w.cv.id, 1)).toBeNull();
+		expect(await snapshotVersion(state.db, 999, LATER)).toBeNull();
+
+		// Needs approval without a mark (a template change of Claude's).
+		const other = await createVersion(
+			state.db,
+			{ name: "Other", itemIds: [w.go.id] },
+			NOW,
+			"yuri",
+		);
+		await updateVersion(
+			state.db,
+			other.id,
+			{ template: "classic" },
+			LATER,
+			"claude",
+		);
+		await expect(snapshotVersion(state.db, other.id, LATER)).rejects.toThrow(
+			CvConflictError,
+		);
+	});
+
+	it("copies the template, the section settings and one row per rendered item, numbered 1, 2", async () => {
+		const w = await world();
+		await updateVersion(
+			state.db,
+			w.cv.id,
+			{ template: "classic", skillsTitle: "Tech", skillsMinWeight: 4 },
+			LATER,
+			"yuri",
+		);
+		const first = await snapshotVersion(
+			state.db,
+			w.cv.id,
+			LATER,
+			"sent to Acme",
+		);
+		expect(first).toMatchObject({ number: 1 });
+		const second = await snapshotVersion(state.db, w.cv.id, LATEST);
+		expect(second?.number).toBe(2);
+		expect(await snapshotId(state.db, w.cv.id, 2)).toBe(second?.revisionId);
+
+		const snapshot = await getSnapshotById(
+			state.db,
+			first?.revisionId as number,
+		);
+		expect(snapshot).toMatchObject({
+			versionId: w.cv.id,
+			versionName: "Main",
+			number: 1,
+			frozenAt: LATER,
+			note: "sent to Acme",
+			template: "classic",
+			skillsTitle: "Tech",
+			skillsMinWeight: 4,
+			projectsTitle: "Projects",
+			experienceTitle: "Professional Experience",
+		});
+		expect(snapshot?.items.map((i) => [i.kind, i.slug])).toEqual([
+			["header", w.name.slug],
+			["summary", w.summary.slug],
+			["skill", w.go.slug],
+			["experience", w.job.slug],
+			["bullet", w.bullet.slug],
+			["project", w.project.slug],
+		]);
+		const job = snapshot?.items.find((i) => i.kind === "experience");
+		const bullet = snapshot?.items.find((i) => i.kind === "bullet");
+		// The bullet sits under the copy of its parent, not under the library item.
+		expect(bullet?.parentId).toBe(job?.id);
+		expect(job?.itemId).toBe(w.job.id);
+		expect(bullet).toMatchObject({
+			text: "Cut the build to 6 minutes",
+			itemId: w.bullet.id,
+		});
+		expect(
+			(await getVersion(state.db, w.cv.id))?.items.every(
+				(i) => i.pending === null,
+			),
+		).toBe(true);
+	});
+
+	it("is left out of what Claude proposes to remove, and has what it added, as the CV would be", async () => {
+		const w = await world();
+		// Claude's marks must be settled before attaching: settle by Yuri.
+		await setPicks(state.db, w.cv.id, { remove: [w.go.id] }, LATER, "yuri");
+		const taken = await snapshotVersion(state.db, w.cv.id, LATER);
+		expect(taken?.version.items.map((i) => i.slug)).not.toContain(w.go.slug);
+		const snapshot = await getSnapshotById(
+			state.db,
+			taken?.revisionId as number,
+		);
+		expect(snapshot?.items.map((i) => i.slug)).not.toContain(w.go.slug);
+	});
+
+	it("stays exact after the item is edited, after it is deleted, and after the CV is deleted", async () => {
+		const w = await world();
+		const live = await getVersion(state.db, w.cv.id);
+		const before = renderHtml(toCv(live as NonNullable<typeof live>));
+		const taken = await snapshotVersion(state.db, w.cv.id, LATER);
+		const revisionId = taken?.revisionId as number;
+		const renderSnapshot = async () => {
+			const snapshot = await getSnapshotById(state.db, revisionId);
+			return renderHtml(toCv(snapshot as NonNullable<typeof snapshot>));
+		};
+		// Rendering the snapshot is rendering the CV as it was.
+		expect(await renderSnapshot()).toBe(before);
+
+		// The item is edited: the CV changes, the snapshot does not.
+		await setItems(
+			state.db,
+			[
+				{ id: w.summary.id, text: "Something else entirely." },
+				{ id: w.job.id, title: "Principal - Acme" },
+				{ id: w.bullet.id, text: "Changed bullet" },
+			],
+			LATEST,
+			"yuri",
+		);
+		const edited = await getVersion(state.db, w.cv.id);
+		expect(renderHtml(toCv(edited as NonNullable<typeof edited>))).not.toBe(
+			before,
+		);
+		expect(await renderSnapshot()).toBe(before);
+
+		// An item is unpicked and deleted: the snapshot keeps its copy, with no item.
+		await setPicks(
+			state.db,
+			w.cv.id,
+			{ remove: [w.go.id, w.job.id] },
+			LATEST,
+			"yuri",
+		);
+		expect(await deleteItem(state.db, w.go.id)).toBe(true);
+		expect(await deleteItem(state.db, w.job.id)).toBe(true);
+		expect(await renderSnapshot()).toBe(before);
+		const [copy] = await state.client.unsafe(
+			`select item_id, text from cv_revision_items where revision_id = ${revisionId} and kind = 'bullet'`,
+		);
+		expect(copy).toMatchObject({
+			item_id: null,
+			text: "Cut the build to 6 minutes",
+		});
+
+		// The CV is deleted: the snapshot is still there, with no CV.
+		expect(await versionOfRevision(state.db, revisionId)).toMatchObject({
+			versionId: w.cv.id,
+			name: "Main",
+		});
+		expect(await deleteVersion(state.db, w.cv.id)).toBe(true);
+		expect(await versionOfRevision(state.db, revisionId)).toBeNull();
+		const orphan = await getSnapshotById(state.db, revisionId);
+		expect(orphan).toMatchObject({
+			versionId: null,
+			versionName: null,
+			number: 1,
+		});
+		expect(await renderSnapshot()).toBe(before);
+		expect(await getSnapshotById(state.db, 99999)).toBeNull();
+	});
+
+	it("is shown in the shape of a CV by CV and number", async () => {
+		const w = await world();
+		await snapshotVersion(state.db, w.cv.id, LATER, "first");
+		await setPicks(state.db, w.cv.id, { remove: [w.go.id] }, LATEST, "yuri");
+		await snapshotVersion(state.db, w.cv.id, LATEST);
+
+		const one = await getSnapshot(state.db, w.cv.id, 1);
+		expect(one).toMatchObject({
+			id: w.cv.id,
+			name: "Main",
+			needsApproval: false,
+			pending: 0,
+			snapshot: { number: 1, frozenAt: LATER, note: "first" },
+		});
+		expect(one?.items.map((i) => i.slug)).toContain(w.go.slug);
+		expect(one?.items[0]).toMatchObject({
+			versionOf: null,
+			otherVersions: [],
+			usedIn: [],
+			contentBy: null,
+			pending: null,
+			reason: null,
+		});
+		const two = await getSnapshot(state.db, w.cv.id, 2);
+		expect(two?.items.map((i) => i.slug)).not.toContain(w.go.slug);
+		expect(two?.snapshot?.number).toBe(2);
+		// The live CV is not a snapshot.
+		expect((await getVersion(state.db, w.cv.id))?.snapshot).toBeNull();
+		expect(await getSnapshot(state.db, w.cv.id, 3)).toBeNull();
+		expect(await getSnapshot(state.db, 999, 1)).toBeNull();
+		// toCv reads a snapshot like a CV.
+		const rendered = toCv(one as NonNullable<typeof one>);
+		expect(rendered.skills).toEqual(["Go"]);
+	});
+});

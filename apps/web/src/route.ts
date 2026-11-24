@@ -4,8 +4,8 @@ import { useSyncExternalStore } from "react";
  * The page's place, kept in the URL hash so a reload or a shared link opens
  * the same view: `#sources`, `#runs?filter=3&status=running`,
  * `#postings?page=2`, `#posting/12`, `#submissions?stage=applied`,
- * `#submission/12`, `#companies`, `#company/5`, `#profile`, `#cv?view=versions`,
- * `#cvversion/3?tab=history`, `#cv?view=pool`, `#submission/12/apply` (the approval screen),
+ * `#submission/12`, `#companies`, `#company/5`, `#profile`, `#cv`, `#cv/3`,
+ * `#submission/12/apply` (the approval screen),
  * `#agents`, `#agentrun/7`, `#tools`. No router library.
  */
 export const VIEWS = [
@@ -19,7 +19,6 @@ export const VIEWS = [
 	"company",
 	"profile",
 	"cv",
-	"cvversion",
 	"agents",
 	"agentrun",
 	"insights",
@@ -45,6 +44,7 @@ function isView(value: string): value is View {
 const RENAMED: Record<string, View> = {
 	filters: "sources",
 	searches: "sources",
+	cvversion: "cv",
 };
 
 export function parseHash(hash: string): Route {

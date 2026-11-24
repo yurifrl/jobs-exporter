@@ -1,8 +1,61 @@
-// A version's revision as a plain object, for the renders and nothing else.
-// Pure: no database. See "Render" in docs/designs/submission-manager-sm3.md.
+// A CV's picked items as a plain object, for the renders and nothing else,
+// and the order a CV shows its items in. Pure: no database. See "Rendering"
+// in docs/designs/submission-manager-sm8.md.
 
-import { HEADER_LINES, type HeaderLine } from "./tables.ts";
-import type { StoredVersion, VersionItem } from "./versions.ts";
+import {
+	HEADER_LINES,
+	type HeaderLine,
+	KINDS,
+	type Kind,
+	type PendingMark,
+} from "./tables.ts";
+
+/** What a CV is made of for the renders: its section settings and its items in CV order. */
+export type CvSource = {
+	skillsTitle: string;
+	skillsMinWeight: number;
+	projectsTitle: string;
+	experienceTitle: string;
+	items: readonly CvSourceItem[];
+};
+
+export type CvSourceItem = {
+	id: number;
+	parentId: number | null;
+	kind: Kind;
+	title: string | null;
+	text: string | null;
+	link: string | null;
+	period: string | null;
+	weight: number | null;
+	/** `removed`: Claude proposes to remove it; it is left out, as if accepted. */
+	pending?: PendingMark | null;
+};
+
+/**
+ * Rows in the order a CV shows them: by kind, then position, with the bullets
+ * of an experience or a project right after it. A bullet whose parent is not
+ * in `rows` is left out.
+ */
+export function inCvOrder<
+	T extends {
+		id: number;
+		parentId: number | null;
+		kind: Kind;
+		position: number;
+	},
+>(rows: readonly T[]): T[] {
+	const byPosition = (a: T, b: T) => a.position - b.position || a.id - b.id;
+	const out: T[] = [];
+	for (const kind of KINDS) {
+		if (kind === "bullet") continue;
+		for (const row of rows.filter((r) => r.kind === kind).sort(byPosition)) {
+			out.push(row);
+			out.push(...rows.filter((r) => r.parentId === row.id).sort(byPosition));
+		}
+	}
+	return out;
+}
 
 export type CvExperience = {
 	/** "Role - Company"; the company part is optional. */
@@ -48,15 +101,14 @@ export function splitTitle(title: string): {
 /** The period as the CV shows it: " to " becomes " – ". */
 export const showPeriod = (period: string) => period.replace(" to ", " – ");
 
-/** The revision of a version, as a plain object. Highlights are not in a CV. */
-export function toCv(version: Pick<StoredVersion, "revision" | "items">): Cv {
-	const { revision } = version;
-	// An entry Claude proposes to remove is not in the CV until Yuri decides,
-	// and an archived one is in the version but not in what it generates. The
-	// bullets of an archived parent are never reached: only a shown parent
-	// asks for its bullets.
-	const items = version.items.filter((item) => !item.removed && !item.archived);
-	const bulletsOf = (parent: VersionItem) =>
+/**
+ * The CV as a plain object, as it would be if every mark were accepted: what
+ * Claude proposes to remove is out, what it added is in. Highlights are not in
+ * a CV. Only a shown parent asks for its bullets.
+ */
+export function toCv(source: CvSource): Cv {
+	const items = source.items.filter((item) => item.pending !== "removed");
+	const bulletsOf = (parent: CvSourceItem) =>
 		items
 			.filter((item) => item.parentId === parent.id)
 			.flatMap((item) => present(item.text) ?? []);
@@ -75,7 +127,7 @@ export function toCv(version: Pick<StoredVersion, "revision" | "items">): Cv {
 			(item) =>
 				item.kind === "skill" &&
 				present(item.title) !== null &&
-				(item.weight ?? 0) >= revision.skillsMinWeight,
+				(item.weight ?? 0) >= source.skillsMinWeight,
 		)
 		// A stable sort: equal weights keep their order in the CV.
 		.sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0))
@@ -86,9 +138,9 @@ export function toCv(version: Pick<StoredVersion, "revision" | "items">): Cv {
 		summaries: items.flatMap((item) =>
 			item.kind === "summary" ? (present(item.text) ?? []) : [],
 		),
-		skillsTitle: revision.skillsTitle,
+		skillsTitle: source.skillsTitle,
 		skills,
-		experienceTitle: revision.experienceTitle,
+		experienceTitle: source.experienceTitle,
 		experiences: items
 			.filter((item) => item.kind === "experience")
 			.map((item) => ({
@@ -97,7 +149,7 @@ export function toCv(version: Pick<StoredVersion, "revision" | "items">): Cv {
 				context: present(item.text),
 				bullets: bulletsOf(item),
 			})),
-		projectsTitle: revision.projectsTitle,
+		projectsTitle: source.projectsTitle,
 		projects: items
 			.filter((item) => item.kind === "project")
 			.map((item) => ({

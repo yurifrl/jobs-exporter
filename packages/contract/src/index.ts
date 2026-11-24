@@ -28,9 +28,6 @@ import {
 	CompanyCreateInput,
 	CompanyDetail,
 	CompanyUpdateInput,
-	CvAddRestOfPoolOutput,
-	CvCompareInput,
-	CvComparison,
 	CvCreateVersionInput,
 	CvExportYamlInput,
 	CvHtmlInput,
@@ -39,16 +36,13 @@ import {
 	CvItemRefInput,
 	CvItemsOutput,
 	CvListItemsInput,
-	CvMergeInput,
-	CvMergeOutput,
-	CvRefreshOutput,
-	CvRemoveVersionItemInput,
-	CvRenderInput,
-	CvRestoreRevisionInput,
+	CvNewItemVersionInput,
+	CvNewItemVersionOutput,
 	CvReviewInput,
 	CvSetItemsInput,
-	CvSetVersionItemsInput,
+	CvSetPicksInput,
 	CvText,
+	CvTextInput,
 	CvUpdateVersionInput,
 	CvVersion,
 	CvVersionGetInput,
@@ -598,7 +592,7 @@ export const contract = {
 				method: "POST",
 				path: "/submissions/{id}/cv",
 				summary:
-					"Attach a CV version to a submission, or detach it with versionId null: the version's newest revision is frozen (it never changes after) and its plain text is written to the submission's cvText. Attach only when Yuri says the version is ready; detaching leaves the text",
+					"Attach a CV to a submission, or detach it with versionId null: a snapshot of the CV (a copy of its texts, which later edits do not change) is stored and its plain text is written to the submission's cvText. Refused while the CV needs Yuri's approval (Claude changed it). Attach only when Yuri says the CV is ready; detaching leaves the text",
 			})
 			.input(AttachCvInput)
 			.output(Submission),
@@ -815,15 +809,16 @@ export const contract = {
 			.output(ProfileSetOutput),
 	},
 
-	// The CV: a pool of items, named versions made of them, and the renders.
-	// The deletes are open to MCP and the chat as the others are (S39).
+	// The CV: a library of items, CVs that pick from it, snapshots of what was
+	// sent, and the renders (SM8). The deletes are open to MCP and the chat as
+	// the others are (S39).
 	cv: {
 		listItems: read
 			.route({
 				method: "GET",
 				path: "/cv/items",
 				summary:
-					"List the pool of CV items (header lines, summaries, skills, experiences, projects, bullets, highlights), optionally one kind; archived items are hidden unless archived is yes or all. Each item has a readable id (slug) such as tech-lead-sre-team, which can be used in place of its number",
+					"List the library of CV items (header lines, summaries, skills, experiences, projects, bullets, highlights), optionally one kind, or only those a CV does not pick (notInVersionId). Each item has a readable id (slug) such as tech-lead-sre-team, which can be used in place of its number, the CVs that pick it (usedIn), who wrote it (contentBy) and, for a new wording, the item it is a version of (versionOf)",
 			})
 			.input(CvListItemsInput)
 			.output(CvItemsOutput),
@@ -832,16 +827,25 @@ export const contract = {
 				method: "POST",
 				path: "/cv/items",
 				summary:
-					"Add or change up to 200 items of the CV pool: an item with id (its number or readable id) is changed, one without is created (kind required; a bullet needs parentId, an experience or project). slug names a new item or renames one: lower case letters, digits and single hyphens, 3 to 60 characters, with a letter; a taken one is refused, and a new item without one gets an id made from its title or text. Do not edit the pool unless Yuri asked; edit a version instead. A text you change in the pool shows in each version that updates from the pool as a change for Yuri to review; reviewed: true (Yuri marking text as read) is for a person only",
+					"Add or change up to 200 library items: an item with id (its number or readable id) is changed in every CV that picks it, one without is created (kind required; a bullet needs parentId, an experience or project). slug names a new item or renames one: lower case letters, digits and single hyphens, 3 to 60 characters, with a letter. An AI may create items and change note and position, but never the text, title, link, period, weight, id or parent of an existing item: make a new version with cv.newItemVersion instead. reviewed: true (Yuri marking text as read) is for a person only",
 			})
 			.input(CvSetItemsInput)
 			.output(CvItemsOutput),
+		newItemVersion: write
+			.route({
+				method: "POST",
+				path: "/cv/items/{id}/version",
+				summary:
+					"Make a new wording of an item: a copy with the fields you give changed, with the id of the original and -v2 (then -v3), and versionOf the original. With inVersionId the CV picks the new item in the old one's place (by an AI: the old pick is marked removed and the new one added, for Yuri to approve). Header lines, summaries, skills, bullets and highlights have versions; an experience's or project's own fields are edited in place with cv.setItems",
+			})
+			.input(CvNewItemVersionInput)
+			.output(CvNewItemVersionOutput),
 		deleteItem: write
 			.route({
 				method: "DELETE",
 				path: "/cv/items/{id}",
 				summary:
-					"Delete an item of the CV pool (by number or readable id), and its bullets; versions keep their copies; cannot be undone",
+					"Delete a library item (by number or readable id) and its bullets; refused while a CV picks it (the message names them); snapshots are not affected; cannot be undone",
 			})
 			.input(CvItemRefInput)
 			.output(NoOutput),
@@ -850,7 +854,7 @@ export const contract = {
 				method: "GET",
 				path: "/cv/versions",
 				summary:
-					"List the CV versions with their newest revision, whether it is frozen, the linked submission, who made each and from which version and revision, how many changes wait for Yuri's review (pending), the newest revision attached to a submission (sentRevisionNumber), how many entries the pool has newer text for (poolNewer), what changed since it was copied (changes), and how many entries are shown (itemCount) and archived (archivedCount)",
+					"List the CVs with the CV each was forked from, who made it, its template, the linked submission, whether it needs Yuri's approval (needsApproval), how many picks carry a mark (pending), how many items it picks (itemCount) and when it was last sent (sentAt)",
 			})
 			.input(NoInput)
 			.output(CvVersionsOutput),
@@ -859,7 +863,7 @@ export const contract = {
 				method: "GET",
 				path: "/cv/versions/{id}",
 				summary:
-					"Get a CV version with the items of its newest revision, or of the revision number asked for; each item has its effective values, the fields Yuri edited, the pool's base text, its readable id (slug, usable in place of its number) and an entryKey that stays the same in every copy of the entry. A pending entry (review pending: an AI changed it and Yuri has not looked yet) has its reason, its change and what it was; removed entries are not in the CV. Each revision has its author and what it changed against the one before. each item has archived (the setting in this version) and poolArchived (the pool item's default); withPool yes adds the pool items the revision does not have",
+					"Get a CV with its section settings and the items it picks, in CV order, each with its text, readable id (slug), the item it is a version of, its other versions, the CVs that pick it, who wrote it, and the mark on the pick (pending added or removed by Claude, with its reason). snapshot returns what was sent as a snapshot of that number instead",
 			})
 			.input(CvVersionGetInput)
 			.output(CvVersion),
@@ -868,7 +872,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/versions",
 				summary:
-					"Make a CV version by picking pool items (itemIds, in order, numbers or readable ids; bullets of a picked experience or project come too unless withBullets is false), or as a copy of another version's newest revision (fromVersionId). To tailor a CV for a submission, copy a version with fromVersionId and submissionId, edit the copy with cv.setVersionItems and tell Yuri to review it on the page",
+					"Make a CV: a fork of another (fromVersionId: the same picks, template and section settings), or one that picks library items (itemIds, in order, numbers or readable ids; the bullets of a picked experience or project come too unless withBullets is no), or an empty one. To tailor a CV for a submission, fork a CV with fromVersionId and submissionId, change its picks with cv.setPicks, write the brief and tell Yuri to approve it on the page. A CV an AI makes needs Yuri's approval",
 			})
 			.input(CvCreateVersionInput)
 			.output(CvVersion),
@@ -877,7 +881,7 @@ export const contract = {
 				method: "PATCH",
 				path: "/cv/versions/{id}",
 				summary:
-					"Rename a CV version, link it to a submission (null clears), set its brief (what the posting asks for and the gaps; null clears), or change the section titles and the minimum skill weight of its newest revision",
+					"Rename a CV, link it to a submission (null clears), set its brief (what the posting asks for and the gaps; null clears), or change its template (site or classic), its section titles or the minimum skill weight. An AI's change of the template or the section settings needs Yuri's approval",
 			})
 			.input(CvUpdateVersionInput)
 			.output(CvVersion),
@@ -886,89 +890,35 @@ export const contract = {
 				method: "DELETE",
 				path: "/cv/versions/{id}",
 				summary:
-					"Delete a CV version with all its revisions; refused while a submission has one of them attached; cannot be undone",
+					"Delete a CV with its picks; what was sent with a submission stays as a snapshot; cannot be undone",
 			})
 			.input(ById)
 			.output(NoOutput),
-		setVersionItems: write
+		setPicks: write
 			.route({
 				method: "POST",
-				path: "/cv/versions/{id}/items",
+				path: "/cv/versions/{id}/picks",
 				summary:
-					"Change a CV version's newest revision (a frozen one is copied first, and so is one written by the other author: Yuri's and Claude's edits never share a revision): per entry, id edits an item (a value is an edit, null removes the edit), itemId adds a pool item, kind adds an item that exists only in this version. id, itemId and parentId take a number or a readable id (slug). slug names an item that exists only here (with kind) or renames one (with id); an item from the pool has the pool's id. archived true archives the entry in this version (it stays in the CV, and no output has it: HTML, text, YAML and the text sent with a submission leave it out, with the bullets of an archived parent); false shows it. To leave an entry out for a job, archive it rather than remove it. Up to 200 entries; exactly one of id, itemId, kind each",
+					"Change which library items a CV picks: remove (items to unpick; an experience or project takes its bullets), add ({item, after?, withBullets?}: after names a sibling, left out the item goes to its natural place; adding a bullet also picks its parent; an experience or project comes without its bullets unless withBullets is yes) and order (picks to put in this order among their siblings), applied in that order. By Yuri it applies at once. By an AI an added pick is marked added and a removed one stays marked removed, each with your reason (one line naming what the posting asks for), and the CV needs Yuri's approval before it can be attached; adding back a pick you removed, or removing one you added, clears the mark",
 			})
-			.input(CvSetVersionItemsInput)
+			.input(CvSetPicksInput)
 			.output(CvVersion),
-		removeVersionItem: write
-			.route({
-				method: "DELETE",
-				path: "/cv/versions/{id}/items/{itemId}",
-				summary:
-					"Remove an item, and its bullets, from a CV version's newest revision (a frozen one is copied first); itemId is the item's ID in that revision or its readable id; the pool keeps it",
-			})
-			.input(CvRemoveVersionItemInput)
-			.output(CvVersion),
-		refreshVersion: write
-			.route({
-				method: "POST",
-				path: "/cv/versions/{id}/refresh",
-				summary:
-					"Update a CV version from the pool: a new revision with the pool's current text under Yuri's edits; says which edited items had their pool text change; earlier revisions are kept",
-			})
-			.input(ById)
-			.output(CvRefreshOutput),
-		compare: read
-			.route({
-				method: "GET",
-				path: "/cv/versions/{id}/compare",
-				summary:
-					"Compare a revision of a CV version (the newest by default) with the one before it, with another revision (withRevision), or with another version (withVersionId, its newest revision or withRevision). Entries are matched across revisions; each entry of the shown revision has its change (added, reworded, moved, removed, fromPool: the pool's text changed, editKept: Yuri's edit was kept over a pool change, archived or shown: only the setting differs) and what it was; entries only the other side has come back as removed. Counts per change are included",
-			})
-			.input(CvCompareInput)
-			.output(CvComparison),
 		review: write
 			.meta({ effect: "write", attendedOnly: true })
 			.route({
 				method: "POST",
 				path: "/cv/versions/{id}/review",
 				summary:
-					"Accept or reject the changes an AI made to a CV version, one decision per entry (decisions) or all of them (all: accept). Page and CLI only: an AI cannot accept its own changes. The first decision on an AI's revision makes a revision of Yuri's",
+					"Settle the marks an AI left on a CV, one decision per item (decisions: accept keeps an added pick and drops a removed one, reject does the reverse) or all of them (all: accept, which also approves the CV when no mark is left, as for an order or template change). When no mark is left the CV no longer needs approval. Page and CLI only: an AI cannot approve its own changes",
 			})
 			.input(CvReviewInput)
 			.output(CvVersion),
-		restoreRevision: write
-			.route({
-				method: "POST",
-				path: "/cv/versions/{id}/restore",
-				summary:
-					'Copy an earlier revision of a CV version (revision is its number; a frozen one too) into a new newest revision, with the note "restored from revision N" and the caller as its author; nothing is lost, the revisions in between are kept',
-			})
-			.input(CvRestoreRevisionInput)
-			.output(CvVersion),
-		addRestOfPool: write
-			.route({
-				method: "POST",
-				path: "/cv/versions/{id}/pool",
-				summary:
-					'Bring in the rest of the pool: add every pool entry the version\'s newest revision lacks, each archived (in the version, but left out of every output, so the CV it generates does not change), in one new revision with the note "brought in the rest of the pool". Parents come before their bullets. By an AI the entries are pending changes for Yuri. Returns how many were added; with none missing no revision is made',
-			})
-			.input(ById)
-			.output(CvAddRestOfPoolOutput),
-		merge: write
-			.route({
-				method: "POST",
-				path: "/cv/versions/{id}/merge",
-				summary:
-					'Merge another CV version (fromVersionId, the source) into this one (id, the target): the changes the source made since the merge base (the source revision of the last merge between the two; else the revision one was forked from the other at; else their nearest common ancestor; else every difference) arrive as one new revision of the target with the note "merge of <source> r<n>" and the caller as author. Every entry it changes is a pending change for Yuri, with the reason "From <source>.", whoever runs the merge; nobody accepts it but Yuri, on the CV page. Refused (CONFLICT) while either version has changes waiting for review, so nothing is passed over; dryRun yes reports the entries without writing, or says what blocks it (blocked). Text that differs only by pool text is not brought (poolOnly counts it: use cv.refreshVersion). Returns the new revision number (null when nothing changes), the counts by change, the conflicts (entries both sides changed) and the entries',
-			})
-			.input(CvMergeInput)
-			.output(CvMergeOutput),
 		exportYaml: read
 			.route({
 				method: "GET",
 				path: "/cv/versions/{id}/yaml",
 				summary:
-					"Export a CV version's revision (the newest by default) as YAML in the format of the site's cv.yml, with the effective values; withIds yes writes an id on each entry, so the file reads back with the same ids, and also what the site ignores: summaries after the first, highlights and notes",
+					"Export a CV (or a snapshot of it) as YAML in the format of the site's cv.yml, with the picked items as the CV shows them; withIds yes writes an id on each entry, so the file reads back with the same ids, and also what the site ignores: summaries after the first, highlights and notes",
 			})
 			.input(CvExportYamlInput)
 			.output(CvText),
@@ -977,27 +927,27 @@ export const contract = {
 				method: "POST",
 				path: "/cv/yaml",
 				summary:
-					"Import YAML text in the one CV format (the site's cv.yml, which also accepts summaries, highlights, and a note on a project, an experience or a bullet written as text and note). target newVersion (the default, needs name) adds its pieces to the pool and makes a new version of them, with no parent; target version (with versionId) adds the file to that version as one new revision, additively: what the version lacks is added in the file's place, what the file names by id or says with another link, period or weight becomes an edit, nothing is removed, section titles are applied only for Yuri, and an AI's additions and changes wait for review; target pool only adds to the pool. archived yes creates every new pool entry archived, and what the file adds to a version (a new one, or with target version) is archived there too: it stays in the version and the CV shows none of it. A piece already in the pool is not added again; an id key on a piece names a new pool item; a file that does not parse refuses the whole import. The answer counts what happened",
+					"Import YAML text in the one CV format (the site's cv.yml, which also accepts summaries, highlights, and a note on a project, an experience or a bullet written as text and note). Every piece is found in the library (by its id, else by its content) or created there. target newVersion (the default, needs name) makes a new CV that picks them all in the file's order; target version (with versionId) picks into that CV what it lacks, makes a new version of an item whose id exists with other text and swaps the pick, and unpicks nothing; target library only adds to the library. An AI's picks wait for Yuri's approval and an AI never changes an existing item's text. A file that does not parse refuses the whole import. The answer counts what happened",
 			})
 			.input(CvImportInput)
 			.output(CvImportOutput),
 		html: read
 			.route({
 				method: "GET",
-				path: "/cv/versions/{id}/html",
+				path: "/cv/html",
 				summary:
-					"Render a CV version's revision (the newest by default) as one static HTML page",
+					"Render a CV (id; or a snapshot of it with snapshot, or by snapshotId) as one static HTML page, in the template asked for (site or classic) or the CV's own. Picks an AI added are in and picks it removed are out, as if Yuri had approved them",
 			})
 			.input(CvHtmlInput)
 			.output(CvText),
 		text: read
 			.route({
 				method: "GET",
-				path: "/cv/versions/{id}/text",
+				path: "/cv/text",
 				summary:
-					"Render a CV version's revision (the newest by default) as plain text",
+					"Render a CV (id; or a snapshot of it with snapshot, or by snapshotId) as plain text",
 			})
-			.input(CvRenderInput)
+			.input(CvTextInput)
 			.output(CvText),
 	},
 

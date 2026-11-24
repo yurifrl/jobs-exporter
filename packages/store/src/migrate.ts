@@ -22,13 +22,13 @@ const MIGRATIONS_FOLDER = fileURLToPath(new URL("../drizzle", import.meta.url));
  * hold rows of those postings only (`views.ts`). Every column of every
  * granted table or view, except `postings.description` and
  * `postings.expired_at` (see `sql.query` in docs/designs/exporter-v1.md), and
- * the seven submission and company tables, the two profile tables, the four
+ * the seven submission and company tables, the two profile tables, the five
  * CV tables and the two mail tables, which hold Yuri's answers on employers'
  * forms, his contacts, his personal data, his CV and his mail threads and
  * drafts, and the three agent-run tables (what an agent was asked, did and
  * answered), and are listed in `READONLY_EXCLUDED` with every column
- * (docs/designs/submission-manager-sm1.md, -sm2.md, -sm3.md, -sm5.md and
- * -sm6.md, S25).
+ * (docs/designs/submission-manager-sm1.md, -sm2.md, -sm3.md, -sm5.md,
+ * -sm6.md and -sm8.md, S25).
  * `migrate.test.ts` fails when a column in the database is in none of
  * `READONLY_GRANTS`, `READONLY_EXCLUDED` and `READONLY_HIDDEN`.
  */
@@ -200,14 +200,15 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"value_date",
 		"value_boolean",
 	],
-	// The CV pool, versions and revisions (SM3, S25; SM7 adds ids, authors and
-	// review marks): whole tables.
+	// The CV library, CVs, their picks and what was sent (SM3, S25; SM7 adds ids
+	// and authors; SM8 makes the library, the picks and snapshots): whole tables.
 	cv_items: [
 		"id",
 		"slug",
 		"content_by",
 		"kind",
 		"parent_id",
+		"version_of",
 		"title",
 		"text",
 		"link",
@@ -215,7 +216,6 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"weight",
 		"position",
 		"note",
-		"archived",
 		"created_at",
 		"updated_at",
 	],
@@ -224,12 +224,18 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"name",
 		"submission_id",
 		"from_version_id",
-		"from_revision_id",
 		"created_by",
 		"brief",
+		"template",
+		"needs_approval",
+		"skills_title",
+		"skills_min_weight",
+		"projects_title",
+		"experience_title",
 		"created_at",
 		"updated_at",
 	],
+	cv_picks: ["id", "version_id", "item_id", "position", "pending", "reason"],
 	cv_revisions: [
 		"id",
 		"version_id",
@@ -238,10 +244,9 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"skills_min_weight",
 		"projects_title",
 		"experience_title",
+		"template",
 		"frozen_at",
 		"note",
-		"author",
-		"review_base_revision_id",
 		"created_at",
 	],
 	cv_revision_items: [
@@ -251,33 +256,12 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"parent_id",
 		"kind",
 		"position",
-		"base_title",
-		"base_text",
-		"base_link",
-		"base_period",
-		"base_weight",
-		"override_title",
-		"override_text",
-		"override_link",
-		"override_period",
-		"override_weight",
-		"base_changed",
-		"entry_key",
 		"slug",
-		"review",
-		"review_base_revision_id",
-		"reason",
-		"removed",
-		"archived",
-	],
-	// Merges of one CV version into another (SM7, S54): whole table.
-	cv_merges: [
-		"id",
-		"target_version_id",
-		"source_version_id",
-		"source_revision_id",
-		"target_revision_id",
-		"created_at",
+		"title",
+		"text",
+		"link",
+		"period",
+		"weight",
 	],
 	// Linked Gmail threads and drafts (SM5, S25): whole tables.
 	submission_threads: [

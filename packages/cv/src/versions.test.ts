@@ -1,1551 +1,1161 @@
 import { describe, expect, it } from "vitest";
+import { toCv } from "./cv.ts";
 import {
 	CvConflictError,
 	CvInputError,
 	CvNotFoundError,
-	deleteItem,
-	setItems as setItemsBy,
-} from "./pool.ts";
+	type ItemInput,
+	type LibraryItem,
+	setItems,
+} from "./library.ts";
+import { snapshotVersion } from "./snapshot.ts";
 import type { Author } from "./tables.ts";
 import { databaseUrl, useDatabase } from "./testdb.ts";
 import {
-	createVersion as createVersionBy,
+	createVersion,
 	deleteVersion,
-	freezeVersion,
 	getVersion,
 	listVersions,
-	refreshVersion as refreshVersionBy,
-	removeVersionItem as removeVersionItemBy,
-	restoreRevision,
-	revisionIds,
-	setVersionItems as setVersionItemsBy,
-	updateVersion as updateVersionBy,
-	versionOfRevision,
+	newItemVersion,
+	reviewVersion,
+	setPicks,
+	updateVersion,
 } from "./versions.ts";
-
-// Most tests are Yuri's edits: these take the author last, "yuri" when not given.
-const createVersion = (
-	db: Parameters<typeof createVersionBy>[0],
-	input: Parameters<typeof createVersionBy>[1],
-	now: Date,
-	author: Author = "yuri",
-) => createVersionBy(db, input, now, author);
-const setVersionItems = (
-	db: Parameters<typeof setVersionItemsBy>[0],
-	versionId: number,
-	items: Parameters<typeof setVersionItemsBy>[2],
-	now: Date,
-	author: Author = "yuri",
-) => setVersionItemsBy(db, versionId, items, now, author);
-const removeVersionItem = (
-	db: Parameters<typeof removeVersionItemBy>[0],
-	versionId: number,
-	ref: Parameters<typeof removeVersionItemBy>[2],
-	now: Date,
-	author: Author = "yuri",
-) => removeVersionItemBy(db, versionId, ref, now, author);
-const updateVersion = (
-	db: Parameters<typeof updateVersionBy>[0],
-	versionId: number,
-	changes: Parameters<typeof updateVersionBy>[2],
-	now: Date,
-	author: Author = "yuri",
-) => updateVersionBy(db, versionId, changes, now, author);
-const refreshVersion = (
-	db: Parameters<typeof refreshVersionBy>[0],
-	versionId: number,
-	now: Date,
-	author: Author = "yuri",
-) => refreshVersionBy(db, versionId, now, author);
-
-// Most pool writes in these tests are Yuri's: the author goes last, "yuri" when not given.
-const setItems = (
-	db: Parameters<typeof setItemsBy>[0],
-	inputs: Parameters<typeof setItemsBy>[1],
-	now: Date,
-	author: Author = "yuri",
-) => setItemsBy(db, inputs, now, author);
 
 const NOW = new Date("2026-11-22T10:00:00Z");
 const LATER = new Date("2026-11-22T11:00:00Z");
-const LATEST = new Date("2026-11-22T12:00:00Z");
 
-describe.skipIf(!databaseUrl)("CV versions against Postgres", () => {
+describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 	const state = useDatabase();
 
-	/** An invented pool: a person, two skills, a job with two bullets, a project. */
-	async function seed() {
-		const [name, summary, go, rust, job, project] = await setItems(
-			state.db,
-			[
-				{ kind: "header", title: "name", text: "Sam Rivers" },
-				{ kind: "summary", text: "Platform engineer." },
-				{ kind: "skill", title: "Go", weight: 9 },
-				{ kind: "skill", title: "Rust", weight: 4 },
-				{
-					kind: "experience",
-					title: "Engineer - Acme",
-					text: "A maker of anvils.",
-					period: "01/2020 to Present",
-				},
-				{ kind: "project", title: "Anvil CLI", link: "https://example.com/a" },
-			],
-			NOW,
-		);
-		const [b1, b2, p1] = await setItems(
-			state.db,
-			[
-				{ kind: "bullet", parentId: job?.id, text: "Cut build time" },
-				{ kind: "bullet", parentId: job?.id, text: "Ran on-call" },
-				{ kind: "bullet", parentId: project?.id, text: "Wrote the parser" },
-			],
-			NOW,
-		);
+	const mk = async (items: ItemInput[], author: Author = "yuri") =>
+		setItems(state.db, items, NOW, author);
+	const one = async (item: ItemInput, author: Author = "yuri") => {
+		const [made] = await mk([item], author);
+		return made as LibraryItem;
+	};
+
+	/** A small library, in library order within each kind. */
+	async function library() {
+		const [name, role] = await mk([
+			{ kind: "header", title: "name", text: "Sam Rivers" },
+			{ kind: "header", title: "role", text: "Platform Engineer" },
+		]);
+		const [summary] = await mk([
+			{ kind: "summary", text: "Builds platforms." },
+		]);
+		const [go, rust, java] = await mk([
+			{ kind: "skill", title: "Go", weight: 9 },
+			{ kind: "skill", title: "Rust", weight: 5 },
+			{ kind: "skill", title: "Java", weight: 2 },
+		]);
+		const [jobA, jobB] = await mk([
+			{ kind: "experience", title: "Lead - Acme", period: "2020 to Present" },
+			{ kind: "experience", title: "Dev - Beta", period: "2015 to 2020" },
+		]);
+		const [a1, a2, a3] = await mk([
+			{
+				kind: "bullet",
+				parentId: jobA?.id,
+				text: "Cut the build to 6 minutes",
+			},
+			{ kind: "bullet", parentId: jobA?.id, text: "Ran the on-call rota" },
+			{ kind: "bullet", parentId: jobA?.id, text: "Mentored four people" },
+		]);
+		const [b1] = await mk([
+			{ kind: "bullet", parentId: jobB?.id, text: "Built the sync service" },
+		]);
+		const [project] = await mk([{ kind: "project", title: "Anvil" }]);
+		const [highlight] = await mk([
+			{ kind: "highlight", title: "Tooling", text: "Wrote Anvil." },
+		]);
 		return {
-			name: name?.id as number,
-			summary: summary?.id as number,
-			go: go?.id as number,
-			rust: rust?.id as number,
-			job: job?.id as number,
-			project: project?.id as number,
-			b1: b1?.id as number,
-			b2: b2?.id as number,
-			p1: p1?.id as number,
+			name: name as LibraryItem,
+			role: role as LibraryItem,
+			summary: summary as LibraryItem,
+			go: go as LibraryItem,
+			rust: rust as LibraryItem,
+			java: java as LibraryItem,
+			jobA: jobA as LibraryItem,
+			jobB: jobB as LibraryItem,
+			a1: a1 as LibraryItem,
+			a2: a2 as LibraryItem,
+			a3: a3 as LibraryItem,
+			b1: b1 as LibraryItem,
+			project: project as LibraryItem,
+			highlight: highlight as LibraryItem,
 		};
 	}
 
-	const make = async (
-		name: string,
-		itemIds: number[],
-		more: { withBullets?: boolean } = {},
-	) => createVersion(state.db, { name, itemIds, ...more }, NOW);
-
-	const row = (
-		version: NonNullable<Awaited<ReturnType<typeof getVersion>>>,
-		itemId: number,
-	) => {
-		const found = version.items.find((item) => item.itemId === itemId);
-		if (!found) throw new Error(`No row for pool item ${itemId}`);
-		return found;
-	};
-
-	const edit = async (
-		versionId: number,
-		items: Parameters<typeof setVersionItems>[2],
-		now = LATER,
+	const cvOf = (name: string, itemIds: (number | string)[] = []) =>
+		createVersion(state.db, { name, itemIds }, NOW, "yuri");
+	const picks = (
+		id: number,
+		input: Parameters<typeof setPicks>[2],
 		author: Author = "yuri",
-	) => {
-		const result = await setVersionItems(
-			state.db,
-			versionId,
-			items,
-			now,
-			author,
-		);
-		if (!result) throw new Error("no version");
-		return result;
-	};
+		now = LATER,
+	) => setPicks(state.db, id, input, now, author);
+	const countOf = async (table: string) =>
+		(await state.client.unsafe(`select count(*)::int as n from ${table}`))[0]
+			?.n;
+	const slugs = async (id: number) =>
+		(await getVersion(state.db, id))?.items.map((item) => item.slug);
+	const marks = async (id: number) =>
+		(await getVersion(state.db, id))?.items.map((item) => [
+			item.slug,
+			item.pending,
+		]);
 
-	describe("creating", () => {
-		it("picks items in the order given, with the bullets of an experience or project", async () => {
-			const ids = await seed();
-			const version = await make("Acme CV", [ids.go, ids.job, ids.name]);
-			expect(version).toMatchObject({
-				name: "Acme CV",
-				submissionId: null,
-				revision: {
-					number: 1,
-					frozen: false,
-					note: "created",
-					skillsTitle: "Skills",
-					skillsMinWeight: 1,
-					projectsTitle: "Projects",
-					experienceTitle: "Professional Experience",
-				},
-				revisions: [{ number: 1, frozen: false, note: "created" }],
+	describe("a new version of an item", () => {
+		it("is named <root>-v2, -v3, always from the root, and points at the root", async () => {
+			const w = await library();
+			const { item: v2 } = await newItemVersion(
+				state.db,
+				{ id: w.go.id, title: "Golang" },
+				NOW,
+				"yuri",
+			);
+			expect(v2).toMatchObject({
+				slug: `${w.go.slug}-v2`,
+				versionOf: { id: w.go.id, slug: w.go.slug },
+				title: "Golang",
+				weight: 9,
+				kind: "skill",
+				contentBy: "yuri",
 			});
-			// CV order: header, skill, experience with its bullets.
-			expect(version.items.map((i) => i.itemId)).toEqual([
-				ids.name,
-				ids.go,
-				ids.job,
-				ids.b1,
-				ids.b2,
-			]);
-			const job = row(version, ids.job);
-			expect(job).toMatchObject({
-				title: "Engineer - Acme",
-				text: "A maker of anvils.",
-				period: "01/2020 to Present",
-				overridden: [],
-				baseChanged: false,
+			// A version of a version: the root again, the next number.
+			const { item: v3 } = await newItemVersion(
+				state.db,
+				{ id: v2.slug, weight: 7 },
+				NOW,
+				"claude",
+			);
+			expect(v3).toMatchObject({
+				slug: `${w.go.slug}-v3`,
+				versionOf: { id: w.go.id, slug: w.go.slug },
+				title: "Golang",
+				weight: 7,
+				contentBy: "claude",
 			});
-			expect(row(version, ids.b1).parentId).toBe(job.id);
+			// A gap is reused.
+			await setItems(
+				state.db,
+				[{ id: v2.id, slug: "golang-two" }],
+				NOW,
+				"yuri",
+			);
+			const { item: again } = await newItemVersion(
+				state.db,
+				{ id: w.go.id },
+				NOW,
+				"yuri",
+			);
+			expect(again.slug).toBe(`${w.go.slug}-v2`);
 		});
 
-		it("leaves the bullets out with withBullets false, and a picked bullet brings its parent", async () => {
-			const ids = await seed();
-			const bare = await make("Bare", [ids.job], { withBullets: false });
-			expect(bare.items.map((i) => i.itemId)).toEqual([ids.job]);
-
-			const one = await make("One bullet", [ids.b2]);
-			expect(one.items.map((i) => i.itemId)).toEqual([ids.job, ids.b2]);
+		it("keeps the id within 60 characters", async () => {
+			const long = "x".repeat(60);
+			const root = await one({
+				kind: "summary",
+				text: "Long id",
+				slug: long,
+			});
+			const { item } = await newItemVersion(
+				state.db,
+				{ id: root.id, text: "Other" },
+				NOW,
+				"yuri",
+			);
+			expect(item.slug).toBe(`${"x".repeat(57)}-v2`);
+			expect(item.slug).toHaveLength(60);
 		});
 
-		it("does not pick archived bullets of a picked experience", async () => {
-			const ids = await seed();
-			await setItems(state.db, [{ id: ids.b2, archived: true }], NOW);
-			const version = await make("V", [ids.job]);
-			expect(version.items.map((i) => i.itemId)).toEqual([ids.job, ids.b1]);
-		});
-
-		it("orders siblings as picked, not as the pool has them", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.rust, ids.go]);
-			expect(version.items.map((i) => i.title)).toEqual(["Rust", "Go"]);
-		});
-
-		it("refuses a blank or taken name, a missing item, and both ways at once", async () => {
-			const ids = await seed();
-			await make("Taken", [ids.go]);
-			await expect(make("   ", [ids.go])).rejects.toThrow("blank");
-			await expect(make(" Taken ", [ids.go])).rejects.toThrow("already named");
-			await expect(make("Other", [999])).rejects.toThrow("No CV item 999");
-			await expect(
-				createVersion(
+		it("is for header lines, summaries, skills, bullets and highlights, and copies the fields not given and the parent", async () => {
+			const w = await library();
+			for (const item of [w.name, w.summary, w.go, w.a1, w.highlight]) {
+				const { item: made } = await newItemVersion(
 					state.db,
-					{ name: "X", itemIds: [ids.go], fromVersionId: 1 },
+					{ id: item.id },
 					NOW,
-				),
-			).rejects.toThrow("not both");
+					"yuri",
+				);
+				expect(made).toMatchObject({
+					kind: item.kind,
+					parentId: item.parentId,
+					title: item.title,
+					text: item.text,
+					weight: item.weight,
+					position: item.position,
+				});
+			}
+			const { item: bullet } = await newItemVersion(
+				state.db,
+				{ id: w.a1.id, text: "Cut the build to 5 minutes" },
+				NOW,
+				"yuri",
+			);
+			expect(bullet).toMatchObject({
+				parentId: w.jobA.id,
+				text: "Cut the build to 5 minutes",
+			});
+			for (const item of [w.jobA, w.project]) {
+				await expect(
+					newItemVersion(
+						state.db,
+						{ id: item.id, title: "Other" },
+						NOW,
+						"yuri",
+					),
+				).rejects.toThrow(/in place/);
+			}
 			await expect(
-				createVersion(state.db, { name: "X", fromVersionId: 999 }, NOW),
-			).rejects.toThrow("No CV version 999");
-			expect(await listVersions(state.db)).toHaveLength(1);
+				newItemVersion(state.db, { id: w.go.id, weight: 11 }, NOW, "yuri"),
+			).rejects.toThrow(CvInputError);
+			await expect(
+				newItemVersion(state.db, { id: "no-such-item" }, NOW, "yuri"),
+			).rejects.toThrow(CvNotFoundError);
 		});
 
-		it("makes a copy of the newest revision, with its overrides and titles", async () => {
-			const ids = await seed();
-			const original = await make("Original", [ids.go, ids.job]);
+		it("leaves the CVs alone without inVersionId", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id]);
+			const result = await newItemVersion(
+				state.db,
+				{ id: w.go.id, title: "Golang" },
+				NOW,
+				"claude",
+			);
+			expect(result.version).toBeNull();
+			expect(await slugs(cv.id)).toEqual([w.go.slug]);
+			expect((await getVersion(state.db, cv.id))?.needsApproval).toBe(false);
+		});
+
+		it("swaps the pick for Yuri: the old one is gone, the new one in its place, no marks", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id, w.rust.id, w.java.id]);
+			const { item, version } = await newItemVersion(
+				state.db,
+				{ id: w.rust.id, title: "Rust lang", inVersionId: cv.id },
+				LATER,
+				"yuri",
+			);
+			expect(version?.items.map((i) => [i.slug, i.pending])).toEqual([
+				[w.go.slug, null],
+				[item.slug, null],
+				[w.java.slug, null],
+			]);
+			expect(version?.needsApproval).toBe(false);
+			// The old item is still in the library, no longer picked.
+			expect(
+				(await getVersion(state.db, cv.id))?.items.map((i) => i.id),
+			).not.toContain(w.rust.id);
+		});
+
+		it("marks the swap for Claude: the old pick removed, the new one added, with the reason", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id]);
+			const { item, version } = await newItemVersion(
+				state.db,
+				{
+					id: w.go.id,
+					title: "Golang",
+					inVersionId: cv.id,
+					reason: "The posting says Golang",
+				},
+				LATER,
+				"claude",
+			);
+			expect(version?.needsApproval).toBe(true);
+			expect(version?.items.map((i) => [i.slug, i.pending, i.reason])).toEqual([
+				[w.go.slug, "removed", "The posting says Golang"],
+				[item.slug, "added", "The posting says Golang"],
+			]);
+			// Both versions are listed as other wordings of each other.
+			const [first, second] = version?.items ?? [];
+			expect(first?.otherVersions.map((o) => o.slug)).toEqual([item.slug]);
+			expect(second?.otherVersions.map((o) => o.slug)).toEqual([w.go.slug]);
+		});
+
+		it("is refused when that CV does not pick the item, or does not exist", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id]);
+			await expect(
+				newItemVersion(
+					state.db,
+					{ id: w.rust.id, inVersionId: cv.id },
+					NOW,
+					"yuri",
+				),
+			).rejects.toThrow(/not picked/);
+			await expect(
+				newItemVersion(
+					state.db,
+					{ id: w.go.id, inVersionId: 999 },
+					NOW,
+					"yuri",
+				),
+			).rejects.toThrow(CvNotFoundError);
+			// Nothing of the refused call stays.
+			expect(await countOf("cv_items")).toBe(14);
+		});
+	});
+
+	describe("picks", () => {
+		it("adds by number or readable id, in the natural place: after the last picked sibling before it in the library, else first", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id, w.java.id]);
+			await picks(cv.id, { add: [{ item: w.rust.slug }] });
+			expect(await slugs(cv.id)).toEqual([w.go.slug, w.rust.slug, w.java.slug]);
+
+			const other = await cvOf("Other", [w.rust.id]);
+			await picks(other.id, { add: [{ item: w.go.id }] });
+			expect(await slugs(other.id)).toEqual([w.go.slug, w.rust.slug]);
+			await picks(other.id, { add: [{ item: w.java.id }] });
+			expect(await slugs(other.id)).toEqual([
+				w.go.slug,
+				w.rust.slug,
+				w.java.slug,
+			]);
+		});
+
+		it("adds after a sibling it names, or first with after: null", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id, w.rust.id]);
+			await picks(cv.id, { add: [{ item: w.java.id, after: w.go.slug }] });
+			expect(await slugs(cv.id)).toEqual([w.go.slug, w.java.slug, w.rust.slug]);
+			await picks(cv.id, {
+				remove: [w.java.id],
+			});
+			await picks(cv.id, { add: [{ item: w.java.id, after: null }] });
+			expect(await slugs(cv.id)).toEqual([w.java.slug, w.go.slug, w.rust.slug]);
+			// A sibling the CV does not pick, or an item of another kind, is no place.
+			const empty = await cvOf("Empty");
+			await expect(
+				picks(empty.id, { add: [{ item: w.java.id, after: w.go.id }] }),
+			).rejects.toThrow(/cannot go after/);
+			await expect(
+				picks(cv.id, { add: [{ item: w.a1.id, after: w.go.id }] }),
+			).rejects.toThrow(CvInputError);
+		});
+
+		it("picks the parent with a bullet, an experience without its bullets unless withBullets", async () => {
+			const w = await library();
+			const cv = await cvOf("Main");
+			await picks(cv.id, { add: [{ item: w.a2.id }] });
+			expect(await slugs(cv.id)).toEqual([w.jobA.slug, w.a2.slug]);
+			await picks(cv.id, { add: [{ item: w.a1.id }, { item: w.a3.id }] });
+			expect(await slugs(cv.id)).toEqual([
+				w.jobA.slug,
+				w.a1.slug,
+				w.a2.slug,
+				w.a3.slug,
+			]);
+
+			await picks(cv.id, { add: [{ item: w.jobB.id }] });
+			expect(await slugs(cv.id)).toContain(w.jobB.slug);
+			expect(await slugs(cv.id)).not.toContain(w.b1.slug);
+			const other = await cvOf("Other");
+			await picks(other.id, {
+				add: [{ item: w.jobA.id, withBullets: true }],
+			});
+			expect(await slugs(other.id)).toEqual([
+				w.jobA.slug,
+				w.a1.slug,
+				w.a2.slug,
+				w.a3.slug,
+			]);
+		});
+
+		it("removes: an experience takes its bullets with it, an unpicked item is nothing", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id, w.jobA.id, w.jobB.id]);
+			await picks(cv.id, { add: [{ item: w.a1.id }, { item: w.b1.id }] });
+			await picks(cv.id, { remove: [w.jobA.id, w.rust.id] });
+			expect(await slugs(cv.id)).toEqual([w.go.slug, w.jobB.slug, w.b1.slug]);
+			await picks(cv.id, { remove: [w.b1.slug] });
+			expect(await slugs(cv.id)).toEqual([w.go.slug, w.jobB.slug]);
+		});
+
+		it("reorders the named picks among their siblings", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id, w.rust.id, w.java.id]);
+			await picks(cv.id, { order: [w.java.id, w.go.slug] });
+			expect(await slugs(cv.id)).toEqual([w.java.slug, w.rust.slug, w.go.slug]);
+			await picks(cv.id, { order: [w.go.id, w.rust.id, w.java.id] });
+			expect(await slugs(cv.id)).toEqual([w.go.slug, w.rust.slug, w.java.slug]);
+
+			// Bullets order inside their parent, not across parents.
+			await picks(cv.id, {
+				add: [{ item: w.a1.id }, { item: w.a2.id }, { item: w.b1.id }],
+			});
+			await picks(cv.id, { order: [w.a2.id, w.a1.id] });
+			expect(await slugs(cv.id)).toEqual([
+				w.go.slug,
+				w.rust.slug,
+				w.java.slug,
+				w.jobA.slug,
+				w.a2.slug,
+				w.a1.slug,
+				w.jobB.slug,
+				w.b1.slug,
+			]);
+			await picks(cv.id, { order: [w.jobB.id, w.jobA.id] });
+			expect((await slugs(cv.id))?.slice(3)).toEqual([
+				w.jobB.slug,
+				w.b1.slug,
+				w.jobA.slug,
+				w.a2.slug,
+				w.a1.slug,
+			]);
+		});
+
+		it("refuses an item that does not exist, and writes nothing", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id]);
+			await expect(
+				picks(cv.id, { add: [{ item: w.rust.id }, { item: "nope-nope" }] }),
+			).rejects.toThrow(CvNotFoundError);
+			await expect(picks(cv.id, { remove: [99999] })).rejects.toThrow(
+				CvNotFoundError,
+			);
+			expect(await slugs(cv.id)).toEqual([w.go.slug]);
+			expect(await picks(999, { add: [{ item: w.go.id }] })).toBeNull();
+		});
+	});
+
+	describe("Claude's changes", () => {
+		it("marks an added pick, and keeps a removed one marked, each with its reason, and asks for approval", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id, w.rust.id]);
+			const changed = await picks(
+				cv.id,
+				{
+					add: [{ item: w.java.id }],
+					remove: [w.rust.id],
+					reason: "The posting wants Java",
+				},
+				"claude",
+			);
+			expect(changed?.needsApproval).toBe(true);
+			expect(changed?.pending).toBe(2);
+			expect(changed?.items.map((i) => [i.slug, i.pending, i.reason])).toEqual([
+				[w.go.slug, null, null],
+				[w.rust.slug, "removed", "The posting wants Java"],
+				[w.java.slug, "added", "The posting wants Java"],
+			]);
+		});
+
+		it("takes a bullet's parent and a removed experience's bullets along, marked the same", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.jobB.id]);
+			await picks(cv.id, { add: [{ item: w.b1.id }] });
+			await picks(
+				cv.id,
+				{ add: [{ item: w.a1.id }], reason: "fits" },
+				"claude",
+			);
+			expect(await marks(cv.id)).toEqual([
+				[w.jobA.slug, "added"],
+				[w.a1.slug, "added"],
+				[w.jobB.slug, null],
+				[w.b1.slug, null],
+			]);
+			await picks(cv.id, { remove: [w.jobB.id], reason: "old" }, "claude");
+			expect(await marks(cv.id)).toEqual([
+				[w.jobA.slug, "added"],
+				[w.a1.slug, "added"],
+				[w.jobB.slug, "removed"],
+				[w.b1.slug, "removed"],
+			]);
+		});
+
+		it("clears a mark when it takes its change back", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id]);
+			await picks(
+				cv.id,
+				{ add: [{ item: w.rust.id }], remove: [w.go.id] },
+				"claude",
+			);
+			// Adding back a pending-removed pick; removing a pending-added one.
+			await picks(
+				cv.id,
+				{ add: [{ item: w.go.id }], remove: [w.rust.id] },
+				"claude",
+			);
+			const version = await getVersion(state.db, cv.id);
+			expect(version?.items.map((i) => [i.slug, i.pending, i.reason])).toEqual([
+				[w.go.slug, null, null],
+			]);
+			expect(version?.pending).toBe(0);
+		});
+
+		it("ends up as Yuri leaves it: his add clears a mark, his removal of a pending pick deletes it", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id, w.rust.id]);
+			await picks(
+				cv.id,
+				{ add: [{ item: w.java.id }], remove: [w.rust.id], reason: "r" },
+				"claude",
+			);
+			// Yuri adds what Claude added (kept, mark cleared), and adds back what
+			// Claude removed.
+			await picks(cv.id, { add: [{ item: w.java.id }, { item: w.rust.id }] });
+			expect(await marks(cv.id)).toEqual([
+				[w.go.slug, null],
+				[w.rust.slug, null],
+				[w.java.slug, null],
+			]);
+			expect((await getVersion(state.db, cv.id))?.items[2]?.reason).toBeNull();
+
+			// Yuri removes a pending-added pick, and a pending-removed one.
+			const other = await cvOf("Other", [w.go.id, w.rust.id]);
+			await picks(
+				other.id,
+				{ add: [{ item: w.java.id }], remove: [w.rust.id] },
+				"claude",
+			);
+			await picks(other.id, { remove: [w.java.id, w.rust.id] });
+			expect(await marks(other.id)).toEqual([[w.go.slug, null]]);
+		});
+
+		it("asks for approval for any change of Claude's, and for nothing that changes nothing", async () => {
+			const w = await library();
+			const need = async (id: number) =>
+				(await getVersion(state.db, id))?.needsApproval;
+			const fresh = async (name: string) => {
+				const cv = await cvOf(name, [w.go.id, w.rust.id]);
+				expect(await need(cv.id)).toBe(false);
+				return cv.id;
+			};
+			const claudeSets = async (
+				change: (id: number) => Promise<unknown>,
+				expected: boolean,
+			) => {
+				const id = await fresh(`CV ${Math.random()}`);
+				await change(id);
+				expect(await need(id)).toBe(expected);
+			};
+			await claudeSets(
+				(id) => picks(id, { add: [{ item: w.java.id }] }, "claude"),
+				true,
+			);
+			await claudeSets(
+				(id) => picks(id, { remove: [w.go.id] }, "claude"),
+				true,
+			);
+			await claudeSets(
+				(id) => picks(id, { order: [w.rust.id, w.go.id] }, "claude"),
+				true,
+			);
+			await claudeSets(
+				(id) =>
+					updateVersion(state.db, id, { template: "classic" }, LATER, "claude"),
+				true,
+			);
+			await claudeSets(
+				(id) =>
+					updateVersion(state.db, id, { skillsTitle: "Tech" }, LATER, "claude"),
+				true,
+			);
+			await claudeSets(
+				(id) =>
+					updateVersion(state.db, id, { skillsMinWeight: 4 }, LATER, "claude"),
+				true,
+			);
+			// Not the name, the brief or the submission link, and not a no-op.
+			await claudeSets(
+				(id) =>
+					updateVersion(
+						state.db,
+						id,
+						{ name: `Renamed ${id}`, brief: "b", submissionId: 5 },
+						LATER,
+						"claude",
+					),
+				false,
+			);
+			await claudeSets(
+				(id) =>
+					updateVersion(state.db, id, { template: "site" }, LATER, "claude"),
+				false,
+			);
+			await claudeSets(
+				(id) =>
+					picks(
+						id,
+						{
+							add: [{ item: w.go.id }],
+							remove: [w.java.id],
+							order: [w.go.id, w.rust.id],
+						},
+						"claude",
+					),
+				false,
+			);
+			// Yuri's own changes never do.
+			await claudeSets(
+				(id) =>
+					picks(id, { add: [{ item: w.java.id }], remove: [w.go.id] }, "yuri"),
+				false,
+			);
+		});
+	});
+
+	describe("review", () => {
+		/** Claude adds Java, removes Rust, and (with a bullet) adds a job. */
+		async function proposal() {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id, w.rust.id]);
+			await picks(
+				cv.id,
+				{
+					add: [{ item: w.java.id }, { item: w.a1.id }],
+					remove: [w.rust.id],
+					reason: "fits",
+				},
+				"claude",
+			);
+			return { w, cv };
+		}
+
+		it("accepts an added pick and deletes a removed one", async () => {
+			const { w, cv } = await proposal();
+			const accepted = await reviewVersion(
+				state.db,
+				cv.id,
+				{
+					decisions: [
+						{ item: w.java.id, decision: "accept" },
+						{ item: w.rust.slug, decision: "accept" },
+					],
+				},
+				LATER,
+			);
+			expect(accepted?.items.map((i) => [i.slug, i.pending, i.reason])).toEqual(
+				[
+					[w.go.slug, null, null],
+					[w.java.slug, null, null],
+					[w.jobA.slug, "added", "fits"],
+					[w.a1.slug, "added", "fits"],
+				],
+			);
+			// Marks are left: still waiting for Yuri.
+			expect(accepted?.needsApproval).toBe(true);
+		});
+
+		it("rejects an added pick and keeps a removed one", async () => {
+			const { w, cv } = await proposal();
+			const rejected = await reviewVersion(
+				state.db,
+				cv.id,
+				{
+					decisions: [
+						{ item: w.java.id, decision: "reject" },
+						{ item: w.rust.id, decision: "reject" },
+					],
+				},
+				LATER,
+			);
+			expect(rejected?.items.map((i) => [i.slug, i.pending])).toEqual([
+				[w.go.slug, null],
+				[w.rust.slug, null],
+				[w.jobA.slug, "added"],
+				[w.a1.slug, "added"],
+			]);
+		});
+
+		it("clears the approval when the last mark is settled, and not before", async () => {
+			const { w, cv } = await proposal();
+			const first = await reviewVersion(
+				state.db,
+				cv.id,
+				{
+					decisions: [
+						{ item: w.java.id, decision: "accept" },
+						{ item: w.rust.id, decision: "accept" },
+						{ item: w.jobA.id, decision: "accept" },
+					],
+				},
+				LATER,
+			);
+			expect(first?.needsApproval).toBe(true);
+			expect(first?.pending).toBe(1);
+			const last = await reviewVersion(
+				state.db,
+				cv.id,
+				{ decisions: [{ item: w.a1.id, decision: "accept" }] },
+				LATER,
+			);
+			expect(last?.needsApproval).toBe(false);
+			expect(last?.items.map((i) => i.slug)).toEqual([
+				w.go.slug,
+				w.java.slug,
+				w.jobA.slug,
+				w.a1.slug,
+			]);
+		});
+
+		it("refuses an item with nothing to review, and a missing CV is null", async () => {
+			const { w, cv } = await proposal();
+			await expect(
+				reviewVersion(
+					state.db,
+					cv.id,
+					{ decisions: [{ item: w.go.id, decision: "accept" }] },
+					LATER,
+				),
+			).rejects.toThrow(/nothing to review/);
+			await expect(
+				reviewVersion(
+					state.db,
+					cv.id,
+					{ decisions: [{ item: w.summary.id, decision: "reject" }] },
+					LATER,
+				),
+			).rejects.toThrow(CvInputError);
+			expect(
+				await reviewVersion(state.db, 999, { all: "accept" }, LATER),
+			).toBeNull();
+			// Nothing of the refused call changed.
+			expect((await getVersion(state.db, cv.id))?.pending).toBe(4);
+		});
+
+		it("settles every mark with all: accept, and clears the approval even with none", async () => {
+			const { w, cv } = await proposal();
+			const done = await reviewVersion(
+				state.db,
+				cv.id,
+				{ all: "accept" },
+				LATER,
+			);
+			expect(done?.needsApproval).toBe(false);
+			expect(done?.items.map((i) => [i.slug, i.pending])).toEqual([
+				[w.go.slug, null],
+				[w.java.slug, null],
+				[w.jobA.slug, null],
+				[w.a1.slug, null],
+			]);
+
+			// An order or a template Claude changed has no mark, but needs approval.
+			const other = await cvOf("Other", [w.go.id, w.java.id]);
+			await picks(other.id, { order: [w.java.id, w.go.id] }, "claude");
 			await updateVersion(
 				state.db,
-				original.id,
-				{ skillsTitle: "Tools" },
+				other.id,
+				{ template: "classic" },
 				LATER,
+				"claude",
 			);
-			await edit(original.id, [
-				{ id: row(original, ids.job).id, title: "Lead Engineer - Acme" },
-			]);
-			const copy = await createVersion(
+			expect((await getVersion(state.db, other.id))?.needsApproval).toBe(true);
+			const cleared = await reviewVersion(
 				state.db,
-				{ name: "Copy", fromVersionId: original.id, submissionId: 7 },
+				other.id,
+				{ all: "accept" },
 				LATER,
 			);
-			expect(copy).toMatchObject({
-				submissionId: 7,
-				revision: {
-					number: 1,
-					frozen: false,
-					skillsTitle: "Tools",
-					note: 'copy of "Original" revision 1',
-				},
-			});
-			expect(copy.items.map((i) => i.itemId)).toEqual([
-				ids.go,
-				ids.job,
-				ids.b1,
-				ids.b2,
+			expect(cleared?.needsApproval).toBe(false);
+			expect(cleared?.template).toBe("classic");
+		});
+
+		it("takes the bullets of a deleted parent with it", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.jobA.id]);
+			await picks(cv.id, { add: [{ item: w.a1.id }, { item: w.a2.id }] });
+			await picks(cv.id, { remove: [w.jobA.id], reason: "old" }, "claude");
+			expect(await marks(cv.id)).toEqual([
+				[w.jobA.slug, "removed"],
+				[w.a1.slug, "removed"],
+				[w.a2.slug, "removed"],
 			]);
-			expect(row(copy, ids.job)).toMatchObject({
-				title: "Lead Engineer - Acme",
-				overridden: ["title"],
-				base: { title: "Engineer - Acme" },
-			});
-			// The copy has its own rows.
-			const originalNow = await getVersion(state.db, original.id);
-			expect(
-				copy.items.some((c) => originalNow?.items.some((o) => o.id === c.id)),
-			).toBe(false);
-			expect(row(copy, ids.b1).parentId).toBe(row(copy, ids.job).id);
+			// One decision on the job settles its bullets.
+			const done = await reviewVersion(
+				state.db,
+				cv.id,
+				{ decisions: [{ item: w.jobA.id, decision: "accept" }] },
+				LATER,
+			);
+			expect(done?.items).toEqual([]);
+			expect(done?.needsApproval).toBe(false);
+
+			// Rejecting an added job deletes it and its added bullets.
+			const other = await cvOf("Other");
+			await picks(other.id, { add: [{ item: w.a3.id }] }, "claude");
+			const rejected = await reviewVersion(
+				state.db,
+				other.id,
+				{ decisions: [{ item: w.jobA.id, decision: "reject" }] },
+				LATER,
+			);
+			expect(rejected?.items).toEqual([]);
 		});
 	});
 
 	describe("reading", () => {
-		it("answers null for a missing version or revision, and reads an older revision", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			expect(await getVersion(state.db, 999)).toBeNull();
-			expect(await getVersion(state.db, version.id, 2)).toBeNull();
-			await refreshVersion(state.db, version.id, LATER);
-			const newest = await getVersion(state.db, version.id);
-			expect(newest?.revision.number).toBe(2);
-			expect(newest?.revisions.map((r) => r.number)).toEqual([1, 2]);
-			const first = await getVersion(state.db, version.id, 1);
-			expect(first?.revision.number).toBe(1);
-			expect(first?.revision.id).not.toBe(newest?.revision.id);
-		});
-
-		it("lists versions with the newest revision, whether it is frozen and the item count", async () => {
-			const ids = await seed();
-			const a = await make("A", [ids.go, ids.job]);
-			await createVersion(state.db, { name: "B", itemIds: [ids.go] }, LATER);
-			await freezeVersion(state.db, a.id, LATER);
-			await refreshVersion(state.db, a.id, LATEST);
-			const list = await listVersions(state.db);
-			expect(list.map((v) => v.name)).toEqual(["A", "B"]);
-			expect(list[0]).toMatchObject({
-				revisionNumber: 2,
-				frozen: false,
-				itemCount: 4,
-				updatedAt: LATEST,
-			});
-			expect(list[1]).toMatchObject({
-				revisionNumber: 1,
-				frozen: false,
-				itemCount: 1,
-			});
-		});
-
-		it("finds the version of a revision and lists a version's revisions", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			await refreshVersion(state.db, version.id, LATER);
-			const revisions = await revisionIds(state.db, version.id);
-			expect(revisions).toHaveLength(2);
-			expect(await versionOfRevision(state.db, revisions[1] as number)).toEqual(
-				{
-					versionId: version.id,
-					name: "V",
-					number: 2,
-				},
+		it("shows the picked items in CV order with what the page needs", async () => {
+			const w = await library();
+			await setItems(
+				state.db,
+				[{ id: w.jobA.id, note: "check the dates" }],
+				NOW,
+				"yuri",
 			);
-			expect(await versionOfRevision(state.db, 999)).toBeNull();
+			const cv = await cvOf("Main", [
+				w.jobA.id,
+				w.go.id,
+				w.name.id,
+				w.summary.id,
+			]);
+			await picks(cv.id, { add: [{ item: w.a2.id }, { item: w.a1.id }] });
+			const { item: v2 } = await newItemVersion(
+				state.db,
+				{ id: w.go.id, title: "Golang" },
+				NOW,
+				"claude",
+			);
+			await cvOf("Other", [w.go.id]);
+			const version = await getVersion(state.db, cv.id);
+			expect(version?.items.map((i) => i.slug)).toEqual([
+				w.name.slug,
+				w.summary.slug,
+				w.go.slug,
+				w.jobA.slug,
+				w.a1.slug,
+				w.a2.slug,
+			]);
+			const go = version?.items.find((i) => i.id === w.go.id);
+			expect(go).toMatchObject({
+				kind: "skill",
+				title: "Go",
+				weight: 9,
+				versionOf: null,
+				contentBy: "yuri",
+				pending: null,
+				reason: null,
+				note: null,
+			});
+			expect(go?.otherVersions).toEqual([
+				{ id: v2.id, slug: v2.slug, title: "Golang", text: null },
+			]);
+			expect(go?.usedIn.map((u) => u.name)).toEqual(["Main", "Other"]);
+			const job = version?.items.find((i) => i.id === w.jobA.id);
+			expect(job).toMatchObject({
+				note: "check the dates",
+				usedIn: [{ name: "Main" }],
+			});
+			const bullet = version?.items.find((i) => i.id === w.a1.id);
+			expect(bullet?.parentId).toBe(w.jobA.id);
+			expect(await getVersion(state.db, 999)).toBeNull();
+		});
+
+		it("lists every CV by name with its counts", async () => {
+			const w = await library();
+			const main = await cvOf("Main", [w.go.id, w.rust.id]);
+			const fork = await createVersion(
+				state.db,
+				{ name: "Fork", fromVersionId: main.id },
+				NOW,
+				"claude",
+			);
+			await picks(fork.id, { remove: [w.go.id] }, "claude");
+			await snapshotVersion(state.db, main.id, LATER);
+			const list = await listVersions(state.db);
+			expect(list.map((v) => v.name)).toEqual(["Fork", "Main"]);
+			const [forked, original] = list;
+			expect(forked).toMatchObject({
+				fromVersionId: main.id,
+				fromVersionName: "Main",
+				createdBy: "claude",
+				needsApproval: true,
+				pending: 1,
+				itemCount: 1,
+				sentAt: null,
+				template: "site",
+			});
+			expect(original).toMatchObject({
+				fromVersionId: null,
+				fromVersionName: null,
+				needsApproval: false,
+				pending: 0,
+				itemCount: 2,
+				sentAt: LATER,
+			});
 		});
 	});
 
-	describe("editing the newest revision", () => {
-		it("overrides a field, keeps the base, and null clears the override", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.job]);
-			const job = row(version, ids.job);
-			const edited = await edit(version.id, [
-				{ id: job.id, title: "  Lead Engineer - Acme ", period: "2020 to now" },
-			]);
-			expect(row(edited, ids.job)).toMatchObject({
-				title: "Lead Engineer - Acme",
-				period: "2020 to now",
-				text: "A maker of anvils.",
-				overridden: ["title", "period"],
-				base: {
-					title: "Engineer - Acme",
-					period: "01/2020 to Present",
-				},
+	describe("making, forking, changing and deleting", () => {
+		it("makes an empty CV, or one that picks the items in the order given", async () => {
+			const w = await library();
+			const empty = await cvOf("Empty");
+			expect(empty).toMatchObject({
+				items: [],
+				template: "site",
+				needsApproval: false,
+				createdBy: "yuri",
+				skillsTitle: "Skills",
+				skillsMinWeight: 1,
+				projectsTitle: "Projects",
+				experienceTitle: "Professional Experience",
 			});
-			expect(edited.updatedAt).toEqual(LATER);
-			// Same revision, edited in place.
-			expect(edited.revision.id).toBe(version.revision.id);
-			expect(edited.revisions).toHaveLength(1);
-
-			const reset = await edit(version.id, [{ id: job.id, title: null }]);
-			expect(row(reset, ids.job)).toMatchObject({
-				title: "Engineer - Acme",
-				overridden: ["period"],
-			});
-		});
-
-		it("lets an override be blank, which hides the text, and keeps the pool alone", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.project]);
-			const project = row(version, ids.project);
-			const edited = await edit(version.id, [{ id: project.id, link: "" }]);
-			expect(row(edited, ids.project)).toMatchObject({
-				link: "",
-				overridden: ["link"],
-			});
-			const pool = await state.client.unsafe(
-				`select link from cv_items where id = ${ids.project}`,
-			);
-			expect(pool[0]?.link).toBe("https://example.com/a");
-		});
-
-		it("writes the base of an item that exists only here, and null clears it", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.job]);
-			const job = row(version, ids.job);
-			const added = await edit(version.id, [
-				{ kind: "bullet", parentId: job.id, text: "Only here" },
-				{ kind: "skill", title: "Lua", weight: 3 },
+			const ordered = await cvOf("Ordered", [
+				w.java.slug,
+				w.go.id,
+				w.rust.id,
+				w.jobB.id,
+				w.jobA.id,
+				w.a2.id,
 			]);
-			const bullet = added.items.find((i) => i.text === "Only here");
-			expect(bullet).toMatchObject({
-				itemId: null,
-				parentId: job.id,
-				overridden: [],
-				base: { text: "Only here" },
-			});
-			const lua = added.items.find((i) => i.title === "Lua");
-			expect(lua?.itemId).toBeNull();
-
-			const changed = await edit(version.id, [
-				{ id: bullet?.id, text: "Only here, changed" },
-				{ id: lua?.id, weight: 8 },
+			expect(ordered.items.map((i) => i.slug)).toEqual([
+				w.java.slug,
+				w.go.slug,
+				w.rust.slug,
+				w.jobB.slug,
+				w.jobA.slug,
+				w.a2.slug,
 			]);
-			expect(changed.items.find((i) => i.id === bullet?.id)).toMatchObject({
-				text: "Only here, changed",
-				overridden: [],
-				base: { text: "Only here, changed" },
-			});
-			expect(changed.items.find((i) => i.id === lua?.id)?.weight).toBe(8);
-			await expect(
-				edit(version.id, [{ id: lua?.id, weight: null }]),
-			).rejects.toThrow("needs a weight");
-			await expect(
-				edit(version.id, [{ id: bullet?.id, text: null }]),
-			).rejects.toThrow("needs a text");
-		});
-
-		it("adds a pool item, once, with a bullet's parent, and applies edits to it", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			const added = await edit(version.id, [
-				{ itemId: ids.b1 },
-				{ itemId: ids.rust, weight: 6 },
-			]);
-			expect(added.items.map((i) => i.itemId)).toEqual([
-				ids.go,
-				ids.rust,
-				ids.job,
-				ids.b1,
-			]);
-			expect(row(added, ids.rust)).toMatchObject({
-				weight: 6,
-				overridden: ["weight"],
-				base: { weight: 4 },
-			});
-			// Adding it again changes nothing.
-			const again = await edit(version.id, [
-				{ itemId: ids.b1 },
-				{ itemId: ids.rust, weight: 1 },
-			]);
-			expect(again.items).toEqual(added.items);
-			await expect(edit(version.id, [{ itemId: 999 }])).rejects.toThrow(
-				"no CV item 999",
-			);
-		});
-
-		it("places an added item by position, else last among its siblings", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			const first = await edit(version.id, [
-				{ id: row(version, ids.go).id, position: 3 },
-			]);
-			expect(first.items.map((i) => i.position)).toEqual([3]);
-			const added = await edit(version.id, [{ itemId: ids.rust, position: 0 }]);
-			expect(added.items.map((i) => i.title)).toEqual(["Rust", "Go"]);
-			const moved = await edit(version.id, [
-				{ id: row(added, ids.rust).id, position: 5 },
-			]);
-			expect(moved.items.map((i) => i.title)).toEqual(["Go", "Rust"]);
-		});
-
-		it("refuses an entry that is not exactly one of id, itemId and kind, and the rest of the call is not applied", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.job]);
-			const job = row(version, ids.job);
-			const bad: [Parameters<typeof setVersionItems>[2][number], string][] = [
-				[{ title: "x" }, "exactly one"],
-				[{ id: job.id, itemId: ids.go }, "exactly one"],
-				[{ id: job.id, kind: "skill" }, "exactly one"],
-				[{ id: job.id, parentId: 4 }, "parentId goes with kind"],
-				[{ kind: "bullet", text: "x" }, "needs a parentId"],
-				[
-					{ kind: "bullet", text: "x", parentId: 999 },
-					"belongs to an experience or a project of this version",
-				],
-				[{ kind: "summary", text: "x", parentId: job.id }, "only a bullet"],
-				[{ kind: "skill", title: "Lua" }, "needs a weight"],
-				[{ id: 999, title: "x" }, "no item 999"],
-				[{ id: job.id, weight: 11 }, "from 1 to 10"],
-				[{ id: job.id, title: "  " }, "needs a title"],
-			];
-			for (const [entry, message] of bad) {
-				await expect(
-					edit(version.id, [entry]),
-					JSON.stringify(entry),
-				).rejects.toThrow(message);
-			}
-			await expect(
-				edit(version.id, [{ id: job.id, text: "changed" }, { id: 999 }]),
-			).rejects.toThrow();
-			const same = await getVersion(state.db, version.id);
-			expect(row(same as never, ids.job).text).toBe("A maker of anvils.");
-		});
-
-		it("answers null for a missing version", async () => {
-			expect(
-				await setVersionItems(state.db, 999, [{ itemId: 1 }], NOW),
-			).toBeNull();
-			expect(await removeVersionItem(state.db, 999, 1, NOW)).toBeNull();
-			expect(await updateVersion(state.db, 999, { name: "x" }, NOW)).toBeNull();
-			expect(await refreshVersion(state.db, 999, NOW)).toBeNull();
-			expect(await freezeVersion(state.db, 999, NOW)).toBeNull();
-			expect(await deleteVersion(state.db, 999)).toBe(false);
-		});
-
-		it("removes an item and its bullets, and answers null for an item that is not there", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.job]);
-			const job = row(version, ids.job);
-			const removed = await removeVersionItem(
+			const withBullets = await createVersion(
 				state.db,
-				version.id,
-				job.id,
+				{ name: "Full", itemIds: [w.jobA.id], withBullets: true },
+				NOW,
+				"yuri",
+			);
+			expect(withBullets.items.map((i) => i.slug)).toEqual([
+				w.jobA.slug,
+				w.a1.slug,
+				w.a2.slug,
+				w.a3.slug,
+			]);
+			await expect(
+				createVersion(state.db, { name: "Bad", itemIds: [999] }, NOW, "yuri"),
+			).rejects.toThrow(CvNotFoundError);
+			expect((await listVersions(state.db)).map((v) => v.name)).not.toContain(
+				"Bad",
+			);
+		});
+
+		it("forks: the same picks with their marks, the template and the section settings", async () => {
+			const w = await library();
+			const main = await cvOf("Main", [w.go.id, w.rust.id]);
+			await updateVersion(
+				state.db,
+				main.id,
+				{ template: "classic", skillsTitle: "Tech", skillsMinWeight: 3 },
 				LATER,
+				"yuri",
 			);
-			expect(removed?.items.map((i) => i.itemId)).toEqual([ids.go]);
-			expect(removed?.updatedAt).toEqual(LATER);
-			expect(
-				await removeVersionItem(state.db, version.id, job.id, LATER),
-			).toBeNull();
-			// The pool still has them.
-			expect((await make("Again", [ids.job])).items).toHaveLength(3);
-		});
-
-		it("renames, links to a submission, and refuses a taken name", async () => {
-			const ids = await seed();
-			const a = await make("A", [ids.go]);
-			await make("B", [ids.go]);
-			const renamed = await updateVersion(
+			await picks(
+				main.id,
+				{ add: [{ item: w.java.id }], reason: "x" },
+				"claude",
+			);
+			const fork = await createVersion(
 				state.db,
-				a.id,
-				{ name: " A2 ", submissionId: 12 },
-				LATER,
+				{ name: "Fork", fromVersionId: main.id, brief: "for a job" },
+				NOW,
+				"yuri",
 			);
-			expect(renamed).toMatchObject({
-				name: "A2",
-				submissionId: 12,
-				updatedAt: LATER,
+			expect(fork).toMatchObject({
+				fromVersionId: main.id,
+				fromVersionName: "Main",
+				template: "classic",
+				skillsTitle: "Tech",
+				skillsMinWeight: 3,
+				brief: "for a job",
+				// A fork of a CV that needs approval needs it too.
+				needsApproval: true,
+				createdBy: "yuri",
 			});
-			expect(renamed?.revisions).toHaveLength(1);
-			await expect(
-				updateVersion(state.db, a.id, { name: "B" }, LATER),
-			).rejects.toThrow("already named");
-			await expect(
-				updateVersion(state.db, a.id, { name: " " }, LATER),
-			).rejects.toThrow("blank");
-			const cleared = await updateVersion(
+			expect(fork.items.map((i) => [i.slug, i.pending, i.reason])).toEqual([
+				[w.go.slug, null, null],
+				[w.rust.slug, null, null],
+				[w.java.slug, "added", "x"],
+			]);
+			// The fork is its own: changing it leaves the original.
+			await picks(fork.id, { remove: [w.go.id] });
+			expect(await slugs(main.id)).toEqual([
+				w.go.slug,
+				w.rust.slug,
+				w.java.slug,
+			]);
+
+			const clean = await cvOf("Clean", [w.go.id]);
+			const byClaude = await createVersion(
 				state.db,
-				a.id,
-				{ submissionId: null },
-				LATEST,
+				{ name: "By Claude", fromVersionId: clean.id },
+				NOW,
+				"claude",
 			);
-			expect(cleared?.submissionId).toBeNull();
-			// Nothing differs: nothing changes.
-			const same = await updateVersion(state.db, a.id, { name: "A2" }, LATER);
-			expect(same?.updatedAt).toEqual(LATEST);
+			expect(byClaude.needsApproval).toBe(true);
+			expect(byClaude.createdBy).toBe("claude");
+			const byYuri = await createVersion(
+				state.db,
+				{ name: "By Yuri", fromVersionId: clean.id },
+				NOW,
+				"yuri",
+			);
+			expect(byYuri.needsApproval).toBe(false);
 		});
 
-		it("changes the section titles and the minimum weight of the newest revision", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
+		it("refuses itemIds with fromVersionId, a taken or blank name, and a missing source", async () => {
+			const w = await library();
+			const main = await cvOf("Main", [w.go.id]);
+			await expect(
+				createVersion(
+					state.db,
+					{ name: "X", fromVersionId: main.id, itemIds: [w.go.id] },
+					NOW,
+					"yuri",
+				),
+			).rejects.toThrow(CvInputError);
+			await expect(cvOf("Main")).rejects.toThrow(CvConflictError);
+			await expect(cvOf("  ")).rejects.toThrow(CvInputError);
+			await expect(
+				createVersion(state.db, { name: "X", fromVersionId: 999 }, NOW, "yuri"),
+			).rejects.toThrow(CvNotFoundError);
+			// A by-Claude empty CV needs approval; its name is trimmed.
+			const made = await createVersion(
+				state.db,
+				{ name: "  Padded  " },
+				NOW,
+				"claude",
+			);
+			expect(made).toMatchObject({ name: "Padded", needsApproval: true });
+		});
+
+		it("changes the name, the brief, the submission link, the template and the section settings", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id]);
 			const changed = await updateVersion(
 				state.db,
-				version.id,
+				cv.id,
 				{
-					skillsTitle: " Stack ",
-					skillsMinWeight: 5,
+					name: " Renamed ",
+					brief: " Wants Go ",
+					submissionId: 7,
+					template: "classic",
+					skillsTitle: "Tech",
+					skillsMinWeight: 4,
 					projectsTitle: "Work",
-					experienceTitle: "Jobs",
+					experienceTitle: "History",
 				},
 				LATER,
+				"yuri",
 			);
-			expect(changed?.revision).toMatchObject({
-				skillsTitle: "Stack",
-				skillsMinWeight: 5,
+			expect(changed).toMatchObject({
+				name: "Renamed",
+				brief: "Wants Go",
+				submissionId: 7,
+				template: "classic",
+				skillsTitle: "Tech",
+				skillsMinWeight: 4,
 				projectsTitle: "Work",
-				experienceTitle: "Jobs",
+				experienceTitle: "History",
+				updatedAt: LATER,
+				needsApproval: false,
 			});
-			expect(changed?.revisions).toHaveLength(1);
-			for (const bad of [
+			const cleared = await updateVersion(
+				state.db,
+				cv.id,
+				{ brief: " ", submissionId: null },
+				LATER,
+				"yuri",
+			);
+			expect(cleared).toMatchObject({ brief: null, submissionId: null });
+			expect(
+				await updateVersion(state.db, 999, { name: "x" }, LATER, "yuri"),
+			).toBeNull();
+		});
+
+		it("refuses what is not valid", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id]);
+			await cvOf("Taken");
+			await expect(
+				updateVersion(state.db, cv.id, { name: "Taken" }, LATER, "yuri"),
+			).rejects.toThrow(CvConflictError);
+			const bad = [
+				{ name: " " },
+				{ template: "fancy" as never },
 				{ skillsMinWeight: 0 },
 				{ skillsMinWeight: 11 },
 				{ skillsMinWeight: 2.5 },
 				{ skillsTitle: " " },
-			]) {
+				{ projectsTitle: "" },
+			];
+			for (const changes of bad) {
 				await expect(
-					updateVersion(state.db, version.id, bad, LATER),
-					JSON.stringify(bad),
-				).rejects.toThrow();
+					updateVersion(state.db, cv.id, changes, LATER, "yuri"),
+					JSON.stringify(changes),
+				).rejects.toThrow(CvInputError);
 			}
 		});
-	});
 
-	describe("copy on write", () => {
-		it("freezes the newest revision once, and does not change an older one", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			const frozen = await freezeVersion(state.db, version.id, LATER);
-			expect(frozen?.revision).toMatchObject({ frozen: true, frozenAt: LATER });
-			const again = await freezeVersion(state.db, version.id, LATEST);
-			expect(again?.revision.frozenAt).toEqual(LATER);
-		});
-
-		it("an edit that starts while a freeze is open waits for it, then goes into a copy: the frozen revision never changes", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.job]);
-			const open = await getVersion(state.db, version.id);
-			const job = row(open as never, ids.job);
-			let release: () => void = () => undefined;
-			const gate = new Promise<void>((resolve) => {
-				release = resolve;
-			});
-			let frozenInside: () => void = () => undefined;
-			const frozenSeen = new Promise<void>((resolve) => {
-				frozenInside = resolve;
-			});
-			// The freeze, as `attachCv` does it, inside a transaction that stays open.
-			const freezing = state.db.transaction(async (tx) => {
-				await freezeVersion(tx, version.id, LATER);
-				frozenInside();
-				await gate;
-			});
-			await frozenSeen;
-			let editDone = false;
-			const editing = setVersionItems(
-				state.db,
-				version.id,
-				[{ id: job.id, title: "Lead - Acme" }],
-				LATEST,
-			).then((result) => {
-				editDone = true;
-				return result;
-			});
-			// Without the row lock the edit finishes now, into the revision being frozen.
-			await new Promise((resolve) => setTimeout(resolve, 300));
-			expect(editDone).toBe(false);
-			release();
-			await freezing;
-			const edited = await editing;
-
-			expect(edited?.revision.number).toBe(2);
-			const first = await getVersion(state.db, version.id, 1);
-			expect(first?.revision.frozen).toBe(true);
-			expect(first?.items).toEqual(open?.items);
-		});
-
-		it("copies a frozen revision before an edit and applies the edit to the copy", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.job]);
-			const before = await freezeVersion(state.db, version.id, LATER);
-			const job = row(before as never, ids.job);
-
-			const edited = await edit(
-				version.id,
-				[
-					{ id: job.id, title: "Lead - Acme" },
-					{ kind: "bullet", parentId: job.id, text: "New here" },
-					{ itemId: ids.rust },
-				],
-				LATEST,
+		it("deletes a CV with its picks, and leaves what was sent", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.go.id, w.jobA.id]);
+			const taken = await snapshotVersion(state.db, cv.id, LATER);
+			expect(await deleteVersion(state.db, cv.id)).toBe(true);
+			expect(await deleteVersion(state.db, cv.id)).toBe(false);
+			expect(await getVersion(state.db, cv.id)).toBeNull();
+			expect(await countOf("cv_picks")).toBe(0);
+			const [snapshot] = await state.client.unsafe(
+				`select version_id, (select count(*)::int from cv_revision_items) as n from cv_revisions where id = ${taken?.revisionId}`,
 			);
-			expect(edited.revision).toMatchObject({
-				number: 2,
-				frozen: false,
-				note: "copy of revision 1 before edit",
-			});
-			expect(edited.revisions.map((r) => [r.number, r.frozen])).toEqual([
-				[1, true],
-				[2, false],
-			]);
-			expect(row(edited, ids.job)).toMatchObject({
-				title: "Lead - Acme",
-				overridden: ["title"],
-			});
-			expect(edited.items.map((i) => i.text ?? i.title)).toContain("New here");
-			// The new revision's rows have new IDs.
-			expect(row(edited, ids.job).id).not.toBe(job.id);
-			expect(row(edited, ids.b1).parentId).toBe(row(edited, ids.job).id);
-
-			// Revision 1 is as it was.
-			const first = await getVersion(state.db, version.id, 1);
-			expect(first?.items).toEqual(before?.items);
-			expect(first?.revision.frozen).toBe(true);
-
-			// A second edit goes into revision 2 in place.
-			const second = await edit(version.id, [
-				{ id: row(edited, ids.go).id, weight: 2 },
-			]);
-			expect(second.revision.number).toBe(2);
-			expect(second.revisions).toHaveLength(2);
-		});
-
-		it("copies before removing an item, and only when the item is there", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.job]);
-			const frozen = await freezeVersion(state.db, version.id, LATER);
-			const job = row(frozen as never, ids.job);
-
-			expect(
-				await removeVersionItem(state.db, version.id, 999, LATEST),
-			).toBeNull();
-			expect((await getVersion(state.db, version.id))?.revisions).toHaveLength(
-				1,
-			);
-
-			const removed = await removeVersionItem(
-				state.db,
-				version.id,
-				job.id,
-				LATEST,
-			);
-			expect(removed?.revision.number).toBe(2);
-			expect(removed?.items.map((i) => i.itemId)).toEqual([ids.go]);
-			expect((await getVersion(state.db, version.id, 1))?.items).toHaveLength(
-				4,
-			);
-		});
-
-		it("copies before a section title changes, not when it is the same", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			await freezeVersion(state.db, version.id, LATER);
-			const same = await updateVersion(
-				state.db,
-				version.id,
-				{ skillsTitle: "Skills", name: "V2" },
-				LATEST,
-			);
-			expect(same?.revisions).toHaveLength(1);
-			const changed = await updateVersion(
-				state.db,
-				version.id,
-				{ skillsTitle: "Stack" },
-				LATEST,
-			);
-			expect(changed?.revision).toMatchObject({
-				number: 2,
-				skillsTitle: "Stack",
-			});
-			expect(
-				(await getVersion(state.db, version.id, 1))?.revision.skillsTitle,
-			).toBe("Skills");
-		});
-
-		it("writes nothing of a call that fails after the copy", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			await freezeVersion(state.db, version.id, LATER);
-			await expect(
-				edit(version.id, [{ itemId: ids.rust }, { itemId: 999 }]),
-			).rejects.toThrow();
-			expect((await getVersion(state.db, version.id))?.revisions).toHaveLength(
-				1,
-			);
+			expect(snapshot).toMatchObject({ version_id: null, n: 2 });
+			// The library keeps its items.
+			expect(await countOf("cv_items")).toBe(14);
 		});
 	});
 
-	describe("update from the pool", () => {
-		it("makes a new revision with the pool's text under the edits, and marks an edit whose base changed", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.job]);
-			await edit(version.id, [
-				{ id: row(version, ids.job).id, text: "My own context." },
-				{ id: row(version, ids.b1).id, text: "My own bullet" },
+	describe("rendering", () => {
+		it("is the CV as if every mark were accepted, minus light skills, highlights and orphan bullets", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [
+				w.name.id,
+				w.go.id,
+				w.rust.id,
+				w.java.id,
+				w.jobA.id,
+				w.highlight.id,
 			]);
-			// The pool changes: the edited context, a bullet, a skill without edit.
-			await setItems(
+			await picks(cv.id, { add: [{ item: w.a1.id }] });
+			await updateVersion(
 				state.db,
-				[
-					{ id: ids.job, text: "A maker of anvils and hammers." },
-					{ id: ids.b2, text: "Ran on-call, 24/7" },
-					{ id: ids.go, weight: 10 },
-					{ kind: "bullet", parentId: ids.job, text: "Added after" },
-				],
+				cv.id,
+				{ skillsMinWeight: 3 },
 				LATER,
+				"yuri",
 			);
-
-			const result = await refreshVersion(state.db, version.id, LATEST);
-			expect(result).not.toBeNull();
-			const {
-				version: updated,
-				refreshed,
-				changedUnderOverride,
-			} = result as NonNullable<typeof result>;
-			expect(updated.revision).toMatchObject({
-				number: 2,
-				frozen: false,
-				note: "update from the pool",
-			});
-			expect(updated.updatedAt).toEqual(LATEST);
-			// Job context, b2 and Go changed: 3 items.
-			expect(refreshed).toBe(3);
-
-			const job = row(updated, ids.job);
-			expect(job).toMatchObject({
-				text: "My own context.",
-				overridden: ["text"],
-				base: { text: "A maker of anvils and hammers." },
-				baseChanged: true,
-			});
-			expect(row(updated, ids.b1)).toMatchObject({
-				text: "My own bullet",
-				baseChanged: false,
-			});
-			expect(row(updated, ids.b2)).toMatchObject({
-				text: "Ran on-call, 24/7",
-				baseChanged: false,
-			});
-			expect(row(updated, ids.go)).toMatchObject({ weight: 10 });
-			expect(changedUnderOverride).toEqual([job.id]);
-			// A bullet added to the pool since is not added.
-			expect(updated.items).toHaveLength(4);
-
-			// Revision 1 keeps its old bases.
-			const first = await getVersion(state.db, version.id, 1);
-			expect(row(first as never, ids.job).base.text).toBe("A maker of anvils.");
-			expect(row(first as never, ids.job).baseChanged).toBe(false);
-		});
-
-		it("keeps the bases of an item whose pool item is gone", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.job]);
-			await deleteItem(state.db, ids.go);
-			await deleteItem(state.db, ids.job);
-			const result = await refreshVersion(state.db, version.id, LATER);
-			const items = result?.version.items ?? [];
-			expect(items.map((i) => i.title ?? i.text)).toEqual([
-				"Go",
-				"Engineer - Acme",
-				"Cut build time",
-				"Ran on-call",
-			]);
-			expect(items.every((i) => i.itemId === null)).toBe(true);
-			expect(result?.refreshed).toBe(0);
-			expect(result?.changedUnderOverride).toEqual([]);
-			// Items still link to each other.
-			expect(items[2]?.parentId).toBe(items[1]?.id);
-		});
-
-		it("keeps the mark across updates until the edit is looked at", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.summary]);
-			const summary = row(version, ids.summary);
-			await edit(version.id, [{ id: summary.id, text: "Mine" }]);
-			await setItems(
-				state.db,
-				[{ id: ids.summary, text: "New pool text" }],
-				LATER,
+			await picks(
+				cv.id,
+				{ add: [{ item: w.summary.id }], remove: [w.rust.id, w.a1.id] },
+				"claude",
 			);
-			const first = await refreshVersion(state.db, version.id, LATER);
-			expect(first?.changedUnderOverride).toHaveLength(1);
-
-			const second = await refreshVersion(state.db, version.id, LATEST);
-			expect(second?.changedUnderOverride).toEqual([]);
-			expect(row(second?.version as never, ids.summary).baseChanged).toBe(true);
-
-			const looked = await edit(version.id, [
+			const version = await getVersion(state.db, cv.id);
+			if (!version) throw new Error("missing");
+			const cvText = toCv(version);
+			expect(cvText.header).toEqual({ name: "Sam Rivers" });
+			expect(cvText.summaries).toEqual(["Builds platforms."]);
+			// Rust is proposed away, Java is lighter than the minimum.
+			expect(cvText.skills).toEqual(["Go"]);
+			expect(cvText.experiences).toEqual([
 				{
-					id: row(second?.version as never, ids.summary).id,
-					text: "Mine again",
+					title: "Lead - Acme",
+					period: "2020 to Present",
+					context: null,
+					bullets: [],
 				},
 			]);
-			expect(row(looked, ids.summary).baseChanged).toBe(false);
-		});
+			// Highlights are never in a CV.
+			expect(JSON.stringify(cvText)).not.toContain("Wrote Anvil");
 
-		it("does not mark an item that has no edit, and refreshes after a freeze", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			await freezeVersion(state.db, version.id, LATER);
-			await setItems(state.db, [{ id: ids.go, title: "Golang" }], LATER);
-			const result = await refreshVersion(state.db, version.id, LATEST);
-			expect(result?.version.revision.number).toBe(2);
-			expect(row(result?.version as never, ids.go)).toMatchObject({
-				title: "Golang",
-				baseChanged: false,
+			// A bullet is shown only under its picked parent.
+			const orphan = toCv({
+				...version,
+				items: version.items.filter((i) => i.id !== w.jobA.id),
 			});
-			expect(result?.changedUnderOverride).toEqual([]);
-			expect((await getVersion(state.db, version.id, 1))?.revision.frozen).toBe(
-				true,
-			);
+			expect(orphan.experiences).toEqual([]);
+			expect(JSON.stringify(orphan)).not.toContain("Cut the build");
 		});
-
-		it("copies the section titles to the new revision", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			await updateVersion(state.db, version.id, { skillsMinWeight: 5 }, LATER);
-			const result = await refreshVersion(state.db, version.id, LATEST);
-			expect(result?.version.revision.skillsMinWeight).toBe(5);
-		});
-	});
-
-	describe("deleting", () => {
-		it("deletes a version with its revisions, and a pool item's deletion keeps the revision's copy", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			await refreshVersion(state.db, version.id, LATER);
-			await deleteItem(state.db, ids.go);
-			const kept = await getVersion(state.db, version.id);
-			expect(kept?.items[0]).toMatchObject({ itemId: null, title: "Go" });
-			expect(await deleteVersion(state.db, version.id)).toBe(true);
-			expect(await getVersion(state.db, version.id)).toBeNull();
-			const left = await state.client.unsafe(
-				"select (select count(*) from cv_revisions)::int as r, (select count(*) from cv_revision_items)::int as i",
-			);
-			expect(left[0]).toEqual({ r: 0, i: 0 });
-		});
-	});
-
-	describe("readable ids and entry keys", () => {
-		it("shows a pool item's id on its entry, and gives each entry its own key", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.job]);
-			expect(version.items.map((i) => i.slug)).toEqual([
-				"skill-go",
-				"engineer-acme",
-				"cut-build-time",
-				"ran-call",
-			]);
-			const keys = version.items.map((i) => i.entryKey);
-			expect(new Set(keys).size).toBe(keys.length);
-		});
-
-		it("gives an entry that exists only here an id made from its content, with -2 on a clash", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			const added = await edit(version.id, [
-				{ kind: "skill", title: "Elixir", weight: 5 },
-				{ kind: "skill", title: "Elixir", weight: 6 },
-				{ kind: "skill", title: "Go", weight: 7 },
-			]);
-			expect(
-				added.items.filter((i) => i.itemId === null).map((i) => i.slug),
-			).toEqual(["elixir", "elixir-2", "skill-go-2"]);
-			// The row's own column holds it; the pool's id is not copied there.
-			const stored = await state.client.unsafe(
-				"select slug from cv_revision_items where item_id is not null",
-			);
-			expect(stored[0]?.slug).toBeNull();
-		});
-
-		it("takes the id given for such an entry, renames it, and refuses a bad or taken one", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			const added = await edit(version.id, [
-				{ kind: "skill", title: "Elixir", weight: 5, slug: "functional-lang" },
-				{ kind: "skill", title: "Zig", weight: 5 },
-			]);
-			const elixir = added.items.find((i) => i.title === "Elixir");
-			expect(elixir?.slug).toBe("functional-lang");
-			const renamed = await edit(version.id, [
-				{ id: elixir?.id, slug: "beam-lang" },
-			]);
-			expect(renamed.items.find((i) => i.title === "Elixir")?.slug).toBe(
-				"beam-lang",
-			);
-			// Its own id again is not a clash.
-			await edit(version.id, [{ id: elixir?.id, slug: "beam-lang" }]);
-			await expect(
-				edit(version.id, [{ id: elixir?.id, slug: "Not Valid" }]),
-			).rejects.toThrow(CvInputError);
-			await expect(
-				edit(version.id, [{ id: elixir?.id, slug: "zig" }]),
-			).rejects.toThrow(CvConflictError);
-			// A pool item's id is the pool's to rename.
-			await expect(
-				edit(version.id, [{ id: row(renamed, ids.go).id, slug: "golang" }]),
-			).rejects.toThrow(/cv\.setItems/);
-			await expect(
-				edit(version.id, [{ itemId: ids.rust, slug: "rusty" }]),
-			).rejects.toThrow(CvInputError);
-		});
-
-		it("accepts a readable id for an entry, a pool item and a parent", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.job]);
-			const edited = await edit(version.id, [
-				{ id: "skill-go", weight: 10 },
-				{ itemId: "rust" },
-				{ kind: "bullet", parentId: "engineer-acme", text: "Wrote docs" },
-				{ id: "cut-build-time", text: "Cut build time in half" },
-			]);
-			expect(row(edited, ids.go).weight).toBe(10);
-			expect(row(edited, ids.rust)).toMatchObject({ slug: "rust" });
-			const docs = edited.items.find((i) => i.text === "Wrote docs");
-			expect(docs?.parentId).toBe(row(edited, ids.job).id);
-			expect(row(edited, ids.b1).text).toBe("Cut build time in half");
-
-			await expect(edit(version.id, [{ id: "nothing-here" }])).rejects.toThrow(
-				CvNotFoundError,
-			);
-			await expect(
-				edit(version.id, [{ itemId: "nothing-here" }]),
-			).rejects.toThrow(CvNotFoundError);
-			await expect(
-				edit(version.id, [
-					{ kind: "bullet", parentId: "nothing-here", text: "x" },
-				]),
-			).rejects.toThrow(CvNotFoundError);
-		});
-
-		it("reads a readable id on a frozen revision as the copy's entry", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			await freezeVersion(state.db, version.id, NOW);
-			const edited = await edit(version.id, [{ id: "skill-go", weight: 2 }]);
-			expect(edited.revision.number).toBe(2);
-			expect(row(edited, ids.go).weight).toBe(2);
-		});
-
-		it("removes an entry by readable id", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.rust]);
-			const left = await removeVersionItem(state.db, version.id, "rust", LATER);
-			expect(left?.items.map((i) => i.itemId)).toEqual([ids.go]);
-			expect(
-				await removeVersionItem(state.db, version.id, "rust", LATER),
-			).toBeNull();
-			expect(
-				await removeVersionItem(state.db, version.id, "no-such-id", LATER),
-			).toBeNull();
-		});
-
-		it("picks pool items by readable id when creating a version", async () => {
-			const ids = await seed();
-			const version = await createVersion(
-				state.db,
-				{ name: "By id", itemIds: ["rust", ids.go, "skill-go"] },
-				NOW,
-			);
-			expect(version.items.map((i) => i.itemId)).toEqual([ids.rust, ids.go]);
-			await expect(
-				createVersion(state.db, { name: "Bad", itemIds: ["nope"] }, NOW),
-			).rejects.toThrow(CvNotFoundError);
-		});
-
-		it("keeps an entry's key in the copy of a frozen revision, in an update from the pool, and in a copy of the version", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.job]);
-			const own = await edit(version.id, [
-				{ kind: "skill", title: "Zig", weight: 3 },
-			]);
-			const keyOf = (v: typeof own) =>
-				new Map(v.items.map((i) => [i.slug, i.entryKey]));
-			const before = keyOf(own);
-			expect(before.size).toBe(5);
-
-			await freezeVersion(state.db, version.id, LATER);
-			const copied = await edit(
-				version.id,
-				[{ id: "skill-go", weight: 1 }],
-				LATEST,
-			);
-			expect(copied.revision.number).toBe(2);
-			expect(keyOf(copied)).toEqual(before);
-
-			const refreshed = await refreshVersion(state.db, version.id, LATEST);
-			expect(refreshed?.version.revision.number).toBe(3);
-			expect(keyOf(refreshed?.version as typeof own)).toEqual(before);
-
-			const duplicate = await createVersion(
-				state.db,
-				{ name: "Copy", fromVersionId: version.id },
-				LATEST,
-			);
-			expect(keyOf(duplicate)).toEqual(before);
-			expect(duplicate.items.find((i) => i.title === "Zig")?.slug).toBe("zig");
-
-			// A new entry gets a key no other entry has.
-			const more = await edit(version.id, [{ itemId: ids.rust }], LATEST);
-			const all = [...keyOf(more).values()];
-			expect(new Set(all).size).toBe(all.length);
-		});
-
-		it("keeps the id on an entry when its pool item is deleted", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.job]);
-			await deleteItem(state.db, "skill-go");
-			// The experience takes its bullets with it.
-			await deleteItem(state.db, ids.job);
-			const kept = await getVersion(state.db, version.id);
-			expect(kept?.items.map((i) => [i.itemId, i.slug])).toEqual([
-				[null, "skill-go"],
-				[null, "engineer-acme"],
-				[null, "cut-build-time"],
-				[null, "ran-call"],
-			]);
-			// And it still answers to that id.
-			const edited = await edit(version.id, [{ id: "skill-go", weight: 2 }]);
-			expect(edited.items.find((i) => i.slug === "skill-go")?.weight).toBe(2);
-		});
-
-		it("refuses a slug the database does not allow, and two entries with one id in a revision", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			const added = await edit(version.id, [
-				{ kind: "skill", title: "Zig", weight: 3 },
-			]);
-			await expect(
-				state.client.unsafe(
-					"update cv_revision_items set slug = 'UPPER' where item_id is null",
-				),
-			).rejects.toThrow();
-			await expect(
-				state.client.unsafe(
-					`insert into cv_revision_items (revision_id, kind, position, slug, base_title, base_weight)
-					 select revision_id, kind, 9, slug, 'Dup', 1 from cv_revision_items where item_id is null`,
-				),
-			).rejects.toThrow();
-			expect(added.items.find((i) => i.title === "Zig")?.slug).toBe("zig");
-		});
-	});
-
-	describe("who wrote a revision, and where a version came from", () => {
-		/** The newest revision's rows by readable id: key, and the review columns. */
-		const marks = async (versionId: number) =>
-			state.client.unsafe(
-				`select coalesce(ri.slug, i.slug) as slug, ri.entry_key, ri.review, ri.reason, ri.removed
-				 from cv_revision_items ri left join cv_items i on i.id = ri.item_id
-				 where ri.revision_id = (select id from cv_revisions where version_id = ${versionId} order by number desc limit 1)
-				 order by ri.id`,
-			);
-
-		it("records who made a version and who wrote its first revision", async () => {
-			const ids = await seed();
-			const yuri = await createVersion(
-				state.db,
-				{ name: "A", itemIds: [ids.go] },
-				NOW,
-			);
-			expect(yuri).toMatchObject({
-				createdBy: "yuri",
-				fromVersionId: null,
-				fromVersionName: null,
-				fromRevisionNumber: null,
-				revision: { author: "yuri" },
-				revisions: [{ number: 1, author: "yuri" }],
-			});
-			const claude = await createVersion(
-				state.db,
-				{ name: "B", itemIds: [ids.go] },
-				NOW,
-				"claude",
-			);
-			expect(claude).toMatchObject({
-				createdBy: "claude",
-				revision: { author: "claude" },
-			});
-		});
-
-		it("records the revision a version was copied from, and forgets it when that version is deleted", async () => {
-			const ids = await seed();
-			const base = await make("Base", [ids.go]);
-			await edit(base.id, [{ id: "skill-go", weight: 2 }]);
-			const copy = await createVersion(
-				state.db,
-				{ name: "Copy", fromVersionId: base.id },
-				LATEST,
-				"claude",
-			);
-			expect(copy).toMatchObject({
-				createdBy: "claude",
-				fromVersionId: base.id,
-				fromVersionName: "Base",
-				fromRevisionNumber: 1,
-				revision: { author: "claude", number: 1 },
-			});
-			// The newest revision of a source with two is the one copied.
-			await edit(
-				base.id,
-				[{ kind: "skill", title: "Zig", weight: 3 }],
-				LATER,
-				"claude",
-			);
-			const second = await createVersion(
-				state.db,
-				{ name: "Second", fromVersionId: base.id },
-				LATEST,
-			);
-			expect(second).toMatchObject({
-				fromRevisionNumber: 2,
-				createdBy: "yuri",
-			});
-
-			const listed = await listVersions(state.db);
-			expect(listed.find((v) => v.name === "Base")).toMatchObject({
-				revisionCount: 2,
-				fromVersionId: null,
-				createdBy: "yuri",
-			});
-			expect(listed.find((v) => v.name === "Copy")).toMatchObject({
-				fromVersionId: base.id,
-				fromVersionName: "Base",
-				fromRevisionNumber: 1,
-				createdBy: "claude",
-				revisionCount: 1,
-			});
-
-			expect(await deleteVersion(state.db, base.id)).toBe(true);
-			const after = await getVersion(state.db, copy.id);
-			expect(after).toMatchObject({
-				fromVersionId: null,
-				fromVersionName: null,
-				fromRevisionNumber: null,
-				createdBy: "claude",
-			});
-			const stored = await state.client.unsafe(
-				"select from_version_id, from_revision_id from cv_versions where name = 'Copy'",
-			);
-			expect(stored[0]).toEqual({
-				from_version_id: null,
-				from_revision_id: null,
-			});
-		});
-
-		it("edits in place for the same author, and copies the revision when the other author edits", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.job]);
-			const keys = (v: typeof version) =>
-				v.items.map((i) => [i.slug, i.entryKey]);
-			const first = keys(version);
-
-			const same = await edit(version.id, [{ id: "skill-go", weight: 5 }]);
-			expect(same.revisions).toHaveLength(1);
-			expect(same.revision.author).toBe("yuri");
-
-			const claude = await edit(
-				version.id,
-				[{ id: "skill-go", weight: 6 }],
-				LATER,
-				"claude",
-			);
-			expect(claude.revisions.map((r) => [r.number, r.author, r.note])).toEqual(
-				[
-					[1, "yuri", "created"],
-					[2, "claude", "Claude's edit of revision 1"],
-				],
-			);
-			expect(claude.revision).toMatchObject({ number: 2, author: "claude" });
-			expect(keys(claude)).toEqual(first);
-			// The revision Yuri wrote is as he left it.
-			const before = await getVersion(state.db, version.id, 1);
-			expect(row(before as typeof version, ids.go).weight).toBe(5);
-			expect(row(claude, ids.go).weight).toBe(6);
-
-			const again = await edit(
-				version.id,
-				[{ id: "skill-go", weight: 7 }],
-				LATEST,
-				"claude",
-			);
-			expect(again.revisions).toHaveLength(2);
-			expect(row(again, ids.go).weight).toBe(7);
-
-			const back = await edit(
-				version.id,
-				[{ id: "skill-go", weight: 8 }],
-				LATEST,
-				"yuri",
-			);
-			expect(back.revisions.map((r) => [r.number, r.author, r.note])).toEqual([
-				[1, "yuri", "created"],
-				[2, "claude", "Claude's edit of revision 1"],
-				[3, "yuri", "Yuri's edit of revision 2"],
-			]);
-			expect(keys(back)).toEqual(first);
-		});
-
-		it("applies the rule to removing an entry, with the caller's numbers mapped to the copy", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.rust]);
-			const rustRow = row(version, ids.rust).id;
-			const left = await removeVersionItem(
-				state.db,
-				version.id,
-				rustRow,
-				LATER,
-				"claude",
-			);
-			expect(left?.revision).toMatchObject({ number: 2, author: "claude" });
-			// Claude's removal waits for Yuri: the entry stays, marked.
-			expect(left?.items.map((i) => [i.itemId, i.removed])).toEqual([
-				[ids.go, false],
-				[ids.rust, true],
-			]);
-			const first = await getVersion(state.db, version.id, 1);
-			expect(first?.items).toHaveLength(2);
-			// Same author again: in place.
-			const more = await removeVersionItem(
-				state.db,
-				version.id,
-				"skill-go",
-				LATEST,
-				"claude",
-			);
-			expect(more?.revision.number).toBe(2);
-			expect(more?.items.every((i) => i.removed)).toBe(true);
-		});
-
-		it("applies the rule to Yuri's section titles, but not to a rename or a submission link", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go]);
-			const renamed = await updateVersion(
-				state.db,
-				version.id,
-				{ name: "Renamed", submissionId: 5 },
-				LATER,
-				"claude",
-			);
-			expect(renamed?.revisions).toHaveLength(1);
-			expect(renamed).toMatchObject({ name: "Renamed", submissionId: 5 });
-			const same = await updateVersion(
-				state.db,
-				version.id,
-				{ skillsTitle: "Stack" },
-				LATER,
-			);
-			expect(same?.revisions).toHaveLength(1);
-			expect(same?.revision.skillsTitle).toBe("Stack");
-			// Claude's revision is not changed under it: his title edit copies it.
-			await edit(version.id, [{ id: "skill-go", weight: 1 }], LATER, "claude");
-			const other = await updateVersion(
-				state.db,
-				version.id,
-				{ projectsTitle: "Work" },
-				LATEST,
-				"yuri",
-			);
-			expect(other?.revisions.map((r) => [r.number, r.author])).toEqual([
-				[1, "yuri"],
-				[2, "claude"],
-				[3, "yuri"],
-			]);
-			expect(other?.revision).toMatchObject({
-				skillsTitle: "Stack",
-				projectsTitle: "Work",
-			});
-			// A title that does not change makes no revision.
-			const nothing = await updateVersion(
-				state.db,
-				version.id,
-				{ projectsTitle: "Work" },
-				LATEST,
-				"yuri",
-			);
-			expect(nothing?.revisions).toHaveLength(3);
-		});
-
-		it("copies a frozen revision for any author, and records who wrote the copy", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.job]);
-			const first = version.items.map((i) => [i.slug, i.entryKey]);
-			await freezeVersion(state.db, version.id, LATER);
-			const byYuri = await edit(version.id, [{ id: "skill-go", weight: 1 }]);
-			expect(byYuri.revisions.map((r) => [r.author, r.frozen, r.note])).toEqual(
-				[
-					["yuri", true, "created"],
-					["yuri", false, "copy of revision 1 before edit"],
-				],
-			);
-			await freezeVersion(state.db, version.id, LATER);
-			const byClaude = await edit(
-				version.id,
-				[{ id: "skill-go", weight: 2 }],
-				LATEST,
-				"claude",
-			);
-			expect(byClaude.revisions.map((r) => [r.author, r.note])).toEqual([
-				["yuri", "created"],
-				["yuri", "copy of revision 1 before edit"],
-				["claude", "copy of revision 2 before edit"],
-			]);
-			expect(byClaude.items.map((i) => [i.slug, i.entryKey])).toEqual(first);
-		});
-
-		it("keeps the review marks, the reasons and the review base when it copies", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.rust]);
-			const revisionId = version.revision.id;
-			await state.client.unsafe(
-				`update cv_revision_items set review = 'pending', reason = 'asks for Go' where item_id = ${ids.go}`,
-			);
-			await state.client.unsafe(
-				`update cv_revision_items set review = 'pending', removed = true where item_id = ${ids.rust}`,
-			);
-			await state.client.unsafe(
-				`update cv_revisions set review_base_revision_id = ${revisionId} where id = ${revisionId}`,
-			);
-			const before = await marks(version.id);
-			await edit(version.id, [{ itemId: ids.job }], LATER, "claude");
-			const copied = await marks(version.id);
-			expect(copied.slice(0, 2)).toEqual(before);
-			expect(copied[0]).toMatchObject({
-				review: "pending",
-				reason: "asks for Go",
-				removed: false,
-			});
-			expect(copied[1]).toMatchObject({ review: "pending", removed: true });
-			const [revision] = await state.client.unsafe(
-				"select review_base_revision_id from cv_revisions where number = 2",
-			);
-			expect(revision?.review_base_revision_id).toBe(revisionId);
-		});
-
-		it("records the author of an update from the pool and keeps the keys", async () => {
-			const ids = await seed();
-			const version = await make("V", [ids.go, ids.job]);
-			const first = version.items.map((i) => [i.slug, i.entryKey]);
-			const refreshed = await refreshVersion(
-				state.db,
-				version.id,
-				LATER,
-				"claude",
-			);
-			expect(refreshed?.version.revision).toMatchObject({
-				number: 2,
-				author: "claude",
-			});
-			expect(refreshed?.version.items.map((i) => [i.slug, i.entryKey])).toEqual(
-				first,
-			);
-			const next = await refreshVersion(state.db, version.id, LATEST);
-			expect(next?.version.revision).toMatchObject({
-				number: 3,
-				author: "yuri",
-			});
-		});
-
-		describe("restoring a revision", () => {
-			it("copies an old revision into a new newest one, keys kept, written by the caller", async () => {
-				const ids = await seed();
-				const version = await make("V", [ids.go, ids.job]);
-				const first = version.items.map((i) => ({
-					slug: i.slug,
-					entryKey: i.entryKey,
-					title: i.title,
-					text: i.text,
-					weight: i.weight,
-				}));
-				await freezeVersion(state.db, version.id, NOW);
-				await edit(version.id, [
-					{ id: "skill-go", weight: 2 },
-					{ id: "cut-build-time", text: "Cut it" },
-					{ kind: "skill", title: "Zig", weight: 3 },
-				]);
-				await updateVersion(
-					state.db,
-					version.id,
-					{ skillsTitle: "Stack" },
-					LATER,
-				);
-
-				const restored = await restoreRevision(
-					state.db,
-					version.id,
-					1,
-					LATEST,
-					"claude",
-				);
-				expect(restored?.revision).toMatchObject({
-					number: 3,
-					author: "claude",
-					note: "restored from revision 1",
-					frozen: false,
-					skillsTitle: "Skills",
-				});
-				expect(restored?.revisions).toHaveLength(3);
-				expect(
-					restored?.items.map((i) => ({
-						slug: i.slug,
-						entryKey: i.entryKey,
-						title: i.title,
-						text: i.text,
-						weight: i.weight,
-					})),
-				).toEqual(first);
-				// Nothing about the old revision changed.
-				const old = await getVersion(state.db, version.id, 1);
-				expect(old?.items).toHaveLength(first.length);
-			});
-
-			it("copies the review marks, the reasons and the entries proposed for removal too, accepting nothing", async () => {
-				const ids = await seed();
-				const version = await make("V", [ids.go, ids.rust, ids.job]);
-				await state.client.unsafe(
-					`update cv_revision_items set review = 'pending', reason = 'why' where item_id = ${ids.go}`,
-				);
-				await state.client.unsafe(
-					`update cv_revision_items set review = 'pending', removed = true where item_id in (${ids.rust}, ${ids.job}, ${ids.b1}, ${ids.b2})`,
-				);
-				const before = await marks(version.id);
-				const restored = await restoreRevision(
-					state.db,
-					version.id,
-					1,
-					LATER,
-					"yuri",
-				);
-				expect(restored?.revision.number).toBe(2);
-				expect(restored?.items).toHaveLength(5);
-				expect(await marks(version.id)).toEqual(before);
-				expect(restored?.pending).toBe(5);
-			});
-
-			it("restores a frozen revision as a new revision that is not frozen", async () => {
-				const ids = await seed();
-				const version = await make("V", [ids.go]);
-				await freezeVersion(state.db, version.id, LATER);
-				const restored = await restoreRevision(
-					state.db,
-					version.id,
-					1,
-					LATEST,
-					"yuri",
-				);
-				expect(restored?.revisions.map((r) => [r.number, r.frozen])).toEqual([
-					[1, true],
-					[2, false],
-				]);
-				expect(restored?.revision.note).toBe("restored from revision 1");
-				// Yuri's next edit is in place, in the restored revision.
-				const edited = await edit(
-					version.id,
-					[{ id: "skill-go", weight: 3 }],
-					LATEST,
-				);
-				expect(edited.revisions).toHaveLength(2);
-				expect(edited.revision.number).toBe(2);
-			});
-
-			it("restores the newest revision too, and is null for a missing version or revision", async () => {
-				const ids = await seed();
-				const version = await make("V", [ids.go]);
-				const same = await restoreRevision(
-					state.db,
-					version.id,
-					1,
-					LATER,
-					"yuri",
-				);
-				expect(same?.revisions).toHaveLength(2);
-				expect(
-					await restoreRevision(state.db, version.id, 9, LATER, "yuri"),
-				).toBeNull();
-				expect(
-					await restoreRevision(state.db, 999, 1, LATER, "yuri"),
-				).toBeNull();
-			});
-		});
-	});
-
-	it("never has one entry key twice in a revision (the database holds it)", async () => {
-		const ids = await seed();
-		const version = await make("V", [ids.go]);
-		await expect(
-			state.client.unsafe(
-				`insert into cv_revision_items (revision_id, kind, position, base_title, base_weight, entry_key)
-				 select revision_id, kind, 5, 'Dup', 1, entry_key from cv_revision_items where item_id = ${ids.go}`,
-			),
-		).rejects.toThrow();
-		expect(version.items).toHaveLength(1);
 	});
 });

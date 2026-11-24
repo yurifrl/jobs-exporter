@@ -9,6 +9,8 @@ import { type Cv, showPeriod, splitTitle } from "../cv.ts";
 const ICONS = {
 	location:
 		"M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z",
+	phone:
+		"M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z",
 	email:
 		"M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z",
 	linkedin:
@@ -137,6 +139,10 @@ const isPlainAddress = (value: string) =>
 		value,
 	);
 
+/** A phone number of digits, spaces, `+`, `-`, dots and parentheses only. */
+const isPlainPhone = (value: string) =>
+	/^\+?[\d\s().-]{5,}$/.test(value) && /\d{4}/.test(value.replace(/\D/g, ""));
+
 const icon = (name: keyof typeof ICONS) =>
 	`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
@@ -163,6 +169,15 @@ export function site(cv: Cv): string {
 	const contact: string[] = [];
 	if (header.location !== undefined) {
 		contact.push(`${icon("location")}\n        ${esc(header.location)}`);
+	}
+	if (header.phone !== undefined) {
+		contact.push(
+			`${icon("phone")}\n        ${
+				isPlainPhone(header.phone)
+					? `<a href="tel:${esc(header.phone.replace(/[\s().-]/g, ""))}">${esc(header.phone)}</a>`
+					: esc(header.phone)
+			}`,
+		);
 	}
 	if (header.email !== undefined) {
 		contact.push(

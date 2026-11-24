@@ -192,7 +192,7 @@ function Body({
 
 // CV ----------------------------------------------------------------------
 
-/** The CV version attached to the submission, and a picker for another. */
+/** The CV attached to the submission (a snapshot of it), and a picker for another. */
 function CvAttach({
 	submission,
 	onSaved,
@@ -202,45 +202,25 @@ function CvAttach({
 }) {
 	const [picked, setPicked] = useState("");
 	const versions = useLoad(useCallback(() => client.cv.listVersions({}), []));
-	const attached = useLoad(
-		useCallback(async () => {
-			if (
-				submission.cvRevisionId === null ||
-				submission.cvVersionName === null
-			) {
-				return null;
-			}
-			const { versions: all } = await client.cv.listVersions({});
-			const summary = all.find((v) => v.name === submission.cvVersionName);
-			if (!summary) {
-				return null;
-			}
-			const version = await client.cv.getVersion({ id: summary.id });
-			const revision = version.revisions.find(
-				(r) => r.id === submission.cvRevisionId,
-			);
-			return { versionId: summary.id, number: revision?.number ?? null };
-		}, [submission.cvRevisionId, submission.cvVersionName]),
+	const attachedCv = (versions.data?.versions ?? []).find(
+		(v) => v.name === submission.cvVersionName,
 	);
 	const attach = useAction(onSaved);
 
 	return (
 		<div className="sm-section">
-			<h3>CV version</h3>
+			<h3>CV</h3>
 			{submission.cvRevisionId !== null && (
 				<p>
 					Attached:{" "}
-					{attached.data === null ? (
-						<strong>{submission.cvVersionName}</strong>
+					{attachedCv === undefined ? (
+						<strong>
+							{submission.cvVersionName ?? "a CV that was deleted"}
+						</strong>
 					) : (
-						<a href={`#cvversion/${attached.data.versionId}`}>
-							{submission.cvVersionName}
-						</a>
-					)}
-					{attached.data?.number != null && (
-						<> , revision {attached.data.number} (frozen)</>
-					)}
-					.{" "}
+						<a href={`#cv/${attachedCv.id}`}>{attachedCv.name}</a>
+					)}{" "}
+					(a snapshot of what was sent).{" "}
 					<button
 						type="button"
 						className="sm-small-button"
@@ -260,12 +240,13 @@ function CvAttach({
 			)}
 			<div className="sm-form-row sm-edit">
 				<label>
-					Attach a CV version
+					Attach a CV
 					<select value={picked} onChange={(e) => setPicked(e.target.value)}>
-						<option value="">Choose a version</option>
+						<option value="">Choose a CV</option>
 						{(versions.data?.versions ?? []).map((version) => (
 							<option key={version.id} value={version.id}>
 								{version.name}
+								{version.needsApproval ? " (needs approval)" : ""}
 							</option>
 						))}
 					</select>
@@ -288,8 +269,9 @@ function CvAttach({
 				</button>
 			</div>
 			<p className="muted small">
-				Attaching freezes the version's newest revision and writes its text
-				below; the text stays editable. Detaching leaves the text.
+				Attaching keeps a snapshot of the CV and writes its text below; the text
+				stays editable. A CV Claude changed needs Yuri's approval first.
+				Detaching leaves the text.
 			</p>
 			{attach.failure !== null && (
 				<ErrorNote failure={attach.failure} what="Could not attach the CV" />

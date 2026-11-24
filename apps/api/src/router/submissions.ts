@@ -19,8 +19,8 @@ import {
 } from "@exporter/contract";
 import {
 	CvConflictError,
-	freezeVersion,
 	renderText as renderCvText,
+	snapshotVersion,
 	toCv,
 	versionOfRevision,
 } from "@exporter/cv";
@@ -590,9 +590,9 @@ export function submissionsRouter({
 				if (!(await getSubmission(tx, input.id))) {
 					throw notFound("submission", input.id);
 				}
-				// The newest revision is frozen, so what Yuri attached stays.
-				// Refused while changes of an AI's wait for Yuri's review.
-				const version = await freezeVersion(tx, versionId, now()).catch(
+				// A snapshot keeps what Yuri attached, whatever happens to the items.
+				// Refused while Claude's changes wait for Yuri's approval.
+				const snapshot = await snapshotVersion(tx, versionId, now()).catch(
 					(error: unknown) => {
 						if (error instanceof CvConflictError) {
 							throw new ORPCError("CONFLICT", { message: error.message });
@@ -600,13 +600,13 @@ export function submissionsRouter({
 						throw error;
 					},
 				);
-				if (!version) throw notFound("CV version", versionId);
+				if (!snapshot) throw notFound("CV", versionId);
 				await updateSubmission(
 					tx,
 					input.id,
 					{
-						cvRevisionId: version.revision.id,
-						cvText: renderCvText(toCv(version)),
+						cvRevisionId: snapshot.revisionId,
+						cvText: renderCvText(toCv(snapshot.version)),
 					},
 					now(),
 				);

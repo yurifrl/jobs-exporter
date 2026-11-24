@@ -1,90 +1,82 @@
 // Applies a parsed YAML file to the database. See "YAML" in
-// docs/designs/submission-manager-sm3.md and the import targets in
-// docs/designs/submission-manager-sm7.md.
+// docs/designs/submission-manager-sm8.md.
 //
-// A piece of the file is looked up in the pool by kind, parent, title and
-// text; a missing one is added, so importing the same file twice adds nothing
-// the second time. Where the file goes is the `target`:
+// Every piece of the file is found in the library (by its `id`, else by kind,
+// parent, title and text, else by title for an experience, a project or a
+// highlight the file gives no description for) or created there, so importing
+// the same file twice adds nothing the second time. A piece whose `id` names
+// an item that says something else is a new wording: the library gets a new
+// version of that item (reusing one that already says it), and the CV takes
+// it in the old one's place. An experience or a project that differs only in
+// its own fields is left as it is in the library. Where the file goes is the
+// `target`:
 //
-// - `newVersion` (the default): the file makes a version that picks the
-//   pieces in file order, with no parent (an orphan), and the file's link,
-//   period and weight as edits where the pool's differ.
-// - `version`: the file is added to an existing version as ONE new
-//   revision, additively: what the version lacks is added in the file's place,
-//   what the file names by `id` (or says again with other link, period or
-//   weight) gets the file's content as an edit, nothing is removed.
-// - `pool`: the pieces are added to the pool only.
+// - `newVersion` (the default): a new CV picks every piece in file order.
+// - `version`: the pieces the CV lacks are picked into it; nothing is unpicked.
+// - `library`: the pieces are added to the library only.
 //
-// With `archived` every pool item the import creates is archived, and so is
-// every entry it adds to a version (there, the CV shows none of them).
+// By Claude the picks are marked as its proposal and an existing item's text
+// is never changed: a new version is made instead.
 
-import { and, eq } from "drizzle-orm";
 import {
 	CONTENT_FIELDS,
-	type Content,
 	CvConflictError,
 	CvInputError,
 	CvNotFoundError,
+	createItemVersion,
 	type Db,
 	type ItemInput,
-	type PoolItem,
+	type ItemRow,
 	setItems,
-} from "./pool.ts";
-import {
-	type Author,
-	cvItems,
-	cvRevisionItems,
-	cvRevisions,
-	type Kind,
-	MAX_WEIGHT,
-	MIN_WEIGHT,
-} from "./tables.ts";
+	VERSIONED_KINDS,
+} from "./library.ts";
+import { type Author, cvItems, type Kind } from "./tables.ts";
 import {
 	createVersion,
 	getVersion,
+	type SetPicksInput,
 	type StoredVersion,
-	setVersionItems,
-	type VersionItem,
-	type VersionItemInput,
+	setPicks,
+	swapPick,
+	touchVersion,
+	updateVersion,
 } from "./versions.ts";
 import { type ParsedCv, parseCvYaml } from "./yaml.ts";
 
-export type ImportTarget = "newVersion" | "version" | "pool";
+export type ImportTarget = "newVersion" | "version" | "library";
 
 export type ImportOptions = {
-	/** The new version's name; needed for `newVersion`. */
+	/** The new CV's name; needed for `newVersion`. */
 	name?: string;
 	/** Where the file goes. Not given: `newVersion`. */
 	target?: ImportTarget;
-	/** The version `target: "version"` imports into. */
+	/** The CV `target: "version"` imports into. */
 	versionId?: number;
-	/** Every pool item the import creates, and every entry it adds to a version, is archived. */
-	archived?: boolean;
-	/** The file's name, kept in the note of the revision `version` makes. */
+	/** The file's name, named in the reason of what Claude proposes. */
 	fileName?: string;
 	author: Author;
 };
 
 export type Imported = {
-	/** Pool items the import created. */
-	poolCreated: number;
-	/** Pool items the file's pieces matched, so none was created. */
-	poolReused: number;
-	/** Entries the version got: all of them for a new version. */
-	entriesAdded: number;
-	/** Entries of the version that got the file's content as an edit. */
-	entriesChanged: number;
-	/** Section titles the file set (`version` target, Yuri only). */
+	/** Library items the import created (new wordings included). */
+	itemsCreated: number;
+	/** Library items the file's pieces matched, so none was created. */
+	itemsReused: number;
+	/** Of the items created, how many are a new version of an existing item. */
+	versionsMade: number;
+	/** Picks the CV got: all of them for a new CV. */
+	picksAdded: number;
+	/** Picks the CV swapped for a new wording of the same item. */
+	picksSwapped: number;
+	/** Section settings the file set. */
 	sectionTitlesSet: number;
-	/** The version the file went into; null for the pool. */
+	/** The CV the file went into; null for the library. */
 	version: StoredVersion | null;
-	/** The revision this import made: 1 for a new version; null when none was made. */
-	revision: number | null;
 };
 
 /** What the file says about one piece. */
 type Piece = {
-	/** The file's `id` for the piece; a new pool item takes it. */
+	/** The file's `id` for the piece; a new library item takes it. */
 	slug?: string;
 	kind: Kind;
 	parentId?: number;
@@ -94,7 +86,6 @@ type Piece = {
 	period?: string | null;
 	weight?: number | null;
 	note?: string | null;
-	archived?: boolean;
 };
 
 /** A piece of the file, with the index of its parent piece. */
@@ -112,44 +103,50 @@ const clean = (value: string | null | undefined) => {
 	return trimmed === undefined || trimmed === "" ? null : trimmed;
 };
 
-/** The pool while a file is applied: the items, found and added. */
-async function openPool(
-	db: Db,
-	now: Date,
-	author: Author,
-	archivedByDefault: boolean,
-) {
-	const items: PoolItem[] = await db.select().from(cvItems);
+/** What a piece says that the item does not: some field it gives differs. */
+function differs(piece: Piece, item: ItemRow): boolean {
+	return CONTENT_FIELDS.some((field) => {
+		const given = piece[field];
+		if (given === undefined || given === null) return false;
+		const said = field === "weight" ? given : clean(given as string);
+		return said !== null && said !== item[field];
+	});
+}
+
+/** How a piece was matched to a library item. */
+type Resolved = {
+	item: ItemRow;
+	/** The item the piece named by `id`, when it is not the one used. */
+	replaces?: ItemRow;
+	created: boolean;
+	versionMade: boolean;
+};
+
+/** The library while a file is applied: its items, found and added. */
+async function openLibrary(db: Db, now: Date, author: Author) {
+	const items: ItemRow[] = await db.select().from(cvItems);
 	let created = 0;
 	let reused = 0;
+	let versions = 0;
 	const counted = new Set<number>();
 
-	/**
-	 * The pool item that says the same thing, if there is one. An experience,
-	 * a project or a highlight the file gives no description for is the one
-	 * with that title: the file says nothing about its description.
-	 */
-	const find = (piece: Piece): PoolItem | undefined => {
-		const same = (item: PoolItem) =>
-			item.kind === piece.kind &&
-			item.parentId === (piece.parentId ?? null) &&
-			item.title === clean(piece.title);
-		return (
-			items.find((item) => same(item) && item.text === clean(piece.text)) ??
-			(describedByTitle(piece)
-				? items
-						.filter(same)
-						.sort(
-							(a, b) =>
-								Number(a.archived) - Number(b.archived) ||
-								a.position - b.position ||
-								a.id - b.id,
-						)[0]
-				: undefined)
-		);
-	};
+	const sameThing = (piece: Piece, item: ItemRow) =>
+		item.kind === piece.kind &&
+		item.parentId === (piece.parentId ?? null) &&
+		item.title === clean(piece.title);
 
-	async function create(piece: Piece): Promise<PoolItem> {
+	/** The item that says the same thing, if there is one. */
+	const find = (piece: Piece): ItemRow | undefined =>
+		items.find(
+			(item) => sameThing(piece, item) && item.text === clean(piece.text),
+		) ??
+		(describedByTitle(piece)
+			? items
+					.filter((item) => sameThing(piece, item))
+					.sort((a, b) => a.position - b.position || a.id - b.id)[0]
+			: undefined);
+
+	async function create(piece: Piece): Promise<ItemRow> {
 		const input: ItemInput = {
 			slug: piece.slug,
 			kind: piece.kind,
@@ -160,7 +157,6 @@ async function openPool(
 			period: piece.period,
 			weight: piece.weight,
 			note: piece.note,
-			archived: piece.archived ?? (archivedByDefault ? true : undefined),
 		};
 		// An id of the file that another item already has is not worth failing
 		// the import for: the new item gets a generated one.
@@ -171,14 +167,15 @@ async function openPool(
 			throw error;
 		});
 		if (!made) throw new Error("The CV item was not stored.");
-		items.push(made);
+		const { versionOf, usedIn: _used, ...row } = made;
+		const stored: ItemRow = { ...row, versionOf: versionOf?.id ?? null };
+		items.push(stored);
 		created += 1;
-		counted.add(made.id);
-		return made;
+		counted.add(stored.id);
+		return stored;
 	}
 
-	/** Counts a pool item the file matched, once. */
-	function reuse(item: PoolItem): PoolItem {
+	function reuse(item: ItemRow): ItemRow {
 		if (!counted.has(item.id)) {
 			counted.add(item.id);
 			reused += 1;
@@ -187,31 +184,75 @@ async function openPool(
 	}
 
 	return {
-		/** The pool item that says the same thing, or a new one. */
-		async ensure(piece: Piece): Promise<PoolItem> {
+		/** The library item of a piece: found, a new wording, or created. */
+		async ensure(piece: Piece): Promise<Resolved> {
+			const named =
+				piece.slug === undefined
+					? undefined
+					: items.find(
+							(item) => item.slug === piece.slug && item.kind === piece.kind,
+						);
+			if (named) {
+				if (!differs(piece, named) || !VERSIONED_KINDS.includes(piece.kind)) {
+					return {
+						item: reuse(named),
+						created: false,
+						versionMade: false,
+					};
+				}
+				// A new wording: one the library has already, else a new version.
+				const root = named.versionOf ?? named.id;
+				const said = items.find(
+					(item) =>
+						(item.id === root || item.versionOf === root) &&
+						!differs(piece, item),
+				);
+				if (said) {
+					return {
+						item: reuse(said),
+						replaces: named,
+						created: false,
+						versionMade: false,
+					};
+				}
+				const made = await createItemVersion(
+					db,
+					named.id,
+					{
+						title: piece.title ?? undefined,
+						text: piece.text ?? undefined,
+						link: piece.link ?? undefined,
+						period: piece.period ?? undefined,
+						weight: piece.weight ?? undefined,
+					},
+					now,
+					author,
+				);
+				items.push(made);
+				created += 1;
+				versions += 1;
+				counted.add(made.id);
+				return {
+					item: made,
+					replaces: named,
+					created: true,
+					versionMade: true,
+				};
+			}
 			const found = find(piece);
-			return found ? reuse(found) : create(piece);
+			if (found)
+				return { item: reuse(found), created: false, versionMade: false };
+			return { item: await create(piece), created: true, versionMade: false };
 		},
-		find,
-		create,
-		reuse,
-		bySlug: (slug: string) => items.find((item) => item.slug === slug),
-		byId: (id: number) => items.find((item) => item.id === id),
-		/** The first experience with this title, preferring a visible one. */
-		findExperience: (title: string) =>
-			items
-				.filter((item) => item.kind === "experience" && item.title === title)
-				.sort(
-					(a, b) =>
-						Number(a.archived) - Number(b.archived) ||
-						a.position - b.position ||
-						a.id - b.id,
-				)[0],
-		counts: () => ({ poolCreated: created, poolReused: reused }),
+		counts: () => ({
+			itemsCreated: created,
+			itemsReused: reused,
+			versionsMade: versions,
+		}),
 	};
 }
 
-type OpenPool = Awaited<ReturnType<typeof openPool>>;
+type Library = Awaited<ReturnType<typeof openLibrary>>;
 
 /** The pieces of the file in file order, a bullet after its parent. */
 function entriesOf(file: ParsedCv): Entry[] {
@@ -314,29 +355,30 @@ function sectionsOf(file: ParsedCv) {
 }
 
 function checkMinWeight(sections: { skillsMinWeight?: number }) {
+	// The CV validates it too; this gives the message before anything is stored.
 	const { skillsMinWeight } = sections;
 	if (
 		skillsMinWeight !== undefined &&
-		(skillsMinWeight < MIN_WEIGHT || skillsMinWeight > MAX_WEIGHT)
+		(!Number.isInteger(skillsMinWeight) ||
+			skillsMinWeight < 1 ||
+			skillsMinWeight > 10)
 	) {
-		throw new CvInputError(
-			`skillsMinWeight is a whole number from ${MIN_WEIGHT} to ${MAX_WEIGHT}.`,
-		);
+		throw new CvInputError("skillsMinWeight is a whole number from 1 to 10.");
 	}
 }
 
-/** The pool items of the pieces, added or found, in file order. */
-async function poolItemsOf(pool: OpenPool, entries: Entry[]) {
-	const items: PoolItem[] = [];
+/** The library items of the pieces, found, versioned or created, in file order. */
+async function resolveAll(library: Library, entries: Entry[]) {
+	const resolved: Resolved[] = [];
 	for (const { piece, parent } of entries) {
-		items.push(
-			await pool.ensure({
+		resolved.push(
+			await library.ensure({
 				...piece,
-				parentId: parent === null ? undefined : items[parent]?.id,
+				parentId: parent === null ? undefined : resolved[parent]?.item.id,
 			}),
 		);
 	}
-	return items;
+	return resolved;
 }
 
 async function importNewVersion(
@@ -348,127 +390,53 @@ async function importNewVersion(
 	const { name, author } = options;
 	if (name === undefined || name.trim() === "") {
 		throw new CvInputError(
-			"A name is required to import as a new version: it names the version the file makes. (target pool adds to the pool only.)",
+			"A name is required to import as a new version: it names the CV the file makes. (target library adds to the library only.)",
 		);
 	}
-	const pool = await openPool(db, now, author, options.archived === true);
-	const entries = entriesOf(file);
-	const items = await poolItemsOf(pool, entries);
-
+	const sections = sectionsOf(file);
+	checkMinWeight(sections);
+	const library = await openLibrary(db, now, author);
+	const resolved = await resolveAll(library, entriesOf(file));
+	const ids = [...new Set(resolved.map((entry) => entry.item.id))];
 	const created = await createVersion(
 		db,
-		// An orphan: no version it was copied from.
-		{ name, itemIds: items.map((item) => item.id), withBullets: false },
+		{ name, itemIds: ids, withBullets: false, reason: reasonOf(options) },
 		now,
 		author,
 	);
-	const sections = sectionsOf(file);
-	// The file is the first revision itself, so what it says is written into
-	// that revision directly: it is no edit of Claude's to review.
-	const [first] = await db
-		.select({ id: cvRevisions.id })
-		.from(cvRevisions)
-		.where(eq(cvRevisions.versionId, created.id));
-	if (!first) throw new Error("The CV revision was not stored.");
 	if (Object.keys(sections).length > 0) {
-		checkMinWeight(sections);
-		await db
-			.update(cvRevisions)
-			.set(sections)
-			.where(eq(cvRevisions.id, first.id));
-	}
-
-	// Asked to archive: every entry of the new version is, whatever the pool says.
-	if (options.archived === true) {
-		await db
-			.update(cvRevisionItems)
-			.set({ archived: true })
-			.where(eq(cvRevisionItems.revisionId, first.id));
-	}
-
-	// Where the file's link, period or weight is not the pool's, the version
-	// keeps the file's as an edit.
-	let changed = 0;
-	for (const [index, entry] of entries.entries()) {
-		const item = items[index] as PoolItem;
-		const { piece } = entry;
-		const edit: Partial<typeof cvRevisionItems.$inferInsert> = {};
-		if (piece.link != null && piece.link !== item.link) {
-			edit.overrideLink = piece.link;
-		}
-		if (piece.period != null && piece.period !== item.period) {
-			edit.overridePeriod = piece.period;
-		}
-		if (piece.weight != null && piece.weight !== item.weight) {
-			if (piece.weight < MIN_WEIGHT || piece.weight > MAX_WEIGHT) {
-				throw new CvInputError(
-					`The weight of ${item.title ?? "an item"} is a whole number from ${MIN_WEIGHT} to ${MAX_WEIGHT}.`,
-				);
-			}
-			edit.overrideWeight = piece.weight;
-		}
-		if (Object.keys(edit).length === 0) continue;
-		changed += 1;
-		await db
-			.update(cvRevisionItems)
-			.set(edit)
-			.where(
-				and(
-					eq(cvRevisionItems.revisionId, first.id),
-					eq(cvRevisionItems.itemId, item.id),
-				),
-			);
+		await updateVersion(db, created.id, sections, now, author);
 	}
 	const version = await getVersion(db, created.id);
-	if (!version) throw new Error("The CV version was not stored.");
+	if (!version) throw new Error("The CV was not stored.");
 	return {
-		...pool.counts(),
-		entriesAdded: items.length,
-		entriesChanged: changed,
+		...library.counts(),
+		picksAdded: ids.length,
+		picksSwapped: 0,
 		sectionTitlesSet: Object.keys(sections).length,
 		version,
-		revision: version.revision.number,
 	};
 }
 
-async function importPool(
+async function importLibrary(
 	db: Db,
 	file: ParsedCv,
 	options: ImportOptions,
 	now: Date,
 ): Promise<Imported> {
-	const pool = await openPool(
-		db,
-		now,
-		options.author,
-		options.archived === true,
-	);
-	await poolItemsOf(pool, entriesOf(file));
+	const library = await openLibrary(db, now, options.author);
+	await resolveAll(library, entriesOf(file));
 	return {
-		...pool.counts(),
-		entriesAdded: 0,
-		entriesChanged: 0,
+		...library.counts(),
+		picksAdded: 0,
+		picksSwapped: 0,
 		sectionTitlesSet: 0,
 		version: null,
-		revision: null,
 	};
 }
 
-/** What a piece says that differs from the content it is compared with. */
-function differences(piece: Piece, content: Content): Partial<Content> {
-	const diff: Partial<Content> = {};
-	for (const field of CONTENT_FIELDS) {
-		const given = piece[field];
-		if (given === undefined || given === null) continue;
-		const said = field === "weight" ? given : clean(given as string);
-		if (said !== null && said !== content[field]) {
-			Object.assign(diff, { [field]: said });
-		}
-	}
-	return diff;
-}
-
-const REASON = "Imported from YAML.";
+const reasonOf = (options: ImportOptions) =>
+	`Imported from YAML${options.fileName ? ` (${options.fileName})` : ""}.`;
 
 async function importIntoVersion(
 	db: Db,
@@ -479,185 +447,84 @@ async function importIntoVersion(
 ): Promise<Imported> {
 	const { author } = options;
 	const current = await getVersion(db, versionId);
-	if (!current) throw new CvNotFoundError(`No CV version ${versionId}.`);
-	const rows = current.items;
-	const pool = await openPool(db, now, author, options.archived === true);
-	const entries = entriesOf(file);
-
-	/** Where each piece of the file is: its entry in the version, its pool item, or neither yet. */
-	const found: { row?: VersionItem; item?: PoolItem }[] = [];
-	const inputs: VersionItemInput[] = [];
-	let added = 0;
-	let changed = 0;
-	/** Pool items already queued to be added, so a piece said twice adds once. */
-	const queued = new Set<number>();
-
-	// Positions: the new entry goes right after the piece before it in the
-	// file, among the entries with the same kind and parent.
-	const positions = new Map<string, number[]>();
-	const placed = new Map<string, number>();
-	const groupOf = (
-		kind: Kind,
-		parent: { row?: VersionItem; item?: PoolItem },
-	) =>
-		`${kind}|${parent.row ? `r${parent.row.id}` : parent.item ? `p${parent.item.id}` : "top"}`;
-	for (const row of rows) {
-		const key = `${row.kind}|${row.parentId === null ? "top" : `r${row.parentId}`}`;
-		positions.set(key, [...(positions.get(key) ?? []), row.position]);
-	}
-
-	for (const { piece, parent } of entries) {
-		const above = parent === null ? undefined : found[parent];
-		const topLevel = parent === null;
-		// A bullet of an entry that exists only in the version cannot be a pool item.
-		const parentIsOwn = above?.row !== undefined && above.item === undefined;
-		const parentRowId = topLevel ? null : above?.row?.id;
-		const parentItemId = topLevel ? null : above?.item?.id;
-
-		let row: VersionItem | undefined;
-		let item: PoolItem | undefined;
-		if (piece.slug !== undefined) {
-			row = rows.find((r) => r.kind === piece.kind && r.slug === piece.slug);
-			if (row?.itemId != null) item = pool.byId(row.itemId);
-			if (row === undefined) {
-				const named = pool.bySlug(piece.slug);
-				if (named?.kind === piece.kind) item = named;
-			}
-		}
-		if (row === undefined && item === undefined) {
-			if (parentRowId !== undefined) {
-				row = rows.find(
-					(r) =>
-						r.kind === piece.kind &&
-						r.parentId === parentRowId &&
-						r.title === clean(piece.title) &&
-						(r.text === clean(piece.text) || describedByTitle(piece)),
-				);
-			}
-			if (row?.itemId != null) item = pool.byId(row.itemId);
-			if (row === undefined && !parentIsOwn && parentItemId !== undefined) {
-				item = pool.find({ ...piece, parentId: parentItemId ?? undefined });
-			}
-		}
-		const own = row === undefined && item === undefined && parentIsOwn;
-		if (row === undefined && item === undefined && !own) {
-			item = await pool.create({
-				...piece,
-				parentId: parentItemId ?? undefined,
-			});
-		} else if (item !== undefined) {
-			pool.reuse(item);
-		}
-		if (row === undefined && item !== undefined) {
-			const itemId = item.id;
-			row = rows.find((r) => r.itemId === itemId);
-		}
-		found.push({ row, item });
-
-		const group = groupOf(piece.kind, above ?? {});
-		if (row !== undefined) {
-			placed.set(group, row.position);
-			const diff = differences(piece, row);
-			if (Object.keys(diff).length > 0) {
-				inputs.push({ id: row.id, reason: REASON, ...diff });
-				changed += 1;
-			}
-			continue;
-		}
-		if (item !== undefined && queued.has(item.id)) continue;
-
-		// A new entry: where it stands is right after the piece before it.
-		const taken = positions.get(group) ?? [];
-		const before = placed.get(group);
-		const position =
-			before === undefined
-				? taken.length === 0
-					? undefined
-					: Math.min(...taken) - 1
-				: taken.includes(before + 1)
-					? before
-					: before + 1;
-		if (position !== undefined) {
-			positions.set(group, [...taken, position]);
-			placed.set(group, position);
-		}
-		if (item !== undefined) {
-			queued.add(item.id);
-			inputs.push({
-				itemId: item.id,
-				reason: REASON,
-				...(options.archived === true ? { archived: true } : {}),
-				...(position === undefined ? {} : { position }),
-				...differences(piece, item),
-			});
-		} else {
-			inputs.push({
-				kind: piece.kind,
-				parentId: above?.row?.id,
-				reason: REASON,
-				...(options.archived === true ? { archived: true } : {}),
-				...(position === undefined ? {} : { position }),
-				...differences(piece, {
-					title: null,
-					text: null,
-					link: null,
-					period: null,
-					weight: null,
-				}),
-			});
-		}
-		added += 1;
-	}
-
-	// Section titles are Yuri's: an AI caller's file leaves them as they are.
-	const sections = author === "yuri" ? sectionsOf(file) : {};
+	if (!current) throw new CvNotFoundError(`No CV with ID ${versionId}.`);
+	const sections = sectionsOf(file);
 	checkMinWeight(sections);
-	const titles = Object.fromEntries(
+	const library = await openLibrary(db, now, author);
+	const entries = entriesOf(file);
+	const resolved = await resolveAll(library, entries);
+	const reason = reasonOf(options);
+
+	const picked = new Set(current.items.map((item) => item.id));
+	// A new wording takes the place of the old one the CV picks.
+	let swapped = 0;
+	for (const entry of resolved) {
+		const { replaces } = entry;
+		if (
+			replaces !== undefined &&
+			picked.has(replaces.id) &&
+			!picked.has(entry.item.id)
+		) {
+			await swapPick(db, versionId, replaces.id, entry.item.id, reason, author);
+			picked.delete(replaces.id);
+			picked.add(entry.item.id);
+			swapped += 1;
+		}
+	}
+
+	if (swapped > 0) await touchVersion(db, versionId, now, author);
+
+	// What the CV lacks, each after the piece before it in the file with the
+	// same kind and parent (or at its natural place when there is none).
+	const add: NonNullable<SetPicksInput["add"]> = [];
+	const groupOf = (index: number) => {
+		const entry = entries[index] as Entry;
+		return `${entry.piece.kind}|${entry.parent ?? "top"}`;
+	};
+	const queued = new Set<number>();
+	for (const [index, entry] of resolved.entries()) {
+		const id = entry.item.id;
+		if (picked.has(id) || queued.has(id)) continue;
+		let after: number | undefined;
+		for (let before = index - 1; before >= 0; before--) {
+			const earlier = resolved[before] as Resolved;
+			if (
+				groupOf(before) === groupOf(index) &&
+				(picked.has(earlier.item.id) || queued.has(earlier.item.id))
+			) {
+				after = earlier.item.id;
+				break;
+			}
+		}
+		queued.add(id);
+		add.push({ item: id, ...(after === undefined ? {} : { after }) });
+	}
+	if (add.length > 0)
+		await setPicks(db, versionId, { add, reason }, now, author);
+
+	const changes = Object.fromEntries(
 		Object.entries(sections).filter(
-			([key, value]) =>
-				current.revision[key as keyof typeof sections] !== value,
+			([key, value]) => current[key as keyof typeof sections] !== value,
 		),
 	);
-	const titlesSet = Object.keys(titles).length;
-	const counts = pool.counts();
-	if (inputs.length === 0 && titlesSet === 0) {
-		return {
-			...counts,
-			entriesAdded: 0,
-			entriesChanged: 0,
-			sectionTitlesSet: 0,
-			version: current,
-			revision: null,
-		};
-	}
-
-	const note = `import of YAML${options.fileName ? ` (${options.fileName})` : ""}`;
-	const result = await setVersionItems(db, versionId, inputs, now, author, {
-		newRevisionNote: note,
-	});
-	if (!result) throw new CvNotFoundError(`No CV version ${versionId}.`);
-	if (titlesSet > 0) {
-		await db
-			.update(cvRevisions)
-			.set(titles)
-			.where(eq(cvRevisions.id, result.revision.id));
+	if (Object.keys(changes).length > 0) {
+		await updateVersion(db, versionId, changes, now, author);
 	}
 	const version = await getVersion(db, versionId);
-	if (!version) throw new Error("The CV version was not stored.");
+	if (!version) throw new Error("The CV was not stored.");
 	return {
-		...counts,
-		entriesAdded: added,
-		entriesChanged: changed,
-		sectionTitlesSet: titlesSet,
+		...library.counts(),
+		picksAdded: add.length,
+		picksSwapped: swapped,
+		sectionTitlesSet: Object.keys(changes).length,
 		version,
-		revision: version.revision.number,
 	};
 }
 
 /**
  * Reads YAML text and applies it to the `target`, in one transaction. Throws
- * `YamlError` for a file that cannot be read and the errors of `pool.ts` for
- * anything it cannot store. A new version needs `name`.
+ * `YamlError` for a file that cannot be read and the errors of `library.ts`
+ * for anything it cannot store. A new CV needs `name`.
  */
 export async function importYaml(
 	db: Db,
@@ -674,7 +541,7 @@ export async function importYaml(
 		throw new CvInputError("versionId goes with target version.");
 	}
 	return db.transaction((tx) => {
-		if (target === "pool") return importPool(tx, file, options, now);
+		if (target === "library") return importLibrary(tx, file, options, now);
 		if (target === "version") {
 			return importIntoVersion(
 				tx,

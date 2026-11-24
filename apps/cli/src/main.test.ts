@@ -778,13 +778,15 @@ describe("profile", () => {
 describe("cv", () => {
 	const real = { contract: realContract };
 
-	it("takes the items of setItems and setVersionItems as JSON text or from a file, and refuses a missing or bad one", async () => {
+	it("takes the items of setItems and the lists of setPicks as JSON text or from a file, and refuses a missing or bad one", async () => {
 		const items = [{ id: "skill-go", weight: 8 }];
 		const folder = mkdtempSync(join(tmpdir(), "jobs-cli-"));
 		const file = join(folder, "items.json");
 		writeFileSync(file, JSON.stringify(items));
 		const bad = join(folder, "bad.json");
 		writeFileSync(bad, "{nope");
+		const removeFile = join(folder, "remove.json");
+		writeFileSync(removeFile, JSON.stringify(["skill-perl"]));
 		try {
 			for (const [args, method, path, body] of [
 				[
@@ -800,10 +802,19 @@ describe("cv", () => {
 					{ items },
 				],
 				[
-					["cv", "setVersionItems", "--id", "3", `--items-file=${file}`],
+					[
+						"cv",
+						"setPicks",
+						"--id",
+						"3",
+						"--add",
+						JSON.stringify([{ item: "skill-go" }]),
+						"--remove-file",
+						removeFile,
+					],
 					"POST",
-					"/api/cv/versions/3/items",
-					{ items },
+					"/api/cv/versions/3/picks",
+					{ add: [{ item: "skill-go" }], remove: ["skill-perl"] },
 				],
 			] as const) {
 				seen.length = 0;
@@ -838,16 +849,16 @@ describe("cv", () => {
 		}
 	});
 
-	it("can read, refresh, import, export and render from the command line", async () => {
+	it("can read, pick, import, export and render from the command line", async () => {
 		for (const [args, method, path] of [
 			[
-				["cv", "listItems", "--kind", "skill", "--archived", "all"],
+				["cv", "listItems", "--kind", "skill", "--not-in-version-id", "3"],
 				"GET",
 				"/api/cv/items",
 			],
 			[["cv", "listVersions"], "GET", "/api/cv/versions"],
 			[
-				["cv", "getVersion", "--id", "3", "--revision", "2"],
+				["cv", "getVersion", "--id", "3", "--snapshot", "2"],
 				"GET",
 				"/api/cv/versions/3",
 			],
@@ -866,43 +877,33 @@ describe("cv", () => {
 				"/api/cv/versions",
 			],
 			[
-				["cv", "refreshVersion", "--id", "3"],
+				["cv", "createVersion", "--name", "Fork", "--from-version-id", "3"],
 				"POST",
-				"/api/cv/versions/3/refresh",
+				"/api/cv/versions",
 			],
 			[
-				["cv", "compare", "--id", "3", "--with-version-id", "2"],
-				"GET",
-				"/api/cv/versions/3/compare",
+				["cv", "updateVersion", "--id", "3", "--template", "classic"],
+				"PATCH",
+				"/api/cv/versions/3",
+			],
+			[
+				[
+					"cv",
+					"newItemVersion",
+					"--id",
+					"skill-go",
+					"--text",
+					"x",
+					"--in-version-id",
+					"3",
+				],
+				"POST",
+				"/api/cv/items/skill-go/version",
 			],
 			[
 				["cv", "review", "--id", "3", "--all", "accept"],
 				"POST",
 				"/api/cv/versions/3/review",
-			],
-			[
-				[
-					"cv",
-					"merge",
-					"--id",
-					"3",
-					"--from-version-id",
-					"2",
-					"--dry-run",
-					"yes",
-				],
-				"POST",
-				"/api/cv/versions/3/merge",
-			],
-			[
-				["cv", "restoreRevision", "--id", "3", "--revision", "2"],
-				"POST",
-				"/api/cv/versions/3/restore",
-			],
-			[
-				["cv", "removeVersionItem", "--id", "3", "--item-id", "9"],
-				"DELETE",
-				"/api/cv/versions/3/items/9",
 			],
 			[["cv", "exportYaml", "--id", "3"], "GET", "/api/cv/versions/3/yaml"],
 			[
@@ -920,8 +921,6 @@ describe("cv", () => {
 					"version",
 					"--version-id",
 					"3",
-					"--archived",
-					"yes",
 					"--file-name",
 					"cv.yml",
 				],
@@ -929,11 +928,11 @@ describe("cv", () => {
 				"/api/cv/yaml",
 			],
 			[
-				["cv", "html", "--id", "3", "--template", "site"],
+				["cv", "html", "--id", "3", "--template", "classic"],
 				"GET",
-				"/api/cv/versions/3/html",
+				"/api/cv/html",
 			],
-			[["cv", "text", "--id", "3"], "GET", "/api/cv/versions/3/text"],
+			[["cv", "text", "--snapshot-id", "5"], "GET", "/api/cv/text"],
 			[
 				["submissions", "attachCv", "--id", "4", "--version-id", "3"],
 				"POST",
@@ -953,16 +952,8 @@ describe("cv", () => {
 			method: "DELETE",
 			path: "/api/cv/items/tech-lead-sre-team",
 		});
-		await jobs(
-			["cv", "removeVersionItem", "--id", "3", "--item-id", "skill-go"],
-			real,
-		);
-		expect(seen[1]).toMatchObject({
-			method: "DELETE",
-			path: "/api/cv/versions/3/items/skill-go",
-		});
 		await jobs(["cv", "exportYaml", "--id", "3", "--with-ids", "yes"], real);
-		expect(seen[2]).toMatchObject({
+		expect(seen[1]).toMatchObject({
 			method: "GET",
 			path: "/api/cv/versions/3/yaml",
 			query: "?withIds=yes",

@@ -5,6 +5,7 @@
 
 export const CV_YAML = `title: Platform Engineer
 location: Nowhere Land
+phone: "+1 555 0100"
 email: sam@example.com
 linkedin: https://www.linkedin.com/in/sam-rivers
 github: https://github.com/sam-rivers

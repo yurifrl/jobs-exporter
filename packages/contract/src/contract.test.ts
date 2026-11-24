@@ -95,20 +95,15 @@ describe("the contract", () => {
 			"profile.importYaml",
 			"cv.listItems",
 			"cv.setItems",
+			"cv.newItemVersion",
 			"cv.deleteItem",
 			"cv.listVersions",
 			"cv.getVersion",
 			"cv.createVersion",
 			"cv.updateVersion",
 			"cv.deleteVersion",
-			"cv.setVersionItems",
-			"cv.removeVersionItem",
-			"cv.refreshVersion",
-			"cv.compare",
+			"cv.setPicks",
 			"cv.review",
-			"cv.restoreRevision",
-			"cv.addRestOfPool",
-			"cv.merge",
 			"cv.exportYaml",
 			"cv.importYaml",
 			"cv.html",
@@ -686,24 +681,19 @@ describe("cv", () => {
 		).toEqual([
 			["listItems", "GET /cv/items"],
 			["setItems", "POST /cv/items"],
+			["newItemVersion", "POST /cv/items/{id}/version"],
 			["deleteItem", "DELETE /cv/items/{id}"],
 			["listVersions", "GET /cv/versions"],
 			["getVersion", "GET /cv/versions/{id}"],
 			["createVersion", "POST /cv/versions"],
 			["updateVersion", "PATCH /cv/versions/{id}"],
 			["deleteVersion", "DELETE /cv/versions/{id}"],
-			["setVersionItems", "POST /cv/versions/{id}/items"],
-			["removeVersionItem", "DELETE /cv/versions/{id}/items/{itemId}"],
-			["refreshVersion", "POST /cv/versions/{id}/refresh"],
-			["compare", "GET /cv/versions/{id}/compare"],
+			["setPicks", "POST /cv/versions/{id}/picks"],
 			["review", "POST /cv/versions/{id}/review"],
-			["restoreRevision", "POST /cv/versions/{id}/restore"],
-			["addRestOfPool", "POST /cv/versions/{id}/pool"],
-			["merge", "POST /cv/versions/{id}/merge"],
 			["exportYaml", "GET /cv/versions/{id}/yaml"],
 			["importYaml", "POST /cv/yaml"],
-			["html", "GET /cv/versions/{id}/html"],
-			["text", "GET /cv/versions/{id}/text"],
+			["html", "GET /cv/html"],
+			["text", "GET /cv/text"],
 		]);
 		expect(route("deleteItem")).toBe("DELETE /cv/items/{id}");
 	});
@@ -713,7 +703,6 @@ describe("cv", () => {
 			"listItems",
 			"listVersions",
 			"getVersion",
-			"compare",
 			"exportYaml",
 			"html",
 			"text",
@@ -738,30 +727,30 @@ describe("cv", () => {
 	it("GET inputs coerce their numbers and take yes, no or all, never a boolean", () => {
 		expect(input("listItems").parse({})).toEqual({});
 		expect(
-			input("listItems").parse({ kind: "skill", archived: "all" }),
-		).toEqual({
-			kind: "skill",
-			archived: "all",
-		});
-		expect(input("listItems").safeParse({ archived: true }).success).toBe(
-			false,
-		);
+			input("listItems").parse({ kind: "skill", notInVersionId: "3" }),
+		).toEqual({ kind: "skill", notInVersionId: 3 });
 		expect(input("listItems").safeParse({ kind: "poem" }).success).toBe(false);
-		expect(input("getVersion").parse({ id: "3", revision: "2" })).toEqual({
+		expect(input("getVersion").parse({ id: "3", snapshot: "2" })).toEqual({
 			id: 3,
-			revision: 2,
+			snapshot: 2,
 		});
-		expect(input("getVersion").safeParse({ id: 3, revision: 0 }).success).toBe(
+		expect(input("getVersion").safeParse({ id: 3, snapshot: 0 }).success).toBe(
 			false,
 		);
-		expect(input("html").parse({ id: "1", template: "site" })).toEqual({
+		expect(input("html").parse({ id: "1", template: "classic" })).toEqual({
 			id: 1,
-			template: "site",
+			template: "classic",
 		});
 		expect(input("html").safeParse({ id: 1, template: "fancy" }).success).toBe(
 			false,
 		);
+		expect(input("html").parse({ snapshotId: "4" })).toEqual({ snapshotId: 4 });
+		expect(input("html").safeParse({}).success).toBe(false);
+		expect(input("html").safeParse({ id: 1, snapshotId: 2 }).success).toBe(
+			false,
+		);
 		expect(input("text").parse({ id: "5" })).toEqual({ id: 5 });
+		expect(input("text").safeParse({}).success).toBe(false);
 	});
 
 	it("setItems takes 1 to 200 items and refuses unknown keys and kinds", () => {
@@ -778,20 +767,18 @@ describe("cv", () => {
 		);
 		expect(
 			set.safeParse({
-				items: [
-					{ id: 3, link: null, weight: null, archived: true, note: null },
-				],
+				items: [{ id: 3, link: null, weight: null, note: null }],
 			}).success,
 		).toBe(true);
 	});
 
-	it("createVersion takes a name and either items or a version to copy", () => {
+	it("createVersion takes a name and either items or a CV to fork", () => {
 		const create = input("createVersion");
 		expect(create.safeParse({}).success).toBe(false);
 		expect(create.safeParse({ name: "  " }).success).toBe(false);
 		expect(
-			create.parse({ name: " Acme ", itemIds: [1, 2], withBullets: false }),
-		).toEqual({ name: "Acme", itemIds: [1, 2], withBullets: false });
+			create.parse({ name: " Acme ", itemIds: [1, 2], withBullets: "no" }),
+		).toEqual({ name: "Acme", itemIds: [1, 2], withBullets: "no" });
 		expect(
 			create.parse({ name: "Copy", fromVersionId: 4, submissionId: 9 }),
 		).toEqual({ name: "Copy", fromVersionId: 4, submissionId: 9 });
@@ -810,26 +797,50 @@ describe("cv", () => {
 		expect(update.safeParse({ id: 2, skillsTitle: " " }).success).toBe(false);
 	});
 
-	it("setVersionItems takes entries that are an edit, a pool item or a new item", () => {
-		const set = input("setVersionItems");
+	it("setPicks takes adds, removes and an order, each by number or readable id", () => {
+		const set = input("setPicks");
 		expect(
-			set.safeParse({
-				id: 1,
-				items: [
-					{ id: 5, title: "x", weight: null },
-					{ itemId: 6, position: 0 },
-					{ kind: "bullet", parentId: 5, text: "y" },
+			set.parse({
+				id: "1",
+				add: [
+					{ item: "skill-go" },
+					{ item: 7, after: null, withBullets: "yes" },
+					{ item: "led-platform", after: "tech-lead" },
 				],
-			}).success,
-		).toBe(true);
-		expect(set.safeParse({ id: 1, items: [] }).success).toBe(false);
-		expect(
-			set.safeParse({ id: 1, items: [{ id: 5, colour: "x" }] }).success,
-		).toBe(false);
-		expect(input("removeVersionItem").parse({ id: "1", itemId: "7" })).toEqual({
+				remove: ["skill-perl", 3],
+				order: ["skill-go", "skill-rust"],
+				reason: "The posting asks for Go",
+			}),
+		).toEqual({
 			id: 1,
-			itemId: 7,
+			add: [
+				{ item: "skill-go" },
+				{ item: 7, after: null, withBullets: "yes" },
+				{ item: "led-platform", after: "tech-lead" },
+			],
+			remove: ["skill-perl", 3],
+			order: ["skill-go", "skill-rust"],
+			reason: "The posting asks for Go",
 		});
+		expect(set.parse({ id: 1 })).toEqual({ id: 1 });
+		expect(set.safeParse({ id: 1, add: [{ item: "Bad Id" }] }).success).toBe(
+			false,
+		);
+		expect(
+			set.safeParse({ id: 1, add: [{ item: 1, colour: "x" }] }).success,
+		).toBe(false);
+		expect(
+			set.safeParse({ id: 1, add: [{ item: 1, withBullets: true }] }).success,
+		).toBe(false);
+	});
+
+	it("newItemVersion takes an item, the fields to change and an optional CV to swap in", () => {
+		const made = input("newItemVersion");
+		expect(
+			made.parse({ id: "skill-go", text: "x", inVersionId: "2", reason: "r" }),
+		).toEqual({ id: "skill-go", text: "x", inVersionId: 2, reason: "r" });
+		expect(made.parse({ id: 4, weight: 7 })).toEqual({ id: 4, weight: 7 });
+		expect(made.safeParse({ text: "x" }).success).toBe(false);
 	});
 
 	it("takes a number or a readable id wherever an item is named, and refuses a malformed id", () => {
@@ -850,9 +861,6 @@ describe("cv", () => {
 			expect(cv("deleteItem").safeParse({ id: bad }).success, bad).toBe(false);
 		}
 		expect(
-			cv("removeVersionItem").parse({ id: 1, itemId: "skill-go" }),
-		).toEqual({ id: 1, itemId: "skill-go" });
-		expect(
 			cv("createVersion").parse({ name: "V", itemIds: [1, "2", "skill-go"] }),
 		).toEqual({ name: "V", itemIds: [1, 2, "skill-go"] });
 		const set = cv("setItems");
@@ -872,20 +880,6 @@ describe("cv", () => {
 		expect(set.safeParse({ items: [{ slug: "Not Valid" }] }).success).toBe(
 			false,
 		);
-		const setVersion = cv("setVersionItems");
-		expect(
-			setVersion.safeParse({
-				id: 1,
-				items: [
-					{ id: "skill-go", weight: 2 },
-					{ itemId: "rust" },
-					{ kind: "skill", title: "Zig", slug: "zig-lang" },
-				],
-			}).success,
-		).toBe(true);
-		expect(
-			setVersion.safeParse({ id: 1, items: [{ id: 1, slug: "A" }] }).success,
-		).toBe(false);
 		expect(cv("exportYaml").parse({ id: 1, withIds: "yes" })).toEqual({
 			id: 1,
 			withIds: "yes",
@@ -901,15 +895,15 @@ describe("cv", () => {
 			review.parse({
 				id: "3",
 				decisions: [
-					{ entry: "skill-go", decision: "accept" },
-					{ entry: 4, decision: "reject" },
+					{ item: "skill-go", decision: "accept" },
+					{ item: 4, decision: "reject" },
 				],
 			}),
 		).toEqual({
 			id: 3,
 			decisions: [
-				{ entry: "skill-go", decision: "accept" },
-				{ entry: 4, decision: "reject" },
+				{ item: "skill-go", decision: "accept" },
+				{ item: 4, decision: "reject" },
 			],
 		});
 		expect(review.parse({ id: 3, all: "accept" })).toEqual({
@@ -921,54 +915,19 @@ describe("cv", () => {
 			review.safeParse({
 				id: 3,
 				all: "accept",
-				decisions: [{ entry: 1, decision: "accept" }],
+				decisions: [{ item: 1, decision: "accept" }],
 			}).success,
 		).toBe(false);
 		expect(review.safeParse({ id: 3, all: "reject" }).success).toBe(false);
 		expect(
-			review.safeParse({ id: 3, decisions: [{ entry: 1, decision: "maybe" }] })
+			review.safeParse({ id: 3, decisions: [{ item: 1, decision: "maybe" }] })
 				.success,
 		).toBe(false);
 		expect(effectOf(contract.cv.review)).toBe("write");
 		expect(contract.cv.review["~orpc"].meta.attendedOnly).toBe(true);
 	});
 
-	it("restoreRevision takes a version and a revision number, and is not attended only", () => {
-		const restore = zodShape(contract.cv.restoreRevision["~orpc"].inputSchema);
-		expect(restore.parse({ id: "3", revision: "2" })).toEqual({
-			id: 3,
-			revision: 2,
-		});
-		expect(restore.safeParse({ id: 3 }).success).toBe(false);
-		expect(restore.safeParse({ id: 3, revision: 0 }).success).toBe(false);
-		expect(effectOf(contract.cv.restoreRevision)).toBe("write");
-		expect(
-			contract.cv.restoreRevision["~orpc"].meta.attendedOnly,
-		).toBeUndefined();
-	});
-
-	it("merge takes the target, the source and an optional dry run, and is open to every caller", () => {
-		const merge = zodShape(contract.cv.merge["~orpc"].inputSchema);
-		expect(merge.parse({ id: "3", fromVersionId: "2", dryRun: "yes" })).toEqual(
-			{
-				id: 3,
-				fromVersionId: 2,
-				dryRun: "yes",
-			},
-		);
-		expect(merge.parse({ id: 3, fromVersionId: 2 })).toEqual({
-			id: 3,
-			fromVersionId: 2,
-		});
-		expect(merge.safeParse({ id: 3 }).success).toBe(false);
-		expect(
-			merge.safeParse({ id: 3, fromVersionId: 2, dryRun: "maybe" }).success,
-		).toBe(false);
-		expect(effectOf(contract.cv.merge)).toBe("write");
-		expect(contract.cv.merge["~orpc"].meta.attendedOnly).toBeUndefined();
-	});
-
-	it("importYaml takes text, an optional name, target, versionId, archived and fileName; attachCv takes a version ID or null", () => {
+	it("importYaml takes text, an optional name, target, versionId and fileName; attachCv takes a version ID or null", () => {
 		expect(input("importYaml").parse({ text: "title: x" })).toEqual({
 			text: "title: x",
 		});
@@ -978,22 +937,20 @@ describe("cv", () => {
 				text: "title: x",
 				target: "version",
 				versionId: "4",
-				archived: "yes",
 				fileName: "cv.yml",
 			}),
 		).toEqual({
 			text: "title: x",
 			target: "version",
 			versionId: 4,
-			archived: "yes",
 			fileName: "cv.yml",
 		});
 		expect(
 			input("importYaml").safeParse({ text: "x", target: "branch" }).success,
 		).toBe(false);
-		expect(
-			input("importYaml").safeParse({ text: "x", archived: "maybe" }).success,
-		).toBe(false);
+		expect(input("importYaml").parse({ text: "x", target: "library" })).toEqual(
+			{ text: "x", target: "library" },
+		);
 		const attach = zodShape(contract.submissions.attachCv["~orpc"].inputSchema);
 		expect(attach.parse({ id: "3", versionId: 5 })).toEqual({
 			id: 3,

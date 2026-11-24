@@ -1,18 +1,16 @@
-export type { Before, Change, ChangeCounts } from "./compare.ts";
-export { type Cv, toCv } from "./cv.ts";
+export {
+	type Cv,
+	type CvSource,
+	type CvSourceItem,
+	inCvOrder,
+	toCv,
+} from "./cv.ts";
 export {
 	type Imported,
 	type ImportOptions,
 	type ImportTarget,
 	importYaml,
 } from "./import.ts";
-export {
-	type MergeEntry,
-	type MergeInput,
-	type MergeResult,
-	merge,
-	mergeDistances,
-} from "./merge.ts";
 export {
 	type Content,
 	type ContentField,
@@ -21,25 +19,29 @@ export {
 	CvNotFoundError,
 	deleteItem,
 	type ItemInput,
+	type ItemVersionInput,
+	type LibraryItem,
 	type ListItemsQuery,
 	listItems,
-	type PoolItem,
-	type PoolListItem,
 	type Ref,
 	setItems,
-	usedInCounts,
-} from "./pool.ts";
+	type UsedIn,
+} from "./library.ts";
+export { renderHtml, renderText } from "./render.ts";
 export {
-	renderHtml,
-	renderText,
-	TEMPLATE_NAMES,
-	type TemplateName,
-} from "./render.ts";
+	getSnapshot,
+	getSnapshotById,
+	type SnapshotContent,
+	type SnapshotItem,
+	snapshotId,
+	snapshotVersion,
+	versionOfRevision,
+} from "./snapshot.ts";
 export {
 	AUTHORS,
 	type Author,
 	cvItems,
-	cvMerges,
+	cvPicks,
 	cvRevisionItems,
 	cvRevisions,
 	cvVersions,
@@ -49,37 +51,33 @@ export {
 	type Kind,
 	MAX_WEIGHT,
 	MIN_WEIGHT,
+	PENDING_MARKS,
+	type PendingMark,
 	SLUG_MAX,
 	SLUG_MIN,
 	SLUG_PATTERN,
+	TEMPLATE_NAMES,
+	type TemplateName,
 } from "./tables.ts";
 export {
-	addRestOfPool,
-	type Comparison,
 	type CreateVersionInput,
-	compareRevisions,
 	createVersion,
 	deleteVersion,
-	freezeVersion,
 	getVersion,
 	listVersions,
-	type PoolEntry,
-	type Refreshed,
+	type NewItemVersionInput,
+	newItemVersion,
+	type OtherVersion,
 	type ReviewInput,
-	type RevisionInfo,
-	type RevisionMerge,
-	refreshVersion,
-	removeVersionItem,
-	restoreRevision,
 	reviewVersion,
-	revisionIds,
+	type SectionSettings,
+	type SetPicksInput,
+	type SnapshotInfo,
 	type StoredVersion,
-	setVersionItems,
+	setPicks,
 	updateVersion,
 	type VersionChanges,
 	type VersionItem,
-	type VersionItemInput,
 	type VersionSummary,
-	versionOfRevision,
 } from "./versions.ts";
-export { exportYaml, YamlError } from "./yaml.ts";
+export { exportYaml, YamlError, type YamlSource } from "./yaml.ts";

@@ -15,7 +15,7 @@ import {
 	type Plan,
 } from "@exporter/apply";
 import { evidencePath, writeEvidence } from "@exporter/apply/evidence";
-import { getVersion, renderHtml, toCv, versionOfRevision } from "@exporter/cv";
+import { getSnapshotById, renderHtml, toCv } from "@exporter/cv";
 import {
 	type AttemptOutcome,
 	finishAttempt,
@@ -179,14 +179,12 @@ export function createApplyActivities(deps: ApplyDeps) {
 
 			let cvHtml: string | null = null;
 			if (plan.steps.some((s) => s.kind === "upload" && s.file.kind === "cv")) {
-				const revision =
+				// What was attached is a snapshot, which outlives its CV.
+				const snapshot =
 					stored.cvRevisionId === null
 						? null
-						: await versionOfRevision(db, stored.cvRevisionId);
-				const version = revision
-					? await getVersion(db, revision.versionId, revision.number)
-					: null;
-				if (!version) {
+						: await getSnapshotById(db, stored.cvRevisionId);
+				if (!snapshot) {
 					return {
 						outcome: "failed",
 						reason: "The attached CV is gone, so it cannot be uploaded.",
@@ -196,7 +194,7 @@ export function createApplyActivities(deps: ApplyDeps) {
 						afterPath: null,
 					};
 				}
-				cvHtml = renderHtml(toCv(version));
+				cvHtml = renderHtml(toCv(snapshot), snapshot.template);
 			}
 
 			const result = await driver.run(

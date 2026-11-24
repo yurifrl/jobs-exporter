@@ -6,9 +6,7 @@ import { Agents } from "./pages/Agents.tsx";
 import { Classifier } from "./pages/Classifier.tsx";
 import { Companies } from "./pages/Companies.tsx";
 import { Company } from "./pages/Company.tsx";
-import { CvPool } from "./pages/cv/CvPool.tsx";
-import { CvVersion } from "./pages/cv/CvVersion.tsx";
-import { CvVersions } from "./pages/cv/CvVersions.tsx";
+import { CvPage } from "./pages/cv/CvPage.tsx";
 import { Insights } from "./pages/Insights.tsx";
 import { PostingDetail } from "./pages/PostingDetail.tsx";
 import { Postings } from "./pages/Postings.tsx";
@@ -40,7 +38,6 @@ const DETAIL_TABS: Partial<Record<View, View>> = {
 	posting: "postings",
 	submission: "submissions",
 	company: "companies",
-	cvversion: "cv",
 	agentrun: "agents",
 };
 
@@ -95,15 +92,7 @@ export function App() {
 				{route.view === "companies" && <Companies />}
 				{route.view === "company" && <Company key={route.id} id={route.id} />}
 				{route.view === "profile" && <Profile />}
-				{route.view === "cv" &&
-					(route.params.get("view") === "pool" ? (
-						<CvPool demo={route.params.get("demo")} />
-					) : (
-						<CvVersions params={route.params} />
-					))}
-				{route.view === "cvversion" && (
-					<CvVersion key={route.id} id={route.id} params={route.params} />
-				)}
+				{route.view === "cv" && <CvPage key={route.id} id={route.id} />}
 				{route.view === "agents" && <Agents />}
 				{route.view === "agentrun" && (
 					<AgentRunDetail key={route.id} id={route.id} />

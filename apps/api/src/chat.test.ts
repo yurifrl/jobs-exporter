@@ -119,14 +119,15 @@ describe("the prompts that describe the CV", () => {
 	const shared = [
 		"cv_createVersion",
 		"fromVersionId",
-		"cv_setVersionItems",
+		"cv_setPicks",
+		"cv_newItemVersion",
 		"CV page",
-		"Do not edit the pool",
+		"do not edit items unless he asks",
 		"submissions_attachCv",
 		"only when he says it is ready",
 	];
 
-	test("the chat's prompt and the MCP instructions say to copy a version, edit the copy, leave the pool alone and attach only when told", () => {
+	test("the chat's prompt and the MCP instructions say to fork a CV, change its picks, leave the items alone and attach only when told", () => {
 		for (const text of shared) {
 			expect(INSTRUCTIONS).toContain(text);
 			expect(MCP_INSTRUCTIONS).toContain(text);

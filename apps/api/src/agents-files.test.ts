@@ -72,6 +72,7 @@ describe("the agent files in agents/", () => {
 			"profile.delete",
 			"profile.set",
 			"cv.setItems",
+			"cv.review",
 			"cv.deleteItem",
 			"cv.deleteVersion",
 			"mail.deleteDraft",
@@ -152,7 +153,7 @@ describe("the agent files in agents/", () => {
 
 	test("only the cv-tailor edits a CV, and only the follow-up-writer writes mail", () => {
 		for (const agent of agents) {
-			expect(agent.tools.includes("cv.setVersionItems"), agent.name).toBe(
+			expect(agent.tools.includes("cv.setPicks"), agent.name).toBe(
 				agent.name === "cv-tailor",
 			);
 			expect(agent.tools.includes("mail.setDraft"), agent.name).toBe(
@@ -185,11 +186,14 @@ describe("the agent files in agents/", () => {
 		expect(text).toMatch(/brief/i);
 		expect(text).toMatch(/lower case with hyphens/i);
 		expect(text).toMatch(/cannot accept or reject/i);
-		// To leave an entry out it archives; removing stays possible, not the default.
-		expect(text).toMatch(/archive it instead of removing it/i);
-		expect(text).toMatch(/archived true/);
-		expect(text).toMatch(/archived false/);
-		expect(text).toMatch(/Removing an entry.*not the default/i);
+		// It picks and makes new wordings; it never edits an item or archives.
+		expect(tailor?.tools).toContain("cv.setPicks");
+		expect(tailor?.tools).toContain("cv.newItemVersion");
+		expect(tailor?.tools).not.toContain("cv.setItems");
+		expect(text).toMatch(/inVersionId set to this CV/);
+		expect(text).toMatch(/never edit the item/i);
+		expect(text).toMatch(/Never attach the CV/);
+		expect(text).not.toMatch(/archiv|override|revision/i);
 	});
 
 	test("form-reader reads with submissions.readForm, adds fields with setFields, then calls the field-filler", () => {

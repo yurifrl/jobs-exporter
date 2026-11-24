@@ -24,10 +24,11 @@ import {
 import {
 	createVersion,
 	cvItems,
-	cvMerges,
+	cvPicks,
 	cvRevisionItems,
 	cvRevisions,
 	cvVersions,
+	snapshotVersion,
 } from "@exporter/cv";
 import {
 	createAttempt,
@@ -143,7 +144,7 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 				submissionFieldValues,
 				submissionAttempts,
 				cvItems,
-				cvMerges,
+				cvPicks,
 				cvVersions,
 				cvRevisions,
 				cvRevisionItems,
@@ -179,7 +180,7 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 	beforeEach(async () => {
 		fake = fakeDriver();
 		await db.execute(
-			sql`truncate submissions, submission_stages, submission_fields, submission_field_options, submission_field_values, submission_attempts, cv_items, cv_versions, cv_revisions, cv_revision_items restart identity cascade`,
+			sql`truncate submissions, submission_stages, submission_fields, submission_field_options, submission_field_values, submission_attempts, cv_items, cv_picks, cv_versions, cv_revisions, cv_revision_items restart identity cascade`,
 		);
 	});
 
@@ -444,7 +445,8 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 			NOW,
 			"yuri",
 		);
-		await updateSubmission(db, id, { cvRevisionId: version.revision.id }, NOW);
+		const sent = await snapshotVersion(db, version.id, NOW);
+		await updateSubmission(db, id, { cvRevisionId: sent?.revisionId }, NOW);
 		await setFields(db, {
 			submissionId: id,
 			items: [{ label: "Resume", type: "file", value: { fileName: "cv.pdf" } }],

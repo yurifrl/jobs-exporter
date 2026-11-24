@@ -8,6 +8,7 @@ const cv: Cv = {
 		name: "Sam Rivers",
 		role: "Platform Engineer",
 		location: "Nowhere Land",
+		phone: "+1 (555) 010-0199",
 		email: "sam@example.com",
 		linkedin: "https://www.linkedin.com/in/sam-rivers",
 		github: "https://github.com/sam-rivers",
@@ -56,10 +57,12 @@ describe("the site template", () => {
 		expect(html).not.toMatch(/https?:\/\/[^"'\s<]*\.(css|js)\b/);
 	});
 
-	it("shows the header: name, role, and the four contact lines with their icons", () => {
+	it("shows the header: name, role, and the five contact lines with their icons", () => {
 		expect(html).toContain('<h1 class="name">Sam Rivers</h1>');
 		expect(html).toContain('<p class="role">Platform Engineer</p>');
-		expect(html.match(/<svg /g)).toHaveLength(4);
+		expect(html.match(/<svg /g)).toHaveLength(5);
+		expect(html).toContain('<a href="tel:+15550100199">+1 (555) 010-0199</a>');
+		expect(html.indexOf("tel:")).toBeLessThan(html.indexOf("mailto:"));
 		expect(html).toContain(
 			'<a href="mailto:sam@example.com?subject=CV%20Contact">sam@example.com</a>',
 		);
@@ -136,6 +139,14 @@ describe("the site template", () => {
 		expect(unnamed).not.toContain('class="name"');
 	});
 
+	it("links the phone only when it is a plain number, else shows it as text", () => {
+		for (const phone of ["call me", 'x"><b>1234567', "12"]) {
+			const out = renderHtml({ ...cv, header: { ...cv.header, phone } });
+			expect(out, phone).not.toContain("tel:");
+			expect(out, phone).not.toContain("<b>");
+		}
+	});
+
 	it("links the email as mailto only when it is one address, else shows it as text", () => {
 		for (const email of [
 			"a@b.co?bcc=x@y.zz",
@@ -201,12 +212,222 @@ describe("the site template", () => {
 	});
 });
 
+/** The invented CV with `n` experiences, the newest first. */
+const withExperiences = (n: number): Cv => ({
+	...cv,
+	experiences: Array.from({ length: n }, (_, i) => ({
+		title: `Role ${i + 1} - Company ${i + 1}`,
+		period: `0${(i % 9) + 1}/20${10 + i} to 0${(i % 9) + 1}/20${11 + i}`,
+		context: `Context ${i + 1}.`,
+		bullets: [`Bullet ${i + 1}`],
+	})),
+});
+
+describe("the classic template", () => {
+	const html = renderHtml(cv, "classic");
+
+	it("is picked by name, and is another document than the site's", () => {
+		expect(html).not.toBe(renderHtml(cv));
+		expect(html).toContain('class="page"');
+		expect(renderHtml(cv, "site")).toBe(renderHtml(cv));
+	});
+
+	it("is one complete document: inline stylesheet, system fonts, nothing from outside", () => {
+		expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
+		expect(html).toContain("<style>");
+		expect(html).toContain("<title>Sam Rivers</title>");
+		expect(html).toContain("Georgia");
+		expect(html).not.toMatch(/<link\b/);
+		expect(html).not.toMatch(/<script\b/);
+		expect(html).not.toMatch(/<img\b/);
+		expect(html).not.toMatch(/\bsrc=/);
+		expect(html).not.toMatch(/@import|url\(/);
+		expect(html).not.toContain("onclick");
+	});
+
+	it("centres the name with the role under it and puts the contacts on one line", () => {
+		expect(html).toContain('<h1 class="name">Sam Rivers</h1>');
+		expect(html).toContain('<p class="role">Platform Engineer</p>');
+		expect(html.match(/<ul class="contact">/g)).toHaveLength(1);
+		const items = [
+			...html.matchAll(/<ul class="contact">([\s\S]*?)<\/ul>/g),
+		][0]?.[1]?.match(/<li>/g);
+		expect(items).toHaveLength(5);
+		const contact = html.slice(html.indexOf('<ul class="contact">'));
+		const order = [
+			"tel:",
+			"mailto:",
+			"linkedin.com/in",
+			"github.com/sam",
+			"Nowhere Land",
+		].map((part) => contact.indexOf(part));
+		expect(order).toEqual([...order].sort((a, b) => a - b));
+		expect(order.every((at) => at >= 0)).toBe(true);
+		expect(html).toContain(
+			'<a href="https://www.linkedin.com/in/sam-rivers">linkedin.com/in/sam-rivers</a>',
+		);
+	});
+
+	it("has the sections: summary, experience, skills, projects, languages", () => {
+		const titles = [
+			...html.matchAll(/<h2 class="section-title">(.*?)<\/h2>/g),
+		].map((m) => m[1]);
+		expect(titles).toEqual([
+			"Summary",
+			"Professional Experience",
+			"Skills",
+			"Projects",
+			"Languages",
+		]);
+		expect(html).toContain(
+			'<p class="text">Developer Experience, Kubernetes, Go</p>',
+		);
+		expect(html).toContain(
+			'<p class="text">English (fluent), Portuguese (native)</p>',
+		);
+		expect(html).toContain("small-caps");
+	});
+
+	it("puts the company and the dates in bold on one row, the role in italic under it", () => {
+		expect(html).toContain(
+			'<div class="row"><span class="left"><span class="strong">Brightloom</span></span><span class="right"><span class="strong">11/2022 – Present</span></span></div>',
+		);
+		expect(html).toContain('<p class="em">Staff Platform Engineer</p>');
+		expect(html).toContain('<p class="context">A made-up maker of lamps.</p>');
+		expect(html).toContain("<li>Cut the pipeline from 30 to 6 minutes</li>");
+		// Without a company the role is the bold line, and there is no italic line.
+		expect(html).toContain('<span class="strong">Freelance Developer</span>');
+		expect(html.match(/class="em"/g)).toHaveLength(1);
+	});
+
+	it("shows a project with its link, and one without", () => {
+		expect(html).toContain('<span class="strong">Anvil CLI</span>');
+		expect(html).toContain(
+			'<a href="https://github.com/sam-rivers/anvil">github.com/sam-rivers/anvil</a>',
+		);
+		expect(html).toContain('<span class="strong">dotfiles</span>');
+		expect(html).toContain("<li>Parses plans</li>");
+	});
+
+	it("folds the oldest experiences from four on: none under four, two for four or five, three from six", () => {
+		const cases: [number, number][] = [
+			[1, 0],
+			[3, 0],
+			[4, 2],
+			[5, 2],
+			[6, 3],
+			[7, 3],
+		];
+		for (const [n, folded] of cases) {
+			const out = renderHtml(withExperiences(n), "classic");
+			const experience = out.slice(
+				out.indexOf("Professional Experience"),
+				out.indexOf("</section>", out.indexOf("Professional Experience")),
+			);
+			expect(
+				experience.match(/<article class="entry">/g) ?? [],
+				`${n} experiences`,
+			).toHaveLength(n - folded);
+			expect(
+				out.match(/class="compact"/g) ?? [],
+				`${n} experiences`,
+			).toHaveLength(folded);
+			expect(out.includes("Earlier experience")).toBe(folded > 0);
+		}
+	});
+
+	it("shows the folded ones as role, then company and dates, with no context or bullets", () => {
+		const out = renderHtml(withExperiences(5), "classic");
+		const from = out.indexOf('class="earlier"');
+		const earlier = out.slice(from, out.indexOf("</section>", from));
+		expect(earlier).toContain(
+			'<div class="compact"><div class="row"><span class="left">Role 4</span><span class="right">Company 4, 04/2013 – 04/2014</span></div></div>',
+		);
+		expect(earlier).toContain("Role 5");
+		expect(earlier).not.toContain("<li>");
+		expect(earlier).not.toContain("Context 4");
+		// The newer ones stay in full, in order, before the block.
+		const before = out.slice(0, out.indexOf('class="earlier"'));
+		expect(before).toContain("<li>Bullet 1</li>");
+		expect(before).toContain("<li>Bullet 3</li>");
+		expect(before).not.toContain("Bullet 4");
+	});
+
+	it("leaves out the sections and lines the CV does not have, and renders a bare name", () => {
+		const bare = renderHtml(
+			{
+				...cv,
+				header: { name: "Sam" },
+				summaries: [],
+				skills: [],
+				experiences: [],
+				projects: [],
+			},
+			"classic",
+		);
+		expect(bare).toContain('<h1 class="name">Sam</h1>');
+		expect(bare).not.toContain("<h2");
+		expect(bare).not.toContain('class="role"');
+		expect(bare).not.toContain('class="contact"');
+		const unnamed = renderHtml({ ...cv, header: {} }, "classic");
+		expect(unnamed).toContain("<title>CV</title>");
+		expect(unnamed).not.toContain('class="name"');
+	});
+
+	it("links phone and email only when they are plain, and escapes every value", () => {
+		const evil = renderHtml(
+			{
+				...cv,
+				header: {
+					name: "<script>alert(1)</script>",
+					phone: "<b>call</b>",
+					email: 'a"><img src=x onerror=1>@example.com',
+					linkedin: "javascript:alert(1)",
+					github: 'https://example.com/"><b>',
+				},
+				summaries: ["<b>bold</b> & more"],
+				skills: ["<i>x</i>"],
+				experiences: [
+					{
+						title: "<u>Role</u> - Co & Co",
+						period: "<p>",
+						context: "<p>",
+						bullets: ["<img src=x>"],
+					},
+				],
+				projects: [
+					{
+						title: "<p>",
+						link: "javascript:alert(2)",
+						text: "'quoted'",
+						bullets: [],
+					},
+				],
+			},
+			"classic",
+		);
+		expect(evil).not.toMatch(/<script\b/);
+		expect(evil).not.toContain("<img");
+		expect(evil).not.toContain("<b>");
+		expect(evil).not.toContain("<u>");
+		expect(evil).not.toContain("tel:");
+		expect(evil).not.toContain("mailto:");
+		expect(evil).not.toContain('href="javascript:');
+		expect(evil).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+		expect(evil).toContain("Co &amp; Co");
+		expect(evil).toContain("&#39;quoted&#39;");
+		// The github link only.
+		expect(evil.match(/<a /g)).toHaveLength(1);
+	});
+});
+
 describe("the plain text render", () => {
 	it("renders the same content as text", () => {
 		expect(renderText(cv)).toBe(`Sam Rivers
 Platform Engineer
 
 Nowhere Land
++1 (555) 010-0199
 sam@example.com
 linkedin.com/in/sam-rivers
 github.com/sam-rivers

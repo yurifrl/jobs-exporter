@@ -100,7 +100,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"companies BASE TABLE",
 				"company_people BASE TABLE",
 				"cv_items BASE TABLE",
-				"cv_merges BASE TABLE",
+				"cv_picks BASE TABLE",
 				"cv_revision_items BASE TABLE",
 				"cv_revisions BASE TABLE",
 				"cv_versions BASE TABLE",
@@ -1203,8 +1203,8 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			["cv_items", "text"],
 			["cv_versions", "name"],
 			["cv_revisions", "skills_title"],
-			["cv_revision_items", "override_text"],
-			["cv_merges", "source_revision_id"],
+			["cv_revision_items", "text"],
+			["cv_picks", "reason"],
 			["submissions", "cv_revision_id"],
 		] as const) {
 			await expect(
@@ -1214,7 +1214,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		}
 	});
 
-	it("null the link of a CV version when its submission is deleted, and refuse to delete a revision a submission uses", async () => {
+	it("null the link of a CV version when its submission is deleted, keep a snapshot when its CV is deleted, and refuse to delete a snapshot a submission uses", async () => {
 		const submission = one(
 			await owner<{ id: number }[]>`
 			INSERT INTO submissions (title, company_name) VALUES ('Engineer', 'Acme')
@@ -1227,22 +1227,32 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		);
 		const revision = one(
 			await owner<{ id: number }[]>`
-			INSERT INTO cv_revisions (version_id, number, author) VALUES (${version.id}, 1, 'yuri')
+			INSERT INTO cv_revisions (version_id, number, frozen_at) VALUES (${version.id}, 1, now())
 			RETURNING id`,
 		);
 		await owner`UPDATE submissions SET cv_revision_id = ${revision.id}
 			WHERE id = ${submission.id}`;
-		await expect(
-			owner`DELETE FROM cv_versions WHERE id = ${version.id}`,
-		).rejects.toMatchObject({ code: "23503" });
+		// The snapshot outlives its CV.
+		await owner`DELETE FROM cv_versions WHERE id = ${version.id}`;
+		expect(
+			one(
+				await owner<{ version_id: number | null }[]>`
+				SELECT version_id FROM cv_revisions WHERE id = ${revision.id}`,
+			),
+		).toEqual({ version_id: null });
 		await expect(
 			owner`DELETE FROM cv_revisions WHERE id = ${revision.id}`,
 		).rejects.toMatchObject({ code: "23503" });
+		const linked = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO cv_versions (name, submission_id, created_by) VALUES ('Linked CV', ${submission.id}, 'yuri')
+			RETURNING id`,
+		);
 		await owner`DELETE FROM submissions WHERE id = ${submission.id}`;
 		expect(
 			one(
 				await owner<{ submission_id: number | null }[]>`
-				SELECT submission_id FROM cv_versions WHERE id = ${version.id}`,
+				SELECT submission_id FROM cv_versions WHERE id = ${linked.id}`,
 			),
 		).toEqual({ submission_id: null });
 	});
@@ -1271,7 +1281,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		}
 	});
 
-	it("refuse a CV id that is malformed or used twice, an unknown author, and a removed mark that is not pending", async () => {
+	it("refuse a CV id that is malformed or used twice, an unknown author, template or pick mark, and a pick used twice", async () => {
 		for (const slug of [
 			"ab",
 			"Upper",
@@ -1284,45 +1294,76 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 				slug,
 			).rejects.toMatchObject({ code: "23514" });
 		}
-		await owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('yuri', 'same-id', 'summary', 'x', 0)`;
+		const item = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('yuri', 'same-id', 'summary', 'x', 0)
+			RETURNING id`,
+		);
 		await expect(
 			owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('robot', 'by-robot', 'summary', 'x', 0)`,
 		).rejects.toMatchObject({ code: "23514" });
 		await expect(
 			owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('yuri', 'same-id', 'summary', 'y', 1)`,
 		).rejects.toMatchObject({ code: "23505" });
+		// A version of an item points at it, and goes null when it is deleted.
+		const reworded = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO cv_items (content_by, slug, kind, text, position, version_of)
+			VALUES ('claude', 'same-id-v2', 'summary', 'z', 2, ${item.id}) RETURNING id`,
+		);
+		await expect(
+			owner`INSERT INTO cv_items (content_by, slug, kind, text, position, version_of)
+				VALUES ('yuri', 'orphan-v2', 'summary', 'z', 3, 999999)`,
+		).rejects.toMatchObject({ code: "23503" });
 		await expect(
 			owner`INSERT INTO cv_versions (name, created_by) VALUES ('Robot', 'robot')`,
 		).rejects.toMatchObject({ code: "23514" });
-		const version = one(
-			await owner<{ id: number }[]>`
-			INSERT INTO cv_versions (name, created_by) VALUES ('Ids', 'claude') RETURNING id`,
-		);
 		await expect(
-			owner`INSERT INTO cv_revisions (version_id, number, author) VALUES (${version.id}, 1, 'robot')`,
+			owner`INSERT INTO cv_versions (name, created_by, template) VALUES ('Plain', 'yuri', 'plain')`,
 		).rejects.toMatchObject({ code: "23514" });
+		const version = one(
+			await owner<{ id: number; template: string; needs_approval: boolean }[]>`
+			INSERT INTO cv_versions (name, created_by) VALUES ('Ids', 'claude')
+			RETURNING id, template, needs_approval`,
+		);
+		expect(version).toMatchObject({ template: "site", needs_approval: false });
+		await owner`INSERT INTO cv_picks (version_id, item_id, position) VALUES (${version.id}, ${item.id}, 0)`;
+		await expect(
+			owner`INSERT INTO cv_picks (version_id, item_id, position) VALUES (${version.id}, ${item.id}, 1)`,
+		).rejects.toMatchObject({ code: "23505" });
+		await expect(
+			owner`INSERT INTO cv_picks (version_id, item_id, position, pending)
+				VALUES (${version.id}, ${reworded.id}, 1, 'maybe')`,
+		).rejects.toMatchObject({ code: "23514" });
+		await owner`INSERT INTO cv_picks (version_id, item_id, position, pending, reason)
+			VALUES (${version.id}, ${reworded.id}, 1, 'added', 'fits the posting')`;
+		// A pick goes with its CV and with its item.
+		await owner`DELETE FROM cv_items WHERE id = ${reworded.id}`;
+		expect(
+			await owner`SELECT item_id FROM cv_picks WHERE version_id = ${version.id}`,
+		).toEqual([{ item_id: item.id }]);
 		const revision = one(
 			await owner<{ id: number }[]>`
-			INSERT INTO cv_revisions (version_id, number, author) VALUES (${version.id}, 1, 'claude') RETURNING id`,
+			INSERT INTO cv_revisions (version_id, number, frozen_at) VALUES (${version.id}, 1, now()) RETURNING id`,
 		);
-		const entry = (more: string) =>
-			owner.unsafe(
-				`INSERT INTO cv_revision_items (revision_id, kind, position, base_title, ${more.split("=")[0]}) VALUES (${revision.id}, 'skill', 0, 'Zig', ${more.split("=")[1]})`,
-			);
-		await expect(entry("slug='Bad Id'")).rejects.toMatchObject({
-			code: "23514",
-		});
-		await expect(entry("removed=true")).rejects.toMatchObject({
-			code: "23514",
-		});
 		await expect(
-			entry(`review_base_revision_id=${revision.id}`),
+			owner`INSERT INTO cv_revisions (version_id, number, frozen_at, template)
+				VALUES (${version.id}, 2, now(), 'plain')`,
 		).rejects.toMatchObject({ code: "23514" });
-		await expect(entry("review='accepted'")).rejects.toMatchObject({
-			code: "23514",
-		});
-		await entry("slug='zig'");
-		await expect(entry("slug='zig'")).rejects.toMatchObject({ code: "23505" });
+		await expect(
+			owner`INSERT INTO cv_revisions (version_id, number) VALUES (${version.id}, 3)`,
+		).rejects.toMatchObject({ code: "23502" });
+		const entry = (slug: string | null) =>
+			owner`INSERT INTO cv_revision_items (revision_id, kind, position, slug, title)
+				VALUES (${revision.id}, 'skill', 0, ${slug}, 'Zig')`;
+		await expect(entry("Bad Id")).rejects.toMatchObject({ code: "23514" });
+		await expect(entry(null)).rejects.toMatchObject({ code: "23502" });
+		await entry("zig");
+		await expect(entry("zig")).rejects.toMatchObject({ code: "23505" });
+		await owner`DELETE FROM cv_versions WHERE id = ${version.id}`;
+		expect(
+			await owner`SELECT item_id FROM cv_picks WHERE version_id = ${version.id}`,
+		).toHaveLength(0);
 	});
 
 	it("refuse the read-only role the mail tables and a person's email", async () => {
@@ -1577,6 +1618,7 @@ describe.skipIf(!TEST_URL)("migration 0021 on a database with CV rows", () => {
 	const database = `exporter_test_${randomBytes(4).toString("hex")}`;
 	const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
 	const before = mkdtempSync(join(tmpdir(), "exporter-migrations-"));
+	const through23 = mkdtempSync(join(tmpdir(), "exporter-migrations-"));
 	let admin: postgres.Sql;
 	let owner: postgres.Sql;
 
@@ -1588,14 +1630,20 @@ describe.skipIf(!TEST_URL)("migration 0021 on a database with CV rows", () => {
 		url.pathname = `/${database}`;
 		owner = postgres(url.href, { max: 1, onnotice: () => {} });
 
-		// The migrations up to 0020: a copy of the folder, its journal cut.
-		cpSync(folder, before, { recursive: true });
-		const journalPath = join(before, "meta", "_journal.json");
-		const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
-			entries: { idx: number }[];
-		};
-		journal.entries = journal.entries.filter((entry) => entry.idx <= 20);
-		writeFileSync(journalPath, JSON.stringify(journal));
+		// The migrations up to 0020 and up to 0023: copies of the folder, the
+		// journal cut.
+		for (const [copy, last] of [
+			[before, 20],
+			[through23, 23],
+		] as const) {
+			cpSync(folder, copy, { recursive: true });
+			const journalPath = join(copy, "meta", "_journal.json");
+			const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
+				entries: { idx: number }[];
+			};
+			journal.entries = journal.entries.filter((entry) => entry.idx <= last);
+			writeFileSync(journalPath, JSON.stringify(journal));
+		}
 	});
 
 	afterAll(async () => {
@@ -1605,6 +1653,7 @@ describe.skipIf(!TEST_URL)("migration 0021 on a database with CV rows", () => {
 			await admin.end({ timeout: 5 });
 		}
 		rmSync(before, { recursive: true, force: true });
+		rmSync(through23, { recursive: true, force: true });
 	});
 
 	it("names each pool item, keys the entries across revisions and sets the author", async () => {
@@ -1630,7 +1679,7 @@ describe.skipIf(!TEST_URL)("migration 0021 on a database with CV rows", () => {
 		await owner`INSERT INTO cv_revision_items (revision_id, item_id, kind, position, base_title)
 			VALUES (4, 1, 'skill', 0, 'Go')`;
 
-		await applyMigrations(drizzle(owner), { migrationsFolder: folder });
+		await applyMigrations(drizzle(owner), { migrationsFolder: through23 });
 
 		// Every existing entry is shown (0023): no CV's output changes.
 		expect(
@@ -1694,5 +1743,686 @@ describe.skipIf(!TEST_URL)("migration 0021 on a database with CV rows", () => {
 		expect(added?.entry_key).toBeGreaterThan(
 			Math.max(...rows.map((r) => r.entry_key)),
 		);
+	});
+});
+
+// The library and picks migration (0024, SM8) on a database at 0023 that holds
+// CVs of every kind the design names.
+describe.skipIf(!TEST_URL)("migration 0024 on a database with CVs", () => {
+	const database = `exporter_test_${randomBytes(4).toString("hex")}`;
+	const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
+	const through23 = mkdtempSync(join(tmpdir(), "exporter-migrations-"));
+	let admin: postgres.Sql;
+	let owner: postgres.Sql;
+
+	beforeAll(async () => {
+		const base = new URL(TEST_URL as string);
+		admin = postgres(base.href, { max: 1, onnotice: () => {} });
+		await admin`CREATE DATABASE ${admin(database)}`;
+		const url = new URL(base.href);
+		url.pathname = `/${database}`;
+		owner = postgres(url.href, { max: 1, onnotice: () => {} });
+
+		cpSync(folder, through23, { recursive: true });
+		const journalPath = join(through23, "meta", "_journal.json");
+		const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
+			entries: { idx: number }[];
+		};
+		journal.entries = journal.entries.filter((entry) => entry.idx <= 23);
+		writeFileSync(journalPath, JSON.stringify(journal));
+	});
+
+	afterAll(async () => {
+		await owner?.end({ timeout: 5 });
+		if (admin) {
+			await admin`DROP DATABASE IF EXISTS ${admin(database)} WITH (FORCE)`;
+			await admin.end({ timeout: 5 });
+		}
+		rmSync(through23, { recursive: true, force: true });
+	});
+
+	type Shown = {
+		id: number;
+		parent: number | null;
+		kind: string;
+		position: number;
+		content: string;
+	};
+	const KIND_ORDER = [
+		"header",
+		"summary",
+		"highlight",
+		"skill",
+		"experience",
+		"project",
+		"bullet",
+	];
+	/** What a render shows: top-level entries by kind and position, each parent followed by its bullets. */
+	function shown(rows: Shown[]): string[] {
+		const out: string[] = [];
+		const tops = rows
+			.filter((row) => row.parent === null)
+			.sort(
+				(a, b) =>
+					KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) ||
+					a.position - b.position ||
+					a.id - b.id,
+			);
+		for (const top of tops) {
+			out.push(`${top.kind}: ${top.content}`);
+			for (const bullet of rows
+				.filter((row) => row.parent === top.id)
+				.sort((a, b) => a.position - b.position || a.id - b.id)) {
+				out.push(`  ${bullet.kind}: ${bullet.content}`);
+			}
+		}
+		return out;
+	}
+
+	it("turns revisions into picks, versions and snapshots", async () => {
+		await applyMigrations(drizzle(owner), { migrationsFolder: through23 });
+
+		// The pool.
+		const item = async (
+			slug: string,
+			kind: string,
+			fields: {
+				title?: string;
+				text?: string;
+				link?: string;
+				period?: string;
+				weight?: number;
+				parent?: number;
+				position?: number;
+				archived?: boolean;
+			},
+		) =>
+			one(
+				await owner<{ id: number }[]>`
+				INSERT INTO cv_items (slug, kind, title, text, link, period, weight, parent_id, position, archived, content_by)
+				VALUES (${slug}, ${kind}, ${fields.title ?? null}, ${fields.text ?? null}, ${fields.link ?? null},
+					${fields.period ?? null}, ${fields.weight ?? null}, ${fields.parent ?? null},
+					${fields.position ?? 0}, ${fields.archived ?? false}, 'yuri')
+				RETURNING id`,
+			).id;
+		const name = await item("name-line", "header", {
+			title: "name",
+			text: "Sam Rivers",
+		});
+		const summary = await item("summary-main", "summary", {
+			text: "Builds platforms.",
+		});
+		const go = await item("skill-go", "skill", { title: "Go", weight: 9 });
+		const perl = await item("skill-perl", "skill", {
+			title: "Perl",
+			weight: 2,
+			archived: true,
+		});
+		const staff = await item("staff-brightloom", "experience", {
+			title: "Staff Engineer - Brightloom",
+			period: "11/2022 to Present",
+			text: "A made-up maker of lamps.",
+		});
+		const cut = await item("cut-pipeline", "bullet", {
+			text: "Cut the pipeline",
+			parent: staff,
+			position: 0,
+		});
+		const lamp = await item("lamp-ctl-cli", "bullet", {
+			text: "Wrote lamp-ctl",
+			parent: staff,
+			position: 1,
+		});
+		const mentor = await item("mentoring", "bullet", {
+			text: "Mentored",
+			parent: staff,
+			position: 2,
+		});
+		const anvil = await item("anvil-cli", "project", {
+			title: "Anvil CLI",
+			link: "https://example.invalid/anvil",
+		});
+		await item("summary-main-v2", "summary", { text: "Taken." });
+
+		// The submission a snapshot was attached to.
+		const submission = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submissions (title, company_name) VALUES ('Engineer', 'Acme') RETURNING id`,
+		).id;
+
+		const cv = async (name: string, by: string, from?: number) =>
+			one(
+				await owner<{ id: number }[]>`
+				INSERT INTO cv_versions (name, created_by, from_version_id)
+				VALUES (${name}, ${by}, ${from ?? null}) RETURNING id`,
+			).id;
+		const revision = async (
+			versionId: number,
+			number: number,
+			by: string,
+			frozen: boolean,
+			settings: { skills?: string; min?: number; experience?: string } = {},
+		) =>
+			one(
+				await owner<{ id: number }[]>`
+				INSERT INTO cv_revisions (version_id, number, author, frozen_at,
+					skills_title, skills_min_weight, experience_title)
+				VALUES (${versionId}, ${number}, ${by}, ${frozen ? new Date().toISOString() : null},
+					${settings.skills ?? "Skills"}, ${settings.min ?? 1},
+					${settings.experience ?? "Professional Experience"})
+				RETURNING id`,
+			).id;
+		const entry = async (
+			revisionId: number,
+			kind: string,
+			position: number,
+			fields: {
+				item?: number;
+				parent?: number;
+				base?: Record<string, string | number | null>;
+				override?: Record<string, string | number | null>;
+				slug?: string;
+				review?: string;
+				reason?: string;
+				removed?: boolean;
+				archived?: boolean;
+			},
+		) => {
+			const row: Record<string, unknown> = {
+				revision_id: revisionId,
+				kind,
+				position,
+				item_id: fields.item ?? null,
+				parent_id: fields.parent ?? null,
+				slug: fields.slug ?? null,
+				review: fields.review ?? null,
+				reason: fields.reason ?? null,
+				removed: fields.removed ?? false,
+				archived: fields.archived ?? false,
+			};
+			for (const [key, value] of Object.entries(fields.base ?? {})) {
+				row[`base_${key}`] = value;
+			}
+			for (const [key, value] of Object.entries(fields.override ?? {})) {
+				row[`override_${key}`] = value;
+			}
+			return one(
+				await owner<{ id: number }[]>`
+				INSERT INTO cv_revision_items ${owner(row as never)} RETURNING id`,
+			).id;
+		};
+
+		// CV "Main": an old frozen revision that was sent, and a newer one in use.
+		const main = await cv("Main", "yuri");
+		const sent = await revision(main, 1, "yuri", true);
+		await owner`UPDATE submissions SET cv_revision_id = ${sent} WHERE id = ${submission}`;
+		await entry(sent, "header", 0, {
+			item: name,
+			base: { title: "name", text: "Sam Rivers" },
+		});
+		await entry(sent, "summary", 0, {
+			item: summary,
+			base: { text: "Builds platforms." },
+			override: { text: "Old wording" },
+		});
+		const sentStaff = await entry(sent, "experience", 0, {
+			item: staff,
+			base: {
+				title: "Staff Engineer - Brightloom",
+				period: "11/2022 to Present",
+				text: "A made-up maker of lamps.",
+			},
+		});
+		await entry(sent, "bullet", 0, {
+			item: cut,
+			parent: sentStaff,
+			base: { text: "Cut the pipeline" },
+			override: { text: "Edited bullet" },
+		});
+		await entry(sent, "skill", 0, {
+			item: perl,
+			base: { title: "Perl", weight: 2 },
+			archived: true,
+		});
+		await entry(sent, "skill", 1, { base: { title: "Zig", weight: 6 } });
+
+		const mainNow = await revision(main, 2, "yuri", false);
+		await entry(mainNow, "header", 0, {
+			item: name,
+			base: { title: "name", text: "Sam Rivers" },
+		});
+		await entry(mainNow, "summary", 0, {
+			item: summary,
+			base: { text: "Builds platforms." },
+			override: { text: "Builds great platforms." },
+		});
+		await entry(mainNow, "skill", 0, {
+			item: go,
+			base: { title: "Go", weight: 9 },
+		});
+		await entry(mainNow, "skill", 1, { base: { title: "Zig", weight: 6 } });
+		await entry(mainNow, "skill", 2, {
+			item: perl,
+			base: { title: "Perl", weight: 2 },
+			archived: true,
+		});
+		const nowStaff = await entry(mainNow, "experience", 0, {
+			item: staff,
+			base: {
+				title: "Staff Engineer - Brightloom",
+				period: "11/2022 to Present",
+				text: "A made-up maker of lamps.",
+			},
+		});
+		await entry(mainNow, "bullet", 0, {
+			item: lamp,
+			parent: nowStaff,
+			base: { text: "Wrote lamp-ctl" },
+		});
+		await entry(mainNow, "bullet", 1, {
+			item: cut,
+			parent: nowStaff,
+			base: { text: "Cut the pipeline" },
+		});
+		await entry(mainNow, "bullet", 2, {
+			item: mentor,
+			parent: nowStaff,
+			base: { text: "Mentored" },
+			override: { text: "Mentored engineers" },
+		});
+		await entry(mainNow, "bullet", 3, {
+			parent: nowStaff,
+			base: { text: "Own bullet" },
+		});
+		const nowFree = await entry(mainNow, "experience", 1, {
+			slug: "freelance-self",
+			base: { title: "Freelance - Self", period: "2020 to 2022" },
+		});
+		await entry(mainNow, "bullet", 0, {
+			parent: nowFree,
+			base: { text: "Did things" },
+		});
+
+		// CV "Fork": forked from Main, with other section settings.
+		const fork = await cv("Fork", "yuri", main);
+		const forkRev = await revision(fork, 1, "yuri", false, {
+			skills: "Core skills",
+			min: 3,
+			experience: "Work",
+		});
+		await entry(forkRev, "header", 0, {
+			item: name,
+			base: { title: "name", text: "Sam Rivers" },
+		});
+		await entry(forkRev, "summary", 0, {
+			item: summary,
+			base: { text: "Builds platforms." },
+			override: { text: "Builds great platforms." },
+		});
+		await entry(forkRev, "skill", 0, {
+			item: go,
+			base: { title: "Go", weight: 9 },
+		});
+		const forkFree = await entry(forkRev, "experience", 0, {
+			slug: "freelance-self",
+			base: { title: "Freelance - Self", period: "2020 to 2022" },
+		});
+		await entry(forkRev, "bullet", 0, {
+			parent: forkFree,
+			base: { text: "Did things" },
+		});
+
+		// CV "Claude": Claude's revision, with a proposed addition, a proposed
+		// removal and a proposed rewording.
+		const claude = await cv("Claude", "claude", main);
+		const claudeRev = await revision(claude, 1, "claude", false);
+		await entry(claudeRev, "header", 0, {
+			item: name,
+			base: { title: "name", text: "Sam Rivers" },
+		});
+		await entry(claudeRev, "summary", 0, {
+			item: summary,
+			base: { text: "Builds platforms." },
+			override: { text: "Claude summary" },
+			review: "pending",
+			reason: "fits the posting",
+		});
+		await entry(claudeRev, "skill", 0, {
+			base: { title: "Rust", weight: 8 },
+			review: "pending",
+			reason: "the posting asks for Rust",
+		});
+		await entry(claudeRev, "project", 0, {
+			item: anvil,
+			base: { title: "Anvil CLI", link: "https://example.invalid/anvil" },
+			review: "pending",
+			removed: true,
+			reason: "not relevant",
+		});
+		await owner`INSERT INTO cv_merges (target_version_id, source_version_id) VALUES (${main}, ${fork})`;
+
+		// What the CVs without pending entries show before the move.
+		const before = async (revisionId: number) =>
+			shown(
+				(
+					await owner<
+						{
+							id: number;
+							parent_id: number | null;
+							kind: string;
+							position: number;
+							content: string;
+						}[]
+					>`
+					SELECT id, parent_id, kind, position,
+						concat_ws('|', coalesce(override_title, base_title),
+							coalesce(override_text, base_text), coalesce(override_link, base_link),
+							coalesce(override_period, base_period), coalesce(override_weight, base_weight)) AS content
+					FROM cv_revision_items
+					WHERE revision_id = ${revisionId} AND NOT archived AND NOT removed`
+				).map((row) => ({ ...row, parent: row.parent_id })),
+			);
+		const mainBefore = await before(mainNow);
+		const forkBefore = await before(forkRev);
+		expect(mainBefore).toHaveLength(11);
+
+		await applyMigrations(drizzle(owner), { migrationsFolder: folder });
+
+		// New library items, with their versions, authors and parents.
+		expect(
+			await owner`
+			SELECT i.slug, i.kind, o.slug AS version_of, p.slug AS parent, i.content_by, i.text, i.title
+			FROM cv_items i LEFT JOIN cv_items o ON o.id = i.version_of
+				LEFT JOIN cv_items p ON p.id = i.parent_id
+			WHERE i.id > ${anvil + 1} ORDER BY i.id`,
+		).toEqual([
+			{
+				slug: "summary-main-v3",
+				kind: "summary",
+				version_of: "summary-main",
+				parent: null,
+				content_by: "yuri",
+				text: "Builds great platforms.",
+				title: null,
+			},
+			{
+				slug: "zig",
+				kind: "skill",
+				version_of: null,
+				parent: null,
+				content_by: "yuri",
+				text: null,
+				title: "Zig",
+			},
+			{
+				slug: "freelance-self",
+				kind: "experience",
+				version_of: null,
+				parent: null,
+				content_by: "yuri",
+				text: null,
+				title: "Freelance - Self",
+			},
+			{
+				slug: "did-things",
+				kind: "bullet",
+				version_of: null,
+				parent: "freelance-self",
+				content_by: "yuri",
+				text: "Did things",
+				title: null,
+			},
+			{
+				slug: "mentoring-v2",
+				kind: "bullet",
+				version_of: "mentoring",
+				parent: "staff-brightloom",
+				content_by: "yuri",
+				text: "Mentored engineers",
+				title: null,
+			},
+			{
+				slug: "own-bullet",
+				kind: "bullet",
+				version_of: null,
+				parent: "staff-brightloom",
+				content_by: "yuri",
+				text: "Own bullet",
+				title: null,
+			},
+			{
+				slug: "summary-main-v4",
+				kind: "summary",
+				version_of: "summary-main",
+				parent: null,
+				content_by: "claude",
+				text: "Claude summary",
+				title: null,
+			},
+			{
+				slug: "rust",
+				kind: "skill",
+				version_of: null,
+				parent: null,
+				content_by: "claude",
+				text: null,
+				title: "Rust",
+			},
+		]);
+
+		// The picks, in each CV's order. An archived entry is not picked.
+		const picks = async (versionId: number) =>
+			(
+				await owner<
+					{
+						slug: string;
+						kind: string;
+						parent: string | null;
+						position: number;
+					}[]
+				>`
+				SELECT i.slug, i.kind, p.slug AS parent, k.position
+				FROM cv_picks k JOIN cv_items i ON i.id = k.item_id
+					LEFT JOIN cv_items p ON p.id = i.parent_id
+				WHERE k.version_id = ${versionId}
+				ORDER BY array_position(
+					ARRAY['header','summary','highlight','skill','experience','project','bullet'], i.kind),
+					p.slug NULLS FIRST, k.position`
+			).map(
+				(row) => `${row.kind} ${row.parent ?? "-"} ${row.position} ${row.slug}`,
+			);
+		expect(await picks(main)).toEqual([
+			"header - 0 name-line",
+			"summary - 0 summary-main-v3",
+			"skill - 0 skill-go",
+			"skill - 1 zig",
+			"experience - 0 staff-brightloom",
+			"experience - 1 freelance-self",
+			"bullet freelance-self 0 did-things",
+			"bullet staff-brightloom 0 lamp-ctl-cli",
+			"bullet staff-brightloom 1 cut-pipeline",
+			"bullet staff-brightloom 2 mentoring-v2",
+			"bullet staff-brightloom 3 own-bullet",
+		]);
+		// A fork's copies of the same wording are the same items.
+		expect(await picks(fork)).toEqual([
+			"header - 0 name-line",
+			"summary - 0 summary-main-v3",
+			"skill - 0 skill-go",
+			"experience - 0 freelance-self",
+			"bullet freelance-self 0 did-things",
+		]);
+		expect(await picks(claude)).toEqual([
+			"header - 0 name-line",
+			"summary - 0 summary-main-v4",
+			"skill - 0 rust",
+		]);
+		// No pick carries a mark, and the removal Claude proposed is simply not picked.
+		expect(
+			await owner`SELECT count(*)::int AS n FROM cv_picks WHERE pending IS NOT NULL OR reason IS NOT NULL`,
+		).toEqual([{ n: 0 }]);
+
+		// Approval and section settings, and the fork link.
+		expect(
+			await owner`
+			SELECT name, needs_approval, template, skills_title, skills_min_weight,
+				projects_title, experience_title, created_by, from_version_id
+			FROM cv_versions ORDER BY id`,
+		).toEqual([
+			{
+				name: "Main",
+				needs_approval: false,
+				template: "site",
+				skills_title: "Skills",
+				skills_min_weight: 1,
+				projects_title: "Projects",
+				experience_title: "Professional Experience",
+				created_by: "yuri",
+				from_version_id: null,
+			},
+			{
+				name: "Fork",
+				needs_approval: false,
+				template: "site",
+				skills_title: "Core skills",
+				skills_min_weight: 3,
+				projects_title: "Projects",
+				experience_title: "Work",
+				created_by: "yuri",
+				from_version_id: main,
+			},
+			{
+				name: "Claude",
+				needs_approval: true,
+				template: "site",
+				skills_title: "Skills",
+				skills_min_weight: 1,
+				projects_title: "Projects",
+				experience_title: "Professional Experience",
+				created_by: "claude",
+				from_version_id: main,
+			},
+		]);
+
+		// A CV with no pending entries shows the same after as before.
+		const after = async (versionId: number) =>
+			shown(
+				(
+					await owner<
+						{
+							id: number;
+							parent_id: number | null;
+							kind: string;
+							position: number;
+							content: string;
+						}[]
+					>`
+					SELECT i.id, i.parent_id, i.kind, k.position,
+						concat_ws('|', i.title, i.text, i.link, i.period, i.weight) AS content
+					FROM cv_picks k JOIN cv_items i ON i.id = k.item_id
+					WHERE k.version_id = ${versionId}`
+				).map((row) => ({ ...row, parent: row.parent_id })),
+			);
+		expect(await after(main)).toEqual(mainBefore);
+		expect(await after(fork)).toEqual(forkBefore);
+
+		// What was sent: the one frozen revision, kept, with its content and
+		// ids, still attached; the rest of the revisions are gone.
+		expect(
+			await owner`SELECT id, version_id, number, template FROM cv_revisions ORDER BY id`,
+		).toEqual([{ id: sent, version_id: main, number: 1, template: "site" }]);
+		expect(
+			one(
+				await owner<{ cv_revision_id: number }[]>`
+				SELECT cv_revision_id FROM submissions WHERE id = ${submission}`,
+			),
+		).toEqual({ cv_revision_id: sent });
+		const snapshot = await owner<
+			{
+				slug: string;
+				kind: string;
+				parent_slug: string | null;
+				item_id: number | null;
+				title: string | null;
+				text: string | null;
+				period: string | null;
+				weight: number | null;
+			}[]
+		>`
+			SELECT r.slug, r.kind, p.slug AS parent_slug, r.item_id, r.title, r.text, r.period, r.weight
+			FROM cv_revision_items r LEFT JOIN cv_revision_items p ON p.id = r.parent_id
+			WHERE r.revision_id = ${sent} ORDER BY r.id`;
+		// The archived skill is not in what was sent; the entry with no library
+		// item has an id of its own.
+		expect(snapshot.map((row) => row.slug)).toEqual([
+			"name-line",
+			"summary-main",
+			"staff-brightloom",
+			"cut-pipeline",
+			expect.stringMatching(/^entry-\d+$/),
+		]);
+		expect(snapshot[0]).toMatchObject({ title: "name", text: "Sam Rivers" });
+		expect(snapshot[1]).toMatchObject({
+			text: "Old wording",
+			item_id: summary,
+		});
+		expect(snapshot[2]).toMatchObject({
+			title: "Staff Engineer - Brightloom",
+			period: "11/2022 to Present",
+		});
+		expect(snapshot[3]).toMatchObject({
+			text: "Edited bullet",
+			parent_slug: "staff-brightloom",
+			kind: "bullet",
+		});
+		expect(snapshot[4]).toMatchObject({
+			title: "Zig",
+			weight: 6,
+			item_id: null,
+		});
+
+		// The old shape is gone.
+		expect(
+			one(
+				await owner<
+					{ merges: string | null }[]
+				>`SELECT to_regclass('cv_merges')::text AS merges`,
+			),
+		).toEqual({ merges: null });
+		const columns = async (table: string) =>
+			(
+				await owner<{ column_name: string }[]>`
+				SELECT column_name FROM information_schema.columns
+				WHERE table_schema = 'public' AND table_name = ${table}`
+			).map((row) => row.column_name);
+		expect(await columns("cv_items")).not.toContain("archived");
+		expect(await columns("cv_items")).toContain("version_of");
+		expect(await columns("cv_versions")).not.toContain("from_revision_id");
+		expect(await columns("cv_revisions")).not.toContain("author");
+		expect((await columns("cv_revision_items")).sort()).toEqual(
+			[
+				"id",
+				"revision_id",
+				"item_id",
+				"parent_id",
+				"kind",
+				"position",
+				"slug",
+				"title",
+				"text",
+				"link",
+				"period",
+				"weight",
+			].sort(),
+		);
+
+		// Deleting a CV keeps what it sent.
+		await owner`DELETE FROM cv_versions WHERE id = ${main}`;
+		expect(
+			one(
+				await owner<{ version_id: number | null }[]>`
+				SELECT version_id FROM cv_revisions WHERE id = ${sent}`,
+			),
+		).toEqual({ version_id: null });
 	});
 });

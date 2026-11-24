@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CV_YAML, EXTRAS_YAML } from "./fixtures.ts";
-import type { StoredVersion } from "./versions.ts";
-import { exportYaml, parseCvYaml, YamlError } from "./yaml.ts";
+import { exportYaml, parseCvYaml, YamlError, type YamlSource } from "./yaml.ts";
 
 describe("reading the file", () => {
 	const file = parseCvYaml(CV_YAML);
@@ -10,6 +9,7 @@ describe("reading the file", () => {
 		expect(file.header).toEqual([
 			{ line: "role", text: "Platform Engineer" },
 			{ line: "location", text: "Nowhere Land" },
+			{ line: "phone", text: "+1 555 0100" },
 			{ line: "email", text: "sam@example.com" },
 			{ line: "linkedin", text: "https://www.linkedin.com/in/sam-rivers" },
 			{ line: "github", text: "https://github.com/sam-rivers" },
@@ -262,53 +262,31 @@ describe("refusing a file", () => {
 });
 
 describe("writing the file", () => {
-	const revision = {
-		id: 1,
-		number: 1,
-		frozen: false,
-		frozenAt: null,
-		note: null,
+	const settings = {
 		skillsTitle: "Skills",
 		skillsMinWeight: 2,
 		projectsTitle: "Projects",
 		experienceTitle: "Experience",
-		author: "yuri" as const,
-		createdAt: new Date(),
 	};
+	type Item = YamlSource["items"][number];
 	let next = 0;
-	const item = (
-		kind: StoredVersion["items"][number]["kind"],
-		fields: Partial<StoredVersion["items"][number]> = {},
-	): StoredVersion["items"][number] => ({
+	const item = (kind: Item["kind"], fields: Partial<Item> = {}): Item => ({
 		id: ++next,
-		itemId: null,
 		slug: `${kind}-${next}`,
-		entryKey: next,
 		parentId: null,
 		kind,
-		position: 0,
 		title: null,
 		text: null,
 		link: null,
 		period: null,
 		weight: null,
-		overridden: [],
-		base: { title: null, text: null, link: null, period: null, weight: null },
-		baseChanged: false,
-		review: null,
-		reason: null,
-		removed: false,
-		reviewBaseRevisionId: null,
-		change: null,
-		before: null,
-		archived: false,
-		poolArchived: false,
-		poolContentBy: null,
-		usedIn: 0,
+		note: null,
+		pending: null,
 		...fields,
 	});
+	const source = (items: Item[]): YamlSource => ({ ...settings, items });
 
-	it("writes effective values, leaves out what the version does not have", () => {
+	it("writes what the CV has and leaves out what it does not", () => {
 		const job = item("experience", {
 			title: "Dev - Acme",
 			period: "2020 to now",
@@ -317,6 +295,7 @@ describe("writing the file", () => {
 		const items = [
 			item("header", { title: "name", text: "Sam" }),
 			item("header", { title: "role", text: "Engineer" }),
+			item("header", { title: "phone", text: "+1 555 0100" }),
 			item("summary", { text: "One." }),
 			item("summary", { text: "Two." }),
 			item("skill", { title: "Go", weight: 8 }),
@@ -324,8 +303,9 @@ describe("writing the file", () => {
 			item("bullet", { parentId: job.id, text: "Did a thing" }),
 			item("project", { title: "Tool" }),
 		];
-		expect(exportYaml({ revision, items })).toBe(`name: Sam
+		expect(exportYaml(source(items))).toBe(`name: Sam
 title: Engineer
+phone: +1 555 0100
 content: |-
   One.
 
@@ -351,6 +331,35 @@ previous:
 `);
 	});
 
+	it("reads a phone back", () => {
+		const text = exportYaml(
+			source([item("header", { title: "phone", text: "+1 555 0100" })]),
+		);
+		expect(parseCvYaml(text).header).toEqual([
+			{ line: "phone", text: "+1 555 0100" },
+		]);
+	});
+
+	it("leaves out what Claude proposes to remove, and keeps what it added", () => {
+		const job = item("experience", { title: "Dev - Acme" });
+		const items = [
+			item("summary", { text: "Kept." }),
+			item("summary", { text: "Proposed away.", pending: "removed" }),
+			item("summary", { text: "Proposed in.", pending: "added" }),
+			item("skill", { title: "Go", weight: 8, pending: "removed" }),
+			job,
+			item("bullet", { parentId: job.id, text: "Gone", pending: "removed" }),
+			item("bullet", { parentId: job.id, text: "Here" }),
+		];
+		const text = exportYaml(source(items));
+		expect(text).toContain("Kept.");
+		expect(text).toContain("Proposed in.");
+		expect(text).not.toContain("Proposed away.");
+		expect(text).not.toContain("Go");
+		expect(text).not.toContain("Gone");
+		expect(text).toContain("Here");
+	});
+
 	it("writes an id on each entry when asked, and the plain file otherwise", () => {
 		const job = item("experience", { slug: "dev-acme", title: "Dev - Acme" });
 		const items = [
@@ -365,7 +374,7 @@ previous:
 				text: "Did a thing",
 			}),
 		];
-		const withIds = exportYaml({ revision, items }, { withIds: true });
+		const withIds = exportYaml(source(items), { withIds: true });
 		expect(withIds).toBe(`name: Sam
 title: Engineer
 content: One.
@@ -389,7 +398,7 @@ previous:
         - id: did-thing
           text: Did a thing
 `);
-		expect(exportYaml({ revision, items })).not.toContain("id:");
+		expect(exportYaml(source(items))).not.toContain("id:");
 		// What was written reads back, ids included.
 		const parsed = parseCvYaml(withIds);
 		expect(parsed.experiences[0]?.bullets).toEqual([
@@ -397,11 +406,11 @@ previous:
 		]);
 	});
 
-	it("writes the summaries after the first, highlights and notes only with ids, and the site's file is the same with or without them", () => {
+	it("writes the summaries after the first, highlights and notes only with ids", () => {
 		const job = item("experience", {
 			slug: "dev-acme",
 			title: "Dev - Acme",
-			itemId: 10,
+			note: "Check the dates",
 		});
 		const items = [
 			item("summary", { slug: "main-summary", text: "One." }),
@@ -410,24 +419,13 @@ previous:
 			job,
 			item("bullet", {
 				slug: "did-thing",
-				itemId: 11,
 				parentId: job.id,
 				text: "Did a thing",
+				note: "Say more",
 			}),
-			item("bullet", {
-				slug: "plain",
-				itemId: 12,
-				parentId: job.id,
-				text: "Plain",
-			}),
-			item("summary", { slug: "gone", text: "Archived.", archived: true }),
+			item("bullet", { slug: "plain", parentId: job.id, text: "Plain" }),
 		];
-		const notes = new Map([
-			[10, "Check the dates"],
-			[11, "Say more"],
-		]);
-		const plain = exportYaml({ revision, items }, { notes });
-		expect(plain).toBe(`content: |-
+		expect(exportYaml(source(items))).toBe(`content: |-
   One.
 
   Two.
@@ -439,9 +437,7 @@ previous:
         - Did a thing
         - Plain
 `);
-		expect(
-			exportYaml({ revision, items }, { withIds: true, notes }),
-		).toBe(`content: One.
+		expect(exportYaml(source(items), { withIds: true })).toBe(`content: One.
 summaries:
   - id: second-summary
     title: Short
@@ -465,24 +461,18 @@ highlights:
     title: Big win
     content: Won.
 `);
-		// A version with none of these writes the same file with ids as before.
-		const bare = [
+		// A CV with none of these writes no such keys with ids.
+		const bare = source([
 			item("summary", { slug: "sam-summary", text: "One." }),
 			item("skill", { slug: "go-skill", title: "Go", weight: 8 }),
-		];
-		const withIds = exportYaml({ revision, items: bare }, { withIds: true });
+		]);
+		const withIds = exportYaml(bare, { withIds: true });
 		expect(withIds).not.toContain("summaries:");
 		expect(withIds).not.toContain("highlights:");
 		expect(withIds).not.toContain("note:");
-		expect(withIds).toBe(
-			exportYaml(
-				{ revision, items: bare },
-				{ withIds: true, notes: new Map() },
-			),
-		);
 	});
 
-	it("writes an empty version as nothing", () => {
-		expect(exportYaml({ revision, items: [] })).toBe("{}\n");
+	it("writes an empty CV as nothing", () => {
+		expect(exportYaml(source([]))).toBe("{}\n");
 	});
 });

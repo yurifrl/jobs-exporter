@@ -223,9 +223,7 @@ function PipelineBody({ data }: { data: PipelineData }) {
 										{row.versionId === null ? (
 											<span className="muted">no version</span>
 										) : (
-											<a href={`#cvversion/${row.versionId}`}>
-												{row.versionName}
-											</a>
+											<a href={`#cv/${row.versionId}`}>{row.versionName}</a>
 										)}
 									</td>
 									<td>{formatNumber(row.submissions)}</td>
