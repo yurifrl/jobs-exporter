@@ -216,7 +216,7 @@ SM1 to SM3 follow S21 (agreed). SM5 was built before SM4 (S43). SM4 is built in 
 | SM5 | Email threads and drafts, pipeline view, calendar, through `gws` (S43). Built before SM4. |
 | SM6 | Agent jobs: one file per agent, chained, run by the app's own worker, behind a switch (S44). Built on 2026-11-22; ax comes later. |
 | SM7 | Built on 2026-11-23: the CV as a page with readable ids, review of Claude's changes, the versions list and history, YAML import targets, fork and merge, archived per CV (S46 to S56; S48 is the author's choice). |
-| SM8 | Agreed on 2026-11-23, being built: the CV as a library of singleton items and forks, an editor in the app's design, two templates (S57 to S61). Replaces most of SM7. Design `docs/designs/submission-manager-sm8.md`. |
+| SM8 | Built on 2026-11-23, merged into `main` and migrated on the real database (migration 0024, a dump taken first): the CV as a library of singleton items and forks, an editor in the app's design, two templates (S57 to S61). Replaces most of SM7. Design `docs/designs/submission-manager-sm8.md`. The migration was rehearsed on a copy of the real data; the generated HTML of the real CV is identical before and after. Not run: `cv-tailor` with a real model, and Claude changing a CV through MCP against the live app. |
 
 ## Moved from PLAN.md on 2026-11-22
 

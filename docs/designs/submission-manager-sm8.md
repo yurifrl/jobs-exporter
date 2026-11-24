@@ -1,6 +1,6 @@
 # Submission manager, eighth version (SM8): the CV as a library and forks
 
-Status: design, written 2026-11-23, agreed by Yuri the same day from a mock ("much better, print it, ship it"). It replaces most of SM7 (`docs/designs/submission-manager-sm7.md`). Decisions S57 to S61 in `.agents/plans/SUBMISSION-MANAGER.md`.
+Status: design, written 2026-11-23, agreed by Yuri the same day from a mock ("much better, print it, ship it"), built, merged and migrated the same day. It replaces most of SM7 (`docs/designs/submission-manager-sm7.md`). Decisions S57 to S61 in `.agents/plans/SUBMISSION-MANAGER.md`.
 
 ## Why
 
