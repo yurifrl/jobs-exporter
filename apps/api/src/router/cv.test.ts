@@ -151,7 +151,6 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			expect(byId.get(rust.id)?.usedIn).toEqual([]);
 			expect(byId.get(go.id)).toMatchObject({
 				slug: "skill-go",
-				versionOf: null,
 				contentBy: "yuri",
 			});
 
@@ -211,42 +210,44 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			expect(noItem.code).toBe("NOT_FOUND");
 		});
 
-		test("newItemVersion makes the next -v id, with and without the swap in a CV", async () => {
-			const { go } = await seed();
-			const cv = await makeVersion("General", [go.id]);
-			const plain = await call(
-				router().cv.newItemVersion,
-				{ id: go.id, title: "Go, Golang" },
-				cli,
-			);
+		test("duplicateItem copies above the original, with and without picking it in a CV", async () => {
+			const { go, rust } = await seed();
+			const cv = await makeVersion("General", [go.id, rust.id]);
+			const plain = await call(router().cv.duplicateItem, { id: go.id }, cli);
 			expect(plain.version).toBeNull();
 			expect(plain.item).toMatchObject({
 				slug: "skill-go-v2",
-				title: "Go, Golang",
+				title: "Go",
 				weight: 9,
-				versionOf: { id: go.id, slug: "skill-go" },
+				contentBy: "yuri",
 			});
-			const swapped = await call(
-				router().cv.newItemVersion,
-				{ id: "skill-go", weight: 7, inVersionId: cv.id },
+			expect(
+				(await call(router().cv.getVersion, { id: cv.id }, cli)).items.length,
+			).toBe(2);
+			const listed = (await call(router().cv.listItems, { kind: "skill" }, cli))
+				.items;
+			expect(listed.map((i) => i.slug)).toEqual([
+				"skill-go-v2",
+				"skill-go",
+				"rust",
+			]);
+
+			const picked = await call(
+				router().cv.duplicateItem,
+				{ id: "skill-go", inVersionId: cv.id },
 				cli,
 			);
-			expect(swapped.item.slug).toBe("skill-go-v3");
-			expect(swapped.version?.items.map((i) => i.slug)).toEqual([
-				"skill-go-v3",
+			expect(picked.item.slug).toBe("skill-go-v3");
+			expect(picked.version?.items.map((i) => [i.slug, i.pending])).toEqual([
+				["skill-go-v3", null],
+				["skill-go", null],
+				["rust", null],
 			]);
-			expect(
-				swapped.version?.items[0]?.otherVersions.map((o) => o.slug),
-			).toEqual(["skill-go", "skill-go-v2"]);
 
-			const notPicked = await failure(
-				call(
-					router().cv.newItemVersion,
-					{ id: "skill-go", text: "x", inVersionId: cv.id },
-					cli,
-				),
+			const none = await failure(
+				call(router().cv.duplicateItem, { id: "nope" }, cli),
 			);
-			expect(notPicked.code).toBe("BAD_REQUEST");
+			expect(none.code).toBe("NOT_FOUND");
 		});
 	});
 
@@ -465,7 +466,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				),
 			);
 			expect(refused.code).toBe("BAD_REQUEST");
-			expect(refused.message).toContain("new version");
+			expect(refused.message).toContain("cv.duplicateItem");
 			const reviewed = await failure(
 				call(
 					router().cv.setItems,
@@ -501,16 +502,36 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			expect(html.text).toContain("Go");
 			expect(html.text).not.toContain("Rust");
 
-			const swapped = await call(
-				router().cv.newItemVersion,
-				{ id: go.id, title: "Golang", inVersionId: cv.id, reason: "Wording" },
+			const copied = await call(
+				router().cv.duplicateItem,
+				{ id: go.id, inVersionId: cv.id, reason: "Wording" },
 				mcp,
 			);
-			expect(swapped.version?.items.map((i) => [i.slug, i.pending])).toEqual([
-				["skill-go", "removed"],
+			expect(copied.item.contentBy).toBe("claude");
+			expect(copied.version?.items.map((i) => [i.slug, i.pending])).toEqual([
 				["skill-go-v2", "added"],
+				["skill-go", null],
 				["rust", "removed"],
 			]);
+			// Claude rewords its own copy, never Yuri's item.
+			const reworded = await call(
+				router().cv.setItems,
+				{ items: [{ id: "skill-go-v2", title: "Golang" }] },
+				mcp,
+			);
+			expect(reworded.items[0]).toMatchObject({
+				title: "Golang",
+				contentBy: "claude",
+			});
+			const refused = await failure(
+				call(
+					router().cv.setItems,
+					{ items: [{ id: "skill-go", title: "Golang" }] },
+					mcp,
+				),
+			);
+			expect(refused.code).toBe("BAD_REQUEST");
+			expect(refused.message).toContain("cv.duplicateItem");
 
 			for (const input of [
 				{ id: cv.id },
@@ -535,7 +556,11 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				cli,
 			);
 			expect(all.needsApproval).toBe(false);
-			expect(all.items.map((i) => i.slug)).toEqual(["skill-go-v2", "rust"]);
+			expect(all.items.map((i) => i.slug)).toEqual([
+				"skill-go-v2",
+				"skill-go",
+				"rust",
+			]);
 			const nothing = await failure(
 				call(
 					router().cv.review,
@@ -679,9 +704,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			expect(made).toMatchObject({
 				itemsCreated: 10,
 				itemsReused: 0,
-				versionsMade: 0,
 				picksAdded: 10,
-				picksSwapped: 0,
 				sectionTitlesSet: 3,
 			});
 			expect(made.version?.name).toBe("Imported");
@@ -696,7 +719,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			);
 			expect(same).toMatchObject({ itemsCreated: 0, picksAdded: 0 });
 
-			// A file with other text for an id: a new version, swapped in.
+			// A file with other text for an id: that piece is a conflict and is skipped.
 			const exported = await call(
 				r.cv.exportYaml,
 				{ id: made.version?.id as number, withIds: "yes" },
@@ -706,25 +729,14 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				"Builds platforms.",
 				"Builds fast platforms.",
 			);
-			const swapped = await call(
+			const clash = await call(
 				r.cv.importYaml,
 				{ text: changed, target: "version", versionId: made.version?.id },
 				mcp,
 			);
-			expect(swapped).toMatchObject({
-				itemsCreated: 1,
-				versionsMade: 1,
-				picksSwapped: 1,
-			});
-			expect(swapped.version?.needsApproval).toBe(true);
-			expect(
-				swapped.version?.items
-					.filter((i) => i.pending !== null)
-					.map((i) => [i.slug, i.pending]),
-			).toEqual([
-				["builds-platforms", "removed"],
-				["builds-platforms-v2", "added"],
-			]);
+			expect(clash).toMatchObject({ itemsCreated: 0, picksAdded: 0 });
+			expect(clash.conflicts.map((c) => c.id)).toEqual(["builds-platforms"]);
+			expect(clash.version?.needsApproval).toBe(false);
 
 			const lib = await call(
 				r.cv.importYaml,
@@ -757,6 +769,87 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				call(r.cv.importYaml, { text: CV_YAML, target: "pool" } as never, cli),
 			);
 			expect(unknownTarget.code).toBe("BAD_REQUEST");
+		});
+
+		test("tags: set by either caller, listed, filtered, and written to YAML with ids", async () => {
+			const r = router();
+			const { go, rust, job, b1 } = await seed();
+			// Yuri tags a bullet and a skill; Claude (MCP) tags an existing item, which is not content.
+			await call(
+				r.cv.setItems,
+				{
+					items: [
+						{ id: b1.id, tags: [" Leadership ", "SRE team"] },
+						{ id: go.id, tags: ["lang"] },
+					],
+				},
+				cli,
+			);
+			const byClaude = await call(
+				r.cv.setItems,
+				{ items: [{ id: rust.id, tags: ["lang"] }] },
+				mcp,
+			);
+			expect(byClaude.items[0]).toMatchObject({
+				tags: ["lang"],
+				contentBy: "yuri",
+			});
+			const bad = await failure(
+				call(r.cv.setItems, { items: [{ id: go.id, tags: ["no_good"] }] }, cli),
+			);
+			expect(bad.code).toBe("BAD_REQUEST");
+			expect(bad.message).toContain('"no_good" is not a valid tag');
+			// A tag that looks like a version is an ordinary tag.
+			await call(
+				r.cv.setItems,
+				{ items: [{ id: go.id, tags: ["lang", "v2"] }] },
+				cli,
+			);
+			const { item: copy } = await call(r.cv.duplicateItem, { id: go.id }, cli);
+			expect(copy).toMatchObject({ tags: ["lang", "v2"] });
+			const v2 = copy;
+
+			const listed = await call(r.cv.listItems, { tag: "lang" }, cli);
+			expect(listed.items.map((i) => i.id).sort((a, b) => a - b)).toEqual(
+				[go.id, rust.id, v2.id].sort((a, b) => a - b),
+			);
+			expect(
+				(await call(r.cv.listItems, { tag: "v2" }, cli)).items.map((i) => i.id),
+			).toEqual([v2.id, go.id]);
+			expect(await call(r.cv.listTags, {}, cli)).toEqual({
+				tags: [
+					{ tag: "lang", count: 3 },
+					{ tag: "v2", count: 2 },
+					{ tag: "leadership", count: 1 },
+					{ tag: "sre-team", count: 1 },
+				],
+			});
+
+			// The CV shows the tags, also on the other wordings.
+			const cv = await makeVersion("Tagged", [go.id, job.id, b1.id]);
+			const shown = await call(r.cv.getVersion, { id: cv.id }, cli);
+			const goItem = shown.items.find((i) => i.id === go.id);
+			expect(goItem).toMatchObject({ tags: ["lang", "v2"] });
+			expect(shown.items.find((i) => i.id === b1.id)?.tags).toEqual([
+				"leadership",
+				"sre-team",
+			]);
+
+			// YAML: only with ids, and it reads back.
+			const plain = await call(r.cv.exportYaml, { id: cv.id }, cli);
+			const withIds = await call(
+				r.cv.exportYaml,
+				{ id: cv.id, withIds: "yes" },
+				cli,
+			);
+			expect(plain.text).not.toContain("tags");
+			expect(withIds.text).toContain("- leadership");
+			const back = await call(
+				r.cv.importYaml,
+				{ text: withIds.text, name: "Back" },
+				cli,
+			);
+			expect(back.itemsCreated).toBe(0);
 		});
 
 		test("exports the same content with and without ids, and renders in both templates", async () => {
@@ -864,8 +957,9 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				const names = tools.map((t) => t.name);
 				for (const name of [
 					"cv_listItems",
+					"cv_listTags",
 					"cv_setItems",
-					"cv_newItemVersion",
+					"cv_duplicateItem",
 					"cv_deleteItem",
 					"cv_listVersions",
 					"cv_getVersion",

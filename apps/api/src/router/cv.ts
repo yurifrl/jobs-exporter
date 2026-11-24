@@ -13,6 +13,7 @@ import {
 	createVersion,
 	deleteItem,
 	deleteVersion,
+	duplicateLibraryItem,
 	exportYaml,
 	getSnapshot,
 	getSnapshotById,
@@ -20,8 +21,8 @@ import {
 	importYaml,
 	type LibraryItem,
 	listItems,
+	listTags,
 	listVersions,
-	newItemVersion,
 	renderHtml,
 	renderText,
 	reviewVersion,
@@ -60,8 +61,8 @@ function toItem(item: LibraryItem): CvItem {
 		id: item.id,
 		slug: item.slug,
 		contentBy: item.contentBy,
-		versionOf: item.versionOf,
 		usedIn: item.usedIn,
+		tags: item.tags,
 		kind: item.kind,
 		parentId: item.parentId,
 		title: item.title,
@@ -185,10 +186,15 @@ export function cvRouter({ db, now }: CvDeps) {
 					await listItems(db, {
 						kind: input.kind,
 						notInVersionId: input.notInVersionId,
+						tag: input.tag,
 					})
 				).map(toItem),
 			})),
 		),
+
+		listTags: os.cv.listTags.handler(async () => ({
+			tags: await listTags(db),
+		})),
 
 		setItems: os.cv.setItems.handler(({ input, context }) =>
 			mapped(async () => ({
@@ -198,9 +204,9 @@ export function cvRouter({ db, now }: CvDeps) {
 			})),
 		),
 
-		newItemVersion: os.cv.newItemVersion.handler(({ input, context }) =>
+		duplicateItem: os.cv.duplicateItem.handler(({ input, context }) =>
 			mapped(async () => {
-				const made = await newItemVersion(
+				const made = await duplicateLibraryItem(
 					db,
 					input,
 					now(),

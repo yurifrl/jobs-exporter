@@ -29,6 +29,8 @@ import {
 	CompanyDetail,
 	CompanyUpdateInput,
 	CvCreateVersionInput,
+	CvDuplicateItemInput,
+	CvDuplicateItemOutput,
 	CvExportYamlInput,
 	CvHtmlInput,
 	CvImportInput,
@@ -36,11 +38,10 @@ import {
 	CvItemRefInput,
 	CvItemsOutput,
 	CvListItemsInput,
-	CvNewItemVersionInput,
-	CvNewItemVersionOutput,
 	CvReviewInput,
 	CvSetItemsInput,
 	CvSetPicksInput,
+	CvTagsOutput,
 	CvText,
 	CvTextInput,
 	CvUpdateVersionInput,
@@ -818,28 +819,37 @@ export const contract = {
 				method: "GET",
 				path: "/cv/items",
 				summary:
-					"List the library of CV items (header lines, summaries, skills, experiences, projects, bullets, highlights), optionally one kind, or only those a CV does not pick (notInVersionId). Each item has a readable id (slug) such as tech-lead-sre-team, which can be used in place of its number, the CVs that pick it (usedIn), who wrote it (contentBy) and, for a new wording, the item it is a version of (versionOf)",
+					"List the library of CV items (header lines, summaries, skills, experiences, projects, bullets, highlights), optionally one kind, or only those a CV does not pick (notInVersionId), or only those with a tag (tag). Each item has a readable id (slug) such as tech-lead-sre-team, which can be used in place of its number, the CVs that pick it (usedIn), who wrote it (contentBy) and its tags",
 			})
 			.input(CvListItemsInput)
 			.output(CvItemsOutput),
+		listTags: read
+			.route({
+				method: "GET",
+				path: "/cv/tags",
+				summary:
+					"List every tag in use on the library's items, with how many items have it, most used first. Versions carry the computed tags v2, v3, ...; the others are free labels set with cv.setItems (tags)",
+			})
+			.input(NoInput)
+			.output(CvTagsOutput),
 		setItems: write
 			.route({
 				method: "POST",
 				path: "/cv/items",
 				summary:
-					"Add or change up to 200 library items: an item with id (its number or readable id) is changed in every CV that picks it, one without is created (kind required; a bullet needs parentId, an experience or project). slug names a new item or renames one: lower case letters, digits and single hyphens, 3 to 60 characters, with a letter. An AI may create items and change note and position, but never the text, title, link, period, weight, id or parent of an existing item: make a new version with cv.newItemVersion instead. reviewed: true (Yuri marking text as read) is for a person only",
+					"Add or change up to 200 library items: an item with id (its number or readable id) is changed in every CV that picks it, one without is created (kind required; a bullet needs parentId, an experience or project). slug names a new item or renames one: lower case letters, digits and single hyphens, 3 to 60 characters, with a letter. An AI may create items, change note and position, and change the text, title, link, period and weight of an item it wrote itself (contentBy claude), but never those of Yuri's, nor any item's id or parent: to reword one of Yuri's, duplicate it with cv.duplicateItem, change the copy here, pick the copy and unpick the original. tags replaces an item's tags (up to 10 short labels; either caller may set them, on an existing item too). reviewed: true (Yuri marking text as read) is for a person only",
 			})
 			.input(CvSetItemsInput)
 			.output(CvItemsOutput),
-		newItemVersion: write
+		duplicateItem: write
 			.route({
 				method: "POST",
-				path: "/cv/items/{id}/version",
+				path: "/cv/items/{id}/duplicate",
 				summary:
-					"Make a new wording of an item: a copy with the fields you give changed, with the id of the original and -v2 (then -v3), and versionOf the original. With inVersionId the CV picks the new item in the old one's place (by an AI: the old pick is marked removed and the new one added, for Yuri to approve). Header lines, summaries, skills, bullets and highlights have versions; an experience's or project's own fields are edited in place with cv.setItems",
+					"Duplicate an item: an exact copy (kind, parent, every field, note and tags; contentBy is the caller) with the id of the original plus -v2 (-v3 when that is taken, and so on), placed directly above the original in the library. An experience or a project is copied without its bullets. With inVersionId, when that CV picks the original the copy is picked directly above it (the original stays picked; by an AI the new pick is marked added, with reason, for Yuri to approve); a CV that does not pick the original is left as it is. To reword one of Yuri's items as an AI: duplicate it, change the copy with cv.setItems, pick the copy and unpick the original with cv.setPicks",
 			})
-			.input(CvNewItemVersionInput)
-			.output(CvNewItemVersionOutput),
+			.input(CvDuplicateItemInput)
+			.output(CvDuplicateItemOutput),
 		deleteItem: write
 			.route({
 				method: "DELETE",
@@ -927,7 +937,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/yaml",
 				summary:
-					"Import YAML text in the one CV format (the site's cv.yml, which also accepts summaries, highlights, and a note on a project, an experience or a bullet written as text and note). Every piece is found in the library (by its id, else by its content) or created there. target newVersion (the default, needs name) makes a new CV that picks them all in the file's order; target version (with versionId) picks into that CV what it lacks, makes a new version of an item whose id exists with other text and swaps the pick, and unpicks nothing; target library only adds to the library. An AI's picks wait for Yuri's approval and an AI never changes an existing item's text. A file that does not parse refuses the whole import. The answer counts what happened",
+					"Import YAML text in the one CV format (the site's cv.yml, which also accepts summaries, highlights, and a note on a project, an experience or a bullet written as text and note). Every piece is found in the library (by its id, else by its content) or created there. target newVersion (the default, needs name) makes a new CV that picks them all in the file's order; target version (with versionId) picks into that CV what it lacks, skips a piece whose id exists in the library with other text (reported in conflicts) and unpicks nothing; target library only adds to the library. An AI's picks wait for Yuri's approval and an AI never changes an existing item's text. A file that does not parse refuses the whole import. The answer counts what happened",
 			})
 			.input(CvImportInput)
 			.output(CvImportOutput),

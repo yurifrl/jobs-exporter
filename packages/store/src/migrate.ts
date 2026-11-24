@@ -235,6 +235,7 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"created_at",
 		"updated_at",
 	],
+	cv_item_tags: ["item_id", "tag"],
 	cv_picks: ["id", "version_id", "item_id", "position", "pending", "reason"],
 	cv_revisions: [
 		"id",

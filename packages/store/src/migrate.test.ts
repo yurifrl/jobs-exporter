@@ -99,6 +99,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"agent_runs BASE TABLE",
 				"companies BASE TABLE",
 				"company_people BASE TABLE",
+				"cv_item_tags BASE TABLE",
 				"cv_items BASE TABLE",
 				"cv_picks BASE TABLE",
 				"cv_revision_items BASE TABLE",
@@ -1205,6 +1206,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			["cv_revisions", "skills_title"],
 			["cv_revision_items", "text"],
 			["cv_picks", "reason"],
+			["cv_item_tags", "tag"],
 			["submissions", "cv_revision_id"],
 		] as const) {
 			await expect(
@@ -1337,8 +1339,30 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		).rejects.toMatchObject({ code: "23514" });
 		await owner`INSERT INTO cv_picks (version_id, item_id, position, pending, reason)
 			VALUES (${version.id}, ${reworded.id}, 1, 'added', 'fits the posting')`;
+		// A tag is a short lower case label, once per item, and goes with its item.
+		await owner`INSERT INTO cv_item_tags (item_id, tag) VALUES (${item.id}, 'sre')`;
+		await expect(
+			owner`INSERT INTO cv_item_tags (item_id, tag) VALUES (${item.id}, 'sre')`,
+		).rejects.toMatchObject({ code: "23505" });
+		for (const bad of [
+			"Upper",
+			"two words",
+			"a--b",
+			"-a",
+			"",
+			"x".repeat(25),
+		]) {
+			await expect(
+				owner`INSERT INTO cv_item_tags (item_id, tag) VALUES (${item.id}, ${bad})`,
+				bad,
+			).rejects.toMatchObject({ code: "23514" });
+		}
+		await owner`INSERT INTO cv_item_tags (item_id, tag) VALUES (${reworded.id}, 'sre')`;
 		// A pick goes with its CV and with its item.
 		await owner`DELETE FROM cv_items WHERE id = ${reworded.id}`;
+		expect(await owner`SELECT item_id FROM cv_item_tags`).toEqual([
+			{ item_id: item.id },
+		]);
 		expect(
 			await owner`SELECT item_id FROM cv_picks WHERE version_id = ${version.id}`,
 		).toEqual([{ item_id: item.id }]);

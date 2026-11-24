@@ -2,13 +2,21 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { client, failureOf } from "../../client.ts";
 import { ErrorNote, useLoad } from "../../components/ui.tsx";
 import { navigate } from "../../route.ts";
+import { CvAddModal } from "./CvAddModal.tsx";
 import { CvImport } from "./CvImport.tsx";
 import { CvJob } from "./CvJob.tsx";
-import { CvLibrary } from "./CvLibrary.tsx";
+import { CvLibraryView } from "./CvLibrary.tsx";
 import { CvOutline } from "./CvOutline.tsx";
 import { CvBeside, CvPreview } from "./CvPreview.tsx";
 import { ApprovalNotice } from "./CvReview.tsx";
-import { CvContext, type CvState } from "./CvState.tsx";
+import {
+	type AddTarget,
+	CvContext,
+	type CvState,
+	loadTags,
+	useWorkState,
+	WorkContext,
+} from "./CvState.tsx";
 import { CvSubBar, type CvView, cvHash } from "./CvSubBar.tsx";
 import "./cv.css";
 
@@ -37,9 +45,12 @@ function remember(key: string, value: string) {
  */
 export function CvPage({
 	id,
+	sub,
 	params,
 }: {
 	id: number | null;
+	/** `library` for `#cv/<id>/library`. */
+	sub: string | null;
 	params: URLSearchParams;
 }) {
 	const loadVersions = useCallback(() => client.cv.listVersions({}), []);
@@ -49,7 +60,12 @@ export function CvPage({
 		() => reloadVersionsOf({ quiet: true }),
 		[reloadVersionsOf],
 	);
-	const view: CvView = params.get("view") === "preview" ? "preview" : "edit";
+	const view: CvView =
+		sub === "library"
+			? "library"
+			: params.get("view") === "preview"
+				? "preview"
+				: "edit";
 	const [importing, setImporting] = useState(false);
 	/** Counts up after an import, so the editor loads everything again. */
 	const [imported, setImported] = useState(0);
@@ -208,57 +224,19 @@ function CvEditor({
 	);
 	const cvLoad = useLoad(loadCv);
 	const libraryLoad = useLoad(loadLibrary);
+	const tagsLoad = useLoad(loadTags);
 	const reloadCv = cvLoad.reload;
 	const reloadLibrary = libraryLoad.reload;
-
-	const [rev, setRev] = useState(0);
-	const [failures, setFailures] = useState<Record<string, string>>({});
-	const [focusRequest, requestFocus] = useState<number | null>(null);
-	const [flashId, flash] = useState<number | null>(null);
-
-	const reload = useCallback(() => {
+	const reloadTags = tagsLoad.reload;
+	const reloadData = useCallback(() => {
 		reloadCv({ quiet: true });
 		reloadLibrary({ quiet: true });
+		reloadTags({ quiet: true });
 		reloadVersions();
-		setRev((count) => count + 1);
-	}, [reloadCv, reloadLibrary, reloadVersions]);
-
-	const clearFailure = useCallback((where: string) => {
-		setFailures((was) => {
-			if (!(where in was)) {
-				return was;
-			}
-			const { [where]: _gone, ...rest } = was;
-			return rest;
-		});
-	}, []);
-
-	const fail = useCallback((where: string, message: string) => {
-		setFailures((was) => ({ ...was, [where]: message }));
-	}, []);
-
-	const run = useCallback<CvState["run"]>(
-		async (where, call, options) => {
-			clearFailure(where);
-			try {
-				const value = await call();
-				if (options?.reload !== false) {
-					reload();
-				}
-				return { ok: true, value };
-			} catch (error) {
-				setFailures((was) => ({
-					...was,
-					[where]: failureOf(error).message.replace(
-						/^Input validation failed: /,
-						"",
-					),
-				}));
-				return { ok: false };
-			}
-		},
-		[clearFailure, reload],
-	);
+	}, [reloadCv, reloadLibrary, reloadTags, reloadVersions]);
+	const work = useWorkState(versions, tagsLoad.data ?? [], reloadData);
+	const [tagFilter, setTagFilter] = useState<string[]>([]);
+	const [adding, setAdding] = useState<AddTarget | null>(null);
 
 	if (cvLoad.data === null || libraryLoad.data === null) {
 		const failure = cvLoad.failure ?? libraryLoad.failure;
@@ -275,39 +253,44 @@ function CvEditor({
 	}
 
 	const state: CvState = {
+		...work,
 		cv: cvLoad.data,
-		versions,
 		library: libraryLoad.data.items,
-		rev,
-		failures,
-		run,
-		clearFailure,
-		fail,
-		focusRequest,
-		requestFocus,
-		flashId,
-		flash,
-		reload,
+		tagFilter,
+		setTagFilter,
+		startAdd: setAdding,
 	};
 
 	return (
-		<CvContext.Provider value={state}>
-			<CvSubBar view={view} beside={beside} onBeside={onBeside} />
-			<ApprovalNotice />
-			<CvJob />
-			{view === "preview" ? (
-				<CvPreview />
-			) : (
-				<div className="cvx-grid">
-					<div>
-						<h2 className="cvx-coltitle">This CV</h2>
-						<CvOutline />
+		<WorkContext.Provider value={work}>
+			<CvContext.Provider value={state}>
+				<CvSubBar view={view} beside={beside} onBeside={onBeside} />
+				{view === "library" ? (
+					<CvLibraryView onImport={onImport} />
+				) : (
+					<>
+						<ApprovalNotice />
+						<CvJob />
+					</>
+				)}
+				{view === "preview" ? (
+					<CvPreview />
+				) : view === "library" ? null : (
+					<div className={`cvx-grid ${beside ? "beside" : ""}`}>
+						<div className="cvx-outlinecol">
+							<CvOutline />
+						</div>
+						{beside && (
+							<aside className="panel cvx-sidecol beside">
+								<CvBeside />
+							</aside>
+						)}
 					</div>
-					<aside className={`panel cvx-sidecol ${beside ? "beside" : ""}`}>
-						{beside ? <CvBeside /> : <CvLibrary onImport={onImport} />}
-					</aside>
-				</div>
-			)}
-		</CvContext.Provider>
+				)}
+				{adding !== null && (
+					<CvAddModal target={adding} onClose={() => setAdding(null)} />
+				)}
+			</CvContext.Provider>
+		</WorkContext.Provider>
 	);
 }

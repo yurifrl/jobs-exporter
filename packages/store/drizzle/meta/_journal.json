@@ -176,6 +176,13 @@
       "when": 1795468361643,
       "tag": "0024_cv_library_and_picks",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795482287745,
+      "tag": "0025_cv_item_tags",
+      "breakpoints": true
     }
   ]
 }

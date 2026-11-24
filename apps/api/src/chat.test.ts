@@ -120,7 +120,7 @@ describe("the prompts that describe the CV", () => {
 		"cv_createVersion",
 		"fromVersionId",
 		"cv_setPicks",
-		"cv_newItemVersion",
+		"cv_duplicateItem",
 		"CV page",
 		"do not edit items unless he asks",
 		"submissions_attachCv",

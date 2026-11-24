@@ -71,7 +71,6 @@ describe("the agent files in agents/", () => {
 			"profile.review",
 			"profile.delete",
 			"profile.set",
-			"cv.setItems",
 			"cv.review",
 			"cv.deleteItem",
 			"cv.deleteVersion",
@@ -84,6 +83,16 @@ describe("the agent files in agents/", () => {
 		for (const agent of agents) {
 			for (const tool of forbidden) {
 				expect(agent.tools, `${agent.name}: ${tool}`).not.toContain(tool);
+			}
+		}
+	});
+
+	test("only cv-tailor changes library items, and only copies it makes", () => {
+		for (const agent of agents) {
+			for (const tool of ["cv.setItems", "cv.duplicateItem"]) {
+				expect(agent.tools.includes(tool), `${agent.name}: ${tool}`).toBe(
+					agent.name === "cv-tailor",
+				);
 			}
 		}
 	});
@@ -186,12 +195,14 @@ describe("the agent files in agents/", () => {
 		expect(text).toMatch(/brief/i);
 		expect(text).toMatch(/lower case with hyphens/i);
 		expect(text).toMatch(/cannot accept or reject/i);
-		// It picks and makes new wordings; it never edits an item or archives.
+		// It picks, and rewords copies it makes; it never edits Yuri's items.
 		expect(tailor?.tools).toContain("cv.setPicks");
-		expect(tailor?.tools).toContain("cv.newItemVersion");
-		expect(tailor?.tools).not.toContain("cv.setItems");
+		expect(tailor?.tools).toContain("cv.duplicateItem");
+		expect(tailor?.tools).toContain("cv.setItems");
+		expect(tailor?.tools).not.toContain("cv.deleteItem");
 		expect(text).toMatch(/inVersionId set to this CV/);
-		expect(text).toMatch(/never edit the item/i);
+		expect(text).toMatch(/never edit Yuri's item/i);
+		expect(text).toMatch(/cv_setItems on the copy/);
 		expect(text).toMatch(/Never attach the CV/);
 		expect(text).not.toMatch(/archiv|override|revision/i);
 	});

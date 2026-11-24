@@ -5,30 +5,28 @@
 // parent, title and text, else by title for an experience, a project or a
 // highlight the file gives no description for) or created there, so importing
 // the same file twice adds nothing the second time. A piece whose `id` names
-// an item that says something else is a new wording: the library gets a new
-// version of that item (reusing one that already says it), and the CV takes
-// it in the old one's place. An experience or a project that differs only in
-// its own fields is left as it is in the library. Where the file goes is the
-// `target`:
+// an item that says something else is a conflict: it is reported, with its
+// bullets it is skipped, and the rest of the file imports. Where the file goes
+// is the `target`:
 //
 // - `newVersion` (the default): a new CV picks every piece in file order.
 // - `version`: the pieces the CV lacks are picked into it; nothing is unpicked.
 // - `library`: the pieces are added to the library only.
 //
-// By Claude the picks are marked as its proposal and an existing item's text
-// is never changed: a new version is made instead.
+// By Claude the picks are marked as its proposal. The file's tags are added to
+// the tags an item has.
 
 import {
 	CONTENT_FIELDS,
 	CvConflictError,
 	CvInputError,
 	CvNotFoundError,
-	createItemVersion,
+	checkTags,
 	type Db,
 	type ItemInput,
 	type ItemRow,
 	setItems,
-	VERSIONED_KINDS,
+	storedTagsOf,
 } from "./library.ts";
 import { type Author, cvItems, type Kind } from "./tables.ts";
 import {
@@ -37,8 +35,6 @@ import {
 	type SetPicksInput,
 	type StoredVersion,
 	setPicks,
-	swapPick,
-	touchVersion,
 	updateVersion,
 } from "./versions.ts";
 import { type ParsedCv, parseCvYaml } from "./yaml.ts";
@@ -58,18 +54,16 @@ export type ImportOptions = {
 };
 
 export type Imported = {
-	/** Library items the import created (new wordings included). */
+	/** Library items the import created. */
 	itemsCreated: number;
 	/** Library items the file's pieces matched, so none was created. */
 	itemsReused: number;
-	/** Of the items created, how many are a new version of an existing item. */
-	versionsMade: number;
 	/** Picks the CV got: all of them for a new CV. */
 	picksAdded: number;
-	/** Picks the CV swapped for a new wording of the same item. */
-	picksSwapped: number;
 	/** Section settings the file set. */
 	sectionTitlesSet: number;
+	/** The pieces skipped because their `id` names an item that says something else. */
+	conflicts: { id: string; reason: string }[];
 	/** The CV the file went into; null for the library. */
 	version: StoredVersion | null;
 };
@@ -86,6 +80,7 @@ type Piece = {
 	period?: string | null;
 	weight?: number | null;
 	note?: string | null;
+	tags?: string[];
 };
 
 /** A piece of the file, with the index of its parent piece. */
@@ -113,22 +108,16 @@ function differs(piece: Piece, item: ItemRow): boolean {
 	});
 }
 
-/** How a piece was matched to a library item. */
-type Resolved = {
-	item: ItemRow;
-	/** The item the piece named by `id`, when it is not the one used. */
-	replaces?: ItemRow;
-	created: boolean;
-	versionMade: boolean;
-};
+/** The library item of a piece, or null when the piece was skipped for a conflict. */
+type Resolved = ItemRow | null;
 
 /** The library while a file is applied: its items, found and added. */
 async function openLibrary(db: Db, now: Date, author: Author) {
 	const items: ItemRow[] = await db.select().from(cvItems);
 	let created = 0;
 	let reused = 0;
-	let versions = 0;
 	const counted = new Set<number>();
+	const conflicts: { id: string; reason: string }[] = [];
 
 	const sameThing = (piece: Piece, item: ItemRow) =>
 		item.kind === piece.kind &&
@@ -157,6 +146,7 @@ async function openLibrary(db: Db, now: Date, author: Author) {
 			period: piece.period,
 			weight: piece.weight,
 			note: piece.note,
+			tags: piece.tags,
 		};
 		// An id of the file that another item already has is not worth failing
 		// the import for: the new item gets a generated one.
@@ -167,8 +157,8 @@ async function openLibrary(db: Db, now: Date, author: Author) {
 			throw error;
 		});
 		if (!made) throw new Error("The CV item was not stored.");
-		const { versionOf, usedIn: _used, ...row } = made;
-		const stored: ItemRow = { ...row, versionOf: versionOf?.id ?? null };
+		const { usedIn: _used, tags: _tags, ...row } = made;
+		const stored: ItemRow = { ...row, versionOf: null };
 		items.push(stored);
 		created += 1;
 		counted.add(stored.id);
@@ -186,70 +176,51 @@ async function openLibrary(db: Db, now: Date, author: Author) {
 	return {
 		/** The library item of a piece: found, a new wording, or created. */
 		async ensure(piece: Piece): Promise<Resolved> {
-			const named =
-				piece.slug === undefined
-					? undefined
-					: items.find(
-							(item) => item.slug === piece.slug && item.kind === piece.kind,
-						);
-			if (named) {
-				if (!differs(piece, named) || !VERSIONED_KINDS.includes(piece.kind)) {
-					return {
-						item: reuse(named),
-						created: false,
-						versionMade: false,
-					};
+			const item = await ensureItem(piece);
+			if (item === null) return null;
+			// The file's tags are added to the item's own, so importing again adds nothing.
+			if (piece.tags !== undefined && piece.tags.length > 0) {
+				const own = (await storedTagsOf(db, [item.id])).get(item.id) ?? [];
+				const wanted = checkTags(piece.tags, `Tags of ${item.slug}`);
+				if (wanted.some((tag) => !own.includes(tag))) {
+					await setItems(
+						db,
+						[{ id: item.id, tags: [...new Set([...own, ...wanted])] }],
+						now,
+						author,
+					);
 				}
-				// A new wording: one the library has already, else a new version.
-				const root = named.versionOf ?? named.id;
-				const said = items.find(
-					(item) =>
-						(item.id === root || item.versionOf === root) &&
-						!differs(piece, item),
-				);
-				if (said) {
-					return {
-						item: reuse(said),
-						replaces: named,
-						created: false,
-						versionMade: false,
-					};
-				}
-				const made = await createItemVersion(
-					db,
-					named.id,
-					{
-						title: piece.title ?? undefined,
-						text: piece.text ?? undefined,
-						link: piece.link ?? undefined,
-						period: piece.period ?? undefined,
-						weight: piece.weight ?? undefined,
-					},
-					now,
-					author,
-				);
-				items.push(made);
-				created += 1;
-				versions += 1;
-				counted.add(made.id);
-				return {
-					item: made,
-					replaces: named,
-					created: true,
-					versionMade: true,
-				};
 			}
-			const found = find(piece);
-			if (found)
-				return { item: reuse(found), created: false, versionMade: false };
-			return { item: await create(piece), created: true, versionMade: false };
+			return item;
 		},
+		/** The pieces skipped for a conflict. */
+		conflicts,
 		counts: () => ({
 			itemsCreated: created,
 			itemsReused: reused,
-			versionsMade: versions,
 		}),
 	};
+
+	async function ensureItem(piece: Piece): Promise<ItemRow | null> {
+		const named =
+			piece.slug === undefined
+				? undefined
+				: items.find(
+						(item) => item.slug === piece.slug && item.kind === piece.kind,
+					);
+		if (named) {
+			if (differs(piece, named)) {
+				conflicts.push({
+					id: named.slug,
+					reason: `The library's "${named.slug}" says something else; it was skipped (with its bullets). Edit that item, or give the entry another id.`,
+				});
+				return null;
+			}
+			return reuse(named);
+		}
+		const found = find(piece);
+		return found ? reuse(found) : create(piece);
+	}
 }
 
 type Library = Awaited<ReturnType<typeof openLibrary>>;
@@ -261,11 +232,16 @@ function entriesOf(file: ParsedCv): Entry[] {
 		entries.push({ piece, parent });
 		return entries.length - 1;
 	};
-	for (const { line, text, id } of file.header) {
-		add({ slug: id, kind: "header", title: line, text });
+	for (const { line, text, id, tags } of file.header) {
+		add({ slug: id, kind: "header", title: line, text, tags });
 	}
 	if (file.summary !== null && file.summary.trim() !== "") {
-		add({ slug: file.summaryId, kind: "summary", text: file.summary });
+		add({
+			slug: file.summaryId,
+			kind: "summary",
+			text: file.summary,
+			tags: file.summaryTags,
+		});
 	}
 	for (const summary of file.summaries) {
 		add({
@@ -274,11 +250,13 @@ function entriesOf(file: ParsedCv): Entry[] {
 			title: summary.title,
 			text: summary.text,
 			note: summary.note,
+			tags: summary.tags,
 		});
 	}
 	for (const skill of file.skills) {
 		add({
 			slug: skill.id,
+			tags: skill.tags,
 			kind: "skill",
 			title: skill.title,
 			weight: skill.weight,
@@ -292,6 +270,7 @@ function entriesOf(file: ParsedCv): Entry[] {
 			text: experience.context,
 			period: experience.period,
 			note: experience.note,
+			tags: experience.tags,
 		});
 		for (const bullet of experience.bullets) {
 			add(
@@ -300,6 +279,7 @@ function entriesOf(file: ParsedCv): Entry[] {
 					kind: "bullet",
 					text: bullet.text,
 					note: bullet.note,
+					tags: bullet.tags,
 				},
 				parent,
 			);
@@ -313,6 +293,7 @@ function entriesOf(file: ParsedCv): Entry[] {
 			text: project.text,
 			link: project.link,
 			note: project.note,
+			tags: project.tags,
 		});
 		for (const bullet of project.bullets) {
 			add(
@@ -321,6 +302,7 @@ function entriesOf(file: ParsedCv): Entry[] {
 					kind: "bullet",
 					text: bullet.text,
 					note: bullet.note,
+					tags: bullet.tags,
 				},
 				parent,
 			);
@@ -333,6 +315,7 @@ function entriesOf(file: ParsedCv): Entry[] {
 			title: highlight.title,
 			text: highlight.text,
 			note: highlight.note,
+			tags: highlight.tags,
 		});
 	}
 	return entries;
@@ -367,15 +350,18 @@ function checkMinWeight(sections: { skillsMinWeight?: number }) {
 	}
 }
 
-/** The library items of the pieces, found, versioned or created, in file order. */
+/**
+ * The library items of the pieces, found or created, in file order. A piece in
+ * conflict is null, and so are its bullets.
+ */
 async function resolveAll(library: Library, entries: Entry[]) {
 	const resolved: Resolved[] = [];
 	for (const { piece, parent } of entries) {
+		const above = parent === null ? undefined : resolved[parent];
 		resolved.push(
-			await library.ensure({
-				...piece,
-				parentId: parent === null ? undefined : resolved[parent]?.item.id,
-			}),
+			parent !== null && above === null
+				? null
+				: await library.ensure({ ...piece, parentId: above?.id }),
 		);
 	}
 	return resolved;
@@ -397,7 +383,7 @@ async function importNewVersion(
 	checkMinWeight(sections);
 	const library = await openLibrary(db, now, author);
 	const resolved = await resolveAll(library, entriesOf(file));
-	const ids = [...new Set(resolved.map((entry) => entry.item.id))];
+	const ids = [...new Set(resolved.flatMap((item) => (item ? [item.id] : [])))];
 	const created = await createVersion(
 		db,
 		{ name, itemIds: ids, withBullets: false, reason: reasonOf(options) },
@@ -412,7 +398,7 @@ async function importNewVersion(
 	return {
 		...library.counts(),
 		picksAdded: ids.length,
-		picksSwapped: 0,
+		conflicts: library.conflicts,
 		sectionTitlesSet: Object.keys(sections).length,
 		version,
 	};
@@ -429,8 +415,8 @@ async function importLibrary(
 	return {
 		...library.counts(),
 		picksAdded: 0,
-		picksSwapped: 0,
 		sectionTitlesSet: 0,
+		conflicts: library.conflicts,
 		version: null,
 	};
 }
@@ -456,24 +442,6 @@ async function importIntoVersion(
 	const reason = reasonOf(options);
 
 	const picked = new Set(current.items.map((item) => item.id));
-	// A new wording takes the place of the old one the CV picks.
-	let swapped = 0;
-	for (const entry of resolved) {
-		const { replaces } = entry;
-		if (
-			replaces !== undefined &&
-			picked.has(replaces.id) &&
-			!picked.has(entry.item.id)
-		) {
-			await swapPick(db, versionId, replaces.id, entry.item.id, reason, author);
-			picked.delete(replaces.id);
-			picked.add(entry.item.id);
-			swapped += 1;
-		}
-	}
-
-	if (swapped > 0) await touchVersion(db, versionId, now, author);
-
 	// What the CV lacks, each after the piece before it in the file with the
 	// same kind and parent (or at its natural place when there is none).
 	const add: NonNullable<SetPicksInput["add"]> = [];
@@ -482,17 +450,19 @@ async function importIntoVersion(
 		return `${entry.piece.kind}|${entry.parent ?? "top"}`;
 	};
 	const queued = new Set<number>();
-	for (const [index, entry] of resolved.entries()) {
-		const id = entry.item.id;
+	for (const [index, item] of resolved.entries()) {
+		if (item === null) continue;
+		const id = item.id;
 		if (picked.has(id) || queued.has(id)) continue;
 		let after: number | undefined;
 		for (let before = index - 1; before >= 0; before--) {
-			const earlier = resolved[before] as Resolved;
+			const earlier = resolved[before];
 			if (
+				earlier &&
 				groupOf(before) === groupOf(index) &&
-				(picked.has(earlier.item.id) || queued.has(earlier.item.id))
+				(picked.has(earlier.id) || queued.has(earlier.id))
 			) {
-				after = earlier.item.id;
+				after = earlier.id;
 				break;
 			}
 		}
@@ -515,7 +485,7 @@ async function importIntoVersion(
 	return {
 		...library.counts(),
 		picksAdded: add.length,
-		picksSwapped: swapped,
+		conflicts: library.conflicts,
 		sectionTitlesSet: Object.keys(changes).length,
 		version,
 	};

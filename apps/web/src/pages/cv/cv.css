@@ -210,13 +210,26 @@ button.cvx-pill.active {
 
 .cvx-grid {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 460px;
+	grid-template-columns: minmax(0, 900px);
+	justify-content: center;
 	gap: 16px;
 	align-items: start;
 }
 
+.cvx-grid.beside {
+	grid-template-columns: minmax(0, 1fr) 460px;
+	justify-content: stretch;
+}
+
+.cvx-outline-head {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+}
+
 .cvx-coltitle {
-	margin: 0 0 8px;
+	margin: 0;
 	font-size: 16px;
 }
 
@@ -379,7 +392,7 @@ textarea.cvx-inplace {
 
 .cvx-row {
 	display: grid;
-	grid-template-columns: 18px minmax(0, 1fr) 190px;
+	grid-template-columns: 18px minmax(0, 1fr) 250px;
 	column-gap: 8px;
 	align-items: start;
 	padding: 7px 0;
@@ -534,6 +547,7 @@ button.cvx-rid:hover:not(:disabled) {
 }
 
 button.cvx-q {
+	white-space: nowrap;
 	border-color: transparent;
 	background: none;
 	color: var(--muted);
@@ -827,7 +841,7 @@ button.cvx-tag-x:hover:not(:disabled) {
 	margin: 6px 0;
 }
 
-/* Library ---------------------------------------------------------------------- */
+/* Beside preview and Library page --------------------------------------------- */
 
 .cvx-sidecol {
 	position: sticky;
@@ -842,134 +856,95 @@ button.cvx-tag-x:hover:not(:disabled) {
 	flex: none;
 }
 
-.cvx-libtools {
-	display: flex;
-	gap: 8px;
-	margin-bottom: 6px;
-	flex: none;
-}
-
-.cvx-libtools input[type="text"] {
-	flex: 1;
-	min-width: 0;
-}
-
-.cvx-liblist {
-	overflow-y: auto;
-	min-height: 0;
-	flex: 1;
-	margin: 0 -6px;
-	padding: 0 6px;
-}
-
-.cvx-lg {
-	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
-	font-size: 12px;
-	font-weight: 600;
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
-	color: var(--muted);
-	padding: 12px 0 3px;
-	border-bottom: 1px solid var(--border);
-}
-
-section:first-child > .cvx-lg {
-	padding-top: 4px;
-}
-
-.cvx-lg button.cvx-q {
-	text-transform: none;
-	letter-spacing: 0;
-	font-weight: 400;
-}
-
-.cvx-lrole {
-	display: flex;
-	align-items: flex-start;
-	gap: 8px;
-	padding: 9px 0 2px;
-	font-size: 13.5px;
-}
-
-.cvx-lrole-title {
-	font-weight: 600;
-}
-
-.cvx-lrow {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	gap: 2px 8px;
-	padding: 6px 0;
-	border-top: 1px solid var(--border);
-	align-items: start;
-}
-
-.cvx-lrole + .cvx-lrow,
-.cvx-lg + .cvx-lrow,
-.cvx-stub + .cvx-lrow {
-	border-top: 0;
-}
-
-.cvx-lrow.v {
-	margin-left: 16px;
-	padding-left: 10px;
-	border-left: 2px solid var(--border);
-	border-top: 0;
-}
-
-.cvx-lt {
-	font-size: 13.5px;
-	line-height: 1.4;
-	display: -webkit-box;
-	-webkit-line-clamp: 3;
-	-webkit-box-orient: vertical;
-	overflow: hidden;
-	overflow-wrap: anywhere;
-}
-
-.cvx-lt.line {
-	-webkit-line-clamp: 2;
-}
-
-.cvx-lalso {
-	font-size: 12px;
-}
-
-.cvx-lacts {
-	display: inline-flex;
-	align-items: center;
-	gap: 2px;
-}
-
 button.cvx-add {
 	white-space: nowrap;
 	font-size: 13px;
 	padding: 2px 10px;
 }
 
-.cvx-lunder {
-	grid-column: 1 / -1;
+.cvx-libhead {
+	display: grid;
+	gap: 8px;
 }
 
-.cvx-lunder:empty {
-	display: none;
+.cvx-libhead .panel-head {
+	margin: 0;
 }
 
-.cvx-stub {
-	font-size: 12px;
-	color: var(--muted);
-	padding: 5px 0 0;
+.cvx-libnote {
+	margin: 0;
 }
 
-.cvx-stub .mono {
-	font-family: ui-monospace, "SF Mono", Menlo, monospace;
-	font-size: 11.5px;
+.cvx-libtools {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px 16px;
 }
 
-.cvx-newbullet {
+.cvx-libtools input[type="text"] {
+	flex: 1 1 280px;
+	max-width: 420px;
+	min-width: 0;
+	font: inherit;
+	font-size: 14px;
+	padding: 4px 8px;
+	border-radius: 6px;
+	border: 1px solid var(--border);
+	background: var(--bg);
+	color: var(--text);
+}
+
+.cvx-libgroup {
 	display: block;
+}
+
+.cvx-lrow2 {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 250px;
+	column-gap: 8px;
+	align-items: start;
+	padding: 7px 0;
+	border-top: 1px solid var(--border);
+}
+
+.cvx-rows > .cvx-lrow2:first-child {
+	border-top: 0;
+}
+
+.cvx-lineedit {
+	display: flex;
+	gap: 6px;
+	align-items: flex-start;
+}
+
+.cvx-lineedit .cvx-weight {
+	width: 4.2ch;
+	flex: none;
+	text-align: center;
+	appearance: textfield;
+	-moz-appearance: textfield;
+}
+
+.cvx-lineedit .cvx-weight::-webkit-inner-spin-button,
+.cvx-lineedit .cvx-weight::-webkit-outer-spin-button {
+	appearance: none;
+	margin: 0;
+}
+
+.cvx-roleinfo {
+	display: grid;
+	gap: 2px;
+	padding: 2px 0 0 38px;
+}
+
+.cvx-menu-list button.danger:hover:not(:disabled) {
+	color: var(--bad);
+}
+
+.cvx-menu-tags {
+	padding: 4px 8px;
+	min-width: 220px;
 }
 
 /* New item form --------------------------------------------------------------- */
@@ -1159,7 +1134,8 @@ button.cvx-add {
 }
 
 @media (max-width: 1000px) {
-	.cvx-grid {
+	.cvx-grid,
+	.cvx-grid.beside {
 		grid-template-columns: minmax(0, 1fr);
 	}
 
@@ -1167,4 +1143,318 @@ button.cvx-add {
 		position: static;
 		max-height: none;
 	}
+}
+
+/* Sub-bar: the Library next to the CVs ------------------------------------------- */
+
+.cvx-divider {
+	align-self: stretch;
+	width: 1px;
+	margin: 2px 4px;
+	background: var(--border);
+}
+
+a.cvx-libtab {
+	padding: 4px 14px;
+	border-radius: 999px;
+	border: 1px dashed var(--border);
+	color: var(--text);
+	text-decoration: none;
+}
+
+a.cvx-libtab:hover {
+	border-color: var(--accent);
+}
+
+a.cvx-libtab.active {
+	border-style: solid;
+	background: var(--text);
+	border-color: var(--text);
+	color: var(--panel);
+}
+
+/* Add above, add below, dimming ---------------------------------------------------- */
+
+.cvx-insert {
+	position: absolute;
+	right: 266px;
+	z-index: 2;
+	padding: 0 8px;
+	font-size: 12px;
+	line-height: 18px;
+	border-radius: 999px;
+	color: var(--muted);
+	background: var(--panel);
+	opacity: 0;
+	pointer-events: none;
+}
+
+.cvx-role > .cvx-insert {
+	right: 10px;
+}
+
+.cvx-insert.above {
+	top: -10px;
+}
+
+.cvx-insert.below {
+	bottom: -10px;
+}
+
+.cvx-row:hover > .cvx-insert,
+.cvx-row:focus-within > .cvx-insert,
+.cvx-role:hover > .cvx-insert,
+.cvx-role:focus-within > .cvx-insert,
+.cvx-insert:focus-visible {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+.cvx-role:has(.cvx-row:hover, .cvx-row:focus-within)
+	> .cvx-insert:not(:focus-visible) {
+	opacity: 0;
+	pointer-events: none;
+}
+
+.cvx-insert:hover {
+	color: var(--text);
+	border-color: var(--accent);
+}
+
+.dim {
+	opacity: 0.35;
+}
+
+.cvx-tag.dim {
+	opacity: 0.35;
+}
+
+.dim:hover,
+.dim:focus-within {
+	opacity: 0.75;
+}
+
+button.cvx-addend {
+	margin-top: 6px;
+}
+
+/* Tags ---------------------------------------------------------------------------- */
+
+.cvx-tagline {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	padding: 0 7px;
+	min-height: 20px;
+}
+
+.cvx-tagchip {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 0 7px;
+	font-size: 11.5px;
+	line-height: 18px;
+	border-radius: 999px;
+	border: 1px solid transparent;
+	background: var(--code-bg);
+	color: var(--muted);
+	white-space: nowrap;
+}
+
+.cvx-tagchip button {
+	padding: 0 2px;
+	border: 0;
+	background: none;
+	color: var(--muted);
+	font-size: 13px;
+	line-height: 1;
+}
+
+.cvx-tagchip button:hover:not(:disabled) {
+	color: var(--bad);
+}
+
+button.cvx-tagchip.pick {
+	cursor: pointer;
+	padding: 0 8px;
+	font: inherit;
+	font-size: 12px;
+	line-height: 20px;
+}
+
+button.cvx-tagchip.pick.on {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--bg);
+}
+
+.cvx-tagcount {
+	margin-left: 4px;
+	opacity: 0.7;
+}
+
+button.cvx-tagadd {
+	border-color: transparent;
+	background: none;
+	color: var(--muted);
+	font-size: 11.5px;
+	line-height: 18px;
+	padding: 0 6px;
+	opacity: 0.6;
+}
+
+.cvx-row:hover button.cvx-tagadd,
+.cvx-row:focus-within button.cvx-tagadd,
+.cvx-lrow2:hover button.cvx-tagadd,
+.cvx-lrow2:focus-within button.cvx-tagadd,
+button.cvx-tagadd:hover {
+	opacity: 1;
+}
+
+input.cvx-taginput {
+	font: inherit;
+	font-size: 12px;
+	width: 110px;
+	padding: 0 6px;
+	line-height: 18px;
+	border-radius: 999px;
+	border: 1px solid var(--accent);
+	background: var(--bg);
+	color: var(--text);
+}
+
+input.cvx-taginput:focus {
+	outline: none;
+}
+
+.cvx-tagfilter {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 6px;
+}
+
+.cvx-roleinfo .cvx-tagline {
+	padding-left: 0;
+}
+
+/* The add modal ----------------------------------------------------------------------- */
+
+.cvx-addmodal {
+	width: min(720px, calc(100vw - 32px));
+	max-height: calc(100vh - 80px);
+	display: grid;
+	gap: 8px;
+	align-content: start;
+}
+
+.cvx-addmodal[open] {
+	display: grid;
+}
+
+.cvx-addmodal .panel-head {
+	align-items: flex-start;
+	margin: 0;
+}
+
+input.cvx-addsearch {
+	font: inherit;
+	font-size: 15px;
+	padding: 6px 10px;
+	border-radius: 6px;
+	border: 1px solid var(--border);
+	background: var(--bg);
+	color: var(--text);
+	width: 100%;
+}
+
+input.cvx-addsearch:focus {
+	outline: none;
+	border-color: var(--accent);
+}
+
+.cvx-addresults {
+	overflow-y: auto;
+	max-height: min(52vh, 460px);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+}
+
+.cvx-addrow {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 8px;
+	align-items: start;
+	padding: 8px 12px;
+	border-top: 1px solid var(--border);
+	border-left: 3px solid transparent;
+	cursor: pointer;
+}
+
+.cvx-addrow:first-child {
+	border-top: 0;
+}
+
+.cvx-addrow.active {
+	background: var(--row-hover);
+	border-left-color: var(--accent);
+}
+
+.cvx-addrow.create {
+	border-top-style: dashed;
+}
+
+.cvx-addtext {
+	font-size: 14px;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+
+.cvx-addacts {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 4px;
+}
+
+.cvx-addmain .cvx-tagline {
+	padding-left: 0;
+}
+
+.cvx-addhint {
+	margin: 0;
+}
+
+/* Renaming an id, the Library count ------------------------------------------------- */
+
+.cvx-rename {
+	display: grid;
+	gap: 2px;
+	justify-items: end;
+}
+
+.cvx-rename-row {
+	display: inline-flex;
+	gap: 4px;
+	align-items: center;
+}
+
+.cvx-rename-problem {
+	font-size: 12px;
+	color: var(--bad);
+	max-width: 240px;
+	text-align: right;
+}
+
+.cvx-count {
+	font-size: 12px;
+	opacity: 0.7;
+	margin-left: 2px;
+}
+
+.cvx-pdfhint {
+	margin: 6px 0 0;
+	text-align: right;
 }

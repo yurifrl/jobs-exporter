@@ -92,7 +92,9 @@ export function App() {
 				{route.view === "companies" && <Companies />}
 				{route.view === "company" && <Company key={route.id} id={route.id} />}
 				{route.view === "profile" && <Profile />}
-				{route.view === "cv" && <CvPage id={route.id} params={route.params} />}
+				{route.view === "cv" && (
+					<CvPage id={route.id} sub={route.sub} params={route.params} />
+				)}
 				{route.view === "agents" && <Agents />}
 				{route.view === "agentrun" && (
 					<AgentRunDetail key={route.id} id={route.id} />

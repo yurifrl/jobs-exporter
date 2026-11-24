@@ -1799,8 +1799,8 @@ export type CvPending = (typeof CV_PENDING)[number];
 /** The CVs that pick an item. */
 const CvUsedIn = z.array(z.object({ id: Id, name: z.string() }));
 
-/** The item a new wording is a version of. */
-const CvVersionOf = z.object({ id: Id, slug: z.string() }).nullable();
+/** Free labels on an item. */
+const CvTags = z.array(z.string());
 
 export const CvItem = z.object({
 	id: Id,
@@ -1820,10 +1820,10 @@ export const CvItem = z.object({
 	note: z.string().nullable(),
 	/** Who last wrote the content; stays claude until Yuri edits it or marks it read. */
 	contentBy: z.enum(CV_AUTHORS),
-	/** The original item this is a new wording of; null for an original. */
-	versionOf: CvVersionOf,
 	/** The CVs that pick it. */
 	usedIn: CvUsedIn,
+	/** The item's free tags. */
+	tags: CvTags,
 	createdAt: Timestamp,
 	updatedAt: Timestamp,
 });
@@ -1853,6 +1853,12 @@ export const CvItemInput = z.strictObject({
 	position: z.number().int().min(0).optional(),
 	note: z.string().nullable().optional(),
 	/**
+	 * The item's free tags, replacing its list (up to 10; each is trimmed,
+	 * lower-cased, spaces become hyphens; lower case letters, digits and single
+	 * hyphens, 1 to 24 characters). Either caller may set them.
+	 */
+	tags: z.array(z.string()).max(10).optional(),
+	/**
 	 * `true` on an existing item: Yuri has read its text, so the content is
 	 * his from now on. Refused for chat, MCP and agents.
 	 */
@@ -1864,8 +1870,16 @@ export const CvListItemsInput = z.object({
 	kind: z.enum(CV_KINDS).optional(),
 	/** Only the items this CV does not pick. */
 	notInVersionId: IdInput.optional(),
+	/** Only the items with this tag, stored or computed (`v2`). */
+	tag: z.string().optional(),
 });
 export type CvListItemsInput = z.input<typeof CvListItemsInput>;
+
+export const CvTagsOutput = z.object({
+	/** Each tag in use, stored or computed, most used first. */
+	tags: z.array(z.object({ tag: z.string(), count: z.number().int() })),
+});
+export type CvTagsOutput = z.infer<typeof CvTagsOutput>;
 
 export const CvItemsOutput = z.object({ items: z.array(CvItem) });
 export type CvItemsOutput = z.infer<typeof CvItemsOutput>;
@@ -1879,22 +1893,16 @@ export const CvSetItemsInput = z.object({
 });
 export type CvSetItemsInput = z.input<typeof CvSetItemsInput>;
 
-/** The fields of a new version of an item; the ones not given are copied. */
-export const CvNewItemVersionInput = z.object({
+/** Duplicate an item: the copy sits directly above the original. */
+export const CvDuplicateItemInput = z.object({
 	/** The item to copy, by number or readable id. */
 	id: CvRef,
-	title: z.string().nullable().optional(),
-	text: z.string().nullable().optional(),
-	link: z.string().nullable().optional(),
-	period: z.string().nullable().optional(),
-	/** 1 to 10, for a skill. */
-	weight: z.number().int().nullable().optional(),
-	/** Also swap the pick in this CV: the new item takes the old one's place. */
+	/** Also pick the copy in this CV, directly above the original, when that CV picks the original. */
 	inVersionId: IdInput.optional(),
-	/** For an AI's swap: one line on why. */
+	/** For an AI's pick: one line on why. */
 	reason: z.string().max(500).optional(),
 });
-export type CvNewItemVersionInput = z.input<typeof CvNewItemVersionInput>;
+export type CvDuplicateItemInput = z.input<typeof CvDuplicateItemInput>;
 
 /** An item a CV picks, in CV order, with the pick's mark. */
 export const CvVersionItem = z.object({
@@ -1911,19 +1919,10 @@ export const CvVersionItem = z.object({
 	link: z.string().nullable(),
 	period: z.string().nullable(),
 	weight: z.number().int().nullable(),
-	/** The original item this is a new wording of; null for an original. */
-	versionOf: CvVersionOf,
-	/** The item's other wordings. */
-	otherVersions: z.array(
-		z.object({
-			id: Id,
-			slug: z.string(),
-			title: z.string().nullable(),
-			text: z.string().nullable(),
-		}),
-	),
 	/** The CVs that pick the item. */
 	usedIn: CvUsedIn,
+	/** The item's free tags; none in a snapshot. */
+	tags: CvTags,
 	/** Who last wrote the content; null in a snapshot. */
 	contentBy: z.enum(CV_AUTHORS).nullable(),
 	/** `added` or `removed`: Claude's change that Yuri has not settled. */
@@ -2003,12 +2002,12 @@ export const CvVersionGetInput = z.object({
 });
 export type CvVersionGetInput = z.input<typeof CvVersionGetInput>;
 
-export const CvNewItemVersionOutput = z.object({
+export const CvDuplicateItemOutput = z.object({
 	item: CvItem,
-	/** The CV after the swap; null without inVersionId. */
+	/** The CV after the copy was picked; null without inVersionId. */
 	version: CvVersion.nullable(),
 });
-export type CvNewItemVersionOutput = z.infer<typeof CvNewItemVersionOutput>;
+export type CvDuplicateItemOutput = z.infer<typeof CvDuplicateItemOutput>;
 
 export const CvCreateVersionInput = z.object({
 	/** Not used by another CV. */
@@ -2179,18 +2178,16 @@ export const CvImportInput = z.object({
 export type CvImportInput = z.input<typeof CvImportInput>;
 
 export const CvImportOutput = z.object({
-	/** Library items the import created (new wordings included). */
+	/** Library items the import created. */
 	itemsCreated: z.number().int().nonnegative(),
 	/** Library items the file's pieces matched, so none was created. */
 	itemsReused: z.number().int().nonnegative(),
-	/** Of the items created, how many are a new version of an existing item. */
-	versionsMade: z.number().int().nonnegative(),
 	/** Picks the CV got (all of them, for a new CV). */
 	picksAdded: z.number().int().nonnegative(),
-	/** Picks the CV swapped for a new wording of the same item. */
-	picksSwapped: z.number().int().nonnegative(),
 	/** Section settings the file set. */
 	sectionTitlesSet: z.number().int().nonnegative(),
+	/** Pieces skipped because their id names an item that says something else. */
+	conflicts: z.array(z.object({ id: z.string(), reason: z.string() })),
 	/** The CV the file went into; null for target library. */
 	version: CvVersion.nullable(),
 });

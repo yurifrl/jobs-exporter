@@ -13,6 +13,7 @@ import { postingClassifications } from "@exporter/classify";
 import { companies, companyPeople } from "@exporter/companies";
 import {
 	cvItems,
+	cvItemTags,
 	cvPicks,
 	cvRevisionItems,
 	cvRevisions,
@@ -75,6 +76,7 @@ export const TABLES = {
 	profileEntries,
 	profileEntryValues,
 	cvItems,
+	cvItemTags,
 	cvPicks,
 	cvVersions,
 	cvRevisions,
@@ -131,7 +133,7 @@ export async function createTestDatabase(
 		async reset() {
 			await db.execute(
 				sql.raw(
-					"truncate runs, run_budget, plugins, sources, filter_source_sets, filters, filter_postings, filter_dismissals, jobs, raw_postings, raw_retention, posting_origins, posting_classifications, companies, company_people, submissions, submission_stages, submission_fields, submission_attempts, submission_field_options, submission_field_values, profile_entries, profile_entry_values, cv_items, cv_picks, cv_versions, cv_revisions, cv_revision_items, submission_threads, mail_drafts, agent_runs, agent_run_inputs, agent_run_steps restart identity cascade",
+					"truncate runs, run_budget, plugins, sources, filter_source_sets, filters, filter_postings, filter_dismissals, jobs, raw_postings, raw_retention, posting_origins, posting_classifications, companies, company_people, submissions, submission_stages, submission_fields, submission_attempts, submission_field_options, submission_field_values, profile_entries, profile_entry_values, cv_items, cv_item_tags, cv_picks, cv_versions, cv_revisions, cv_revision_items, submission_threads, mail_drafts, agent_runs, agent_run_inputs, agent_run_steps restart identity cascade",
 				),
 			);
 		},

@@ -24,6 +24,7 @@ import {
 import {
 	createVersion,
 	cvItems,
+	cvItemTags,
 	cvPicks,
 	cvRevisionItems,
 	cvRevisions,
@@ -144,6 +145,7 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 				submissionFieldValues,
 				submissionAttempts,
 				cvItems,
+				cvItemTags,
 				cvPicks,
 				cvVersions,
 				cvRevisions,
@@ -180,7 +182,7 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 	beforeEach(async () => {
 		fake = fakeDriver();
 		await db.execute(
-			sql`truncate submissions, submission_stages, submission_fields, submission_field_options, submission_field_values, submission_attempts, cv_items, cv_picks, cv_versions, cv_revisions, cv_revision_items restart identity cascade`,
+			sql`truncate submissions, submission_stages, submission_fields, submission_field_options, submission_field_values, submission_attempts, cv_items, cv_item_tags, cv_picks, cv_versions, cv_revisions, cv_revision_items restart identity cascade`,
 		);
 	});
 

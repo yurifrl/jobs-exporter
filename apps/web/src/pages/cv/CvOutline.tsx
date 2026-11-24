@@ -3,10 +3,10 @@ import { type ReactNode, useState } from "react";
 import { client } from "../../client.ts";
 import { CvInPlace } from "./CvInPlace.tsx";
 import { ItemRow, RoleBlock, SkillTag } from "./CvItemRow.tsx";
-import { CvNewItem } from "./CvNewItem.tsx";
 import { useSorting } from "./CvReorder.tsx";
 import { SkillMarks } from "./CvReview.tsx";
 import {
+	type AddTarget,
 	CvError,
 	plural,
 	useCollapsed,
@@ -15,10 +15,11 @@ import {
 	validWeight,
 	WEIGHT_PROBLEM,
 } from "./CvState.tsx";
+import { TagFilter } from "./CvTags.tsx";
 
 /** "This CV": one collapsible block per section, with the rows that edit what the CV picks. */
 export function CvOutline() {
-	const { cv, run, fail } = useCv();
+	const { cv, run, fail, startAdd, tagFilter, setTagFilter } = useCv();
 	const sorting = useSorting();
 	const of = (kind: string) => cv.items.filter((item) => item.kind === kind);
 	const headers = of("header");
@@ -34,8 +35,32 @@ export function CvOutline() {
 		).length;
 
 	const [focusedSkill, setFocusedSkill] = useState<number | null>(null);
-	const [newSkill, setNewSkill] = useState(false);
 	const focused = skills.find((skill) => skill.id === focusedSkill);
+
+	const used = new Map<string, number>();
+	for (const item of cv.items) {
+		for (const tag of item.tags) {
+			used.set(tag, (used.get(tag) ?? 0) + 1);
+		}
+	}
+	const usedTags = [...used.entries()]
+		.map(([tag, count]) => ({ tag, count }))
+		.sort((a, b) => b.count - a.count || (a.tag < b.tag ? -1 : 1));
+
+	/** The "Add" button at the end of a list, which opens the search. */
+	const addAtEnd = (
+		kind: AddTarget["kind"],
+		label = "Add",
+		parent: AddTarget["parent"] = null,
+	) => (
+		<button
+			type="button"
+			className="cvx-small cvx-addend"
+			onClick={() => startAdd({ kind, parent, anchor: null, place: "end" })}
+		>
+			{label}
+		</button>
+	);
 
 	const setting = (
 		key: "skillsTitle" | "projectsTitle" | "experienceTitle",
@@ -59,6 +84,15 @@ export function CvOutline() {
 
 	return (
 		<div className="cvx-stack">
+			<div className="cvx-outline-head">
+				<h2 className="cvx-coltitle">This CV</h2>
+				<TagFilter
+					tags={usedTags}
+					on={tagFilter}
+					onChange={setTagFilter}
+					label={tagFilter.length > 0 ? "Showing rows with:" : "Tags:"}
+				/>
+			</div>
 			<Block
 				id="header"
 				title="Header"
@@ -67,9 +101,7 @@ export function CvOutline() {
 			>
 				<div className="cvx-rows">
 					{headers.length === 0 && (
-						<div className="cvx-empty">
-							No header lines in this CV. Add some from the Library.
-						</div>
+						<div className="cvx-empty">No header lines in this CV.</div>
 					)}
 					{headers.map((item) => (
 						<ItemRow
@@ -82,6 +114,7 @@ export function CvOutline() {
 					))}
 				</div>
 				<CvError where="order:header" />
+				{addAtEnd("header")}
 			</Block>
 
 			<Block
@@ -91,9 +124,7 @@ export function CvOutline() {
 			>
 				<div className="cvx-rows">
 					{summaries.length === 0 && (
-						<div className="cvx-empty">
-							No summary in this CV. Add one from the Library.
-						</div>
+						<div className="cvx-empty">No summary in this CV.</div>
 					)}
 					{summaries.map((item) => (
 						<ItemRow
@@ -106,6 +137,7 @@ export function CvOutline() {
 					))}
 				</div>
 				<CvError where="order:summary" />
+				{addAtEnd("summary")}
 			</Block>
 
 			<Block
@@ -159,30 +191,18 @@ export function CvOutline() {
 						/>
 					))}
 					{skills.length === 0 && (
-						<div className="cvx-empty">
-							No skills in this CV. Add some from the Library.
-						</div>
+						<div className="cvx-empty">No skills in this CV.</div>
 					)}
 				</div>
 				<div className="cvx-tagnote muted" hidden={skills.length === 0}>
 					{focused
-						? usedInLine(focused, cv.id)
-						: `The small number is the weight. Skills lighter than ${cv.skillsMinWeight} are left out of the CV and look faded. Open a skill's menu (…) for its id and a new version.`}
+						? usedInLine(focused)
+						: `The small number is the weight. Skills lighter than ${cv.skillsMinWeight} are left out of the CV and look faded. Open a skill's menu (…) for its id, tags and to duplicate it.`}
 				</div>
 				<CvError where="skills" />
 				<CvError where="order:skill" />
 				<SkillMarks items={skills} />
-				{newSkill ? (
-					<CvNewItem kind="skill" pick onClose={() => setNewSkill(false)} />
-				) : (
-					<button
-						type="button"
-						className="cvx-small"
-						onClick={() => setNewSkill(true)}
-					>
-						New skill
-					</button>
-				)}
+				{addAtEnd("skill")}
 			</Block>
 
 			<Block
@@ -205,6 +225,7 @@ export function CvOutline() {
 					))}
 				</div>
 				<CvError where="order:experience" />
+				{addAtEnd("experience")}
 			</Block>
 
 			<Block
@@ -223,6 +244,7 @@ export function CvOutline() {
 					))}
 				</div>
 				<CvError where="order:project" />
+				{addAtEnd("project")}
 			</Block>
 
 			{highlights.length > 0 && (
@@ -242,6 +264,7 @@ export function CvOutline() {
 						))}
 					</div>
 					<CvError where="order:highlight" />
+					{addAtEnd("highlight")}
 				</Block>
 			)}
 		</div>

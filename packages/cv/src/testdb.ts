@@ -13,6 +13,7 @@ import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach } from "vitest";
 import {
 	cvItems,
+	cvItemTags,
 	cvPicks,
 	cvRevisionItems,
 	cvRevisions,
@@ -52,6 +53,7 @@ export function useDatabase() {
 			generateDrizzleJson({}),
 			generateDrizzleJson({
 				cvItems,
+				cvItemTags,
 				cvPicks,
 				cvVersions,
 				cvRevisions,
@@ -72,7 +74,7 @@ export function useDatabase() {
 
 	beforeEach(async () => {
 		await state.client.unsafe(
-			"truncate cv_picks, cv_revision_items, cv_revisions, cv_versions, cv_items restart identity cascade",
+			"truncate cv_item_tags, cv_picks, cv_revision_items, cv_revisions, cv_versions, cv_items restart identity cascade",
 		);
 	});
 

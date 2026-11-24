@@ -1,3 +1,4 @@
+import type { CvVersionSummary } from "@exporter/contract";
 import { type FormEvent, useCallback, useState } from "react";
 import { client } from "../../client.ts";
 import { ErrorNote, useLoad } from "../../components/ui.tsx";
@@ -8,11 +9,89 @@ import { CvError, useCv } from "./CvState.tsx";
 /** Pills shown before the rest go into a select. */
 const MAX_PILLS = 8;
 
-export type CvView = "edit" | "preview";
+export type CvView = "edit" | "preview" | "library";
 
 /** The place of a CV in the URL. */
 export function cvHash(id: number, view: CvView): string {
-	return hashOf(`cv/${id}`, { view: view === "preview" ? "preview" : null });
+	return view === "library"
+		? `#cv/${id}/library`
+		: hashOf(`cv/${id}`, { view: view === "preview" ? "preview" : null });
+}
+
+/**
+ * The CVs as pills, then, set apart by a divider, the Library. `activeId` is
+ * the open CV, or null on the Library page.
+ */
+export function CvTabs({
+	versions,
+	activeId,
+	view,
+	libraryCount,
+}: {
+	versions: CvVersionSummary[];
+	activeId: number;
+	view: CvView;
+	/** How many items the library of this CV has. */
+	libraryCount: number;
+}) {
+	const listed = versions.slice(0, MAX_PILLS);
+	if (!listed.some((version) => version.id === activeId)) {
+		const active = versions.find((version) => version.id === activeId);
+		if (active) {
+			listed.splice(MAX_PILLS - 1, 1, active);
+		}
+	}
+	const rest = versions.filter(
+		(version) => !listed.some((shown) => shown.id === version.id),
+	);
+	return (
+		<>
+			<nav className="cvx-pills" aria-label="CVs">
+				{listed.map((version) => (
+					<button
+						key={version.id}
+						type="button"
+						className={`cvx-pill ${version.id === activeId ? "active" : ""}`}
+						aria-current={version.id === activeId ? "page" : undefined}
+						title={
+							version.needsApproval
+								? "Claude changed this CV and it waits for approval"
+								: undefined
+						}
+						onClick={() => navigate(cvHash(version.id, view))}
+					>
+						{version.name}
+						{version.needsApproval && <span className="cvx-dot" />}
+					</button>
+				))}
+				{rest.length > 0 && (
+					<select
+						aria-label="More CVs"
+						value=""
+						onChange={(event) =>
+							navigate(cvHash(Number(event.target.value), view))
+						}
+					>
+						<option value="">More CVs ({rest.length})</option>
+						{rest.map((version) => (
+							<option key={version.id} value={version.id}>
+								{version.name}
+							</option>
+						))}
+					</select>
+				)}
+			</nav>
+			<span className="cvx-divider" aria-hidden="true" />
+			<a
+				href={cvHash(activeId, "library")}
+				className={`cvx-libtab ${view === "library" ? "active" : ""}`}
+				aria-current={view === "library" ? "page" : undefined}
+				title="The items this CV does not pick"
+			>
+				Library <span className="cvx-count">{libraryCount}</span>
+			</a>
+		</>
+	);
 }
 
 type Mode = "fork" | "rename" | "link" | "delete" | null;
@@ -31,20 +110,9 @@ export function CvSubBar({
 	beside: boolean;
 	onBeside: (on: boolean) => void;
 }) {
-	const { cv, versions, run, reload } = useCv();
+	const { cv, versions, run, reload, library } = useCv();
 	const [mode, setMode] = useState<Mode>(null);
 	const [name, setName] = useState("");
-
-	const listed = versions.slice(0, MAX_PILLS);
-	if (!listed.some((version) => version.id === cv.id)) {
-		const active = versions.find((version) => version.id === cv.id);
-		if (active) {
-			listed.splice(MAX_PILLS - 1, 1, active);
-		}
-	}
-	const rest = versions.filter(
-		(version) => !listed.some((shown) => shown.id === version.id),
-	);
 
 	function open(next: Mode) {
 		setMode(next);
@@ -101,41 +169,12 @@ export function CvSubBar({
 		<section className="panel cvx-subbar">
 			<div className="cvx-subbar-row">
 				<div className="cvx-subbar-left">
-					<nav className="cvx-pills" aria-label="CVs">
-						{listed.map((version) => (
-							<button
-								key={version.id}
-								type="button"
-								className={`cvx-pill ${version.id === cv.id ? "active" : ""}`}
-								aria-current={version.id === cv.id ? "page" : undefined}
-								title={
-									version.needsApproval
-										? "Claude changed this CV and it waits for approval"
-										: undefined
-								}
-								onClick={() => navigate(cvHash(version.id, view))}
-							>
-								{version.name}
-								{version.needsApproval && <span className="cvx-dot" />}
-							</button>
-						))}
-						{rest.length > 0 && (
-							<select
-								aria-label="More CVs"
-								value=""
-								onChange={(event) =>
-									navigate(cvHash(Number(event.target.value), view))
-								}
-							>
-								<option value="">More CVs ({rest.length})</option>
-								{rest.map((version) => (
-									<option key={version.id} value={version.id}>
-										{version.name}
-									</option>
-								))}
-							</select>
-						)}
-					</nav>
+					<CvTabs
+						versions={versions}
+						activeId={cv.id}
+						view={view}
+						libraryCount={library.length}
+					/>
 					<button
 						type="button"
 						title="Make a copy of this CV to change"

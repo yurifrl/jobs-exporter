@@ -6,6 +6,7 @@ import {
 	CvNotFoundError,
 	type ItemInput,
 	type LibraryItem,
+	listItems,
 	setItems,
 } from "./library.ts";
 import { snapshotVersion } from "./snapshot.ts";
@@ -14,9 +15,9 @@ import { databaseUrl, useDatabase } from "./testdb.ts";
 import {
 	createVersion,
 	deleteVersion,
+	duplicateLibraryItem,
 	getVersion,
 	listVersions,
-	newItemVersion,
 	reviewVersion,
 	setPicks,
 	updateVersion,
@@ -106,196 +107,217 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 			item.pending,
 		]);
 
-	describe("a new version of an item", () => {
-		it("is named <root>-v2, -v3, always from the root, and points at the root", async () => {
+	describe("duplicating an item", () => {
+		const dup = (
+			input: Parameters<typeof duplicateLibraryItem>[1],
+			author: Author = "yuri",
+			now = LATER,
+		) => duplicateLibraryItem(state.db, input, now, author);
+		const orderOf = async (kind: string) =>
+			(await listItems(state.db, { kind: kind as never })).map((i) => i.slug);
+
+		it("copies the item exactly under its whole id plus -v2, then -v3, the smallest free number", async () => {
 			const w = await library();
-			const { item: v2 } = await newItemVersion(
+			await setItems(
 				state.db,
-				{ id: w.go.id, title: "Golang" },
+				[{ id: w.go.id, note: "keep", tags: ["backend", "lang"] }],
 				NOW,
 				"yuri",
 			);
+			const { item: v2 } = await dup({ id: w.go.id });
 			expect(v2).toMatchObject({
 				slug: `${w.go.slug}-v2`,
-				versionOf: { id: w.go.id, slug: w.go.slug },
-				title: "Golang",
-				weight: 9,
 				kind: "skill",
+				parentId: null,
+				title: "Go",
+				weight: 9,
+				note: "keep",
+				tags: ["backend", "lang"],
 				contentBy: "yuri",
 			});
-			// A version of a version: the root again, the next number.
-			const { item: v3 } = await newItemVersion(
-				state.db,
-				{ id: v2.slug, weight: 7 },
-				NOW,
-				"claude",
-			);
-			expect(v3).toMatchObject({
-				slug: `${w.go.slug}-v3`,
-				versionOf: { id: w.go.id, slug: w.go.slug },
-				title: "Golang",
-				weight: 7,
+			// Whatever the id ends with, it is appended to: no parsing, no root.
+			const { item: v2v2 } = await dup({ id: v2.slug }, "claude");
+			expect(v2v2).toMatchObject({
+				slug: `${w.go.slug}-v2-v2`,
 				contentBy: "claude",
+				tags: ["backend", "lang"],
 			});
-			// A gap is reused.
+			const { item: v3 } = await dup({ id: w.go.id });
+			expect(v3.slug).toBe(`${w.go.slug}-v3`);
+			// A gap is reused: the smallest free number.
 			await setItems(
 				state.db,
 				[{ id: v2.id, slug: "golang-two" }],
 				NOW,
 				"yuri",
 			);
-			const { item: again } = await newItemVersion(
-				state.db,
-				{ id: w.go.id },
-				NOW,
-				"yuri",
-			);
+			const { item: again } = await dup({ id: w.go.slug });
 			expect(again.slug).toBe(`${w.go.slug}-v2`);
-		});
-
-		it("keeps the id within 60 characters", async () => {
-			const long = "x".repeat(60);
-			const root = await one({
+			// The id of an item that ends in -v6 is not read: it is appended to.
+			const six = await one({
 				kind: "summary",
-				text: "Long id",
-				slug: long,
+				text: "Six.",
+				slug: "ai-hub-v6",
 			});
-			const { item } = await newItemVersion(
-				state.db,
-				{ id: root.id, text: "Other" },
-				NOW,
-				"yuri",
+			expect((await dup({ id: six.id })).item.slug).toBe("ai-hub-v6-v2");
+			// The original is untouched, and nothing links the two.
+			const original = (await listItems(state.db)).find(
+				(i) => i.id === w.go.id,
 			);
-			expect(item.slug).toBe(`${"x".repeat(57)}-v2`);
-			expect(item.slug).toHaveLength(60);
+			expect(original).toMatchObject({
+				title: "Go",
+				note: "keep",
+				slug: w.go.slug,
+			});
 		});
 
-		it("is for header lines, summaries, skills, bullets and highlights, and copies the fields not given and the parent", async () => {
-			const w = await library();
-			for (const item of [w.name, w.summary, w.go, w.a1, w.highlight]) {
-				const { item: made } = await newItemVersion(
-					state.db,
-					{ id: item.id },
-					NOW,
-					"yuri",
-				);
-				expect(made).toMatchObject({
-					kind: item.kind,
-					parentId: item.parentId,
-					title: item.title,
-					text: item.text,
-					weight: item.weight,
-					position: item.position,
-				});
-			}
-			const { item: bullet } = await newItemVersion(
-				state.db,
-				{ id: w.a1.id, text: "Cut the build to 5 minutes" },
-				NOW,
-				"yuri",
+		it("cuts the original part of the id at a hyphen when the result would be too long", async () => {
+			const long = `${"a".repeat(30)}-${"b".repeat(29)}`;
+			const root = await one({ kind: "summary", text: "Long id", slug: long });
+			expect(root.slug).toHaveLength(60);
+			const { item } = await dup({ id: root.id });
+			// Cut at the hyphen: the first part, then the suffix.
+			expect(item.slug).toBe(`${"a".repeat(30)}-v2`);
+			expect(item.slug.length).toBeLessThanOrEqual(60);
+			expect(item.slug.endsWith("-v2")).toBe(true);
+			const { item: next } = await dup({ id: root.id });
+			expect(next.slug.endsWith("-v3")).toBe(true);
+			expect(next.slug.length).toBeLessThanOrEqual(60);
+			const unbroken = await one({
+				kind: "summary",
+				text: "No hyphen",
+				slug: "x".repeat(60),
+			});
+			expect((await dup({ id: unbroken.id })).item.slug).toBe(
+				`${"x".repeat(57)}-v2`,
 			);
+		});
+
+		it("copies a bullet under the same parent, and an experience or a project without its bullets", async () => {
+			const w = await library();
+			const { item: bullet } = await dup({ id: w.a2.id });
 			expect(bullet).toMatchObject({
+				kind: "bullet",
 				parentId: w.jobA.id,
-				text: "Cut the build to 5 minutes",
+				text: w.a2.text,
 			});
-			for (const item of [w.jobA, w.project]) {
-				await expect(
-					newItemVersion(
-						state.db,
-						{ id: item.id, title: "Other" },
-						NOW,
-						"yuri",
-					),
-				).rejects.toThrow(/in place/);
-			}
-			await expect(
-				newItemVersion(state.db, { id: w.go.id, weight: 11 }, NOW, "yuri"),
-			).rejects.toThrow(CvInputError);
-			await expect(
-				newItemVersion(state.db, { id: "no-such-item" }, NOW, "yuri"),
-			).rejects.toThrow(CvNotFoundError);
-		});
-
-		it("leaves the CVs alone without inVersionId", async () => {
-			const w = await library();
-			const cv = await cvOf("Main", [w.go.id]);
-			const result = await newItemVersion(
-				state.db,
-				{ id: w.go.id, title: "Golang" },
-				NOW,
-				"claude",
+			const { item: job } = await dup({ id: w.jobA.id });
+			expect(job).toMatchObject({
+				kind: "experience",
+				title: "Lead - Acme",
+				period: "2020 to Present",
+			});
+			const bullets = (await listItems(state.db, { kind: "bullet" })).filter(
+				(i) => i.parentId === job.id,
 			);
-			expect(result.version).toBeNull();
-			expect(await slugs(cv.id)).toEqual([w.go.slug]);
-			expect((await getVersion(state.db, cv.id))?.needsApproval).toBe(false);
+			expect(bullets).toEqual([]);
+			const { item: project } = await dup({ id: w.project.id });
+			expect(project.slug).toBe(`${w.project.slug}-v2`);
 		});
 
-		it("swaps the pick for Yuri: the old one is gone, the new one in its place, no marks", async () => {
+		it("sits directly above the original among its siblings, the later ones moving down", async () => {
+			const w = await library();
+			const { item } = await dup({ id: w.rust.id });
+			expect(await orderOf("skill")).toEqual([
+				w.go.slug,
+				item.slug,
+				w.rust.slug,
+				w.java.slug,
+			]);
+			// The first of its kind: the copy goes first.
+			const { item: first } = await dup({ id: w.go.id });
+			expect((await orderOf("skill"))[0]).toBe(first.slug);
+			// Bullets are siblings of the same parent only.
+			const { item: bullet } = await dup({ id: w.a2.id });
+			const order = (await listItems(state.db, { kind: "bullet" }))
+				.filter((i) => i.parentId === w.jobA.id)
+				.map((i) => i.slug);
+			expect(order).toEqual([w.a1.slug, bullet.slug, w.a2.slug, w.a3.slug]);
+			const other = (await listItems(state.db, { kind: "bullet" }))
+				.filter((i) => i.parentId === w.jobB.id)
+				.map((i) => [i.slug, i.position]);
+			expect(other).toEqual([[w.b1.slug, w.b1.position]]);
+			// Items of other kinds keep their positions.
+			expect((await orderOf("summary")).length).toBe(1);
+		});
+
+		it("is picked with inVersionId directly above the original, which stays picked", async () => {
 			const w = await library();
 			const cv = await cvOf("Main", [w.go.id, w.rust.id, w.java.id]);
-			const { item, version } = await newItemVersion(
-				state.db,
-				{ id: w.rust.id, title: "Rust lang", inVersionId: cv.id },
-				LATER,
-				"yuri",
-			);
+			const { item, version } = await dup({
+				id: w.rust.id,
+				inVersionId: cv.id,
+			});
 			expect(version?.items.map((i) => [i.slug, i.pending])).toEqual([
 				[w.go.slug, null],
 				[item.slug, null],
+				[w.rust.slug, null],
 				[w.java.slug, null],
 			]);
 			expect(version?.needsApproval).toBe(false);
-			// The old item is still in the library, no longer picked.
-			expect(
-				(await getVersion(state.db, cv.id))?.items.map((i) => i.id),
-			).not.toContain(w.rust.id);
+			// A second CV that picks the original is not touched.
+			const other = await cvOf("Other", [w.rust.id]);
+			expect(await slugs(other.id)).toEqual([w.rust.slug]);
+			// The copy placed first, when the original is first.
+			const { item: top, version: again } = await dup({
+				id: w.go.id,
+				inVersionId: cv.id,
+			});
+			expect(again?.items[0]?.slug).toBe(top.slug);
+			expect(again?.items[1]?.slug).toBe(w.go.slug);
 		});
 
-		it("marks the swap for Claude: the old pick removed, the new one added, with the reason", async () => {
+		it("is marked added for Claude, with its reason, and the CV needs approval", async () => {
 			const w = await library();
-			const cv = await cvOf("Main", [w.go.id]);
-			const { item, version } = await newItemVersion(
-				state.db,
-				{
-					id: w.go.id,
-					title: "Golang",
-					inVersionId: cv.id,
-					reason: "The posting says Golang",
-				},
-				LATER,
+			const cv = await cvOf("Main", [w.go.id, w.rust.id]);
+			const { item, version } = await dup(
+				{ id: w.rust.id, inVersionId: cv.id, reason: "The posting says Rust" },
 				"claude",
 			);
 			expect(version?.needsApproval).toBe(true);
 			expect(version?.items.map((i) => [i.slug, i.pending, i.reason])).toEqual([
-				[w.go.slug, "removed", "The posting says Golang"],
-				[item.slug, "added", "The posting says Golang"],
+				[w.go.slug, null, null],
+				[item.slug, "added", "The posting says Rust"],
+				[w.rust.slug, null, null],
 			]);
-			// Both versions are listed as other wordings of each other.
-			const [first, second] = version?.items ?? [];
-			expect(first?.otherVersions.map((o) => o.slug)).toEqual([item.slug]);
-			expect(second?.otherVersions.map((o) => o.slug)).toEqual([w.go.slug]);
+			expect(item.contentBy).toBe("claude");
 		});
 
-		it("is refused when that CV does not pick the item, or does not exist", async () => {
+		it("under a bullet's parent picks the copy among that parent's bullets", async () => {
+			const w = await library();
+			const cv = await cvOf("Main", [w.jobA.id, w.a1.id, w.a2.id]);
+			const { item, version } = await dup({ id: w.a2.id, inVersionId: cv.id });
+			expect(version?.items.map((i) => i.slug)).toEqual([
+				w.jobA.slug,
+				w.a1.slug,
+				item.slug,
+				w.a2.slug,
+			]);
+		});
+
+		it("leaves a CV that does not pick the original alone, and every CV without inVersionId", async () => {
 			const w = await library();
 			const cv = await cvOf("Main", [w.go.id]);
-			await expect(
-				newItemVersion(
-					state.db,
-					{ id: w.rust.id, inVersionId: cv.id },
-					NOW,
-					"yuri",
-				),
-			).rejects.toThrow(/not picked/);
-			await expect(
-				newItemVersion(
-					state.db,
-					{ id: w.go.id, inVersionId: 999 },
-					NOW,
-					"yuri",
-				),
-			).rejects.toThrow(CvNotFoundError);
-			// Nothing of the refused call stays.
+			const without = await dup({ id: w.go.id }, "claude");
+			expect(without.version).toBeNull();
+			expect(await slugs(cv.id)).toEqual([w.go.slug]);
+			expect((await getVersion(state.db, cv.id))?.needsApproval).toBe(false);
+			const result = await dup({ id: w.rust.id, inVersionId: cv.id }, "claude");
+			expect(await slugs(cv.id)).toEqual([w.go.slug]);
+			expect(result.version?.items.map((i) => i.slug)).toEqual([w.go.slug]);
+			expect(result.version?.needsApproval).toBe(false);
+			expect(await countOf("cv_picks")).toBe(1);
+		});
+
+		it("is refused for an unknown item or CV, and stores nothing", async () => {
+			const w = await library();
+			await expect(dup({ id: "no-such-item" })).rejects.toThrow(
+				CvNotFoundError,
+			);
+			await expect(dup({ id: 9999 })).rejects.toThrow(CvNotFoundError);
+			await expect(dup({ id: w.go.id, inVersionId: 999 })).rejects.toThrow(
+				CvNotFoundError,
+			);
 			expect(await countOf("cv_items")).toBe(14);
 		});
 	});
@@ -807,9 +829,9 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				w.summary.id,
 			]);
 			await picks(cv.id, { add: [{ item: w.a2.id }, { item: w.a1.id }] });
-			const { item: v2 } = await newItemVersion(
+			const { item: v2 } = await duplicateLibraryItem(
 				state.db,
-				{ id: w.go.id, title: "Golang" },
+				{ id: w.go.id },
 				NOW,
 				"claude",
 			);
@@ -828,15 +850,15 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				kind: "skill",
 				title: "Go",
 				weight: 9,
-				versionOf: null,
 				contentBy: "yuri",
 				pending: null,
 				reason: null,
 				note: null,
 			});
-			expect(go?.otherVersions).toEqual([
-				{ id: v2.id, slug: v2.slug, title: "Golang", text: null },
-			]);
+			expect(go).toMatchObject({ tags: [] });
+			expect(go).not.toHaveProperty("versionOf");
+			expect(go).not.toHaveProperty("otherVersions");
+			expect(version?.items.find((i) => i.id === v2.id)).toBeUndefined();
 			expect(go?.usedIn.map((u) => u.name)).toEqual(["Main", "Other"]);
 			const job = version?.items.find((i) => i.id === w.jobA.id);
 			expect(job).toMatchObject({

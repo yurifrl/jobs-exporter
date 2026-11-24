@@ -887,18 +887,9 @@ describe("cv", () => {
 				"/api/cv/versions/3",
 			],
 			[
-				[
-					"cv",
-					"newItemVersion",
-					"--id",
-					"skill-go",
-					"--text",
-					"x",
-					"--in-version-id",
-					"3",
-				],
+				["cv", "duplicateItem", "--id", "skill-go", "--in-version-id", "3"],
 				"POST",
-				"/api/cv/items/skill-go/version",
+				"/api/cv/items/skill-go/duplicate",
 			],
 			[
 				["cv", "review", "--id", "3", "--all", "accept"],

@@ -23,10 +23,16 @@ export class YamlError extends Error {
  * `id`. Every piece of a file may carry an `id`, the readable id of its pool
  * item, and a `note`, kept on the pool item when the import creates it.
  */
-export type ParsedBullet = { text: string; id?: string; note?: string };
+export type ParsedBullet = {
+	text: string;
+	id?: string;
+	note?: string;
+	tags?: string[];
+};
 
 export type ParsedProject = {
 	id?: string;
+	tags?: string[];
 	title: string;
 	link: string | null;
 	text: string | null;
@@ -36,25 +42,29 @@ export type ParsedProject = {
 
 /** The file, in file order. */
 export type ParsedCv = {
-	header: { line: HeaderLine; text: string; id?: string }[];
+	header: { line: HeaderLine; text: string; id?: string; tags?: string[] }[];
 	summary: string | null;
 	/** The `ids` key: the id of the summary. */
 	summaryId?: string;
+	/** The `tags` key: the tags of the summary of `content`. */
+	summaryTags?: string[];
 	/** The `summaries` key: more summaries, after the one of `content`. */
 	summaries: {
 		id?: string;
+		tags?: string[];
 		title: string | null;
 		text: string;
 		note?: string;
 	}[];
 	skillsTitle: string | null;
 	skillsMinWeight: number | null;
-	skills: { id?: string; title: string; weight: number }[];
+	skills: { id?: string; tags?: string[]; title: string; weight: number }[];
 	projectsTitle: string | null;
 	projects: ParsedProject[];
 	experienceTitle: string | null;
 	experiences: {
 		id?: string;
+		tags?: string[];
 		title: string;
 		period: string | null;
 		context: string | null;
@@ -64,6 +74,7 @@ export type ParsedCv = {
 	/** The `highlights` key: kept in the pool, never in what a CV shows. */
 	highlights: {
 		id?: string;
+		tags?: string[];
 		title: string;
 		text: string | null;
 		note?: string;
@@ -119,13 +130,22 @@ const noteOf = (raw: Raw, path: string): { note?: string } => {
 	return note === null || note.trim() === "" ? {} : { note };
 };
 
+/** The `tags` key of a piece: a list of texts, when it has one. */
+const tagsOf = (value: unknown, path: string): { tags?: string[] } => {
+	const tags = list(value, path).map((tag, index) =>
+		text(tag, `${path}[${index}]`),
+	);
+	return tags.length === 0 ? {} : { tags };
+};
+
 /** A bullet: a text, or a mapping with `text`, an `id` and a `note`. */
 function bullet(value: unknown, path: string): ParsedBullet {
 	if (!isObject(value)) return { text: text(value, path) };
-	const raw = checked(value, path, ["id", "text", "note"]);
+	const raw = checked(value, path, ["id", "text", "note", "tags"]);
 	return {
 		text: text(raw.text, `${path}.text`),
 		...idOf(raw, path),
+		...tagsOf(raw.tags, `${path}.tags`),
 		...noteOf(raw, path),
 	};
 }
@@ -148,9 +168,11 @@ function project(value: unknown, path: string): ParsedProject {
 		"content",
 		"contents",
 		"note",
+		"tags",
 	]);
 	return {
 		...idOf(raw, path),
+		...tagsOf(raw.tags, `${path}.tags`),
 		title: text(raw.title, `${path}.title`),
 		link: optionalText(raw.link, `${path}.link`),
 		text: optionalText(raw.content, `${path}.content`),
@@ -181,6 +203,8 @@ const CV_KEYS = [
 	"previous",
 	/** Only with ids: the ids of the header lines and the summary, by key. */
 	"ids",
+	/** Only with ids: the tags of the header lines and the summary, by key. */
+	"tags",
 ] as const;
 
 /** Reads the file. Throws `YamlError`. */
@@ -206,7 +230,12 @@ function parseCv(root: Raw): ParsedCv {
 		root.ids === undefined || root.ids === null
 			? {}
 			: checked(root.ids, "ids", [...HEADER_KEYS, "content"]);
+	const tagKeys: Raw =
+		root.tags === undefined || root.tags === null
+			? {}
+			: checked(root.tags, "tags", [...HEADER_KEYS, "content"]);
 	const idFor = (key: string) => idOf({ id: ids[key] }, `ids.${key}`);
+	const tagsFor = (key: string) => tagsOf(tagKeys[key], `tags.${key}`);
 	const summaryId = idFor("content").id;
 	const lines: [HeaderLine, string][] = [
 		["name", "name"],
@@ -221,7 +250,7 @@ function parseCv(root: Raw): ParsedCv {
 	for (const [line, key] of lines) {
 		const value = optionalText(root[key], key);
 		if (value !== null && value.trim() !== "")
-			header.push({ line, text: value, ...idFor(key) });
+			header.push({ line, text: value, ...idFor(key), ...tagsFor(key) });
 	}
 
 	const skills =
@@ -245,11 +274,21 @@ function parseCv(root: Raw): ParsedCv {
 		header,
 		summary: optionalText(root.content, "content"),
 		...(summaryId === undefined ? {} : { summaryId }),
+		...(tagsFor("content").tags === undefined
+			? {}
+			: { summaryTags: tagsFor("content").tags }),
 		summaries: list(root.summaries, "summaries").map((item, index) => {
 			const path = `summaries[${index}]`;
-			const raw = checked(item, path, ["id", "title", "content", "note"]);
+			const raw = checked(item, path, [
+				"id",
+				"title",
+				"content",
+				"note",
+				"tags",
+			]);
 			return {
 				...idOf(raw, path),
+				...tagsOf(raw.tags, `${path}.tags`),
 				title: optionalText(raw.title, `${path}.title`),
 				text: text(raw.content, `${path}.content`),
 				...noteOf(raw, path),
@@ -262,9 +301,10 @@ function parseCv(root: Raw): ParsedCv {
 				: integer(skills.min_weight, "proficiencies.min_weight"),
 		skills: list(skills?.items, "proficiencies.items").map((item, index) => {
 			const path = `proficiencies.items[${index}]`;
-			const raw = checked(item, path, ["id", "title", "weight"]);
+			const raw = checked(item, path, ["id", "title", "weight", "tags"]);
 			return {
 				...idOf(raw, path),
+				...tagsOf(raw.tags, `${path}.tags`),
 				title: text(raw.title, `${path}.title`),
 				weight: integer(raw.weight, `${path}.weight`),
 			};
@@ -283,9 +323,11 @@ function parseCv(root: Raw): ParsedCv {
 				"context",
 				"contents",
 				"note",
+				"tags",
 			]);
 			return {
 				...idOf(raw, path),
+				...tagsOf(raw.tags, `${path}.tags`),
 				title: text(raw.title, `${path}.title`),
 				period: optionalText(raw.period, `${path}.period`),
 				context: optionalText(raw.context, `${path}.context`),
@@ -295,9 +337,16 @@ function parseCv(root: Raw): ParsedCv {
 		}),
 		highlights: list(root.highlights, "highlights").map((item, index) => {
 			const path = `highlights[${index}]`;
-			const raw = checked(item, path, ["id", "title", "content", "note"]);
+			const raw = checked(item, path, [
+				"id",
+				"title",
+				"content",
+				"note",
+				"tags",
+			]);
 			return {
 				...idOf(raw, path),
+				...tagsOf(raw.tags, `${path}.tags`),
 				title: text(raw.title, `${path}.title`),
 				text: optionalText(raw.content, `${path}.content`),
 				...noteOf(raw, path),
@@ -310,7 +359,12 @@ function parseCv(root: Raw): ParsedCv {
 
 /** What `exportYaml` writes: the CV's picked items in CV order, with their readable ids and notes. */
 export type YamlSource = Omit<CvSource, "items"> & {
-	items: readonly (CvSourceItem & { slug: string; note?: string | null })[];
+	items: readonly (CvSourceItem & {
+		slug: string;
+		note?: string | null;
+		/** The stored tags: written with the ids. */
+		tags?: readonly string[];
+	})[];
 };
 
 /**
@@ -340,13 +394,23 @@ export function exportYaml(
 		const note = options.withIds ? item.note : undefined;
 		return note ? { note } : {};
 	};
+	/** The `tags` key of an entry, only when the ids are asked for and it has some. */
+	const tagKey = (item: Item) => {
+		const tags = options.withIds ? item.tags : undefined;
+		return tags && tags.length > 0 ? { tags: [...tags] } : {};
+	};
 	const bulletsOf = (id: number) => {
 		const out: unknown[] = [];
 		for (const item of items) {
 			if (item.parentId !== id || !item.text) continue;
 			out.push(
 				options.withIds
-					? { id: item.slug, text: item.text, ...noteKey(item) }
+					? {
+							id: item.slug,
+							text: item.text,
+							...noteKey(item),
+							...tagKey(item),
+						}
 					: item.text,
 			);
 		}
@@ -376,6 +440,7 @@ export function exportYaml(
 			...(item.title ? { title: item.title } : {}),
 			content: item.text,
 			...noteKey(item),
+			...tagKey(item),
 		}));
 	}
 	if (options.withIds) {
@@ -393,6 +458,21 @@ export function exportYaml(
 		const summary = summaries[0];
 		if (cv.summaries.length > 0 && summary) ids.content = summary.slug;
 		if (Object.keys(ids).length > 0) out.ids = ids;
+		// The tags of the plain values go in a mapping of their own, by key.
+		const tags: Record<string, string[]> = {};
+		for (const line of HEADER_LINES) {
+			const item = items.find(
+				(entry) =>
+					entry.kind === "header" && entry.title === line && entry.text,
+			);
+			const own = item?.tags ?? [];
+			if (cv.header[line] !== undefined && own.length > 0) {
+				tags[keyOf(line)] = [...own];
+			}
+		}
+		const first = summaries[0]?.tags ?? [];
+		if (cv.summaries.length > 0 && first.length > 0) tags.content = [...first];
+		if (Object.keys(tags).length > 0) out.tags = tags;
 	}
 
 	const skills = items.filter((item) => item.kind === "skill");
@@ -404,6 +484,7 @@ export function exportYaml(
 				...idKey(item),
 				title: item.title,
 				weight: item.weight,
+				...tagKey(item),
 			})),
 		};
 	}
@@ -417,6 +498,7 @@ export function exportYaml(
 				...(item.link ? { link: item.link } : {}),
 				...(item.text ? { content: item.text } : {}),
 				...noteKey(item),
+				...tagKey(item),
 				...(bulletsOf(item.id).length > 0
 					? { contents: bulletsOf(item.id) }
 					: {}),
@@ -433,6 +515,7 @@ export function exportYaml(
 				...(item.period ? { period: item.period } : {}),
 				...(item.text ? { context: item.text } : {}),
 				...noteKey(item),
+				...tagKey(item),
 				...(bulletsOf(item.id).length > 0
 					? { contents: bulletsOf(item.id) }
 					: {}),
@@ -448,6 +531,7 @@ export function exportYaml(
 			title: item.title,
 			...(item.text ? { content: item.text } : {}),
 			...noteKey(item),
+			...tagKey(item),
 		}));
 	}
 	return stringify(out, { lineWidth: 0 });

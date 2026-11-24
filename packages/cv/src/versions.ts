@@ -9,18 +9,17 @@
 // in `library.ts`. Functions that write take the clock; none reads it.
 // Nothing here reads another package's tables.
 
-import { and, eq, inArray, max, or, sql } from "drizzle-orm";
+import { eq, inArray, max, sql } from "drizzle-orm";
 import { inCvOrder } from "./cv.ts";
 import {
 	type Content,
 	CvConflictError,
 	CvInputError,
 	CvNotFoundError,
-	createItemVersion,
 	type Db,
+	duplicateItem,
 	findItemId,
 	type ItemRow,
-	type ItemVersionInput,
 	type LibraryItem,
 	type Ref,
 	refNumber,
@@ -43,14 +42,6 @@ import {
 
 type VersionRow = typeof cvVersions.$inferSelect;
 
-/** The other wordings of an item: the item it is a version of, and its siblings. */
-export type OtherVersion = {
-	id: number;
-	slug: string;
-	title: string | null;
-	text: string | null;
-};
-
 /** An item a CV picks, with the pick's mark. */
 export type VersionItem = Content & {
 	/** The library item's number (in a snapshot: the snapshot row's). */
@@ -61,10 +52,6 @@ export type VersionItem = Content & {
 	parentId: number | null;
 	/** Order among the picks with the same kind and parent. */
 	position: number;
-	/** The item this is a version of; null for an original. */
-	versionOf: { id: number; slug: string } | null;
-	/** The item's other wordings. */
-	otherVersions: OtherVersion[];
 	/** The CVs that pick the item. */
 	usedIn: UsedIn[];
 	/** Who last wrote the item's content; null in a snapshot. */
@@ -73,6 +60,8 @@ export type VersionItem = Content & {
 	reason: string | null;
 	/** The item's note; null in a snapshot. */
 	note: string | null;
+	/** The item's tags; none in a snapshot. */
+	tags: string[];
 };
 
 /** The settings a CV has for its sections. */
@@ -157,24 +146,8 @@ async function itemsOf(db: Db, versionId: number): Promise<VersionItem[]> {
 	);
 	const byId = new Map(libraryItems.map((item) => [item.id, item]));
 
-	// The other wordings: every item that shares a root with a picked one.
-	const roots = [
-		...new Set(picks.map((pick) => pick.item.versionOf ?? pick.item.id)),
-	];
-	const family = await db
-		.select({
-			id: cvItems.id,
-			slug: cvItems.slug,
-			title: cvItems.title,
-			text: cvItems.text,
-			root: sql<number>`coalesce(${cvItems.versionOf}, ${cvItems.id})`,
-		})
-		.from(cvItems)
-		.where(or(inArray(cvItems.id, roots), inArray(cvItems.versionOf, roots)));
-
 	const rows = picks.map((pick) => {
 		const item = byId.get(pick.itemId) as LibraryItem;
-		const root = pick.item.versionOf ?? pick.item.id;
 		return {
 			id: item.id,
 			slug: item.slug,
@@ -186,16 +159,12 @@ async function itemsOf(db: Db, versionId: number): Promise<VersionItem[]> {
 			link: item.link,
 			period: item.period,
 			weight: item.weight,
-			versionOf: item.versionOf,
-			otherVersions: family
-				.filter((other) => other.root === root && other.id !== item.id)
-				.sort((a, b) => a.id - b.id)
-				.map(({ id, slug, title, text }) => ({ id, slug, title, text })),
 			usedIn: item.usedIn,
 			contentBy: item.contentBy,
 			pending: pick.pending,
 			reason: pick.reason,
 			note: item.note,
+			tags: item.tags,
 		} satisfies VersionItem;
 	});
 	return inCvOrder(rows);
@@ -871,96 +840,68 @@ export async function deleteVersion(db: Db, id: number): Promise<boolean> {
 
 // A new wording of an item -----------------------------------------------------
 
-/**
- * Puts `newId` in the place of `oldId` among the picks of a CV. By Claude the
- * old pick is marked `removed` and the new one `added` (a pick Claude had
- * added itself is simply replaced). Returns false when the CV does not pick
- * `oldId`. Does not mark the CV as changed.
- */
-export async function swapPick(
-	tx: Db,
-	versionId: number,
-	oldId: number,
-	newId: number,
-	reason: string | null,
-	author: Author,
-): Promise<boolean> {
-	const [oldPick] = await tx
-		.select()
-		.from(cvPicks)
-		.where(and(eq(cvPicks.versionId, versionId), eq(cvPicks.itemId, oldId)));
-	if (!oldPick) return false;
-	const [already] = await tx
-		.select({ id: cvPicks.id })
-		.from(cvPicks)
-		.where(and(eq(cvPicks.versionId, versionId), eq(cvPicks.itemId, newId)));
-	if (author === "claude" && oldPick.pending !== "added") {
-		if (oldPick.pending === null) {
-			await tx
-				.update(cvPicks)
-				.set({ pending: "removed", reason })
-				.where(eq(cvPicks.id, oldPick.id));
-		}
-	} else {
-		// Yuri's swap, or Claude's swap of a pick it had added itself.
-		await tx.delete(cvPicks).where(eq(cvPicks.id, oldPick.id));
-	}
-	if (!already) {
-		await tx.insert(cvPicks).values({
-			versionId,
-			itemId: newId,
-			position: oldPick.position,
-			pending: author === "claude" ? "added" : null,
-			reason: author === "claude" ? reason : null,
-		});
-	}
-	return true;
-}
-
-export type NewItemVersionInput = ItemVersionInput & {
+export type DuplicateItemInput = {
 	/** The item to copy, by number or readable id. */
 	id: Ref;
-	/** Swap the pick in this CV: the new item takes the old one's place. */
+	/** Also pick the copy in this CV, directly above the original, when it picks the original. */
 	inVersionId?: number;
-	/** Claude's one line on why, for the swap. */
+	/** For an AI's pick: one line on why. */
 	reason?: string | null;
 };
 
 /**
- * Makes a new version of an item (`cv.newItemVersion`); with `inVersionId`,
- * the CV picks the new one in the old one's place. By Claude the old pick is
- * marked `removed` and the new one `added`, and the CV needs approval.
+ * Duplicates an item (`cv.duplicateItem`); with `inVersionId`, a CV that picks
+ * the original also picks the copy directly above it, the original staying
+ * picked. By Claude the new pick is marked `added` and the CV needs approval.
+ * A CV that does not pick the original is left as it is.
  */
-export async function newItemVersion(
+export async function duplicateLibraryItem(
 	db: Db,
-	input: NewItemVersionInput,
+	input: DuplicateItemInput,
 	now: Date,
 	author: Author,
 ): Promise<{ item: LibraryItem; version: StoredVersion | null }> {
-	const { id, inVersionId, reason, ...changes } = input;
+	const { id, inVersionId, reason } = input;
 	return db.transaction(async (tx) => {
 		if (inVersionId !== undefined) await loadRow(tx, inVersionId);
-		const created = await createItemVersion(tx, id, changes, now, author);
-		const [item] = await toLibraryItems(tx, [created]);
+		const originalId = await findItemId(tx, id);
+		const copy = await duplicateItem(tx, id, now, author);
+		const [item] = await toLibraryItems(tx, [copy]);
 		if (!item) throw new Error("The CV item was not stored.");
 		if (inVersionId === undefined) return { item, version: null };
+		if (originalId === null) throw itemNotFound(id);
 
-		const oldId = await findItemId(tx, id);
-		if (oldId === null) throw itemNotFound(id);
-		const swapped = await swapPick(
-			tx,
-			inVersionId,
-			oldId,
-			created.id,
-			blankToNull(reason),
-			author,
-		);
-		if (!swapped) {
-			throw new CvInputError(
-				`"${id}" is not picked by that CV, so there is no pick to swap; use cv.setPicks to add "${created.slug}".`,
+		const picks = await tx
+			.select({ pick: cvPicks, parentId: cvItems.parentId, kind: cvItems.kind })
+			.from(cvPicks)
+			.innerJoin(cvItems, eq(cvItems.id, cvPicks.itemId))
+			.where(eq(cvPicks.versionId, inVersionId));
+		const original = picks.find(({ pick }) => pick.itemId === originalId);
+		if (original) {
+			// The copy takes the original's place among its siblings; the siblings
+			// from there on move down one.
+			const siblings = picks.filter(
+				({ parentId, kind }) =>
+					parentId === original.parentId && kind === original.kind,
 			);
+			const below = siblings
+				.filter(({ pick }) => pick.position >= original.pick.position)
+				.map(({ pick }) => pick.id);
+			if (below.length > 0) {
+				await tx
+					.update(cvPicks)
+					.set({ position: sql`${cvPicks.position} + 1` })
+					.where(inArray(cvPicks.id, below));
+			}
+			await tx.insert(cvPicks).values({
+				versionId: inVersionId,
+				itemId: copy.id,
+				position: original.pick.position,
+				pending: author === "claude" ? "added" : null,
+				reason: author === "claude" ? blankToNull(reason) : null,
+			});
+			await touchVersion(tx, inVersionId, now, author);
 		}
-		await touchVersion(tx, inVersionId, now, author);
 		return { item, version: await getVersion(tx, inVersionId) };
 	});
 }

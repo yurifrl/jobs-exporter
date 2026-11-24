@@ -9,6 +9,7 @@ import {
 	index,
 	integer,
 	pgTable,
+	primaryKey,
 	text,
 	timestamp,
 	unique,
@@ -288,6 +289,29 @@ export const cvRevisionItems = pgTable(
 		check(
 			"cv_revision_items_parent_check",
 			sql`(${t.kind} = 'bullet') = (${t.parentId} is not null)`,
+		),
+	],
+);
+
+/** The most tags one item has. */
+export const MAX_TAGS = 10;
+export const TAG_MAX = 24;
+export const TAG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/** A free label on a library item, such as `leadership` or `sre`. */
+export const cvItemTags = pgTable(
+	"cv_item_tags",
+	{
+		itemId: integer("item_id")
+			.notNull()
+			.references(() => cvItems.id, { onDelete: "cascade" }),
+		tag: text("tag").notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.itemId, t.tag] }),
+		check(
+			"cv_item_tags_tag_check",
+			sql`${t.tag} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(${t.tag}) between 1 and ${sql.raw(String(TAG_MAX))}`,
 		),
 	],
 );

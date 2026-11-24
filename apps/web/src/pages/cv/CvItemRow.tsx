@@ -1,4 +1,3 @@
-import type { CvVersionItem } from "@exporter/contract";
 import {
 	type ReactNode,
 	type RefObject,
@@ -9,20 +8,24 @@ import {
 import { client } from "../../client.ts";
 import { CvInPlace } from "./CvInPlace.tsx";
 import { CvMenu } from "./CvMenu.tsx";
-import { CvNewItem } from "./CvNewItem.tsx";
 import type { Sorting } from "./CvReorder.tsx";
 import { Marks } from "./CvReview.tsx";
 import {
 	CvError,
 	joinTitle,
+	kindNoun,
+	type PickItem,
+	slugProblem,
 	splitTitle,
 	useCollapsed,
 	useCv,
 	usedInLine,
 	useFlash,
+	useWork,
 	validWeight,
 	WEIGHT_PROBLEM,
 } from "./CvState.tsx";
+import { CvTags } from "./CvTags.tsx";
 
 /** The pieces of the "This CV" column that edit one pick: a row, a role, a skill tag. */
 
@@ -32,8 +35,8 @@ const VERSIONED = ["header", "summary", "skill", "bullet", "highlight"];
 type Box = HTMLInputElement | HTMLTextAreaElement;
 
 /** Gives the caret to the item's first box when it was asked for (a new version, a new item). */
-function useFocusRequest(id: number, box: RefObject<Box | null>) {
-	const { focusRequest, requestFocus } = useCv();
+export function useFocusRequest(id: number, box: RefObject<Box | null>) {
+	const { focusRequest, requestFocus } = useWork();
 	useEffect(() => {
 		if (focusRequest === id && box.current) {
 			box.current.focus();
@@ -42,7 +45,13 @@ function useFocusRequest(id: number, box: RefObject<Box | null>) {
 	}, [focusRequest, id, box, requestFocus]);
 }
 
-function Grip({ item, sorting }: { item: CvVersionItem; sorting: Sorting }) {
+/** "This item is in 3 CVs." while the row has the focus, when more than one CV has it. */
+function UsedInHint({ item }: { item: PickItem }) {
+	const line = usedInLine(item);
+	return line === "" ? null : <div className="cvx-hint">{line}</div>;
+}
+
+function Grip({ item, sorting }: { item: PickItem; sorting: Sorting }) {
 	return (
 		<button
 			type="button"
@@ -63,48 +72,113 @@ function Grip({ item, sorting }: { item: CvVersionItem; sorting: Sorting }) {
 	);
 }
 
-/** The id in small monospace, "-v2" in bold; a click turns it into a box to rename it. */
-export function IdLabel({ item }: { item: CvVersionItem }) {
-	const { run } = useCv();
+/**
+ * The id in small monospace; a click turns it into a box to rename it. The
+ * box checks the new id as it is typed against the ids of the library: one
+ * that another item has, or that breaks the rule, is said so and cannot be
+ * saved.
+ */
+export function IdLabel({ item }: { item: { id: number; slug: string } }) {
+	const { run } = useWork();
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState(item.slug);
+	const [taken, setTaken] = useState<ReadonlySet<string> | null>(null);
 	const cancelled = useRef(false);
 
+	useEffect(() => {
+		if (!editing) {
+			return;
+		}
+		let live = true;
+		client.cv.listItems({}).then(
+			(done) => {
+				if (live) {
+					setTaken(
+						new Set(
+							done.items
+								.filter((other) => other.id !== item.id)
+								.map((other) => other.slug),
+						),
+					);
+				}
+			},
+			() => undefined,
+		);
+		return () => {
+			live = false;
+		};
+	}, [editing, item.id]);
+
 	if (editing) {
-		const finish = () => {
-			setEditing(false);
-			if (!cancelled.current && draft.trim() !== item.slug) {
+		const problem =
+			draft.trim() === item.slug || taken === null
+				? null
+				: slugProblem(draft, taken);
+		const unchanged = draft.trim() === item.slug;
+		const stop = () => setEditing(false);
+		const save = () => {
+			stop();
+			if (!unchanged && problem === null) {
 				void run(`item:${item.id}`, () =>
 					client.cv.setItems({
 						items: [{ id: item.id, slug: draft.trim() }],
 					}),
 				);
 			}
-			cancelled.current = false;
 		};
 		return (
-			<input
-				className="cvx-inplace cvx-rid-edit"
-				// biome-ignore lint/a11y/noAutofocus: the click that opened it asked for the box
-				autoFocus
-				aria-label="Readable id"
-				value={draft}
-				spellCheck={false}
-				onChange={(event) => setDraft(event.target.value)}
-				onBlur={finish}
-				onKeyDown={(event) => {
-					if (event.key === "Enter") {
-						event.currentTarget.blur();
-					} else if (event.key === "Escape") {
-						cancelled.current = true;
-						event.currentTarget.blur();
-					}
-				}}
-			/>
+			<span className="cvx-rename">
+				<span className="cvx-rename-row">
+					<input
+						className="cvx-inplace cvx-rid-edit"
+						// biome-ignore lint/a11y/noAutofocus: the click that opened it asked for the box
+						autoFocus
+						aria-label="Readable id"
+						aria-invalid={problem !== null}
+						value={draft}
+						spellCheck={false}
+						onFocus={(event) => event.currentTarget.select()}
+						onChange={(event) => setDraft(event.target.value)}
+						onBlur={() => {
+							// Leaving the box saves a good id and drops a bad one.
+							if (cancelled.current) {
+								cancelled.current = false;
+								stop();
+							} else {
+								save();
+							}
+						}}
+						onKeyDown={(event) => {
+							if (event.key === "Enter") {
+								event.preventDefault();
+								if (problem === null) {
+									event.currentTarget.blur();
+								}
+							} else if (event.key === "Escape") {
+								cancelled.current = true;
+								event.currentTarget.blur();
+							}
+						}}
+					/>
+					<button
+						type="button"
+						className="cvx-small primary"
+						disabled={unchanged || problem !== null || taken === null}
+						// Keep the box focused, so the click is not a blur first.
+						onMouseDown={(event) => event.preventDefault()}
+						onClick={save}
+					>
+						Save
+					</button>
+				</span>
+				{problem !== null && (
+					<span className="cvx-rename-problem" role="alert">
+						{problem}
+					</span>
+				)}
+			</span>
 		);
 	}
-	const root = item.slug.replace(/-v\d+$/, "");
-	const version = item.slug.slice(root.length);
 	return (
 		<button
 			type="button"
@@ -112,38 +186,103 @@ export function IdLabel({ item }: { item: CvVersionItem }) {
 			title="Click to rename the id"
 			onClick={() => {
 				setDraft(item.slug);
+				setTaken(null);
 				setEditing(true);
 			}}
 		>
-			{root}
-			{version !== "" && <b>{version}</b>}
+			{item.slug}
 		</button>
 	);
 }
 
-/** "v2", "Remove" and the move entries of one pick, for a row and for a role. */
-function useActions(item: CvVersionItem) {
-	const { cv, run, requestFocus, flash } = useCv();
+/** "Duplicate", "Move to library" and the move entries of one pick, for a row and for a role. */
+function useActions(item: PickItem) {
+	const { cv, run, requestFocus, flash, startAdd, tagFilter } = useCv();
 	const where = item.kind === "skill" ? "skills" : `item:${item.id}`;
+	const parent =
+		item.kind === "bullet"
+			? (cv.items.find((other) => other.id === item.parentId) ?? null)
+			: null;
 	return {
 		where,
-		async newVersion() {
+		dimmed:
+			tagFilter.length > 0 &&
+			!tagFilter.every((tag) => item.tags.includes(tag)),
+		insert(place: "above" | "below") {
+			startAdd({ kind: item.kind, parent, anchor: item, place });
+		},
+		/** One click: the copy goes into this CV just above the original, with the caret in its text. */
+		async duplicate() {
 			const done = await run(where, () =>
-				client.cv.newItemVersion({ id: item.id, inVersionId: cv.id }),
+				client.cv.duplicateItem({ id: item.id, inVersionId: cv.id }),
 			);
 			if (done.ok) {
 				requestFocus(done.value.item.id);
+				flash(done.value.item.id);
 			}
 		},
 		async remove() {
-			const done = await run(where, () =>
+			await run(where, () =>
 				client.cv.setPicks({ id: cv.id, remove: [item.id] }),
 			);
-			if (done.ok) {
-				flash(item.id);
-			}
 		},
 	};
+}
+
+/** "Add above" and "Add below": quiet until the row is hovered or has the focus. */
+function InsertButtons({
+	actions,
+	noun,
+}: {
+	actions: ReturnType<typeof useActions>;
+	noun: string;
+}) {
+	return (
+		<>
+			<button
+				type="button"
+				className="cvx-insert above"
+				title={`Search the library for a ${noun} to put above this one`}
+				onClick={() => actions.insert("above")}
+			>
+				Add above
+			</button>
+			<button
+				type="button"
+				className="cvx-insert below"
+				title={`Search the library for a ${noun} to put below this one`}
+				onClick={() => actions.insert("below")}
+			>
+				Add below
+			</button>
+		</>
+	);
+}
+
+function InsertEntries({
+	actions,
+	close,
+}: {
+	actions: ReturnType<typeof useActions>;
+	close: () => void;
+}) {
+	return (
+		<>
+			{(["above", "below"] as const).map((place) => (
+				<button
+					key={place}
+					type="button"
+					role="menuitem"
+					onClick={() => {
+						close();
+						actions.insert(place);
+					}}
+				>
+					Add {place}
+				</button>
+			))}
+		</>
+	);
 }
 
 function MoveEntries({
@@ -152,7 +291,7 @@ function MoveEntries({
 	close,
 	noun,
 }: {
-	item: CvVersionItem;
+	item: PickItem;
 	sorting: Sorting;
 	close: () => void;
 	noun: string;
@@ -188,7 +327,7 @@ export function ItemRow({
 	label,
 	multiline = false,
 }: {
-	item: CvVersionItem;
+	item: PickItem;
 	sorting: Sorting;
 	/** Which field holds the text. */
 	field: "text" | "title";
@@ -196,7 +335,7 @@ export function ItemRow({
 	label?: string;
 	multiline?: boolean;
 }) {
-	const { cv, run } = useCv();
+	const { run } = useCv();
 	const actions = useActions(item);
 	const box = useRef<Box>(null);
 	useFocusRequest(item.id, box);
@@ -208,9 +347,10 @@ export function ItemRow({
 	return (
 		<div
 			ref={flashing.ref}
-			className={`cvx-row ${removed ? "is-removed" : ""} ${className} ${flashing.className}`}
+			className={`cvx-row ${removed ? "is-removed" : ""} ${actions.dimmed ? "dim" : ""} ${className} ${flashing.className}`}
 			{...drop}
 		>
+			<InsertButtons actions={actions} noun={kindNoun(item.kind)} />
 			<Grip item={item} sorting={sorting} />
 			<div className="cvx-main">
 				{label !== undefined && <span className="cvx-rowlabel">{label}</span>}
@@ -226,6 +366,7 @@ export function ItemRow({
 						)
 					}
 				/>
+				<CvTags item={item} />
 			</div>
 			<div className="cvx-side">
 				<IdLabel item={item} />
@@ -234,10 +375,10 @@ export function ItemRow({
 						<button
 							type="button"
 							className="cvx-q"
-							title="New version: keep the original and write a different wording"
-							onClick={() => void actions.newVersion()}
+							title="Copy this item. The copy goes just above it."
+							onClick={() => void actions.duplicate()}
 						>
-							v2
+							Duplicate
 						</button>
 					)}
 					{!removed && (
@@ -246,24 +387,27 @@ export function ItemRow({
 							className="cvx-q danger"
 							onClick={() => void actions.remove()}
 						>
-							Remove
+							Move to library
 						</button>
 					)}
 					<CvMenu label="More for this item">
 						{(close) => (
-							<MoveEntries
-								item={item}
-								sorting={sorting}
-								close={close}
-								noun="item"
-							/>
+							<>
+								<InsertEntries actions={actions} close={close} />
+								<MoveEntries
+									item={item}
+									sorting={sorting}
+									close={close}
+									noun="item"
+								/>
+							</>
 						)}
 					</CvMenu>
 				</span>
 			</div>
 			<div className="cvx-under">
 				<Marks item={item} />
-				<div className="cvx-hint">{usedInLine(item, cv.id)}</div>
+				<UsedInHint item={item} />
 				<CvError where={actions.where} />
 			</div>
 		</div>
@@ -277,15 +421,14 @@ function Field({
 	children,
 }: {
 	label: string;
-	item: CvVersionItem;
+	item: PickItem;
 	children: ReactNode;
 }) {
-	const { cv } = useCv();
 	return (
 		<div className="cvx-field">
 			<span className="cvx-flabel">{label}</span>
 			{children}
-			<div className="cvx-hint">{usedInLine(item, cv.id)}</div>
+			<UsedInHint item={item} />
 		</div>
 	);
 }
@@ -295,10 +438,10 @@ export function RoleBlock({
 	item,
 	sorting,
 }: {
-	item: CvVersionItem;
+	item: PickItem;
 	sorting: Sorting;
 }) {
-	const { cv, run } = useCv();
+	const { cv, run, tagFilter, startAdd } = useCv();
 	const actions = useActions(item);
 	const isRole = item.kind === "experience";
 	const [closed, toggle] = useCollapsed(
@@ -309,11 +452,14 @@ export function RoleBlock({
 	const bullets = cv.items.filter(
 		(other) => other.kind === "bullet" && other.parentId === item.id,
 	);
-	const [adding, setAdding] = useState(false);
 	const { className, ...drop } = sorting.target(item);
 	const split = splitTitle(item.title ?? "");
 	const removed = item.pending === "removed";
 	const flashing = useFlash<HTMLDivElement>(item.id);
+	const matches = (other: PickItem) =>
+		tagFilter.every((tag) => other.tags.includes(tag));
+	const dimmed =
+		tagFilter.length > 0 && !matches(item) && !bullets.some(matches);
 
 	const save = (patch: Record<string, string | null>) =>
 		void run(actions.where, () =>
@@ -323,9 +469,10 @@ export function RoleBlock({
 	return (
 		<div
 			ref={flashing.ref}
-			className={`cvx-role ${closed ? "closed" : ""} ${removed ? "is-removed" : ""} ${className} ${flashing.className}`}
+			className={`cvx-role ${closed ? "closed" : ""} ${removed ? "is-removed" : ""} ${dimmed ? "dim" : ""} ${className} ${flashing.className}`}
 			{...drop}
 		>
+			<InsertButtons actions={actions} noun={isRole ? "role" : "project"} />
 			<div className="cvx-role-head">
 				<Grip item={item} sorting={sorting} />
 				<button
@@ -349,20 +496,23 @@ export function RoleBlock({
 						<button
 							type="button"
 							className="cvx-q danger"
-							title={`Remove the ${isRole ? "role" : "project"} with its bullets`}
+							title={`Move the ${isRole ? "role" : "project"} with its bullets to the library`}
 							onClick={() => void actions.remove()}
 						>
-							Remove
+							Move to library
 						</button>
 					)}
 					<CvMenu label="More for this item">
 						{(close) => (
-							<MoveEntries
-								item={item}
-								sorting={sorting}
-								close={close}
-								noun={isRole ? "role" : "project"}
-							/>
+							<>
+								<InsertEntries actions={actions} close={close} />
+								<MoveEntries
+									item={item}
+									sorting={sorting}
+									close={close}
+									noun={isRole ? "role" : "project"}
+								/>
+							</>
 						)}
 					</CvMenu>
 				</span>
@@ -442,12 +592,15 @@ export function RoleBlock({
 							</Field>
 						</>
 					)}
+					<Field label="Tags" item={item}>
+						<CvTags item={item} />
+					</Field>
 					<div className="cvx-sublabel">Bullets · {bullets.length}</div>
 					<div className="cvx-rows">
 						{bullets.length === 0 && (
 							<div className="cvx-empty">
-								No bullets in this CV. Add some from the Library, or write a new
-								one.
+								No bullets in this CV. Use Add to search the library or write a
+								new one.
 							</div>
 						)}
 						{bullets.map((bullet) => (
@@ -460,22 +613,20 @@ export function RoleBlock({
 						))}
 					</div>
 					<CvError where={`order:bullets:${item.id}`} />
-					{adding ? (
-						<CvNewItem
-							kind="bullet"
-							parent={item}
-							pick
-							onClose={() => setAdding(false)}
-						/>
-					) : (
-						<button
-							type="button"
-							className="cvx-small"
-							onClick={() => setAdding(true)}
-						>
-							New bullet
-						</button>
-					)}
+					<button
+						type="button"
+						className="cvx-small"
+						onClick={() =>
+							startAdd({
+								kind: "bullet",
+								parent: item,
+								anchor: null,
+								place: "end",
+							})
+						}
+					>
+						Add
+					</button>
 				</div>
 			)}
 		</div>
@@ -488,7 +639,7 @@ export function SkillTag({
 	sorting,
 	minWeight,
 }: {
-	item: CvVersionItem;
+	item: PickItem;
 	sorting: Sorting;
 	minWeight: number;
 }) {
@@ -504,12 +655,14 @@ export function SkillTag({
 	return (
 		<span
 			ref={flashing.ref}
-			className={`cvx-tag ${item.pending ?? ""} ${low ? "low" : ""} ${className} ${flashing.className}`}
-			title={
-				low
-					? `${item.slug}: left out of the CV, lighter than ${minWeight}`
-					: item.slug
-			}
+			className={`cvx-tag ${item.pending ?? ""} ${low ? "low" : ""} ${actions.dimmed ? "dim" : ""} ${className} ${flashing.className}`}
+			title={[
+				item.slug,
+				low ? `left out of the CV, lighter than ${minWeight}` : "",
+				item.tags.length > 0 ? `tags: ${item.tags.join(", ")}` : "",
+			]
+				.filter((part) => part !== "")
+				.join(" · ")}
 			{...drop}
 		>
 			<Grip item={item} sorting={sorting} />
@@ -554,10 +707,10 @@ export function SkillTag({
 								role="menuitem"
 								onClick={() => {
 									close();
-									void actions.newVersion();
+									void actions.duplicate();
 								}}
 							>
-								New version (v2)
+								Duplicate
 							</button>
 						)}
 						<MoveEntries
@@ -573,8 +726,8 @@ export function SkillTag({
 				<button
 					type="button"
 					className="cvx-tag-x"
-					title="Remove from this CV"
-					aria-label={`Remove ${item.title ?? "the skill"} from this CV`}
+					title="Move to the library"
+					aria-label={`Move ${item.title ?? "the skill"} to the library`}
 					onClick={() => void actions.remove()}
 				>
 					×

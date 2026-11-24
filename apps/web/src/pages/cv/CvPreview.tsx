@@ -97,11 +97,85 @@ function download(name: string, text: string, type: string) {
 	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Print rules for a template that has none: A4 with margins, and whole lines and bullets across pages. */
+const PRINT_RULES =
+	"@page { size: A4; margin: 16mm 18mm; } html, body { margin: 0; } li, .entry-head, .c-head, .c-erow { break-inside: avoid; } h2, h3 { break-after: avoid; }";
+
+const escapeHtml = (text: string) =>
+	text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** The CV's page as it is printed: titled with the CV's name, and A4 when the template gives no page size. */
+function forPrinting(html: string, title: string): string {
+	const withTitle = html.replace(
+		/<title>[\s\S]*?<\/title>/i,
+		`<title>${escapeHtml(title)}</title>`,
+	);
+	return html.includes("@page")
+		? withTitle
+		: withTitle.replace(
+				"</head>",
+				`<style id="cvx-print">${PRINT_RULES}</style></head>`,
+			);
+}
+
+/**
+ * Opens the browser's print dialog for the CV alone: no server, no network.
+ * The CV is printed from a hidden frame of its own, so nothing of the app is
+ * on the page, and the page's title is the CV's name, which is what the
+ * browser names a saved PDF after.
+ */
+function printPdf(html: string, title: string) {
+	const frame = document.createElement("iframe");
+	frame.setAttribute("aria-hidden", "true");
+	frame.setAttribute("sandbox", "allow-same-origin allow-modals");
+	frame.style.cssText =
+		"position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+	const appTitle = document.title;
+	let done = false;
+	const cleanup = () => {
+		if (done) {
+			return;
+		}
+		done = true;
+		document.title = appTitle;
+		frame.remove();
+	};
+	frame.onload = () => {
+		const win = frame.contentWindow;
+		if (win === null) {
+			cleanup();
+			return;
+		}
+		// Chrome names the file after the page that asked, Firefox after the frame.
+		document.title = title;
+		win.addEventListener("afterprint", cleanup);
+		win.focus();
+		win.print();
+		// Chrome's print() returns when the dialog closes; the others do not wait.
+		window.setTimeout(cleanup, 120_000);
+		if (navigator.userAgent.includes("Chrome")) {
+			cleanup();
+		}
+	};
+	frame.srcdoc = forPrinting(html, title);
+	document.body.append(frame);
+}
+
+const PDF_HINT_KEY = "cv:pdfhint";
+
 /** The Preview view: template, downloads, and the page. */
 export function CvPreview() {
 	const { cv, run } = useCv();
 	const { html, problem } = useRendered();
 	const [withIds, setWithIds] = useState(false);
+	// The hint is for the first use: it stays on this visit, and is gone the next.
+	const [pdfHint] = useState(() => {
+		try {
+			return localStorage.getItem(PDF_HINT_KEY) === null;
+		} catch {
+			return false;
+		}
+	});
 	const file = cv.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "cv";
 
 	return (
@@ -170,7 +244,28 @@ export function CvPreview() {
 					>
 						Download YAML
 					</button>
+					<button
+						type="button"
+						disabled={html === null}
+						onClick={() => {
+							if (html !== null) {
+								printPdf(html, cv.name);
+								try {
+									localStorage.setItem(PDF_HINT_KEY, "used");
+								} catch {
+									// The hint just shows again.
+								}
+							}
+						}}
+					>
+						Download PDF
+					</button>
 				</div>
+				{pdfHint && (
+					<p className="muted small cvx-pdfhint">
+						Choose “Save as PDF” in the print dialog.
+					</p>
+				)}
 				<p className="muted small cvx-readonly">
 					Read only. Edit the items in Edit.
 				</p>

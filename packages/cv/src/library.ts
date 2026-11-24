@@ -6,22 +6,36 @@
 // that write take the clock; none reads it. Nothing here reads another
 // package's tables.
 
-import { and, asc, eq, inArray, isNull, max, notInArray } from "drizzle-orm";
+import {
+	and,
+	asc,
+	eq,
+	gte,
+	inArray,
+	isNull,
+	max,
+	notInArray,
+	sql,
+} from "drizzle-orm";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
 import {
 	type Author,
 	cvItems,
+	cvItemTags,
 	cvPicks,
 	cvVersions,
 	HEADER_LINES,
 	KINDS,
 	type Kind,
+	MAX_TAGS,
 	MAX_WEIGHT,
 	MIN_WEIGHT,
 	SLUG_MAX,
 	SLUG_MIN,
 	SLUG_PATTERN,
+	TAG_MAX,
+	TAG_PATTERN,
 } from "./tables.ts";
 
 /** A connection or a transaction handle. */
@@ -281,6 +295,12 @@ export type ItemInput = {
 	position?: number;
 	note?: string | null;
 	/**
+	 * The item's free tags, replacing its list. Each is trimmed, lower-cased and
+	 * has its spaces turned into hyphens. Either author may set them: a tag is
+	 * not content.
+	 */
+	tags?: string[];
+	/**
 	 * `true` on an existing item: Yuri has read its text, so the content is
 	 * his from now on. Refused for an AI caller.
 	 */
@@ -291,16 +311,95 @@ export type ListItemsQuery = {
 	kind?: Kind;
 	/** Only the items this CV does not pick. */
 	notInVersionId?: number;
+	/** Only the items that have this tag. */
+	tag?: string;
 };
 
 /** The CVs that pick an item. */
 export type UsedIn = { id: number; name: string };
 
-/** A library item with the item it is a version of and the CVs that pick it. */
+/** A library item with the CVs that pick it and its tags. The unused `version_of` column is left out. */
 export type LibraryItem = Omit<ItemRow, "versionOf"> & {
-	versionOf: { id: number; slug: string } | null;
 	usedIn: UsedIn[];
+	tags: string[];
 };
+
+// Tags ----------------------------------------------------------------------
+
+/** A tag as typed: trimmed, lower-cased, spaces turned into hyphens. */
+export const normalizeTag = (raw: string) =>
+	raw.trim().toLowerCase().replace(/\s+/g, "-");
+
+/**
+ * The tags of an input, normalised and checked, without duplicates. Throws
+ * `CvInputError` naming a malformed tag, or too many.
+ */
+export function checkTags(raw: readonly string[], where: string): string[] {
+	const tags = [...new Set(raw.map(normalizeTag))];
+	for (const [index, tag] of tags.entries()) {
+		if (!TAG_PATTERN.test(tag) || tag.length > TAG_MAX) {
+			throw new CvInputError(
+				`${where}: "${raw[index] ?? tag}" is not a valid tag. Use lower case letters, digits and single hyphens, 1 to ${TAG_MAX} characters.`,
+			);
+		}
+	}
+	if (tags.length > MAX_TAGS) {
+		throw new CvInputError(
+			`${where}: an item has at most ${MAX_TAGS} tags, not ${tags.length}.`,
+		);
+	}
+	return tags;
+}
+
+/** The stored tags of items, sorted. An item with none is not in the map. */
+export async function storedTagsOf(
+	db: Db,
+	itemIds: readonly number[],
+): Promise<Map<number, string[]>> {
+	const out = new Map<number, string[]>();
+	if (itemIds.length === 0) return out;
+	const rows = await db
+		.select()
+		.from(cvItemTags)
+		.where(inArray(cvItemTags.itemId, [...itemIds]))
+		.orderBy(asc(cvItemTags.tag));
+	for (const row of rows) {
+		out.set(row.itemId, [...(out.get(row.itemId) ?? []), row.tag]);
+	}
+	return out;
+}
+
+/** Replaces the stored tags of an item; returns whether they changed. */
+async function replaceTags(
+	db: Db,
+	itemId: number,
+	tags: readonly string[],
+): Promise<void> {
+	const current = (await storedTagsOf(db, [itemId])).get(itemId) ?? [];
+	const removed = current.filter((tag) => !tags.includes(tag));
+	const added = tags.filter((tag) => !current.includes(tag));
+	if (removed.length > 0) {
+		await db
+			.delete(cvItemTags)
+			.where(
+				and(eq(cvItemTags.itemId, itemId), inArray(cvItemTags.tag, removed)),
+			);
+	}
+	if (added.length > 0) {
+		await db.insert(cvItemTags).values(added.map((tag) => ({ itemId, tag })));
+	}
+}
+
+/** Every tag in use with the number of items that have it: most used first, then by name. */
+export async function listTags(
+	db: Db,
+): Promise<{ tag: string; count: number }[]> {
+	const rows = await db
+		.select({ tag: cvItemTags.tag, count: sql<number>`count(*)::int` })
+		.from(cvItemTags)
+		.groupBy(cvItemTags.tag);
+	return rows.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+}
 
 /** For each item, the CVs that pick it (by name). An item no CV picks is not in the map. */
 export async function usedInOf(
@@ -337,37 +436,18 @@ export const inLibraryOrder = (a: ItemRow, b: ItemRow) =>
 	a.position - b.position ||
 	a.id - b.id;
 
-/** Rows as the library lists them: `versionOf` as the item's id and readable id. */
+/** Rows as the library lists them: with the CVs that pick each and its tags. */
 export async function toLibraryItems(
 	db: Db,
 	rows: readonly ItemRow[],
 ): Promise<LibraryItem[]> {
-	const roots = new Map(
-		(
-			await db
-				.select({ id: cvItems.id, slug: cvItems.slug })
-				.from(cvItems)
-				.where(
-					inArray(
-						cvItems.id,
-						rows.flatMap((row) =>
-							row.versionOf === null ? [] : [row.versionOf],
-						),
-					),
-				)
-		).map((row) => [row.id, row.slug]),
-	);
-	const used = await usedInOf(
-		db,
-		rows.map((row) => row.id),
-	);
-	return rows.map(({ versionOf, ...row }) => ({
+	const ids = rows.map((row) => row.id);
+	const used = await usedInOf(db, ids);
+	const stored = await storedTagsOf(db, ids);
+	return rows.map(({ versionOf: _unused, ...row }) => ({
 		...row,
-		versionOf:
-			versionOf === null
-				? null
-				: { id: versionOf, slug: roots.get(versionOf) ?? "" },
 		usedIn: used.get(row.id) ?? [],
+		tags: stored.get(row.id) ?? [],
 	}));
 }
 
@@ -394,7 +474,10 @@ export async function listItems(
 				picked.length === 0 ? undefined : notInArray(cvItems.id, picked),
 			),
 		);
-	return toLibraryItems(db, rows.sort(inLibraryOrder));
+	const items = await toLibraryItems(db, rows.sort(inLibraryOrder));
+	if (query.tag === undefined) return items;
+	const tag = normalizeTag(query.tag);
+	return items.filter((item) => item.tags.includes(tag));
 }
 
 /** Blank text is no text; the rest is trimmed. */
@@ -450,8 +533,10 @@ async function newSlug(
 	);
 }
 
-const REFUSED =
-	"An AI caller does not change what an item says: make a new version of it with cv.newItemVersion and pick that instead.";
+const REFUSED_CONTENT =
+	"An AI caller does not change what an item of Yuri's says: duplicate it with cv.duplicateItem, change the copy with cv.setItems (allowed on an item you wrote), then pick the copy and unpick the original.";
+const REFUSED_PLACE =
+	"An AI caller does not rename an item or move a bullet to another experience or project.";
 
 async function setOne(
 	tx: Db,
@@ -536,7 +621,8 @@ async function setOne(
 			? input.parentId
 			: await itemIdOf(tx, input.parentId, where);
 	if (parentId !== undefined && parentId !== current.parentId) {
-		if (author === "claude") throw new CvInputError(`${where}: ${REFUSED}`);
+		if (author === "claude")
+			throw new CvInputError(`${where}: ${REFUSED_PLACE}`);
 		if (current.kind !== "bullet" || parentId === null) {
 			throw new CvInputError(`${where}: only a bullet has a parent.`);
 		}
@@ -544,7 +630,8 @@ async function setOne(
 	}
 	let slug = current.slug;
 	if (input.slug !== undefined && input.slug !== current.slug) {
-		if (author === "claude") throw new CvInputError(`${where}: ${REFUSED}`);
+		if (author === "claude")
+			throw new CvInputError(`${where}: ${REFUSED_PLACE}`);
 		checkSlug(input.slug, where);
 		await checkSlugFree(tx, input.slug, where);
 		slug = input.slug;
@@ -566,8 +653,8 @@ async function setOne(
 	const contentChanged = CONTENT_FIELDS.some(
 		(field) => merged[field] !== current[field],
 	);
-	if (contentChanged && author === "claude") {
-		throw new CvInputError(`${where}: ${REFUSED}`);
+	if (contentChanged && author === "claude" && current.contentBy === "yuri") {
+		throw new CvInputError(`${where}: ${REFUSED_CONTENT}`);
 	}
 	const contentBy = contentChanged
 		? author
@@ -624,63 +711,34 @@ export async function setItems(
 	return db.transaction(async (tx) => {
 		const rows: ItemRow[] = [];
 		for (const [index, input] of inputs.entries()) {
-			rows.push(await setOne(tx, input, now, `Item ${index + 1}`, author));
+			const where = `Item ${index + 1}`;
+			const tags =
+				input.tags === undefined ? undefined : checkTags(input.tags, where);
+			const row = await setOne(tx, input, now, where, author);
+			if (tags !== undefined) await replaceTags(tx, row.id, tags);
+			rows.push(row);
 		}
 		return toLibraryItems(tx, rows);
 	});
 }
 
-/** The kinds that can have a new wording: the others are edited in place. */
-export const VERSIONED_KINDS: readonly Kind[] = [
-	"header",
-	"summary",
-	"skill",
-	"bullet",
-	"highlight",
-];
-
-/** The root id of an id: any `-v<n>` ending removed. */
-export const rootSlug = (slug: string) => slug.replace(/-v\d+$/, "");
-
-/** What a new version of an item changes; the fields not given are copied. */
-export type ItemVersionInput = {
-	title?: string | null;
-	text?: string | null;
-	link?: string | null;
-	period?: string | null;
-	weight?: number | null;
-};
-
 /**
- * Copies an item as `<root>-v<n>` (the next number not in use): the same kind
- * and parent, the fields not given, and `versionOf` the root item. Only header
- * lines, summaries, skills, bullets and highlights have versions: an
- * experience's or a project's own fields are edited in place.
+ * Copies an item exactly (kind, parent, every content field, note and stored
+ * tags; `contentBy` is the caller's) as `<its id>-v2`, or `-v3`, the smallest
+ * free number, the original part cut at a hyphen when the id would be too
+ * long. The copy sits directly above the original among its siblings: the
+ * siblings from the original's position on move down one. An experience or a
+ * project is copied without its bullets.
  */
-export async function createItemVersion(
+export async function duplicateItem(
 	tx: Db,
 	ref: Ref,
-	changes: ItemVersionInput,
 	now: Date,
 	author: Author,
 ): Promise<ItemRow> {
-	const where = "Item version";
-	const id = await itemIdOf(tx, ref, where);
+	const id = await itemIdOf(tx, ref, "Duplicate");
 	const [original] = await tx.select().from(cvItems).where(eq(cvItems.id, id));
-	if (!original) throw new CvNotFoundError(`${where}: no CV item ${ref}.`);
-	if (!VERSIONED_KINDS.includes(original.kind)) {
-		throw new CvInputError(
-			`${where}: an ${original.kind} has no versions; edit its title, dates, context and link in place with cv.setItems (the change shows in every CV that has it).`,
-		);
-	}
-	const [root] =
-		original.versionOf === null
-			? [original]
-			: await tx
-					.select()
-					.from(cvItems)
-					.where(eq(cvItems.id, original.versionOf));
-	const base = rootSlug((root ?? original).slug);
+	if (!original) throw new CvNotFoundError(`Duplicate: no CV item ${ref}.`);
 	const taken = new Set(
 		(await tx.select({ slug: cvItems.slug }).from(cvItems)).map(
 			(row) => row.slug,
@@ -689,40 +747,43 @@ export async function createItemVersion(
 	let slug = "";
 	for (let n = 2; slug === ""; n++) {
 		const suffix = `-v${n}`;
-		const candidate = cutSlug(base, SLUG_MAX - suffix.length) + suffix;
+		const candidate = cutSlug(original.slug, SLUG_MAX - suffix.length) + suffix;
 		if (!taken.has(candidate)) slug = candidate;
 	}
-	const given = {
-		title: clean(changes.title),
-		text: clean(changes.text),
-		link: clean(changes.link),
-		period: clean(changes.period),
-		weight: changes.weight,
-	};
-	const content: Content = {
-		title: given.title === undefined ? original.title : given.title,
-		text: given.text === undefined ? original.text : given.text,
-		link: given.link === undefined ? original.link : given.link,
-		period: given.period === undefined ? original.period : given.period,
-		weight: given.weight === undefined ? original.weight : given.weight,
-	};
-	checkContent(original.kind, content, where);
-	const [created] = await tx
+	await tx
+		.update(cvItems)
+		.set({ position: sql`${cvItems.position} + 1` })
+		.where(
+			and(
+				eq(cvItems.kind, original.kind),
+				original.parentId === null
+					? isNull(cvItems.parentId)
+					: eq(cvItems.parentId, original.parentId),
+				gte(cvItems.position, original.position),
+			),
+		);
+	const [copy] = await tx
 		.insert(cvItems)
 		.values({
 			slug,
 			kind: original.kind,
 			parentId: original.parentId,
-			versionOf: (root ?? original).id,
-			...content,
+			title: original.title,
+			text: original.text,
+			link: original.link,
+			period: original.period,
+			weight: original.weight,
 			contentBy: author,
 			position: original.position,
+			note: original.note,
 			createdAt: now,
 			updatedAt: now,
 		})
 		.returning();
-	if (!created) throw new Error("The CV item was not stored.");
-	return created;
+	if (!copy) throw new Error("The CV item was not stored.");
+	const own = (await storedTagsOf(tx, [original.id])).get(original.id) ?? [];
+	if (own.length > 0) await replaceTags(tx, copy.id, own);
+	return copy;
 }
 
 /**

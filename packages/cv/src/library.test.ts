@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import {
 	CvConflictError,
@@ -8,13 +9,14 @@ import {
 	freeSlug,
 	type ItemInput,
 	listItems,
-	rootSlug,
+	listTags,
+	normalizeTag,
 	setItems as setItemsBy,
 	slugFrom,
 } from "./library.ts";
 import type { Author } from "./tables.ts";
 import { databaseUrl, useDatabase } from "./testdb.ts";
-import { createVersion, newItemVersion, setPicks } from "./versions.ts";
+import { createVersion, duplicateLibraryItem, setPicks } from "./versions.ts";
 
 // Most pool writes in these tests are Yuri's: the author goes last, "yuri" when not given.
 const setItems = (
@@ -412,7 +414,7 @@ describe.skipIf(!databaseUrl)(
 				expect(same?.updatedAt).toEqual(changed?.updatedAt);
 			});
 
-			it("is refused what an existing item says, its id and its parent, with a word on new versions", async () => {
+			it("is refused what an item of Yuri's says, and any id or parent, with a word on duplicating", async () => {
 				const [a, b] = await put([experience("A - X"), experience("B - Y")]);
 				const [bullet] = await put([
 					{ kind: "bullet", parentId: a?.id, text: "x" },
@@ -421,21 +423,51 @@ describe.skipIf(!databaseUrl)(
 				const [skill] = await put([
 					{ kind: "skill", title: "Go", weight: 9, link: "https://x.example" },
 				]);
-				const refused: ItemInput[] = [
+				const refusedContent: ItemInput[] = [
 					{ id: skill?.id, title: "Golang" },
 					{ id: skill?.id, weight: 8 },
 					{ id: skill?.id, link: null },
 					{ id: bullet?.id, text: "other" },
 					{ id: a?.id, period: "2020" },
+				];
+				for (const input of refusedContent) {
+					await expect(claude([input]), JSON.stringify(input)).rejects.toThrow(
+						/cv\.duplicateItem/,
+					);
+				}
+				const refusedPlace: ItemInput[] = [
 					{ id: skill?.id, slug: "golang" },
 					{ id: bullet?.id, parentId: b?.id },
 				];
-				for (const input of refused) {
+				for (const input of refusedPlace) {
 					await expect(claude([input]), JSON.stringify(input)).rejects.toThrow(
-						/new version/,
+						CvInputError,
 					);
 				}
 				await expect(claude([input0(skill?.id)])).resolves.toBeDefined();
+			});
+
+			it("may change the content of an item it wrote itself, until Yuri edits or reads it, but never its id or parent", async () => {
+				const [a, b] = await put([experience("A - X"), experience("B - Y")]);
+				const [mine] = await claude([
+					{ kind: "bullet", parentId: a?.id, text: "Claude's words" },
+				]);
+				const [edited] = await claude([{ id: mine?.id, text: "Better words" }]);
+				expect(edited).toMatchObject({
+					text: "Better words",
+					contentBy: "claude",
+				});
+				await expect(
+					claude([{ id: mine?.id, slug: "other-id-here" }]),
+				).rejects.toThrow(CvInputError);
+				await expect(
+					claude([{ id: mine?.id, parentId: b?.id }]),
+				).rejects.toThrow(CvInputError);
+				// Yuri marks it as read: it is his now.
+				await put([{ id: mine?.id, reviewed: true }]);
+				await expect(claude([{ id: mine?.id, text: "Again" }])).rejects.toThrow(
+					/cv\.duplicateItem/,
+				);
 			});
 
 			const input0 = (id: number | undefined): ItemInput => ({
@@ -479,39 +511,142 @@ describe.skipIf(!databaseUrl)(
 			});
 		});
 
-		describe("versions of an item", () => {
-			it("shows the root item's number and id in versionOf", async () => {
-				const [skill] = await put([{ kind: "skill", title: "Go", weight: 9 }]);
-				const cv = await createVersion(
+		describe("tags", () => {
+			const tagsOf = async (id: number) =>
+				(await listItems(state.db)).find((i) => i.id === id);
+
+			it("are free labels on any kind of item, normalised, replacing the list", async () => {
+				const [job, bullet, skill] = await put([
+					experience("Tech Lead - Brightloom", {
+						tags: ["  Leadership ", "SRE team"],
+					}),
+					{
+						kind: "bullet",
+						parentId: 1,
+						text: "Cut the build time",
+						tags: ["sre-team"],
+					},
+					{ kind: "skill", title: "Go", weight: 9 },
+				]);
+				expect((await tagsOf(job?.id as number))?.tags).toEqual([
+					"leadership",
+					"sre-team",
+				]);
+				expect((await tagsOf(bullet?.id as number))?.tags).toEqual([
+					"sre-team",
+				]);
+				expect((await tagsOf(skill?.id as number))?.tags).toEqual([]);
+				// Replaces the list; a call without tags leaves them; [] clears them.
+				await put([{ id: job?.id, tags: ["leadership"] }]);
+				expect((await tagsOf(job?.id as number))?.tags).toEqual(["leadership"]);
+				await put([{ id: job?.id, note: "x" }]);
+				expect((await tagsOf(job?.id as number))?.tags).toEqual(["leadership"]);
+				await put([{ id: job?.id, tags: [] }]);
+				expect((await tagsOf(job?.id as number))?.tags).toEqual([]);
+				expect(normalizeTag(" A  B ")).toBe("a-b");
+			});
+
+			it("refuse a malformed tag by name, and more than 10", async () => {
+				const [item] = await put([{ kind: "skill", title: "Go", weight: 9 }]);
+				for (const bad of ["a_b", "x".repeat(25), "-a", "a--b", "ação", ""]) {
+					await expect(
+						put([{ id: item?.id, tags: [bad] }]),
+						bad,
+					).rejects.toThrow(CvInputError);
+				}
+				await expect(
+					put([{ id: item?.id, tags: ["Bad Tag!"] }]),
+				).rejects.toThrow(/"Bad Tag!" is not a valid tag/);
+				await expect(
+					put([
+						{
+							id: item?.id,
+							tags: Array.from({ length: 11 }, (_, i) => `t${i}`),
+						},
+					]),
+				).rejects.toThrow(/at most 10/);
+				expect((await tagsOf(item?.id as number))?.tags).toEqual([]);
+				// 10 are fine, and a repeated tag counts once.
+				await put([
+					{
+						id: item?.id,
+						tags: [...Array.from({ length: 10 }, (_, i) => `t${i}`), "t0"],
+					},
+				]);
+				expect((await tagsOf(item?.id as number))?.tags).toHaveLength(10);
+			});
+
+			it("may be set by Claude on an existing item, which does not touch who wrote it", async () => {
+				const [item] = await put([{ kind: "skill", title: "Go", weight: 9 }]);
+				await setItems(
 					state.db,
-					{ name: "Main", itemIds: [skill?.id as number] },
+					[{ id: item?.id, tags: ["backend"] }],
+					LATER,
+					"claude",
+				);
+				const after = await tagsOf(item?.id as number);
+				expect(after?.tags).toEqual(["backend"]);
+				expect(after?.contentBy).toBe("yuri");
+				await expect(
+					setItems(
+						state.db,
+						[{ id: item?.id, title: "Golang", tags: ["x1"] }],
+						LATER,
+						"claude",
+					),
+				).rejects.toThrow(CvInputError);
+			});
+
+			it("take a name like v2 as any other tag, and a duplicate copies them", async () => {
+				const [skill] = await put([
+					{ kind: "skill", title: "Go", weight: 9, tags: ["backend", "v2"] },
+				]);
+				expect((await tagsOf(skill?.id as number))?.tags).toEqual([
+					"backend",
+					"v2",
+				]);
+				const { item } = await duplicateLibraryItem(
+					state.db,
+					{ id: skill?.id as number },
 					NOW,
 					"yuri",
 				);
-				const { item: v2 } = await newItemVersion(
-					state.db,
-					{ id: skill?.id as number, title: "Golang", inVersionId: cv.id },
-					NOW,
-					"yuri",
+				expect(item.tags).toEqual(["backend", "v2"]);
+				// The copy's tags are its own: changing them leaves the original.
+				await put([{ id: item.id, tags: ["go"] }]);
+				expect((await tagsOf(item.id))?.tags).toEqual(["go"]);
+				expect((await tagsOf(skill?.id as number))?.tags).toEqual([
+					"backend",
+					"v2",
+				]);
+			});
+
+			it("are listed with their counts, and filter the items", async () => {
+				const [a, b, c] = await put([
+					{ kind: "skill", title: "Go", weight: 9, tags: ["backend", "lang"] },
+					{ kind: "skill", title: "Rust", weight: 5, tags: ["lang"] },
+					{ kind: "summary", text: "Builds platforms." },
+				]);
+				await put([{ id: a?.id, tags: ["backend", "lang", "v2"] }]);
+				expect(await listTags(state.db)).toEqual([
+					{ tag: "lang", count: 2 },
+					{ tag: "backend", count: 1 },
+					{ tag: "v2", count: 1 },
+				]);
+				const ids = async (tag: string) =>
+					(await listItems(state.db, { tag })).map((i) => i.id).sort();
+				expect(await ids("lang")).toEqual([a?.id, b?.id].sort());
+				expect(await ids("v2")).toEqual([a?.id]);
+				expect(await ids(" Backend ")).toEqual([a?.id]);
+				expect(await ids("none")).toEqual([]);
+				expect(c?.tags).toEqual([]);
+				// Tags go with their item.
+				await state.db.execute(
+					sql`delete from cv_items where id = ${b?.id as number}`,
 				);
-				const { item: v3 } = await newItemVersion(
-					state.db,
-					{ id: v2.id, weight: 7 },
-					NOW,
-					"yuri",
-				);
-				const listed = await listItems(state.db);
-				const byId = new Map(listed.map((i) => [i.id, i]));
-				expect(byId.get(skill?.id as number)?.versionOf).toBeNull();
-				expect(byId.get(v2.id)?.versionOf).toEqual({
-					id: skill?.id,
-					slug: skill?.slug,
-				});
-				expect(byId.get(v3.id)?.versionOf).toEqual({
-					id: skill?.id,
-					slug: skill?.slug,
-				});
-				expect(rootSlug(v3.slug)).toBe(skill?.slug);
+				expect(
+					(await listTags(state.db)).find((t) => t.tag === "lang")?.count,
+				).toBe(1);
 			});
 		});
 

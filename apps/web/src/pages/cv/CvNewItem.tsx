@@ -1,7 +1,7 @@
 import type { CvItemInput, CvKind } from "@exporter/contract";
 import { type FormEvent, type KeyboardEvent, useState } from "react";
 import { client } from "../../client.ts";
-import { CvError, HEADER_LINES, joinTitle, useCv } from "./CvState.tsx";
+import { CvError, HEADER_LINES, joinTitle, useWork } from "./CvState.tsx";
 
 type Draft = {
 	line: string;
@@ -83,15 +83,13 @@ function itemOf(
 export function CvNewItem({
 	kind,
 	parent,
-	pick = false,
 	onClose,
 }: {
 	kind: CvKind;
 	parent?: { id: number };
-	pick?: boolean;
 	onClose: () => void;
 }) {
-	const { cv, run, flash } = useCv();
+	const { run, flash } = useWork();
 	const [draft, setDraft] = useState<Draft>(EMPTY);
 	const [problem, setProblem] = useState<string | null>(null);
 	const where = `new:${kind}:${parent?.id ?? ""}`;
@@ -108,14 +106,10 @@ export function CvNewItem({
 		setProblem(null);
 		const done = await run(where, async () => {
 			const made = await client.cv.setItems({ items: [item] });
-			const id = made.items[0]?.id;
-			if (pick && id !== undefined) {
-				await client.cv.setPicks({ id: cv.id, add: [{ item: id }] });
-			}
-			return id;
+			return made.items[0]?.id;
 		});
 		if (done.ok) {
-			if (!pick && done.value !== undefined) {
+			if (done.value !== undefined) {
 				flash(done.value);
 			}
 			onClose();
@@ -223,7 +217,7 @@ export function CvNewItem({
 			)}
 			<div className="cvx-newitem-acts">
 				<button type="submit" className="primary cvx-small">
-					{pick ? "Add to this CV" : "Add to the library"}
+					Add to the library
 				</button>
 				<button type="button" className="cvx-small" onClick={onClose}>
 					Cancel

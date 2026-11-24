@@ -264,8 +264,6 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 		});
 		expect(one?.items.map((i) => i.slug)).toContain(w.go.slug);
 		expect(one?.items[0]).toMatchObject({
-			versionOf: null,
-			otherVersions: [],
 			usedIn: [],
 			contentBy: null,
 			pending: null,

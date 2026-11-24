@@ -261,6 +261,66 @@ describe("refusing a file", () => {
 	}
 });
 
+describe("tags", () => {
+	const withTags = `name: Sam
+content: One.
+ids:
+  name: header-name
+  content: summary-one
+tags:
+  name: [Identity]
+  content: [intro, "Short Form"]
+proficiencies:
+  items:
+    - id: skill-go
+      title: Go
+      weight: 8
+      tags: [backend]
+previous:
+  items:
+    - id: dev-acme
+      title: Dev - Acme
+      tags: [leadership]
+      contents:
+        - id: cut-build
+          text: Cut the build time
+          tags: [sre, "perf"]
+        - plain bullet
+projects:
+  items:
+    - id: tool
+      title: Tool
+      tags: [oss]
+highlights:
+  - id: win
+    title: A win
+    tags: [award]
+`;
+
+	it("are read on every kind of piece, a bullet written as a mapping included", () => {
+		const file = parseCvYaml(withTags);
+		expect(file.header[0]).toMatchObject({ line: "name", tags: ["Identity"] });
+		expect(file.summaryTags).toEqual(["intro", "Short Form"]);
+		expect(file.skills[0]?.tags).toEqual(["backend"]);
+		expect(file.experiences[0]?.tags).toEqual(["leadership"]);
+		expect(file.experiences[0]?.bullets[0]?.tags).toEqual(["sre", "perf"]);
+		expect(file.experiences[0]?.bullets[1]?.tags).toBeUndefined();
+		expect(file.projects[0]?.tags).toEqual(["oss"]);
+		expect(file.highlights[0]?.tags).toEqual(["award"]);
+	});
+
+	it("are refused when they are not a list of texts", () => {
+		expect(() => parseCvYaml("name: Sam\ntags:\n  bogus: [a]\n")).toThrow(
+			YamlError,
+		);
+		expect(() =>
+			parseCvYaml(
+				"previous:\n  items:\n    - title: A - B\n      tags: oops\n",
+			),
+		).toThrow(YamlError);
+	});
+});
+
 describe("writing the file", () => {
 	const settings = {
 		skillsTitle: "Skills",

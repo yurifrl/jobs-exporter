@@ -167,23 +167,30 @@ export function CvImport({
 				{result !== null && (
 					<dl className="cvx-result" aria-label="What the import did">
 						<dt>Items created</dt>
-						<dd>
-							{result.itemsCreated}
-							{result.versionsMade > 0 &&
-								` (${result.versionsMade} as a new version of an item)`}
-						</dd>
+						<dd>{result.itemsCreated}</dd>
 						<dt>Items found</dt>
 						<dd>{result.itemsReused}</dd>
 						{target !== "library" && (
 							<>
 								<dt>Picks added</dt>
 								<dd>{result.picksAdded}</dd>
-								<dt>Picks swapped</dt>
-								<dd>{result.picksSwapped}</dd>
 							</>
 						)}
 						<dt>Section titles set</dt>
 						<dd>{result.sectionTitlesSet}</dd>
+						{result.conflicts.length > 0 && (
+							<>
+								<dt>Skipped</dt>
+								<dd>
+									{result.conflicts.map((conflict) => (
+										<div key={conflict.id}>
+											<span className="mono">{conflict.id}</span>:{" "}
+											{conflict.reason}
+										</div>
+									))}
+								</dd>
+							</>
+						)}
 					</dl>
 				)}
 				<div className="cvx-dialog-acts">

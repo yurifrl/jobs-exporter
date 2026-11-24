@@ -94,8 +94,9 @@ describe("the contract", () => {
 			"profile.exportYaml",
 			"profile.importYaml",
 			"cv.listItems",
+			"cv.listTags",
 			"cv.setItems",
-			"cv.newItemVersion",
+			"cv.duplicateItem",
 			"cv.deleteItem",
 			"cv.listVersions",
 			"cv.getVersion",
@@ -680,8 +681,9 @@ describe("cv", () => {
 			]),
 		).toEqual([
 			["listItems", "GET /cv/items"],
+			["listTags", "GET /cv/tags"],
 			["setItems", "POST /cv/items"],
-			["newItemVersion", "POST /cv/items/{id}/version"],
+			["duplicateItem", "POST /cv/items/{id}/duplicate"],
 			["deleteItem", "DELETE /cv/items/{id}"],
 			["listVersions", "GET /cv/versions"],
 			["getVersion", "GET /cv/versions/{id}"],
@@ -701,6 +703,7 @@ describe("cv", () => {
 	it("reads are GET and read, the rest write, and every one is open to MCP and the chat except the review, which only a person may call", () => {
 		const reads = [
 			"listItems",
+			"listTags",
 			"listVersions",
 			"getVersion",
 			"exportYaml",
@@ -834,13 +837,13 @@ describe("cv", () => {
 		).toBe(false);
 	});
 
-	it("newItemVersion takes an item, the fields to change and an optional CV to swap in", () => {
-		const made = input("newItemVersion");
+	it("duplicateItem takes an item and an optional CV to pick the copy in", () => {
+		const made = input("duplicateItem");
 		expect(
-			made.parse({ id: "skill-go", text: "x", inVersionId: "2", reason: "r" }),
-		).toEqual({ id: "skill-go", text: "x", inVersionId: 2, reason: "r" });
-		expect(made.parse({ id: 4, weight: 7 })).toEqual({ id: 4, weight: 7 });
-		expect(made.safeParse({ text: "x" }).success).toBe(false);
+			made.parse({ id: "skill-go", inVersionId: "2", reason: "r" }),
+		).toEqual({ id: "skill-go", inVersionId: 2, reason: "r" });
+		expect(made.parse({ id: 4 })).toEqual({ id: 4 });
+		expect(made.safeParse({ inVersionId: 2 }).success).toBe(false);
 	});
 
 	it("takes a number or a readable id wherever an item is named, and refuses a malformed id", () => {
