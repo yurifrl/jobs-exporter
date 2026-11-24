@@ -1293,6 +1293,8 @@ export const Submission = z.object({
 	cvRevisionId: Id.nullable(),
 	/** The name of the CV version that revision belongs to. */
 	cvVersionName: z.string().nullable(),
+	/** The ID of the live CV the attached snapshot came from; null when none, or when that CV was deleted. */
+	cvVersionId: Id.nullable(),
 	note: z.string().nullable(),
 	/** Null when `companyId` is null. */
 	company: CompanySummary.nullable(),

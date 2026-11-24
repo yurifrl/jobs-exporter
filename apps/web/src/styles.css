@@ -1185,6 +1185,86 @@ main .sm-edit textarea {
 	font-weight: 600;
 }
 
+.sm-note,
+main .sm-edit textarea.sm-note-edit {
+	min-height: 160px;
+}
+
+.sm-note {
+	padding: 6px 10px;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	background: var(--bg);
+	font-size: 14px;
+	cursor: text;
+}
+
+.sm-markdown {
+	overflow-wrap: anywhere;
+}
+
+.sm-markdown > :first-child {
+	margin-top: 0;
+}
+
+.sm-markdown > :last-child {
+	margin-bottom: 0;
+}
+
+.sm-markdown :is(h1, h2, h3, h4) {
+	margin: 12px 0 4px;
+	line-height: 1.25;
+}
+
+.sm-markdown h1 {
+	font-size: 18px;
+}
+
+.sm-markdown h2 {
+	font-size: 16px;
+}
+
+.sm-markdown :is(h3, h4) {
+	font-size: 14px;
+}
+
+.sm-markdown p {
+	margin: 0 0 8px;
+}
+
+.sm-markdown :is(ul, ol) {
+	margin: 0 0 8px;
+	padding-left: 22px;
+}
+
+.sm-markdown code {
+	font-family: ui-monospace, monospace;
+	font-size: 0.9em;
+	padding: 1px 4px;
+	border-radius: 4px;
+	background: var(--border);
+}
+
+.sm-markdown pre {
+	margin: 0 0 8px;
+	padding: 8px 10px;
+	overflow-x: auto;
+	border-radius: 6px;
+	background: var(--border);
+}
+
+.sm-markdown pre code {
+	padding: 0;
+	background: none;
+}
+
+.sm-markdown blockquote {
+	margin: 0 0 8px;
+	padding-left: 10px;
+	border-left: 3px solid var(--border);
+	color: var(--muted);
+}
+
 .sm-person {
 	padding: 12px 0;
 	border-top: 1px solid var(--border);

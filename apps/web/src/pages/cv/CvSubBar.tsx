@@ -124,7 +124,12 @@ export function CvSubBar({
 		const done = await run(
 			"bar",
 			() =>
-				client.cv.createVersion({ name: name.trim(), fromVersionId: cv.id }),
+				client.cv.createVersion({
+					name: name.trim(),
+					fromVersionId: cv.id,
+					// A fork of a CV made for a job is for the same job.
+					...(cv.submissionId !== null && { submissionId: cv.submissionId }),
+				}),
 			{ reload: false },
 		);
 		if (done.ok) {

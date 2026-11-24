@@ -9,6 +9,8 @@ import {
 	type Submission,
 	type Suggestion,
 } from "@exporter/contract";
+import DOMPurify from "dompurify";
+import { marked } from "marked";
 import { type FocusEvent, type FormEvent, useCallback, useState } from "react";
 import { client, type Failure, failureOf } from "../client.ts";
 import {
@@ -158,22 +160,10 @@ function Body({
 			<CvAttach submission={submission} onSaved={onSaved} />
 			{!onTop && apply}
 			<div className="sm-section">
-				<SavedText
-					label="CV text"
-					value={submission.cvText}
-					rows={10}
-					copy
-					save={(value) =>
-						client.submissions.update({ id: submission.id, cvText: value })
-					}
-					onSaved={onSaved}
-				/>
-			</div>
-			<div className="sm-section">
-				<SavedText
+				<NoteText
 					label="Note"
 					value={submission.note}
-					rows={3}
+					rows={8}
 					save={(value) =>
 						client.submissions.update({ id: submission.id, note: value })
 					}
@@ -192,7 +182,18 @@ function Body({
 
 // CV ----------------------------------------------------------------------
 
-/** The CV attached to the submission (a snapshot of it), and a picker for another. */
+/** A name not taken by another CV: `base`, then `base 2`, `base 3`. */
+function freeName(base: string, taken: ReadonlySet<string>): string {
+	if (!taken.has(base)) return base;
+	let n = 2;
+	while (taken.has(`${base} ${n}`)) n++;
+	return `${base} ${n}`;
+}
+
+/**
+ * The CV attached to the submission (a snapshot of it): pick any CV, open it,
+ * attach it or take a new snapshot, or fork it for this job and attach the fork.
+ */
 function CvAttach({
 	submission,
 	onSaved,
@@ -200,79 +201,252 @@ function CvAttach({
 	submission: Submission;
 	onSaved: () => void;
 }) {
-	const [picked, setPicked] = useState("");
+	/** The CV chosen in the list; null means the default (attached, else first for this job). */
+	const [picked, setPicked] = useState<number | null>(null);
+	/** The open "Fork which CV?" form: the CV to fork (null: none, an empty CV) and the name. */
+	const [form, setForm] = useState<{
+		sourceId: number | null;
+		name: string;
+		edited: boolean;
+	} | null>(null);
+	const [forkedId, setForkedId] = useState<number | null>(null);
 	const versions = useLoad(useCallback(() => client.cv.listVersions({}), []));
-	const attachedCv = (versions.data?.versions ?? []).find(
-		(v) => v.name === submission.cvVersionName,
-	);
 	const attach = useAction(onSaved);
+	const fork = useAction(() => {});
+
+	const all = versions.data?.versions ?? [];
+	const forThisJob = all.filter((v) => v.submissionId === submission.id);
+	const others = all.filter((v) => v.submissionId !== submission.id);
+	const attachedId = submission.cvVersionId;
+	const selectedId =
+		picked ??
+		(attachedId !== null && all.some((v) => v.id === attachedId)
+			? attachedId
+			: (forThisJob[0]?.id ?? null));
+	const selected = all.find((v) => v.id === selectedId);
+	const isAttached = selected !== undefined && selected.id === attachedId;
+	const busy = attach.busy || fork.busy;
+
+	function option(version: (typeof all)[number]) {
+		return (
+			<option key={version.id} value={version.id}>
+				{version.name}
+				{version.needsApproval ? " (needs approval)" : ""}
+			</option>
+		);
+	}
+
+	const takenNames = new Set(all.map((v) => v.name));
+
+	function suggestedName(sourceId: number | null): string {
+		const source = all.find((v) => v.id === sourceId);
+		return freeName(
+			source === undefined
+				? submission.companyName
+				: `${source.name} · ${submission.companyName}`,
+			takenNames,
+		);
+	}
+
+	function startFork(sourceId: number | null) {
+		setForm({ sourceId, name: suggestedName(sourceId), edited: false });
+	}
+
+	/** Fork `sourceId` for this job (an empty CV when null) and attach the fork. */
+	async function forkAndAttach(event: FormEvent) {
+		event.preventDefault();
+		if (form === null) return;
+		const { sourceId, name } = form;
+		const created = await fork.run(() =>
+			client.cv.createVersion({
+				name: name.trim(),
+				...(sourceId === null ? {} : { fromVersionId: sourceId }),
+				submissionId: submission.id,
+			}),
+		);
+		if (!created.ok) return;
+		const forkId = created.value.id;
+		// A refused attach keeps the fork: it is already linked to this job.
+		// An empty CV is not attached: there is nothing to snapshot yet.
+		if (sourceId !== null) {
+			await attach.run(() =>
+				client.submissions.attachCv({ id: submission.id, versionId: forkId }),
+			);
+		}
+		setForm(null);
+		setForkedId(forkId);
+		setPicked(forkId);
+		versions.reload({ quiet: true });
+	}
 
 	return (
 		<div className="sm-section">
 			<h3>CV</h3>
-			{submission.cvRevisionId !== null && (
-				<p>
-					Attached:{" "}
-					{attachedCv === undefined ? (
-						<strong>
-							{submission.cvVersionName ?? "a CV that was deleted"}
-						</strong>
-					) : (
-						<a href={`#cv/${attachedCv.id}`}>{attachedCv.name}</a>
-					)}{" "}
-					(a snapshot of what was sent).{" "}
-					<button
-						type="button"
-						className="sm-small-button"
-						disabled={attach.busy}
-						onClick={() =>
-							void attach.run(() =>
-								client.submissions.attachCv({
-									id: submission.id,
-									versionId: null,
-								}),
-							)
-						}
-					>
-						Detach
-					</button>
-				</p>
-			)}
+			<p>
+				{submission.cvRevisionId === null ? (
+					<span className="muted">No CV attached.</span>
+				) : (
+					<>
+						Attached:{" "}
+						{attachedId === null ? (
+							<strong>
+								{submission.cvVersionName ?? "a CV that was deleted"}
+							</strong>
+						) : (
+							<a href={`#cv/${attachedId}`}>
+								{submission.cvVersionName ?? `CV ${attachedId}`}
+							</a>
+						)}{" "}
+						(a snapshot).{" "}
+						<button
+							type="button"
+							className="sm-small-button"
+							disabled={busy}
+							onClick={() =>
+								void attach.run(() =>
+									client.submissions.attachCv({
+										id: submission.id,
+										versionId: null,
+									}),
+								)
+							}
+						>
+							Detach
+						</button>
+					</>
+				)}
+			</p>
 			<div className="sm-form-row sm-edit">
 				<label>
-					Attach a CV
-					<select value={picked} onChange={(e) => setPicked(e.target.value)}>
+					CV
+					<select
+						value={selectedId ?? ""}
+						onChange={(e) => {
+							setPicked(e.target.value === "" ? null : Number(e.target.value));
+						}}
+					>
 						<option value="">Choose a CV</option>
-						{(versions.data?.versions ?? []).map((version) => (
-							<option key={version.id} value={version.id}>
-								{version.name}
-								{version.needsApproval ? " (needs approval)" : ""}
-							</option>
-						))}
+						{forThisJob.length > 0 && (
+							<optgroup label="For this job">{forThisJob.map(option)}</optgroup>
+						)}
+						{others.length > 0 && (
+							<optgroup label="Other CVs">{others.map(option)}</optgroup>
+						)}
 					</select>
 				</label>
+				{selected !== undefined && (
+					<>
+						<a href={`#cv/${selected.id}`}>Open</a>
+						<button
+							type="button"
+							disabled={busy}
+							onClick={() =>
+								void attach.run(() =>
+									client.submissions.attachCv({
+										id: submission.id,
+										versionId: selected.id,
+									}),
+								)
+							}
+						>
+							{attach.busy
+								? "Attaching…"
+								: isAttached
+									? "Update snapshot"
+									: "Attach"}
+						</button>
+						<button
+							type="button"
+							disabled={busy}
+							onClick={() => startFork(selected.id)}
+						>
+							Fork for this job
+						</button>
+					</>
+				)}
 				<button
 					type="button"
-					disabled={attach.busy || picked === ""}
-					onClick={() =>
-						void attach
-							.run(() =>
-								client.submissions.attachCv({
-									id: submission.id,
-									versionId: Number(picked),
-								}),
-							)
-							.then((outcome) => outcome.ok && setPicked(""))
-					}
+					disabled={busy}
+					onClick={() => startFork(selectedId)}
 				>
-					{attach.busy ? "Attaching…" : "Attach"}
+					New CV
 				</button>
 			</div>
+			{form !== null && (
+				<form
+					className="sm-form-row sm-edit"
+					onSubmit={(event) => void forkAndAttach(event)}
+				>
+					{all.length > 0 && (
+						<label>
+							Fork which CV?
+							<select
+								value={form.sourceId ?? ""}
+								onChange={(e) => {
+									const sourceId =
+										e.target.value === "" ? null : Number(e.target.value);
+									setForm({
+										sourceId,
+										name: form.edited ? form.name : suggestedName(sourceId),
+										edited: form.edited,
+									});
+								}}
+							>
+								<option value="">None (an empty CV)</option>
+								{forThisJob.length > 0 && (
+									<optgroup label="For this job">
+										{forThisJob.map(option)}
+									</optgroup>
+								)}
+								{others.length > 0 && (
+									<optgroup label="Other CVs">{others.map(option)}</optgroup>
+								)}
+							</select>
+						</label>
+					)}
+					<label>
+						Name
+						<input
+							type="text"
+							value={form.name}
+							spellCheck={false}
+							// biome-ignore lint/a11y/noAutofocus: the New CV click asked for this box
+							autoFocus
+							onChange={(e) =>
+								setForm({ ...form, name: e.target.value, edited: true })
+							}
+							onKeyDown={(e) => e.key === "Escape" && setForm(null)}
+						/>
+					</label>
+					<button
+						type="submit"
+						className="primary"
+						disabled={busy || form.name.trim() === ""}
+					>
+						{fork.busy
+							? "Creating…"
+							: form.sourceId === null
+								? "Create"
+								: "Create and attach"}
+					</button>
+					<button type="button" onClick={() => setForm(null)}>
+						Cancel
+					</button>
+				</form>
+			)}
+			{forkedId !== null && (
+				<p className="small">
+					Created for this job. <a href={`#cv/${forkedId}`}>Edit the fork</a>
+				</p>
+			)}
 			<p className="muted small">
-				Attaching keeps a snapshot of the CV and writes its text below; the text
-				stays editable. A CV Claude changed needs Yuri's approval first.
-				Detaching leaves the text.
+				Attaching keeps a snapshot of the CV. Edits to the CV after attaching do
+				not reach the submission until you press Update snapshot. A CV Claude
+				changed needs Yuri's approval first.
 			</p>
+			{fork.failure !== null && (
+				<ErrorNote failure={fork.failure} what="Could not fork the CV" />
+			)}
 			{attach.failure !== null && (
 				<ErrorNote failure={attach.failure} what="Could not attach the CV" />
 			)}
@@ -1266,24 +1440,37 @@ function AddField({
 	);
 }
 
-// CV text and note ---------------------------------------------------------
+// Note ----------------------------------------------------------------------
 
-/** A text box that saves on blur when changed; empty sends `null`. */
-function SavedText({
+DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+	if (node.tagName === "A") {
+		node.setAttribute("target", "_blank");
+		node.setAttribute("rel", "noopener");
+	}
+});
+
+function markdownHtml(text: string): string {
+	return DOMPurify.sanitize(marked.parse(text, { async: false }));
+}
+
+/**
+ * A note shown as Markdown; a click (or Edit) opens a text box that saves on
+ * blur when changed (empty sends `null`) and goes back to the rendered view.
+ */
+function NoteText({
 	label,
 	value,
 	rows,
-	copy = false,
 	save,
 	onSaved,
 }: {
 	label: string;
 	value: string | null;
 	rows: number;
-	copy?: boolean;
 	save: (value: string | null) => Promise<unknown>;
 	onSaved: () => void;
 }) {
+	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState(value ?? "");
 	const [seen, setSeen] = useState(value);
 	if (seen !== value) {
@@ -1294,6 +1481,7 @@ function SavedText({
 	const id = `saved-${label.replace(/\s+/g, "-").toLowerCase()}`;
 
 	function blur() {
+		setEditing(false);
 		const next = draft.trim() === "" ? null : draft;
 		if (next === value) {
 			return;
@@ -1305,15 +1493,52 @@ function SavedText({
 		<>
 			<div className="sm-text-head">
 				<label htmlFor={id}>{label}</label>
-				{copy && <CopyButton text={draft} disabled={draft.trim() === ""} />}
+				{!editing && (
+					<button
+						type="button"
+						className="sm-small-button"
+						onClick={() => setEditing(true)}
+					>
+						Edit
+					</button>
+				)}
 			</div>
-			<textarea
-				id={id}
-				rows={rows}
-				value={draft}
-				onChange={(e) => setDraft(e.target.value)}
-				onBlur={blur}
-			/>
+			{editing ? (
+				<textarea
+					id={id}
+					className="sm-note-edit"
+					rows={rows}
+					value={draft}
+					// biome-ignore lint/a11y/noAutofocus: the click on the note asked for this box
+					autoFocus
+					onChange={(e) => setDraft(e.target.value)}
+					onBlur={blur}
+				/>
+			) : (
+				// biome-ignore lint/a11y/useSemanticElements: rendered Markdown may hold links, so it cannot be a button
+				<div
+					id={id}
+					className="sm-note"
+					role="button"
+					tabIndex={0}
+					onClick={(e) => {
+						if (!(e.target instanceof Element && e.target.closest("a"))) {
+							setEditing(true);
+						}
+					}}
+					onKeyDown={(e) => e.key === "Enter" && setEditing(true)}
+				>
+					{draft.trim() === "" ? (
+						<span className="muted">No note. Click to write one.</span>
+					) : (
+						<div
+							className="sm-markdown"
+							// biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized by DOMPurify
+							dangerouslySetInnerHTML={{ __html: markdownHtml(draft) }}
+						/>
+					)}
+				</div>
+			)}
 			{action.busy && <span className="muted small">Saving…</span>}
 			{action.failure !== null && (
 				<ErrorNote

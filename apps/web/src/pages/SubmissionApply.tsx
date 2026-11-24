@@ -292,6 +292,8 @@ export function SubmissionApply({
 							</ExternalLink>
 							{submission.cvVersionName !== null &&
 								`. CV: ${submission.cvVersionName}`}
+							{submission.cvRevisionId === null &&
+								". No CV attached. Attach one in the CV section above."}
 						</p>
 					</details>
 					<div className="apply-actions">

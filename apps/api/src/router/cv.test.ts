@@ -591,6 +591,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				cli,
 			);
 			expect(attached.cvVersionName).toBe("General");
+			expect(attached.cvVersionId).toBe(cv.id);
 			expect(attached.cvRevisionId).not.toBeNull();
 			const sent = attached.cvText as string;
 			expect(sent).toContain("Sam Rivers");
@@ -641,6 +642,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			const kept = await call(router().submissions.get, { id: sub.id }, cli);
 			expect(kept.cvText).toBe(sent);
 			expect(kept.cvRevisionId).toBe(first);
+			expect(kept.cvVersionId).toBeNull();
 		});
 
 		test("is refused while the CV needs approval, detaches, and reports missing ones", async () => {

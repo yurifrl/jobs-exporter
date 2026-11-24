@@ -155,7 +155,7 @@ function notPublic(link: string): boolean {
 function toSubmission(
 	row: StoredSubmission,
 	company: { id: number; name: string } | null,
-	cvVersionName: string | null,
+	cvVersion: { id: number; name: string } | null,
 	canSubmit: Submission["canSubmit"],
 ): Submission {
 	return {
@@ -170,7 +170,8 @@ function toSubmission(
 		canSubmit,
 		cvText: row.cvText,
 		cvRevisionId: row.cvRevisionId,
-		cvVersionName,
+		cvVersionName: cvVersion?.name ?? null,
+		cvVersionId: cvVersion?.id ?? null,
 		note: row.note,
 		company,
 		currentStage: row.currentStage,
@@ -235,7 +236,7 @@ export function submissionsRouter({
 		return toSubmission(
 			stored,
 			company ? { id: company.id, name: company.name } : null,
-			cvVersion?.name ?? null,
+			cvVersion ? { id: cvVersion.versionId, name: cvVersion.name } : null,
 			{ allowed: reason === null, reason },
 		);
 	}
