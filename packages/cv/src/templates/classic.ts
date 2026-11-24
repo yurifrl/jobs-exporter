@@ -8,6 +8,20 @@
 
 import { type Cv, showPeriod, splitTitle } from "../cv.ts";
 
+const ICONS = {
+	phone:
+		"M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z",
+	email:
+		"M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z",
+	linkedin:
+		"M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM8.3 18.3H5.7V9.8h2.6v8.5zM7 8.6a1.5 1.5 0 1 1 0-3.1 1.5 1.5 0 0 1 0 3.1zm11.3 9.7h-2.6v-4.1c0-1 0-2.300-1.400-2.300s-1.600 1.100-1.600 2.200v4.200h-2.600V9.800h2.500v1.200a2.800 2.800 0 0 1 2.500-1.400c2.700 0 3.200 1.800 3.200 4.100v4.600z",
+	github:
+		"M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.1-1.46-1.1-1.46-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2z",
+} as const;
+
+const icon = (name: keyof typeof ICONS) =>
+	`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+
 const STYLES = `
 * { box-sizing: border-box; }
 @page { size: A4; margin: 16mm 18mm; }
@@ -24,28 +38,38 @@ a, a:visited { color: inherit; text-decoration: none; }
 p, ul, li, h1, h2, h3 { margin: 0; padding: 0; font: inherit; }
 ul { list-style: none; }
 .head { text-align: center; margin-bottom: 0.9em; }
-.name { font-size: 2.1em; font-weight: 700; line-height: 1.15; letter-spacing: 0.01em; }
-.role { color: #666; font-size: 1.1em; margin-top: 0.1em; }
+.name { font-size: 2em; font-weight: 700; line-height: 1.15; letter-spacing: 0.01em; }
+.role { color: #777; font-size: 1.3em; line-height: 1.2; margin-top: 0.05em; }
 .contact {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  margin-top: 0.5em;
-  font-size: 0.92em;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.3em 1em;
+  margin-top: 0.6em;
+  font-size: 0.85em;
 }
-.contact li + li::before { content: "|"; color: #999; margin: 0 0.7em; }
+.contact li { display: flex; align-items: baseline; gap: 0.4em; }
+.contact svg { width: 0.95em; height: 0.95em; fill: currentColor; flex: none; align-self: center; }
+.contact a { text-decoration: underline; text-decoration-thickness: 0.5px; }
 .section { margin-top: 1em; }
 .section-title {
   font-size: 1em;
   font-weight: 700;
   font-variant: small-caps;
   letter-spacing: 0.08em;
+  line-height: 1.2;
   border-bottom: 0.5px solid #222;
-  padding-bottom: 0.1em;
-  margin-bottom: 0.5em;
+  padding-bottom: 0;
+  margin-bottom: 0.35em;
   break-after: avoid;
 }
-.sub-title { font-variant: small-caps; letter-spacing: 0.05em; margin: 0.7em 0 0.3em; break-after: avoid; }
+.section-body, .earlier-rows { margin-left: 1.5em; }
+.sub-title { margin-top: 1.1em; }
+.earlier-row { display: flex; gap: 1em; margin: 0.45em 0; break-inside: avoid; }
+.earlier-role { flex: none; width: 11em; font-weight: 700; }
+.earlier-where { flex: 1; }
+.earlier-where .strong + span { font-weight: 400; }
 .row { display: flex; justify-content: space-between; align-items: baseline; gap: 1em; }
 .row .left { text-align: left; }
 .row .right { text-align: right; white-space: nowrap; }
@@ -53,15 +77,16 @@ ul { list-style: none; }
 .strong { font-weight: 700; }
 .em { font-style: italic; }
 .context { margin-top: 0.15em; }
-.bullets { margin: 0.25em 0 0 1.4em; text-align: justify; }
+.bullets { margin: 0.25em 0 0 1.2em; text-align: justify; }
 .bullets li { display: list-item; list-style: disc outside; margin: 0.12em 0; }
-.compact { margin: 0.1em 0; }
 .text { text-align: justify; }
 .text + .text { margin-top: 0.4em; }
 @media screen and (max-width: 600px) {
   .page { padding: 20px; }
   .row { display: block; }
   .row .right { text-align: left; white-space: normal; }
+  .earlier-row { display: block; }
+  .earlier-role { width: auto; }
 }
 @media print {
   .page { max-width: none; margin: 0; padding: 0; }
@@ -114,11 +139,13 @@ const bullets = (items: string[]) =>
 		? ""
 		: `\n      <ul class="bullets">${items.map((item) => `\n        <li>${esc(item)}</li>`).join("")}\n      </ul>`;
 
-const section = (title: string, body: string) =>
+const section = (title: string, body: string, tail = "") =>
 	`
   <section class="section">
     <h2 class="section-title">${esc(title)}</h2>
+    <div class="section-body">
 ${body}
+    </div>${tail}
   </section>`;
 
 /** A row with something on the left and something on the right. */
@@ -132,29 +159,41 @@ export function classic(cv: Cv): string {
 	const { header } = cv;
 
 	const contact: string[] = [];
+	const withIcon = (name: keyof typeof ICONS, value: string) =>
+		`${icon(name)}${value}`;
 	if (header.phone !== undefined) {
 		contact.push(
-			isPlainPhone(header.phone)
-				? `<a href="tel:${esc(header.phone.replace(/[\s().-]/g, ""))}">${esc(header.phone)}</a>`
-				: esc(header.phone),
+			withIcon(
+				"phone",
+				isPlainPhone(header.phone)
+					? `<a href="tel:${esc(header.phone.replace(/[\s().-]/g, ""))}">${esc(header.phone)}</a>`
+					: esc(header.phone),
+			),
 		);
 	}
 	if (header.email !== undefined) {
 		contact.push(
-			isPlainAddress(header.email)
-				? `<a href="mailto:${esc(header.email)}?subject=CV%20Contact">${esc(header.email)}</a>`
-				: esc(header.email),
+			withIcon(
+				"email",
+				isPlainAddress(header.email)
+					? `<a href="mailto:${esc(header.email)}?subject=CV%20Contact">${esc(header.email)}</a>`
+					: esc(header.email),
+			),
 		);
 	}
 	for (const line of ["linkedin", "github"] as const) {
 		const value = header[line];
 		if (value === undefined) continue;
 		contact.push(
-			isWebLink(value)
-				? `<a href="${esc(value)}">${esc(shown(value))}</a>`
-				: esc(shown(value)),
+			withIcon(
+				line,
+				isWebLink(value)
+					? `<a href="${esc(value)}">${esc(shown(value))}</a>`
+					: esc(shown(value)),
+			),
 		);
 	}
+	// The location comes last, as plain text: the line pushes it to the right.
 	if (header.location !== undefined) contact.push(esc(header.location));
 
 	const parts: string[] = [];
@@ -191,23 +230,38 @@ export function classic(cv: Cv): string {
     </article>`;
 			})
 			.join("\n");
+		// One row for each role title; the companies under it share the row.
+		const roles = new Map<string, string[]>();
+		for (const experience of earlier) {
+			const { role, company } = splitTitle(experience.title);
+			const where =
+				company === null
+					? experience.period === null
+						? null
+						: `<span>${esc(showPeriod(experience.period))}</span>`
+					: `<span class="strong">${esc(company)}</span>${
+							experience.period === null
+								? ""
+								: ` <span>(${esc(showPeriod(experience.period))})</span>`
+						}`;
+			roles.set(role, [
+				...(roles.get(role) ?? []),
+				...(where === null ? [] : [where]),
+			]);
+		}
 		const earlierHtml =
 			earlier.length === 0
 				? ""
-				: `\n    <div class="earlier">
-      <h3 class="sub-title">Earlier experience</h3>
-${earlier
-	.map((experience) => {
-		const { role, company } = splitTitle(experience.title);
-		const right = [
-			company === null ? null : esc(company),
-			experience.period === null ? null : esc(showPeriod(experience.period)),
-		].filter((part) => part !== null);
-		return `      <div class="compact">${row(esc(role), right.length === 0 ? null : right.join(", "))}</div>`;
-	})
+				: `\n    <h3 class="section-title sub-title earlier">Earlier experience</h3>
+    <div class="earlier-rows">
+${[...roles]
+	.map(
+		([role, where]) =>
+			`      <div class="compact earlier-row"><span class="earlier-role">${esc(role)}</span><span class="earlier-where">${where.join("; ")}</span></div>`,
+	)
 	.join("\n")}
     </div>`;
-		parts.push(section(cv.experienceTitle, `${fullHtml}${earlierHtml}`));
+		parts.push(section(cv.experienceTitle, fullHtml, earlierHtml));
 	}
 
 	if (cv.skills.length > 0) {

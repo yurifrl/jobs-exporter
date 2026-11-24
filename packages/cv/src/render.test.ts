@@ -329,25 +329,53 @@ describe("the classic template", () => {
 				`${n} experiences`,
 			).toHaveLength(n - folded);
 			expect(
-				out.match(/class="compact"/g) ?? [],
+				out.match(/class="compact earlier-row"/g) ?? [],
 				`${n} experiences`,
 			).toHaveLength(folded);
 			expect(out.includes("Earlier experience")).toBe(folded > 0);
 		}
 	});
 
+	it("puts the companies of one role title on one row, separated by semicolons", () => {
+		const base = withExperiences(5);
+		const same: Cv = {
+			...base,
+			experiences: base.experiences.map((experience, index) =>
+				index >= 3
+					? { ...experience, title: `Shared Role - Company ${index}` }
+					: experience,
+			),
+		};
+		const out = renderHtml(same, "classic");
+		expect(out.match(/class="compact earlier-row"/g)).toHaveLength(1);
+		expect(out).toContain(
+			'<span class="strong">Company 3</span> <span>(04/2013 – 04/2014)</span>; <span class="strong">Company 4</span>',
+		);
+	});
+
+	it("spreads the contact line with an icon before each contact and the location as plain text", () => {
+		const list = html.slice(
+			html.indexOf('<ul class="contact">'),
+			html.indexOf("</ul>", html.indexOf('<ul class="contact">')),
+		);
+		expect(list.match(/<svg /g)).toHaveLength(4);
+		expect(list).toContain("<li>Nowhere Land</li>");
+		expect(list).not.toContain("|");
+		expect(html).toContain("justify-content: space-between");
+	});
+
 	it("shows the folded ones as role, then company and dates, with no context or bullets", () => {
 		const out = renderHtml(withExperiences(5), "classic");
-		const from = out.indexOf('class="earlier"');
+		const from = out.indexOf("sub-title earlier");
 		const earlier = out.slice(from, out.indexOf("</section>", from));
 		expect(earlier).toContain(
-			'<div class="compact"><div class="row"><span class="left">Role 4</span><span class="right">Company 4, 04/2013 – 04/2014</span></div></div>',
+			'<span class="earlier-role">Role 4</span><span class="earlier-where"><span class="strong">Company 4</span> <span>(04/2013 – 04/2014)</span></span>',
 		);
 		expect(earlier).toContain("Role 5");
 		expect(earlier).not.toContain("<li>");
 		expect(earlier).not.toContain("Context 4");
 		// The newer ones stay in full, in order, before the block.
-		const before = out.slice(0, out.indexOf('class="earlier"'));
+		const before = out.slice(0, out.indexOf("sub-title earlier"));
 		expect(before).toContain("<li>Bullet 1</li>");
 		expect(before).toContain("<li>Bullet 3</li>");
 		expect(before).not.toContain("Bullet 4");

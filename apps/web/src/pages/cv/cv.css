@@ -1,0 +1,1170 @@
+/*
+ * The CV editor. It uses only the app's own look (the variables and controls
+ * of styles.css), never a template's. Every class here starts with `cvx-` so
+ * nothing collides with the other pages. The rendered CV is not styled here:
+ * it lives in a frame of its own.
+ */
+
+.cvx-grow {
+	flex: 1;
+}
+
+.cvx-error {
+	margin: 4px 0 0;
+	font-size: 13px;
+	color: var(--bad);
+}
+
+.cvx-small {
+	font-size: 13px;
+	padding: 3px 10px;
+}
+
+button.danger:hover:not(:disabled) {
+	color: var(--bad);
+	border-color: var(--bad);
+}
+
+.cvx-inline {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+}
+
+/* Sub-bar -------------------------------------------------------------- */
+
+.cvx-subbar {
+	display: grid;
+	gap: 10px;
+}
+
+.cvx-subbar-row {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+}
+
+.cvx-subbar-left {
+	flex: 1 1 0;
+	min-width: 0;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 10px;
+}
+
+.cvx-pills {
+	display: contents;
+}
+
+.cvx-subbar-right {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-left: auto;
+}
+
+button.cvx-pill {
+	border-radius: 999px;
+}
+
+button.cvx-pill.active {
+	background: var(--text);
+	border-color: var(--text);
+	color: var(--panel);
+}
+
+.cvx-dot {
+	display: inline-block;
+	width: 7px;
+	height: 7px;
+	margin-left: 6px;
+	border-radius: 50%;
+	background: var(--warn);
+}
+
+.cvx-seg {
+	display: inline-flex;
+}
+
+.cvx-seg button {
+	border-radius: 0;
+	margin-left: -1px;
+}
+
+.cvx-seg button:first-child {
+	border-radius: 6px 0 0 6px;
+	margin-left: 0;
+}
+
+.cvx-seg button:last-child {
+	border-radius: 0 6px 6px 0;
+}
+
+.cvx-seg button.active {
+	background: var(--text);
+	border-color: var(--text);
+	color: var(--panel);
+	position: relative;
+}
+
+.cvx-subbar-form {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.cvx-subbar input[type="text"],
+.cvx-subbar select,
+.cvx-libtools input[type="text"],
+.cvx-newitem input,
+.cvx-newitem textarea,
+.cvx-newitem select,
+.cvx-dialog input[type="text"],
+.cvx-dialog textarea,
+.cvx-pvtools select,
+.cvx-subbar-form input[type="text"] {
+	font: inherit;
+	font-size: 14px;
+	padding: 4px 8px;
+	border-radius: 6px;
+	border: 1px solid var(--border);
+	background: var(--bg);
+	color: var(--text);
+	max-width: 100%;
+}
+
+.cvx-subbar input[type="text"]:focus,
+.cvx-libtools input[type="text"]:focus,
+.cvx-newitem :is(input, textarea, select):focus,
+.cvx-dialog :is(input, textarea):focus {
+	outline: none;
+	border-color: var(--accent);
+}
+
+.cvx-subbar-form input[type="text"] {
+	width: 260px;
+}
+
+.cvx-confirm {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	font-size: 13px;
+}
+
+/* Notice and marks ------------------------------------------------------- */
+
+.cvx-notice {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 12px;
+	padding: 10px 16px;
+	border: 1px solid var(--warn);
+	border-radius: 10px;
+	background: var(--panel);
+}
+
+.cvx-notice-text {
+	flex: 1;
+	min-width: 260px;
+}
+
+.cvx-mark {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+	font-size: 13px;
+}
+
+.cvx-mark-acts {
+	display: inline-flex;
+	gap: 6px;
+	margin-left: auto;
+}
+
+.cvx-mark-acts button {
+	font-size: 12px;
+	padding: 1px 10px;
+}
+
+.cvx-skillmarks {
+	margin-top: 10px;
+}
+
+.cvx-skillmark {
+	display: grid;
+	gap: 2px;
+	padding: 6px 0;
+	border-top: 1px solid var(--border);
+	font-size: 14px;
+}
+
+/* Edit view ---------------------------------------------------------------- */
+
+.cvx-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 460px;
+	gap: 16px;
+	align-items: start;
+}
+
+.cvx-coltitle {
+	margin: 0 0 8px;
+	font-size: 16px;
+}
+
+.cvx-stack {
+	display: grid;
+	gap: 12px;
+}
+
+.cvx-block-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.cvx-block-head h2 {
+	font-size: 16px;
+	margin: 0;
+}
+
+.cvx-block-body {
+	margin-top: 8px;
+}
+
+.cvx-setting {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+	color: var(--muted);
+}
+
+.cvx-chev {
+	padding: 0;
+	width: 22px;
+	height: 22px;
+	border: 0;
+	background: none;
+	color: var(--muted);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+}
+
+.cvx-chev:hover:not(:disabled) {
+	color: var(--text);
+}
+
+.cvx-chev::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	border-right: 1.5px solid currentColor;
+	border-bottom: 1.5px solid currentColor;
+	transform: rotate(45deg) translate(-1px, -1px);
+}
+
+.closed > .cvx-block-head .cvx-chev::before,
+.closed > .cvx-role-head .cvx-chev::before {
+	transform: rotate(-45deg);
+}
+
+.cvx-empty {
+	color: var(--muted);
+	font-size: 13px;
+	padding: 6px 0;
+}
+
+.cvx-sublabel {
+	font-size: 12px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--muted);
+	margin: 10px 0 2px;
+}
+
+.cvx-flash {
+	animation: cvx-flash 1.8s ease-out;
+}
+
+@keyframes cvx-flash {
+	0%,
+	35% {
+		background: color-mix(in srgb, var(--accent) 16%, transparent);
+	}
+	100% {
+		background: transparent;
+	}
+}
+
+/* In-place text ------------------------------------------------------------ */
+
+.cvx-inplace {
+	font: inherit;
+	font-size: 14px;
+	line-height: 1.45;
+	color: var(--text);
+	padding: 2px 7px;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	background: transparent;
+	width: 100%;
+	min-width: 0;
+	min-height: 26px;
+	resize: none;
+	overflow-wrap: anywhere;
+	field-sizing: content;
+}
+
+textarea.cvx-inplace {
+	display: block;
+	overflow: hidden;
+}
+
+.cvx-inplace:hover {
+	background: var(--row-hover);
+}
+
+.cvx-inplace:focus {
+	outline: none;
+	background: var(--bg);
+	border-color: var(--accent);
+}
+
+.cvx-inplace.boxed {
+	background: var(--bg);
+	border-color: var(--border);
+	padding: 3px 8px;
+}
+
+.cvx-inplace.boxed:focus {
+	border-color: var(--accent);
+}
+
+.cvx-inplace::placeholder {
+	color: var(--muted);
+}
+
+.cvx-struck,
+.is-removed .cvx-inplace {
+	text-decoration: line-through;
+	color: var(--muted);
+}
+
+.cvx-setting .cvx-inplace.boxed {
+	width: 180px;
+}
+
+.cvx-setting .cvx-inplace.cvx-weight-setting {
+	width: 56px;
+}
+
+/* Rows ------------------------------------------------------------------------ */
+
+.cvx-rows {
+	display: grid;
+}
+
+.cvx-row {
+	display: grid;
+	grid-template-columns: 18px minmax(0, 1fr) 190px;
+	column-gap: 8px;
+	align-items: start;
+	padding: 7px 0;
+	border-top: 1px solid var(--border);
+	position: relative;
+}
+
+.cvx-rows > .cvx-row:first-child {
+	border-top: 0;
+}
+
+.cvx-row.dragging,
+.cvx-role.dragging,
+.cvx-tag.dragging {
+	opacity: 0.4;
+}
+
+.cvx-row.drop-before::before,
+.cvx-row.drop-after::after,
+.cvx-role.drop-before::before,
+.cvx-role.drop-after::after,
+.cvx-tag.drop-before::before,
+.cvx-tag.drop-after::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	height: 2px;
+	background: var(--accent);
+}
+
+.cvx-row.drop-before::before {
+	top: -1px;
+}
+
+.cvx-row.drop-after::after {
+	bottom: -1px;
+}
+
+.cvx-role.drop-before::before {
+	top: -5px;
+}
+
+.cvx-role.drop-after::after {
+	bottom: -5px;
+}
+
+button.cvx-grip {
+	width: 18px;
+	height: 22px;
+	padding: 0;
+	border: 0;
+	background: none;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--muted);
+	opacity: 0.6;
+	cursor: grab;
+	border-radius: 4px;
+	flex: none;
+}
+
+button.cvx-grip:hover:not(:disabled),
+button.cvx-grip:focus-visible {
+	opacity: 1;
+	background: var(--code-bg);
+}
+
+.cvx-grip svg {
+	width: 8px;
+	height: 13px;
+	fill: currentColor;
+}
+
+.cvx-main {
+	min-width: 0;
+	display: grid;
+	gap: 2px;
+}
+
+.cvx-rowlabel {
+	font-size: 12px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--muted);
+	padding: 0 7px;
+}
+
+.cvx-side {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 2px;
+	padding-top: 2px;
+}
+
+button.cvx-rid,
+.cvx-rid {
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: 11.5px;
+	line-height: 1.25;
+	color: var(--muted);
+	text-align: right;
+	overflow-wrap: anywhere;
+}
+
+button.cvx-rid {
+	border: 0;
+	background: none;
+	padding: 1px 3px;
+	border-radius: 4px;
+}
+
+button.cvx-rid:hover:not(:disabled) {
+	background: var(--code-bg);
+	color: var(--text);
+}
+
+.cvx-rid b {
+	color: var(--text);
+	font-weight: 600;
+}
+
+.cvx-rid.left {
+	display: block;
+	text-align: left;
+}
+
+.cvx-rid-edit {
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: 12px;
+	width: 180px;
+	background: var(--bg);
+	border-color: var(--accent);
+}
+
+.cvx-acts {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	opacity: 0.6;
+}
+
+.cvx-row:hover .cvx-acts,
+.cvx-row:focus-within .cvx-acts,
+.cvx-role-head:hover .cvx-acts,
+.cvx-role-head:focus-within .cvx-acts,
+.cvx-acts:has([aria-expanded="true"]) {
+	opacity: 1;
+}
+
+button.cvx-q {
+	border-color: transparent;
+	background: none;
+	color: var(--muted);
+	font-size: 12px;
+	padding: 1px 7px;
+}
+
+button.cvx-q:hover:not(:disabled) {
+	border-color: var(--border);
+	color: var(--text);
+	background: var(--panel);
+}
+
+button.cvx-q.danger:hover:not(:disabled) {
+	color: var(--bad);
+	border-color: var(--bad);
+}
+
+.cvx-menu button.cvx-q {
+	font-size: 15px;
+	line-height: 1;
+	padding: 2px 7px;
+}
+
+.cvx-under {
+	grid-column: 2 / -1;
+	display: grid;
+	gap: 2px;
+	padding: 0 7px;
+}
+
+.cvx-under:empty {
+	display: none;
+}
+
+.cvx-hint {
+	display: none;
+	font-size: 12px;
+	color: var(--muted);
+}
+
+.cvx-field .cvx-hint {
+	grid-column: 2;
+}
+
+.cvx-row:focus-within .cvx-hint,
+.cvx-field:focus-within .cvx-hint {
+	display: block;
+}
+
+/* Menu --------------------------------------------------------------------- */
+
+.cvx-menu {
+	position: relative;
+	display: inline-flex;
+}
+
+.cvx-menu-list {
+	position: absolute;
+	right: 0;
+	top: calc(100% + 2px);
+	z-index: 20;
+	min-width: 170px;
+	display: grid;
+	padding: 4px;
+	background: var(--panel);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+
+.cvx-menu-list button {
+	border: 0;
+	background: none;
+	text-align: left;
+	font-size: 13px;
+	padding: 4px 10px;
+	border-radius: 5px;
+	white-space: nowrap;
+}
+
+.cvx-menu-list button:hover:not(:disabled) {
+	background: var(--row-hover);
+}
+
+.cvx-menu-id {
+	padding: 2px 6px 4px;
+	border-bottom: 1px solid var(--border);
+	margin-bottom: 2px;
+}
+
+/* Roles and projects ----------------------------------------------------------- */
+
+.cvx-roles {
+	display: grid;
+	gap: 8px;
+}
+
+.cvx-role {
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	padding: 8px 12px;
+	position: relative;
+	background: var(--panel);
+}
+
+.cvx-role-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 28px;
+}
+
+.cvx-ttl {
+	flex: 1;
+	min-width: 0;
+	font-weight: 600;
+	font-size: 14px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.cvx-ttl span {
+	font-weight: 400;
+	color: var(--muted);
+}
+
+.cvx-ttl span:not(:empty)::before {
+	content: " · ";
+}
+
+.cvx-role-head .cvx-rid {
+	max-width: 190px;
+}
+
+.cvx-role-body {
+	margin-top: 8px;
+	padding-top: 6px;
+	border-top: 1px solid var(--border);
+}
+
+.cvx-field {
+	display: grid;
+	grid-template-columns: 110px minmax(0, 1fr);
+	align-items: start;
+	gap: 2px 12px;
+	padding: 3px 0;
+}
+
+.cvx-flabel {
+	font-size: 13px;
+	color: var(--muted);
+	padding-top: 4px;
+}
+
+.cvx-role .cvx-rows {
+	margin-top: 2px;
+}
+
+.cvx-newbullet {
+	margin-top: 4px;
+}
+
+/* Skills ----------------------------------------------------------------------- */
+
+.cvx-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.cvx-tag {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	padding: 1px 4px;
+	font-size: 13px;
+	background: var(--code-bg);
+	position: relative;
+}
+
+.cvx-tag:focus-within {
+	border-color: var(--accent);
+	background: var(--bg);
+}
+
+.cvx-tag.low {
+	opacity: 0.55;
+}
+
+.cvx-tag.added {
+	border-color: var(--good);
+}
+
+.cvx-tag.removed {
+	border-style: dashed;
+	border-color: var(--bad);
+}
+
+.cvx-tag.removed .cvx-tag-text {
+	text-decoration: line-through;
+}
+
+.cvx-tag button.cvx-grip {
+	width: 12px;
+	height: 20px;
+}
+
+.cvx-tag .cvx-grip svg {
+	width: 6px;
+	height: 11px;
+}
+
+.cvx-tag .cvx-inplace {
+	font-size: 13px;
+	padding: 0 3px;
+	min-height: 20px;
+	line-height: 1.3;
+	border-radius: 4px;
+	width: auto;
+}
+
+.cvx-tag .cvx-inplace:hover {
+	background: transparent;
+}
+
+.cvx-tag .cvx-inplace:focus {
+	background: var(--panel);
+}
+
+.cvx-tag .cvx-inplace.cvx-weight {
+	width: 3.4ch;
+	font-size: 11px;
+	color: var(--muted);
+	border-left: 1px solid var(--border);
+	border-radius: 0;
+	padding-left: 5px;
+	appearance: textfield;
+	-moz-appearance: textfield;
+	text-align: center;
+}
+
+.cvx-tag .cvx-weight::-webkit-inner-spin-button,
+.cvx-tag .cvx-weight::-webkit-outer-spin-button {
+	appearance: none;
+	margin: 0;
+}
+
+.cvx-tag .cvx-q {
+	padding: 0 4px;
+	font-size: 13px;
+	line-height: 1.3;
+}
+
+.cvx-tag.drop-before::before {
+	left: -4px;
+	top: 2px;
+	bottom: 2px;
+	width: 2px;
+	height: auto;
+	right: auto;
+}
+
+.cvx-tag.drop-after::after {
+	right: -4px;
+	top: 2px;
+	bottom: 2px;
+	width: 2px;
+	height: auto;
+	left: auto;
+}
+
+button.cvx-tag-x {
+	padding: 0 5px;
+	border: 0;
+	background: none;
+	color: var(--muted);
+	font-size: 14px;
+	line-height: 1;
+}
+
+button.cvx-tag-x:hover:not(:disabled) {
+	color: var(--bad);
+}
+
+.cvx-tagnote {
+	font-size: 12px;
+	margin: 6px 0;
+}
+
+/* Library ---------------------------------------------------------------------- */
+
+.cvx-sidecol {
+	position: sticky;
+	top: 12px;
+	max-height: calc(100vh - 24px);
+	display: flex;
+	flex-direction: column;
+	padding-bottom: 8px;
+}
+
+.cvx-sidecol .panel-head {
+	flex: none;
+}
+
+.cvx-libtools {
+	display: flex;
+	gap: 8px;
+	margin-bottom: 6px;
+	flex: none;
+}
+
+.cvx-libtools input[type="text"] {
+	flex: 1;
+	min-width: 0;
+}
+
+.cvx-liblist {
+	overflow-y: auto;
+	min-height: 0;
+	flex: 1;
+	margin: 0 -6px;
+	padding: 0 6px;
+}
+
+.cvx-lg {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	font-size: 12px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--muted);
+	padding: 12px 0 3px;
+	border-bottom: 1px solid var(--border);
+}
+
+section:first-child > .cvx-lg {
+	padding-top: 4px;
+}
+
+.cvx-lg button.cvx-q {
+	text-transform: none;
+	letter-spacing: 0;
+	font-weight: 400;
+}
+
+.cvx-lrole {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 9px 0 2px;
+	font-size: 13.5px;
+}
+
+.cvx-lrole-title {
+	font-weight: 600;
+}
+
+.cvx-lrow {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 2px 8px;
+	padding: 6px 0;
+	border-top: 1px solid var(--border);
+	align-items: start;
+}
+
+.cvx-lrole + .cvx-lrow,
+.cvx-lg + .cvx-lrow,
+.cvx-stub + .cvx-lrow {
+	border-top: 0;
+}
+
+.cvx-lrow.v {
+	margin-left: 16px;
+	padding-left: 10px;
+	border-left: 2px solid var(--border);
+	border-top: 0;
+}
+
+.cvx-lt {
+	font-size: 13.5px;
+	line-height: 1.4;
+	display: -webkit-box;
+	-webkit-line-clamp: 3;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+}
+
+.cvx-lt.line {
+	-webkit-line-clamp: 2;
+}
+
+.cvx-lalso {
+	font-size: 12px;
+}
+
+.cvx-lacts {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+
+button.cvx-add {
+	white-space: nowrap;
+	font-size: 13px;
+	padding: 2px 10px;
+}
+
+.cvx-lunder {
+	grid-column: 1 / -1;
+}
+
+.cvx-lunder:empty {
+	display: none;
+}
+
+.cvx-stub {
+	font-size: 12px;
+	color: var(--muted);
+	padding: 5px 0 0;
+}
+
+.cvx-stub .mono {
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: 11.5px;
+}
+
+.cvx-newbullet {
+	display: block;
+}
+
+/* New item form --------------------------------------------------------------- */
+
+.cvx-newitem {
+	display: grid;
+	gap: 6px;
+	padding: 8px 0;
+}
+
+.cvx-newitem textarea {
+	resize: vertical;
+}
+
+.cvx-newitem-line {
+	display: flex;
+	gap: 6px;
+}
+
+.cvx-newitem-line input:first-child {
+	flex: 1;
+	min-width: 0;
+}
+
+.cvx-weight-new {
+	width: 70px;
+}
+
+.cvx-newitem-acts {
+	display: flex;
+	gap: 8px;
+}
+
+/* Preview ---------------------------------------------------------------------- */
+
+.cvx-pvtools {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 12px;
+}
+
+.cvx-readonly {
+	margin: 8px 0 0;
+}
+
+.cvx-stage {
+	background: var(--code-bg);
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	padding: 28px 0;
+	display: flex;
+	justify-content: center;
+	overflow-x: auto;
+}
+
+.cvx-frame {
+	display: block;
+	border: 0;
+	background: #fff;
+	box-shadow:
+		0 1px 2px rgba(0, 0, 0, 0.1),
+		0 6px 20px rgba(0, 0, 0, 0.06);
+}
+
+.cvx-sidecol.beside {
+	padding-bottom: 14px;
+}
+
+.cvx-mini {
+	background: var(--code-bg);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	padding: 12px;
+	overflow: auto;
+	flex: 1;
+	min-height: 0;
+}
+
+/* Job and brief ---------------------------------------------------------------- */
+
+.cvx-job {
+	display: grid;
+	gap: 2px;
+}
+
+.cvx-job .chip {
+	margin-left: 8px;
+}
+
+.cvx-job-links {
+	display: flex;
+	gap: 14px;
+}
+
+.cvx-posting {
+	margin-top: 4px;
+	font-size: 13px;
+}
+
+.cvx-posting p {
+	white-space: pre-wrap;
+	max-height: 240px;
+	overflow: auto;
+	margin: 6px 0 0;
+}
+
+.cvx-subbar .cvx-menu button.cvx-q {
+	border-color: var(--border);
+}
+
+.cvx-brief {
+	min-height: 70px;
+}
+
+/* Import dialog ---------------------------------------------------------------- */
+
+.cvx-dialog {
+	width: min(640px, calc(100vw - 32px));
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--panel);
+	color: var(--text);
+	padding: 14px 18px;
+}
+
+.cvx-dialog::backdrop {
+	background: rgba(0, 0, 0, 0.35);
+}
+
+.cvx-dialog h2 {
+	margin: 0;
+	font-size: 16px;
+}
+
+.cvx-import-source {
+	display: grid;
+	gap: 8px;
+	margin: 8px 0;
+}
+
+.cvx-import-source textarea {
+	width: 100%;
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: 12.5px;
+}
+
+.cvx-targets {
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	padding: 6px 12px 10px;
+	display: grid;
+	gap: 6px;
+}
+
+.cvx-targets legend {
+	font-size: 12px;
+	color: var(--muted);
+	padding: 0 4px;
+}
+
+.cvx-targets input[type="text"] {
+	margin-left: 22px;
+	width: min(320px, 100%);
+}
+
+.cvx-result {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 2px 14px;
+	margin: 10px 0 0;
+	font-size: 14px;
+}
+
+.cvx-result dt {
+	color: var(--muted);
+}
+
+.cvx-result dd {
+	margin: 0;
+}
+
+.cvx-dialog-acts {
+	display: flex;
+	gap: 8px;
+	margin-top: 12px;
+}
+
+@media (max-width: 1000px) {
+	.cvx-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.cvx-sidecol {
+		position: static;
+		max-height: none;
+	}
+}
