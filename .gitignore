@@ -8,6 +8,8 @@ node_modules/
 data/
 # local service data (Temporal's SQLite file)
 .tmp/
+# worktrees
+.worktrees/
 
 # build output
 dist/

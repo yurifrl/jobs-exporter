@@ -181,3 +181,29 @@ bun run test     # database tests need TEST_DATABASE_URL (a throwaway Postgres)
 ```
 
 No test calls a provider, a job site or a model.
+
+## References
+
+Projects and sites looked at for ideas. Not dependencies.
+
+### Job aggregators and scrapers
+
+- [Job Board Aggregator](https://github.com/Riley-Dorrington/job-board-aggregator) ([live page](https://riley-dorrington.github.io/job-board-aggregator/)): aggregates postings from several job boards into one static page.
+- [ever-jobs](https://github.com/ever-co/ever-jobs): open source job scraper and aggregator from Ever.
+- [ats-scrapers](https://github.com/kalil0321/ats-scrapers): scrapers for applicant tracking system boards.
+- [greenhouse-job-scraper](https://github.com/d-alleyne/greenhouse-job-scraper): scrapes Greenhouse job boards.
+- [Best open source job scrapers](https://scrapfly.io/blog/posts/best-open-source-job-scrapers) (Scrapfly): survey of open source job scrapers.
+
+### Job search and application tools
+
+- [Hust](https://hust.so/) ([jobs](https://app.hust.so/jobs), [inbox](https://app.hust.so/inbox)): job search and application tracker with an inbox. Open source part: [ever-hust](https://github.com/ever-co/ever-hust).
+- [Stapply](https://www.stapply.ai/): job search and apply service.
+- [WhatRunsIndia jobs](https://jobs.whatrunsindia.com/?remote=true): remote jobs board, as an example of a filtered board.
+
+### CV
+
+- [FlowCV](https://flowcv.com/): online CV builder.
+
+### Providers
+
+- [Apify integrations settings](https://console.apify.com/settings/integrations): where the Apify token and integrations are set (`APIFY_TOKEN`).

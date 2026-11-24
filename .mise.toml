@@ -1,0 +1,2 @@
+[env]
+KUBECONFIG = "{{env.HOME}}/.nostos/kubeconfig"

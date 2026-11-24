@@ -49,7 +49,7 @@ Installed in `.agents/skills/` (locked in `skills-lock.json`). Use them when wri
 - `tdd`: test-first workflow.
 
 # Plannotator
-Use Plannotator
+Use Plannotator inbox
 
 # Claude
 
