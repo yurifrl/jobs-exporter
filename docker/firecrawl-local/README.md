@@ -5,7 +5,7 @@
 ## Start
 
 ```sh
-task firecrawl          # runs build.sh if bin/bin/firecrawl-local is missing, then docker compose up -d --build --wait firecrawl
+task run:deps           # runs build.sh if bin/bin/firecrawl-local is missing, then starts the dependencies (firecrawl included), detached
 curl -H 'Authorization: Bearer exporter-local' http://127.0.0.1:3002/health
 curl -s http://127.0.0.1:3002/v2/scrape -H 'content-type: application/json' \
   -H 'Authorization: Bearer exporter-local' \
