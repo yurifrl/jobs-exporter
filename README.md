@@ -10,9 +10,9 @@ Needs Bun 1.4.4, the Task runner, Docker (for Postgres and Temporal) and, for se
 
 ```sh
 bun install
-task envs:op     # writes .env from 1Password (git-ignored)
+task setup       # writes .env from 1Password (git-ignored); run it when secrets change
 task db:up       # Postgres, and apply migrations
-task temporal    # Temporal dev server on 127.0.0.1:7233, UI on 8233
+task run:deps    # Temporal, Firecrawl Local and Playwright too; detached, waits until healthy
 bun run build    # build the web page (apps/web/dist), served by the API
 task dev         # API and worker, detached, reading .env
 ```
@@ -21,7 +21,7 @@ Then open http://127.0.0.1:4400/.
 
 `task dev` starts the API and the worker in their own sessions, so they keep running after the terminal closes. Logs and PIDs are in `.tmp/dev/`. Also: `task dev:restart` (the worker drains first; a feed sync in progress resumes on the new worker), `task dev:stop`, `task dev:status`.
 
-The whole stack in Compose instead: `task up` (and `task down`). It has not run end to end on this machine, where `docker` wraps Apple's container tool.
+`task run` starts every dependency and then runs the API and the worker on this machine with bun, in the foreground with their logs on the terminal (`task run:deps` starts only the dependencies; `task down` stops them). `compose.app.yaml` can run the app in Compose too, by hand. The Compose side has not run end to end on this machine, where `docker` wraps Apple's container tool.
 
 ## The page
 
@@ -71,7 +71,7 @@ The first adds the CV's pieces to the library and makes the CV `General` that pi
 | `greenhouse` | `boards.greenhouse.io` and `job-boards.greenhouse.io` job links, the `embed/job_app` form, a Greenhouse link with `gh_jid` | Greenhouse's public job API with `?questions=true`. No browser, no AI, no Firecrawl. |
 | `html` | any other page | Firecrawl Local loads the page (JavaScript included) and answers with its HTML; the form controls are read from it. A login, a captcha or an applicant system's iframe gives no fields and a note that says so. |
 
-Firecrawl Local cannot click or type, so only a form that is on the page when it loads can be read. The `html` reader needs `FIRECRAWL_URL`; without it the operation answers "Firecrawl is not configured" and the Greenhouse reader still works. With Compose the API gets `FIRECRAWL_URL=http://firecrawl:3002` and the `firecrawl` service's default token (`docker compose up -d firecrawl`). With `task dev`, start the service with `task firecrawl` and set `FIRECRAWL_URL=http://127.0.0.1:3002` and `FIRECRAWL_TOKEN=exporter-local` (the service's default token, or your `FIRECRAWL_LOCAL_TOKEN`). The agent `form-reader` reads the form, adds the missing fields, and calls `field-filler`.
+Firecrawl Local cannot click or type, so only a form that is on the page when it loads can be read. The `html` reader needs `FIRECRAWL_URL`; without it the operation answers "Firecrawl is not configured" and the Greenhouse reader still works. With Compose the API gets `FIRECRAWL_URL=http://firecrawl:3002` and the `firecrawl` service's default token (`task run:deps` starts it). With `task dev`, start the service with `task run:deps` and set `FIRECRAWL_URL=http://127.0.0.1:3002` and `FIRECRAWL_TOKEN=exporter-local` (the service's default token, or your `FIRECRAWL_LOCAL_TOKEN`). The agent `form-reader` reads the form, adds the missing fields, and calls `field-filler`.
 
 ### Submitting through a browser (SM4, submitting half)
 
@@ -82,7 +82,7 @@ It is **off** by default. Turn it on with `SUBMIT_DRIVER` (API and worker):
 | `SUBMIT_DRIVER` | The browser |
 | --- | --- |
 | `off` (default) | No Submit button. The copy-and-paste page (**Copy all**) is the way to apply. |
-| `playwright` | A Playwright browser in its own container (`task playwright`, which runs `playwright run-server --unsafe` from Playwright's image in Compose). Set `PLAYWRIGHT_WS_URL` to its address: `ws://127.0.0.1:3000/` with `task dev`; Compose fixes `ws://playwright:3000/`. The image and `playwright-core` (in `bun.lock`) must be the same version, now 1.65.1. |
+| `playwright` | A Playwright browser in its own container (`task run:deps` starts it; it runs `playwright run-server --unsafe` from Playwright's image in Compose). Set `PLAYWRIGHT_WS_URL` to its address: `ws://127.0.0.1:3000/` with `task dev`; Compose fixes `ws://playwright:3000/`. The image and `playwright-core` (in `bun.lock`) must be the same version, now 1.65.1. |
 | `firecrawl` | The same step through Firecrawl's `actions`. Written and off: Firecrawl Local cannot click or type, so it answers "this Firecrawl cannot click or type" without calling it. It runs only when `FIRECRAWL_ACTIONS=1` says the service can. Needs `FIRECRAWL_URL`. |
 
 The three settings: `SUBMIT_DRIVER`, `PLAYWRIGHT_WS_URL` and `EVIDENCE_DIR`.
@@ -143,7 +143,7 @@ Agents: see `.agents/skills/job-search/SKILL.md`.
 
 ## Environment variables
 
-Secrets come from 1Password: `.env.op` holds `op://` references only, and `task envs:op` writes `.env`. Never put a secret in a tracked file, and never print `.env`.
+Secrets come from 1Password: `.env.op` holds `op://` references only, and `task setup` writes `.env`. Never put a secret in a tracked file, and never print `.env`.
 
 | Variable | Read by | Notes |
 | --- | --- | --- |

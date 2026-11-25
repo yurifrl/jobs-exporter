@@ -1,0 +1,123 @@
+# The app in Compose: migrations, the API and the worker, on top of the
+# dependencies in compose.yaml, which this file includes so it can be run on
+# its own, by hand:
+#
+#   docker compose -f compose.app.yaml up --build api worker
+#
+# The Taskfile does not use this file: `task run` starts the dependencies in
+# compose.yaml and runs the API and worker with bun on this machine.
+#
+# The dependencies (Postgres, Temporal, Firecrawl Local, Playwright) and their
+# ports are documented in compose.yaml. Secrets come from .env (`task setup`).
+
+name: exporter
+
+include:
+  - compose.yaml
+
+services:
+  # One-shot: migrations, the read-only role and its grants.
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    working_dir: /app/packages/store
+    command: ["bun", "src/migrate.ts"]
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/exporter
+      DATABASE_READONLY_URL: postgres://exporter_readonly:${EXPORTER_READONLY_PASSWORD:?set EXPORTER_READONLY_PASSWORD}@postgres:5432/exporter
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: on-failure:3
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/exporter
+      DATABASE_READONLY_URL: postgres://exporter_readonly:${EXPORTER_READONLY_PASSWORD:?set EXPORTER_READONLY_PASSWORD}@postgres:5432/exporter
+      TEMPORAL_ADDRESS: temporal:7233
+      ANTHROPIC_API_KEY:
+      CHAT_MODEL:
+      # Agent runs (SM6) are off unless this is 1; reading the agent files works either way.
+      AGENTS_ENABLED:
+      # Form reading (SM4): Firecrawl Local, started by `task run:deps`.
+      # The token is the same default as the firecrawl service's.
+      FIRECRAWL_URL: http://firecrawl:3002
+      FIRECRAWL_TOKEN: ${FIRECRAWL_LOCAL_TOKEN:-exporter-local}
+      # Submitting (SM4, S45): off unless SUBMIT_DRIVER is playwright (started
+      # by `task run:deps`) or firecrawl. The address of the browser is fixed
+      # here: a PLAYWRIGHT_WS_URL in .env is for `task dev`.
+      SUBMIT_DRIVER: ${SUBMIT_DRIVER:-off}
+      PLAYWRIGHT_WS_URL: ws://playwright:3000/
+      EVIDENCE_DIR: /data/evidence
+      DEFAULT_CAP:
+      DEFAULT_MAX_AGE_DAYS:
+      APP_TIMEZONE:
+      LINKEDIN_PRIMARY:
+    ports:
+      - "127.0.0.1:4400:4400"
+    # The screenshots of attempts; the worker writes them, the API reads them.
+    volumes:
+      - evidence:/data/evidence
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_healthy
+    healthcheck:
+      # Only checks that the port accepts a connection, so it needs no route.
+      test:
+        - CMD
+        - bun
+        - -e
+        - "Bun.connect({ hostname: '127.0.0.1', port: 4400, socket: { open(s) { s.end(); process.exit(0); }, data() {}, error() { process.exit(1); } } }).catch(() => process.exit(1));"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  # On Bun (apps/worker/Dockerfile, `bun src/worker.ts`). No health check: it
+  # listens on no port.
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/exporter
+      TEMPORAL_ADDRESS: temporal:7233
+      # Scheduled runs ask the API to start a run; the API accepts the Host
+      # api:4400 from programs only (apps/api/src/origin.ts).
+      API_URL: http://api:4400
+      BRIGHTDATA_API_TOKEN:
+      APIFY_TOKEN:
+      # Jev, through OpenRouter, for the classifier (D70, proposed); rules only when unset.
+      OPENROUTER_API_KEY:
+      # The model of agent runs (SM6): the same as the chat's. Without them a run fails.
+      ANTHROPIC_API_KEY:
+      CHAT_MODEL:
+      # The most tokens one agent run may use before it fails (default 400000).
+      AGENT_MAX_TOKENS:
+      # The submit step (SM4, S45): the same switch as the API's. Firecrawl
+      # cannot click or type in Local, so FIRECRAWL_ACTIONS stays off.
+      SUBMIT_DRIVER: ${SUBMIT_DRIVER:-off}
+      PLAYWRIGHT_WS_URL: ws://playwright:3000/
+      FIRECRAWL_URL: http://firecrawl:3002
+      FIRECRAWL_TOKEN: ${FIRECRAWL_LOCAL_TOKEN:-exporter-local}
+      FIRECRAWL_ACTIONS: ${FIRECRAWL_ACTIONS:-0}
+      EVIDENCE_DIR: /data/evidence
+    volumes:
+      - evidence:/data/evidence
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  evidence:
+    name: exporter-evidence
