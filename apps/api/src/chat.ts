@@ -116,7 +116,7 @@ export function chatStatus(
 		if (error instanceof ConfigError) {
 			return Response.json({
 				configured: false,
-				message: `The chat is off: set ANTHROPIC_API_KEY and CHAT_MODEL in the API's environment (.env via task envs:op), then restart the API. ${error.message}.`,
+				message: `The chat is off: set ANTHROPIC_API_KEY and CHAT_MODEL in the API's environment (.env via task setup), then restart the API. ${error.message}.`,
 			});
 		}
 		throw error;
