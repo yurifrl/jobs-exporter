@@ -2,7 +2,7 @@
 // test, on this machine: nothing here opens any page that is not served by
 // `serve()` below, and nothing is sent anywhere else.
 //
-// The browser is the Playwright container (`task playwright`, which runs
+// The browser is the Playwright container (`task run:deps`, which runs
 // `playwright run-server`) or, where a container cannot be started, a
 // Chromium that `playwright-core`'s `launchServer` runs locally; either way
 // the driver connects to it at PLAYWRIGHT_WS_URL. Without that variable the
