@@ -184,7 +184,7 @@ The submitting half of SM4 is built in the same worktree and branch, `.worktrees
 - Migration 0018: `submission_attempts` (one running at a time, by a partial unique index) and the new values of `submissions.apply_action`. The table is wholly in the read-only exclusion list.
 - Operations: `submissions.requestApproval` (open to AI callers), `submissions.preview`, `submissions.submit`, `submissions.attemptImage` (the last three `attendedOnly`, tested refused for `mcp`, `chat`, `agent` and `schedule`, hidden from the MCP tool list, and refused in an agent file) and `submissions.listAttempts`. `submissions.get` carries `fingerprint` and `canSubmit`.
 - The workflow `applyRun` on the worker: plan (retried, it only reads), then the driver once (never retried), then the row. A required control with no value, a missing file, a login, a captcha or no single submit button stops a submit before the click.
-- The page: the Apply panel of a submission, and `#submission/<id>/apply` as the approval screen. Settings `SUBMIT_DRIVER`, `PLAYWRIGHT_WS_URL`, `EVIDENCE_DIR`; Compose has a `playwright` service and `task playwright`.
+- The page: the Apply panel of a submission, and `#submission/<id>/apply` as the approval screen. Settings `SUBMIT_DRIVER`, `PLAYWRIGHT_WS_URL`, `EVIDENCE_DIR`; Compose has a `playwright` service and `task run:deps` starts it.
 - `AGENTS.md`'s browser rule now says reading goes through Firecrawl Local and filling goes through the submit step only (S45).
 
 ## SM7 built on 2026-11-23
