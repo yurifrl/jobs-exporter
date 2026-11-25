@@ -2,11 +2,11 @@
 # Runs the API and the worker on this machine, outside Compose, fully
 # detached: each in its own session (setsid), so closing the terminal or the
 # shell that started them does not stop them. Postgres and Temporal are not
-# started here (`task db:up` and `task temporal`, or any you already run).
+# started here (`task run:deps`, or any you already run).
 #
 #   scripts/dev.sh start | stop | restart | status
 #
-# Reads .env when present (`task envs:op`). Defaults: TEMPORAL_ADDRESS
+# Reads .env when present (`task setup`). Defaults: TEMPORAL_ADDRESS
 # 127.0.0.1:7233, API_PORT 4400. Logs and PIDs go to .tmp/dev/ (git-ignored).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
