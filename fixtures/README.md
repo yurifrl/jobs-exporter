@@ -13,7 +13,7 @@ BRIGHTDATA_API_TOKEN=... bun scripts/record-fixture.ts \
   --remote <only|any> --cap <records> --max-age-days <days>
 ```
 
-The token comes from the environment: run `task envs:op` to write the git-ignored `.env` from 1Password, and Bun loads it when the script runs from the repository root. Never put the token in a tracked file. `--cap` is required, has no default and may be at most 50. `--max-age-days` runs from 1 to 30; over 30 the plugin would send no date filter. The script prints the plugin, the exact request and the cap, then waits for the word `record`.
+The token comes from the environment: run `task setup` to write the git-ignored `.env` from 1Password, and Bun loads it when the script runs from the repository root. Never put the token in a tracked file. `--cap` is required, has no default and may be at most 50. `--max-age-days` runs from 1 to 30; over 30 the plugin would send no date filter. The script prints the plugin, the exact request and the cap, then waits for the word `record`.
 
 ## Fetching a run that was already triggered
 
