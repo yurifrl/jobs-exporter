@@ -205,6 +205,12 @@ For (2), add a second runner on the cluster's sandbox stack. `agent-substrate` (
 
 Recommended: spike **A**, with **B** as the fallback. Run one browser pod per active user, started when needed and stopped after N minutes idle. The pod comes from a small "browser sessions" controller in the worker (a Temporal workflow per session), not from a CRD.
 
+### Which browser does what (agreed by Yuri, 2026-11-30)
+
+- **Steel** handles everything that needs the user or an action on the page: logging in, taking over, and filling and submitting forms. The AI drives it over CDP, and the user confirms the final submit on the page.
+- **Firecrawl Local** handles everything that only reads (pages, forms), using Steel's cookies so it can read pages behind the user's login. The cookies are passed as a `Cookie` header on each scrape; the spike proves this.
+- **Playwright goes away.** It is already out of the chart. It leaves the code and Compose once the Steel submit driver replaces `packages/apply/src/playwright.ts`.
+
 ### Rules that change
 
 - **LinkedIn (T10, agreed 2026-11-30: blocked; the rule stays).**

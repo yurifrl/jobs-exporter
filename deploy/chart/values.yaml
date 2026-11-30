@@ -9,10 +9,7 @@ images:
   api: ghcr.io/yurifrl/exporter-api
   worker: ghcr.io/yurifrl/exporter-worker
   firecrawl: ghcr.io/yurifrl/exporter-firecrawl
-  # Must match playwright-core in bun.lock (1.65.1) and the npx version below.
-  playwright: mcr.microsoft.com/playwright:v1.65.1-noble
 
-playwrightVersion: "1.65.1"
 
 # Page and API host (tailnet only until login exists, K5).
 host: exporter.syscd.tech
@@ -50,9 +47,6 @@ api:
   env:
     TEMPORAL_ADDRESS: "{{ .Values.temporalAddress }}"
     FIRECRAWL_URL: http://firecrawl:3002
-    # Service is named `playwright`, not exporter-playwright: the driver only
-    # accepts loopback or the host `playwright` (packages/apply/src/playwright.ts).
-    PLAYWRIGHT_WS_URL: ws://playwright:3000/
     SUBMIT_DRIVER: "off"
     AGENTS_ENABLED: ""
     ALLOWED_HOSTS: "{{ .Values.host }}"
@@ -70,7 +64,6 @@ worker:
     TEMPORAL_ADDRESS: "{{ .Values.temporalAddress }}"
     API_URL: http://api:4400
     FIRECRAWL_URL: http://firecrawl:3002
-    PLAYWRIGHT_WS_URL: ws://playwright:3000/
     SUBMIT_DRIVER: "off"
     AGENTS_ENABLED: ""
     EVIDENCE_DIR: /data/evidence
@@ -99,8 +92,3 @@ firecrawl:
     requests: {cpu: 200m, memory: 512Mi}
     limits: {memory: 2Gi}
 
-playwright:
-  env: {}
-  resources:
-    requests: {cpu: 200m, memory: 512Mi}
-    limits: {memory: 2Gi}
