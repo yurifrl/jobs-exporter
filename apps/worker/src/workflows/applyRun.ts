@@ -61,9 +61,7 @@ function leftOut(plan: Plan): string[] {
 		);
 	}
 	if (plan.unusedFields.length > 0) {
-		notes.push(
-			`Values that fit no control of the form: ${list(plan.unusedFields)}.`,
-		);
+		notes.push(`Fields left unfilled: ${list(plan.unusedFields)}.`);
 	}
 	return notes;
 }

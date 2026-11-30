@@ -29,6 +29,8 @@ export type DriverResult = {
 export type DriverDeps = {
 	/** The attached CV as HTML, printed to a PDF when the plan uploads it. */
 	cvHtml: string | null;
+	/** The cover letter as HTML, printed the same way; null when none. */
+	coverLetterHtml: string | null;
 };
 
 export type DriverOptions = {

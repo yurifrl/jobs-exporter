@@ -99,7 +99,7 @@ describe("checkBrowserAddress", () => {
 				problems: [],
 			},
 			{ preview: true, timeoutMs: 5000 },
-			{ cvHtml: null },
+			{ cvHtml: null, coverLetterHtml: null },
 		);
 		expect(result.outcome).toBe("failed");
 		expect(result.reason).toMatch(
@@ -125,7 +125,7 @@ describe("checkBrowserAddress", () => {
 					problems: [],
 				},
 				{ preview: false, timeoutMs: 5000 },
-				{ cvHtml: null },
+				{ cvHtml: null, coverLetterHtml: null },
 			);
 			expect(result.outcome, url).toBe("failed");
 			expect(result.reason, url).toMatch(/not a public address/);
@@ -147,7 +147,7 @@ describe("checkBrowserAddress", () => {
 				problems: [],
 			},
 			{ preview: false, timeoutMs: 5000 },
-			{ cvHtml: null },
+			{ cvHtml: null, coverLetterHtml: null },
 		);
 		expect(result.outcome).toBe("failed");
 		expect(result.reason).toMatch(/LinkedIn/);
@@ -276,6 +276,16 @@ function serve() {
 					response.writeHead(200, { "content-type": "text/html" });
 					response.end(FORM);
 					return;
+				case "/letter":
+					html(
+						200,
+						`<form action="/send" method="post" enctype="multipart/form-data">
+ <label for="letter">Cover letter</label><textarea id="letter" name="letter"></textarea>
+ <label for="letter-file">Cover letter, as a file</label><input id="letter-file" type="file" name="letter-file">
+ <button type="submit">Send</button>
+</form>`,
+					);
+					return;
 				case "/thanks":
 					html(200, "<h1>Thank you</h1><p>We received your application.</p>");
 					return;
@@ -394,6 +404,7 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 		const read = await driver.readPage(url, { timeoutMs: 60_000 });
 		return buildPlan(read.html, url, over ?? (await fields()), {
 			cv: { name: "cv.pdf" },
+			coverLetter: null,
 		});
 	}
 
@@ -412,7 +423,10 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 		expect(plan.unmatchedRequired).toEqual([]);
 		expect(plan.unusedFields).toEqual([]);
 
-		const result = await driver.run(plan, options(false), { cvHtml: CV });
+		const result = await driver.run(plan, options(false), {
+			cvHtml: CV,
+			coverLetterHtml: null,
+		});
 		expect(result.reason).toBeNull();
 		expect(result.outcome).toBe("submitted");
 		expect(result.finalUrl).toBe(`${base}/thanks`);
@@ -442,9 +456,54 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 		});
 	});
 
+	it("fills a letter field with the letter and uploads it as a PDF", async () => {
+		const LETTER = "<html><body><p>Dear Acme,</p><p>I write.</p></body></html>";
+		const read = await driver.readPage(`${base}/letter`, {
+			timeoutMs: 60_000,
+		});
+		const plan = buildPlan(
+			read.html,
+			`${base}/letter`,
+			[
+				{ label: "Cover letter", type: "long_text", value: null },
+				{ label: "Cover letter, as a file", type: "file", value: null },
+			],
+			{
+				cv: null,
+				coverLetter: { name: "cover-letter.pdf", text: "Dear Acme," },
+			},
+		);
+		expect(plan.steps).toContainEqual({
+			kind: "fill",
+			selector: "#letter",
+			value: "Dear Acme,",
+		});
+		expect(plan.steps).toContainEqual({
+			kind: "upload",
+			selector: "#letter-file",
+			file: { kind: "letter", name: "cover-letter.pdf" },
+		});
+		const result = await driver.run(plan, options(false), {
+			cvHtml: null,
+			coverLetterHtml: LETTER,
+		});
+		expect(result.outcome).toBe("submitted");
+		const posted = site.posts[0] as Posted;
+		expect(posted.fields.letter).toEqual(["Dear Acme,"]);
+		const files = Object.fromEntries(posted.files.map((f) => [f.field, f]));
+		expect(files["letter-file"]).toMatchObject({
+			name: "cover-letter.pdf",
+			head: "%PDF-",
+		});
+		expect(files["letter-file"]?.size).toBeGreaterThan(500);
+	});
+
 	it("a preview fills the form, keeps the screenshot and posts nothing", async () => {
 		const plan = await planFor(`${base}/form`);
-		const result = await driver.run(plan, options(true), { cvHtml: CV });
+		const result = await driver.run(plan, options(true), {
+			cvHtml: CV,
+			coverLetterHtml: null,
+		});
 		expect(result.outcome).toBe("previewed");
 		expect(result.reason).toBeNull();
 		expect(png(result.before)).toBe(true);
@@ -462,7 +521,10 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 				...plan.steps,
 			],
 		};
-		const result = await driver.run(broken, options(false), { cvHtml: CV });
+		const result = await driver.run(broken, options(false), {
+			cvHtml: CV,
+			coverLetterHtml: null,
+		});
 		expect(result.outcome).toBe("failed");
 		expect(result.reason).toMatch(/#no-such-field matched nothing/);
 		expect(png(result.before)).toBe(true);
@@ -473,7 +535,10 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 		const plan = await planFor(`${base}/maxlen`, [
 			{ label: "Code", type: "text", value: { text: "ABCDEFG" } },
 		]);
-		const result = await driver.run(plan, options(false), { cvHtml: null });
+		const result = await driver.run(plan, options(false), {
+			cvHtml: null,
+			coverLetterHtml: null,
+		});
 		expect(result.outcome).toBe("failed");
 		expect(result.reason).toMatch(/changed the value of #c/);
 		expect(site.posts).toEqual([]);
@@ -493,7 +558,7 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 				problems: [],
 			},
 			options(false),
-			{ cvHtml: null },
+			{ cvHtml: null, coverLetterHtml: null },
 		);
 		expect(result.outcome).toBe("failed");
 		expect(result.reason).toMatch(/login form \(a password field\)/);
@@ -512,7 +577,7 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 				problems: [],
 			},
 			options(false),
-			{ cvHtml: null },
+			{ cvHtml: null, coverLetterHtml: null },
 		);
 		expect(result.outcome).toBe("failed");
 		expect(result.reason).toMatch(/captcha/);
@@ -525,6 +590,7 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 		const plan = await planFor(`${base}/form`);
 		const result = await driver.run({ ...plan, steps: [] }, options(false), {
 			cvHtml: null,
+			coverLetterHtml: null,
 		});
 		expect(result.outcome).toBe("failed");
 		expect(result.reason).toMatch(/the form showed errors after the click/);
@@ -537,7 +603,10 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 		const plan = await planFor(`${base}/bad-form`, [
 			{ label: "Email", type: "text", value: { text: "nope" } },
 		]);
-		const result = await driver.run(plan, options(false), { cvHtml: null });
+		const result = await driver.run(plan, options(false), {
+			cvHtml: null,
+			coverLetterHtml: null,
+		});
 		expect(result.outcome).toBe("failed");
 		expect(result.reason).toMatch(/Email is not valid/);
 		expect(site.posts).toHaveLength(1);
@@ -547,7 +616,10 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 		const plan = await planFor(`${base}/server-error`, [
 			{ label: "Email", type: "text", value: { text: "ada@example.test" } },
 		]);
-		const result = await driver.run(plan, options(false), { cvHtml: null });
+		const result = await driver.run(plan, options(false), {
+			cvHtml: null,
+			coverLetterHtml: null,
+		});
 		expect(result.outcome).toBe("failed");
 		expect(result.reason).toMatch(/server answered HTTP 500/);
 		expect(result.reason).toMatch(/may have been received/);
@@ -557,7 +629,10 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 		const plan = await planFor(`${base}/to-send-bad`, [
 			{ label: "Email", type: "text", value: { text: "ada@example.test" } },
 		]);
-		const result = await driver.run(plan, options(false), { cvHtml: null });
+		const result = await driver.run(plan, options(false), {
+			cvHtml: null,
+			coverLetterHtml: null,
+		});
 		expect(result.outcome).toBe("submitted");
 		expect(result.pageText).toContain("Thank you for applying");
 	});
@@ -582,7 +657,7 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 				problems: [],
 			},
 			options(false),
-			{ cvHtml: null },
+			{ cvHtml: null, coverLetterHtml: null },
 		);
 		expect(result.outcome).toBe("failed");
 		expect(result.reason).toMatch(/redirected to LinkedIn/);

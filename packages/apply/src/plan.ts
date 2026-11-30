@@ -10,7 +10,13 @@
 // Refuse over guess: a control that matches two fields, a value that fits no
 // option, a form with two submit buttons: none is filled, and a required
 // control left unfilled stops the run before the click.
+//
+// The letter (SM9, S66): a field that names a cover letter and carries no value
+// of its own is filled from the submission's letter, as text in a text box and
+// as the printed PDF in a file control. A field with its own value is never
+// overwritten.
 
+import { COVER_LETTER_LABEL } from "@exporter/contract";
 import { type HTMLElement, type Node, NodeType, parse } from "node-html-parser";
 import { nonPublicHost, notPublic } from "./hosts.ts";
 
@@ -46,16 +52,22 @@ export type PlanField = {
 	value: PlanValue | null;
 };
 
+/** The submission's cover letter: its text, and the name its PDF takes. */
+export type PlanLetter = { name: string; text: string };
+
 /** What the app can upload besides a file Yuri named. */
 export type PlanFiles = {
 	/** The attached CV's file name (a PDF made from its HTML); null when none. */
 	cv: { name: string } | null;
+	/** The submission's cover letter, for a field that asks for one. */
+	coverLetter: PlanLetter | null;
 };
 
-/** A file to upload: one on this machine, or the CV printed to a PDF. */
+/** A file to upload: one on this machine, or the CV or the letter printed. */
 export type PlanFile =
 	| { kind: "path"; path: string; name: string }
-	| { kind: "cv"; name: string };
+	| { kind: "cv"; name: string }
+	| { kind: "letter"; name: string };
 
 export type PlanStep =
 	| { kind: "fill"; selector: string; value: string }
@@ -71,7 +83,10 @@ export type Plan = {
 	submitSelector: string | null;
 	/** Labels of required controls the plan does not fill. */
 	unmatchedRequired: string[];
-	/** Labels of submission fields with a value that no control took. */
+	/**
+	 * Labels of submission fields left unfilled: a value that took no control,
+	 * or a letter the submission does not have.
+	 */
 	unusedFields: string[];
 	/** Reasons the form cannot be submitted at all; empty when it can. */
 	problems: string[];
@@ -669,6 +684,45 @@ function stepsFor(
 }
 
 /**
+ * The steps for a field that names a cover letter and carries no value of its
+ * own (SM9, S66): the letter's text in a text box, or the PDF the driver prints
+ * in a file control. A field with its own value never comes here.
+ */
+function letterSteps(
+	field: PlanField,
+	control: Control,
+	files: PlanFiles,
+): PlanStep[] | string {
+	const letter = files.coverLetter;
+	const none = "it asks for a cover letter and the submission has none";
+	if (control.kind === "file") {
+		if (field.type !== "file") {
+			return `a ${field.type} value does not fit a file control`;
+		}
+		return letter
+			? [
+					{
+						kind: "upload",
+						selector: control.selector,
+						file: { kind: "letter", name: letter.name },
+					},
+				]
+			: none;
+	}
+	if (
+		control.kind === "text" &&
+		(TEXT_LIKE.has(control.inputType) ||
+			control.inputType === "textarea" ||
+			control.inputType === "text")
+	) {
+		return letter
+			? [{ kind: "fill", selector: control.selector, value: letter.text }]
+			: none;
+	}
+	return "it has no value";
+}
+
+/**
  * The money field's currency control: a control labelled like the field with
  * "currency" added, or a control labelled "currency" when the form has only
  * one.
@@ -699,7 +753,10 @@ function moneySteps(
 		return "a money value has no amount";
 	}
 	const currency = currencyControl(normalise(field.label), controls);
-	const amount = stepsFor(field, amountControl, { cv: null });
+	const amount = stepsFor(field, amountControl, {
+		cv: null,
+		coverLetter: null,
+	});
 	if (typeof amount === "string") return amount;
 	if (!currency || currency === amountControl) return amount;
 	if (value.currency === undefined) return "a money value has no currency";
@@ -790,10 +847,14 @@ export function buildPlan(
 
 	const used = new Set<Control>();
 	for (const field of fields) {
-		if (!present(field.value)) continue;
+		// An empty field is left alone, except one that asks for the letter.
+		if (!present(field.value) && !COVER_LETTER_LABEL.test(field.label)) {
+			continue;
+		}
 		const key = normalise(field.label);
-		const sameField = (fieldsByKey.get(key) ?? []).filter((f) =>
-			present(f.value),
+		// A field with a value, or one that asks for the letter, is a candidate.
+		const sameField = (fieldsByKey.get(key) ?? []).filter(
+			(f) => present(f.value) || COVER_LETTER_LABEL.test(f.label),
 		);
 		const candidates = controlsByKey.get(key) ?? [];
 		// Two fields or two controls of one label: not guessed.
@@ -802,8 +863,9 @@ export function buildPlan(
 			continue;
 		}
 		const control = candidates[0] as Control;
-		const steps =
-			field.type === "money"
+		const steps = !present(field.value)
+			? letterSteps(field, control, files)
+			: field.type === "money"
 				? moneySteps(field, control, controls, used)
 				: stepsFor(field, control, files);
 		if (typeof steps === "string") {

@@ -263,11 +263,14 @@ class StepError extends Error {
 	override name = "StepError";
 }
 
+/** A document printed to a PDF at upload time: the CV or the cover letter. */
+type Printable = { html: string | null; pdf: Uint8Array | null };
+
 async function perform(
 	page: Page,
 	browser: Browser,
 	step: PlanStep,
-	cv: { html: string | null; pdf: Uint8Array | null },
+	printouts: Record<"cv" | "letter", Printable>,
 ): Promise<void> {
 	const target = await only(page, step.selector);
 	switch (step.kind) {
@@ -317,14 +320,19 @@ async function perform(
 				await target.setInputFiles(step.file.path);
 				return;
 			}
-			if (cv.html === null) {
-				throw new StepError("the plan uploads the CV but there is no CV");
+			const printed = printouts[step.file.kind];
+			if (printed.html === null) {
+				throw new StepError(
+					step.file.kind === "cv"
+						? "the plan uploads the CV but there is no CV"
+						: "the plan uploads the cover letter but there is none",
+				);
 			}
-			cv.pdf ??= await pdfOf(browser, cv.html);
+			printed.pdf ??= await pdfOf(browser, printed.html);
 			await target.setInputFiles({
 				name: step.file.name,
 				mimeType: "application/pdf",
-				buffer: Buffer.from(cv.pdf),
+				buffer: Buffer.from(printed.pdf),
 			});
 			return;
 		}
@@ -563,10 +571,13 @@ export function createPlaywrightDriver(
 					return await stop("the form did not appear on the page");
 				}
 
-				const cv = { html: deps.cvHtml, pdf: null as Uint8Array | null };
+				const printouts: Record<"cv" | "letter", Printable> = {
+					cv: { html: deps.cvHtml, pdf: null },
+					letter: { html: deps.coverLetterHtml, pdf: null },
+				};
 				for (const step of plan.steps) {
 					try {
-						await perform(page, browser, step, cv);
+						await perform(page, browser, step, printouts);
 					} catch (error) {
 						before = await pngOf(page);
 						return await stop(

@@ -22,6 +22,7 @@ export {
 	type PlanField,
 	type PlanFile,
 	type PlanFiles,
+	type PlanLetter,
 	type PlanStep,
 	type PlanValue,
 } from "./plan.ts";

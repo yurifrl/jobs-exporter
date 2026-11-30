@@ -49,7 +49,7 @@ describe("the firecrawl driver", () => {
 		const result = await driver(http, false).run(
 			PLAN,
 			{ preview: false, timeoutMs: 1000 },
-			{ cvHtml: null },
+			{ cvHtml: null, coverLetterHtml: null },
 		);
 		expect(result).toMatchObject({
 			outcome: "failed",
@@ -73,7 +73,7 @@ describe("the firecrawl driver", () => {
 		const result = await driver(http, true).run(
 			PLAN,
 			{ preview: false, timeoutMs: 60000 },
-			{ cvHtml: null },
+			{ cvHtml: null, coverLetterHtml: null },
 		);
 		expect(calls).toHaveLength(1);
 		expect(calls[0]?.url).toBe("http://127.0.0.1:3002/v2/scrape");
@@ -109,7 +109,7 @@ describe("the firecrawl driver", () => {
 		const result = await driver(http, true).run(
 			PLAN,
 			{ preview: true, timeoutMs: 60000 },
-			{ cvHtml: null },
+			{ cvHtml: null, coverLetterHtml: null },
 		);
 		const sent = calls[0]?.body as
 			| { actions: { selector?: string }[] }
@@ -131,7 +131,7 @@ describe("the firecrawl driver", () => {
 		const result = await driver(http, true).run(
 			PLAN,
 			{ preview: false, timeoutMs: 1000 },
-			{ cvHtml: null },
+			{ cvHtml: null, coverLetterHtml: null },
 		);
 		expect(result.outcome).toBe("failed");
 		expect(result.reason).toMatch(/still on the page/);
@@ -151,7 +151,7 @@ describe("the firecrawl driver", () => {
 				],
 			},
 			{ preview: false, timeoutMs: 1000 },
-			{ cvHtml: "<p>cv</p>" },
+			{ cvHtml: "<p>cv</p>", coverLetterHtml: null },
 		);
 		expect(result.outcome).toBe("failed");
 		expect(result.reason).toMatch(/file upload/);
@@ -163,7 +163,7 @@ describe("the firecrawl driver", () => {
 		const result = await driver(http, true).run(
 			{ ...PLAN, url: "https://www.linkedin.com/jobs/view/1" },
 			{ preview: false, timeoutMs: 1000 },
-			{ cvHtml: null },
+			{ cvHtml: null, coverLetterHtml: null },
 		);
 		expect(result.outcome).toBe("failed");
 		await expect(
@@ -186,7 +186,7 @@ describe("the firecrawl driver", () => {
 			const result = await driver(http, true).run(
 				{ ...PLAN, url },
 				{ preview: true, timeoutMs: 1000 },
-				{ cvHtml: null },
+				{ cvHtml: null, coverLetterHtml: null },
 			);
 			expect(result.outcome).toBe("failed");
 			expect(result.reason).toMatch(/not a public address/);
@@ -247,7 +247,7 @@ describe("the firecrawl driver", () => {
 		const result = await driver(http, true).run(
 			PLAN,
 			{ preview: false, timeoutMs: 1000 },
-			{ cvHtml: null },
+			{ cvHtml: null, coverLetterHtml: null },
 		);
 		expect(result).toMatchObject({ outcome: "failed" });
 		expect(result.reason).toMatch(/HTTP 500/);

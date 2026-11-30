@@ -357,9 +357,7 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 		const result = await execute(started.id);
 		expect(result.outcome).toBe("previewed");
 		expect(result.reason).toContain("Required controls with no value: Phone.");
-		expect(result.reason).toContain(
-			"Values that fit no control of the form: Pet's name.",
-		);
+		expect(result.reason).toContain("Fields left unfilled: Pet's name.");
 		expect(fake.state.runs).toHaveLength(1);
 		expect((await getAttempt(db, started.id))?.reason).toBe(result.reason);
 	});
@@ -376,9 +374,7 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 		const started = await attempt(id, "submit");
 		const result = await execute(started.id);
 		expect(result.outcome).toBe("submitted");
-		expect(result.reason).toBe(
-			"Values that fit no control of the form: Pet's name.",
-		);
+		expect(result.reason).toBe("Fields left unfilled: Pet's name.");
 		expect(fake.state.runs).toHaveLength(1);
 	});
 
@@ -470,6 +466,96 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 			file: { kind: "cv", name: "cv.pdf" },
 		});
 		expect(run?.deps.cvHtml).toMatch(/<html/i);
+	});
+
+	it("a written cover letter fills a text field as text, with no PDF", async () => {
+		const id = await submission();
+		await updateSubmission(
+			db,
+			id,
+			{ coverLetter: "Dear Acme,\n\nHello." },
+			NOW,
+		);
+		await setFields(db, {
+			submissionId: id,
+			items: [{ label: "Cover letter", type: "long_text", value: null }],
+			origin: "yuri",
+			protectYuriValues: false,
+			now: NOW,
+		});
+		fake.state.html = FORM.replace(
+			"<button",
+			'<label for="letter">Cover letter *</label><textarea id="letter" name="letter" required></textarea><button',
+		);
+		const started = await attempt(id, "preview");
+		const result = await execute(started.id);
+		expect(result.outcome).toBe("previewed");
+		const [run] = fake.state.runs;
+		expect(run?.plan.steps).toContainEqual({
+			kind: "fill",
+			selector: "#letter",
+			value: "Dear Acme,\n\nHello.",
+		});
+		expect(run?.plan.unmatchedRequired).toEqual([]);
+		// The text goes in as text; no PDF is printed unless a file control asks.
+		expect(run?.deps.coverLetterHtml).toBeNull();
+	});
+
+	it("a cover letter file control gets the printed letter as a PDF", async () => {
+		const id = await submission();
+		await updateSubmission(db, id, { coverLetter: "Dear Acme," }, NOW);
+		await setFields(db, {
+			submissionId: id,
+			items: [{ label: "Cover letter", type: "file", value: null }],
+			origin: "yuri",
+			protectYuriValues: false,
+			now: NOW,
+		});
+		fake.state.html = FORM.replace(
+			"<button",
+			'<label for="letter">Cover letter *</label><input id="letter" type="file" name="letter" required><button',
+		);
+		const started = await attempt(id, "preview");
+		const result = await execute(started.id);
+		expect(result.outcome).toBe("previewed");
+		const [run] = fake.state.runs;
+		expect(run?.plan.steps).toContainEqual({
+			kind: "upload",
+			selector: "#letter",
+			file: { kind: "letter", name: "cover-letter.pdf" },
+		});
+		expect(run?.deps.coverLetterHtml).toMatch(/<html/i);
+	});
+
+	it("a letter the plan uploads but the submission no longer has fails with its reason", async () => {
+		const id = await submission();
+		const started = await attempt(id, "preview");
+		const activities = createApplyActivities({
+			db,
+			driver: fake.driver,
+			evidenceDir: evidence,
+			now: () => NOW,
+		});
+		const plan: Plan = {
+			url: FORM_URL,
+			steps: [
+				{
+					kind: "upload",
+					selector: "#letter",
+					file: { kind: "letter", name: "cover-letter.pdf" },
+				},
+			],
+			submitSelector: "#go",
+			unmatchedRequired: [],
+			unusedFields: [],
+			problems: [],
+		};
+		const result = await activities.applyRun({ attemptId: started.id, plan });
+		expect(result.outcome).toBe("failed");
+		expect(result.reason).toBe(
+			"The cover letter is gone, so it cannot be uploaded.",
+		);
+		expect(fake.state.runs).toEqual([]);
 	});
 
 	it("a page with no form, or two submit buttons, fails with the reason and runs nothing", async () => {

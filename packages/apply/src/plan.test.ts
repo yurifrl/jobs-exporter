@@ -3,10 +3,11 @@ import {
 	buildPlan,
 	type PlanField,
 	type PlanFiles,
+	type PlanLetter,
 	type PlanValue,
 } from "./plan.ts";
 
-const NO_FILES: PlanFiles = { cv: null };
+const NO_FILES: PlanFiles = { cv: null, coverLetter: null };
 const URL = "https://jobs.example.test/apply";
 
 const text = (label: string, value: string): PlanField => ({
@@ -313,7 +314,7 @@ describe("buildPlan: files", () => {
 			html,
 			URL,
 			[{ label: "Resume / CV", type: "file", value: { fileName: "cv.pdf" } }],
-			{ cv: { name: "cv.pdf" } },
+			{ cv: { name: "cv.pdf" }, coverLetter: null },
 		);
 		expect(plan.steps).toEqual([
 			{
@@ -341,6 +342,106 @@ describe("buildPlan: files", () => {
 		expect(plan.steps).toEqual([]);
 		expect(plan.unusedFields).toEqual(["Resume / CV", "Reference letter"]);
 		expect(plan.unmatchedRequired).toEqual(["Resume / CV"]);
+	});
+});
+
+const LETTER: PlanLetter = {
+	name: "cover-letter.pdf",
+	text: "Dear team,\n\nI would like to join.",
+};
+
+describe("buildPlan: the cover letter (SM9)", () => {
+	const withLetter: PlanFiles = { cv: null, coverLetter: LETTER };
+
+	it("fills a text field that asks for the letter with the letter's text", () => {
+		const plan = buildPlan(
+			page(`
+				<label for="letter">Cover letter</label><textarea id="letter" name="letter"></textarea>
+			`),
+			URL,
+			[{ label: "Cover letter", type: "long_text", value: null }],
+			withLetter,
+		);
+		expect(plan.steps).toEqual([
+			{ kind: "fill", selector: "#letter", value: LETTER.text },
+		]);
+		expect(plan.unusedFields).toEqual([]);
+	});
+
+	it("uploads the printed letter for a file control that asks for one", () => {
+		const plan = buildPlan(
+			page(`
+				<label for="letter">Cover letter</label><input id="letter" type="file" name="letter">
+			`),
+			URL,
+			[{ label: "Cover letter", type: "file", value: null }],
+			withLetter,
+		);
+		expect(plan.steps).toEqual([
+			{
+				kind: "upload",
+				selector: "#letter",
+				file: { kind: "letter", name: "cover-letter.pdf" },
+			},
+		]);
+	});
+
+	it("matches the letter's label in its other languages", () => {
+		const plan = buildPlan(
+			page(`
+				<label for="a">Carta de apresentação</label><textarea id="a" name="a"></textarea>
+				<label for="b">Anschreiben</label><textarea id="b" name="b"></textarea>
+				<label for="c">Motivation letter</label><textarea id="c" name="c"></textarea>
+			`),
+			URL,
+			[
+				{ label: "Carta de apresentação", type: "long_text", value: null },
+				{ label: "Anschreiben", type: "long_text", value: null },
+				{ label: "Motivation letter", type: "long_text", value: null },
+			],
+			withLetter,
+		);
+		expect(plan.steps).toHaveLength(3);
+		expect(plan.unusedFields).toEqual([]);
+	});
+
+	it("leaves a letter field unfilled with no letter written, and says which", () => {
+		const plan = buildPlan(
+			page(`
+				<label for="letter">Cover letter *</label><textarea id="letter" name="letter" required></textarea>
+			`),
+			URL,
+			[{ label: "Cover letter", type: "long_text", value: null }],
+			NO_FILES,
+		);
+		expect(plan.steps).toEqual([]);
+		expect(plan.unusedFields).toEqual(["Cover letter"]);
+		expect(plan.unmatchedRequired).toEqual(["Cover letter"]);
+		expect(plan.problems).toEqual([]);
+	});
+
+	it("never overwrites a letter field that has its own value", () => {
+		const plan = buildPlan(
+			page(`
+				<label for="letter">Cover letter</label><textarea id="letter" name="letter"></textarea>
+			`),
+			URL,
+			[
+				{
+					label: "Cover letter",
+					type: "long_text",
+					value: { text: "Typed into the field itself." },
+				},
+			],
+			withLetter,
+		);
+		expect(plan.steps).toEqual([
+			{
+				kind: "fill",
+				selector: "#letter",
+				value: "Typed into the field itself.",
+			},
+		]);
 	});
 });
 

@@ -21,6 +21,7 @@ import {
 	finishAttempt,
 	getAttempt,
 	getSubmission,
+	renderLetterHtml,
 	valuesFingerprint,
 } from "@exporter/submissions";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -37,8 +38,9 @@ export type ApplyDeps = {
 /** How long the page may take to load for the plan, and the driver to finish. */
 const READ_TIMEOUT_MS = 60_000;
 const RUN_TIMEOUT_MS = 150_000;
-/** The file name the printed CV is uploaded under. */
+/** The file names the printed CV and cover letter are uploaded under. */
 const CV_FILE_NAME = "cv.pdf";
+const LETTER_FILE_NAME = "cover-letter.pdf";
 
 /** The plan of an attempt, or why there is none. */
 export type PlanResult =
@@ -141,7 +143,13 @@ export function createApplyActivities(deps: ApplyDeps) {
 					type: field.type,
 					value: field.value,
 				})),
-				{ cv: stored.cvRevisionId === null ? null : { name: CV_FILE_NAME } },
+				{
+					cv: stored.cvRevisionId === null ? null : { name: CV_FILE_NAME },
+					coverLetter:
+						stored.coverLetter === null
+							? null
+							: { name: LETTER_FILE_NAME, text: stored.coverLetter },
+				},
 			);
 			const paths = plan.steps.flatMap((step) =>
 				step.kind === "upload" && step.file.kind === "path"
@@ -197,10 +205,28 @@ export function createApplyActivities(deps: ApplyDeps) {
 				cvHtml = renderHtml(toCv(snapshot), snapshot.template);
 			}
 
+			let coverLetterHtml: string | null = null;
+			if (
+				plan.steps.some((s) => s.kind === "upload" && s.file.kind === "letter")
+			) {
+				// Its text is the letter Yuri reviewed; gone means nothing is sent.
+				if (stored.coverLetter === null) {
+					return {
+						outcome: "failed",
+						reason: "The cover letter is gone, so it cannot be uploaded.",
+						finalUrl: null,
+						pageText: null,
+						beforePath: null,
+						afterPath: null,
+					};
+				}
+				coverLetterHtml = renderLetterHtml(stored.coverLetter);
+			}
+
 			const result = await driver.run(
 				plan,
 				{ preview: attempt.kind === "preview", timeoutMs: RUN_TIMEOUT_MS },
-				{ cvHtml },
+				{ cvHtml, coverLetterHtml },
 			);
 
 			let reason = result.reason;
