@@ -69,8 +69,14 @@ export function SubmissionCover({
 		return () => window.removeEventListener("beforeunload", ask);
 	}, [unsaved]);
 
-	// The preview: the editor's text, 400 ms after the last keystroke.
+	// The preview: the editor's text, 400 ms after the last keystroke. Text over
+	// the limit is not asked for: the API refuses it, and the counter says what
+	// to remove, so the page below stays the last one that fit.
 	useEffect(() => {
+		if (over) {
+			setProblem("The preview pauses while the text is over the limit.");
+			return;
+		}
 		let live = true;
 		const timer = window.setTimeout(() => {
 			client.submissions.coverLetterHtml({ id: submission.id, text }).then(
@@ -91,7 +97,7 @@ export function SubmissionCover({
 			live = false;
 			window.clearTimeout(timer);
 		};
-	}, [submission.id, text]);
+	}, [over, submission.id, text]);
 
 	const save = useCallback(async () => {
 		if (busy || text.trim() === "" || over || text === saved) {
@@ -189,7 +195,7 @@ export function SubmissionCover({
 					</button>
 					<button
 						type="button"
-						disabled={busy || text.trim() === ""}
+						disabled={busy || over || text.trim() === ""}
 						onClick={() => void toPdf()}
 					>
 						Download PDF
