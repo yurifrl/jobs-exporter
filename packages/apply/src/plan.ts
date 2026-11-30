@@ -63,6 +63,16 @@ export type PlanFiles = {
 	coverLetter: PlanLetter | null;
 };
 
+/** How a plan is built. */
+export type PlanOptions = {
+	/**
+	 * Let a plan be built from a page on an IP address, `localhost` or a name
+	 * with no dot, and from a form that posts to one. Off in the app; the tests
+	 * that serve a form from this machine turn it on.
+	 */
+	allowPrivateAddresses?: boolean;
+};
+
 /** A file to upload: one on this machine, or the CV or the letter printed. */
 export type PlanFile =
 	| { kind: "path"; path: string; name: string }
@@ -790,6 +800,7 @@ export function buildPlan(
 	url: string,
 	fields: readonly PlanField[],
 	files: PlanFiles,
+	options: PlanOptions = {},
 ): Plan {
 	const plan: Plan = {
 		url,
@@ -803,7 +814,7 @@ export function buildPlan(
 		plan.problems.push("LinkedIn is never opened by the app; apply by hand.");
 		return plan;
 	}
-	const privateHost = nonPublicHost(url);
+	const privateHost = options.allowPrivateAddresses ? null : nonPublicHost(url);
 	if (privateHost !== null) {
 		plan.problems.push(`${notPublic(privateHost)}.`);
 		return plan;
@@ -819,7 +830,10 @@ export function buildPlan(
 		plan.problems.push("The form posts to LinkedIn; apply by hand.");
 		return plan;
 	}
-	const postsTo = action ? nonPublicHost(new URL(action, url).href) : null;
+	const postsTo =
+		action && !options.allowPrivateAddresses
+			? nonPublicHost(new URL(action, url).href)
+			: null;
 	if (postsTo !== null) {
 		plan.problems.push(
 			`The form posts to ${postsTo}, which is not a public address.`,

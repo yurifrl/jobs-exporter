@@ -402,10 +402,17 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 
 	async function planFor(url: string, over?: PlanField[]) {
 		const read = await driver.readPage(url, { timeoutMs: 60_000 });
-		return buildPlan(read.html, url, over ?? (await fields()), {
-			cv: { name: "cv.pdf" },
-			coverLetter: null,
-		});
+		return buildPlan(
+			read.html,
+			url,
+			over ?? (await fields()),
+			{
+				cv: { name: "cv.pdf" },
+				coverLetter: null,
+			},
+			// The test server is on this machine.
+			{ allowPrivateAddresses: true },
+		);
 	}
 
 	const options = (preview: boolean) => ({ preview, timeoutMs: 100_000 });
@@ -472,6 +479,8 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 				cv: null,
 				coverLetter: { name: "cover-letter.pdf", text: "Dear Acme," },
 			},
+			// The test server is on this machine.
+			{ allowPrivateAddresses: true },
 		);
 		expect(plan.steps).toContainEqual({
 			kind: "fill",
