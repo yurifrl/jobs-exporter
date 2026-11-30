@@ -63,6 +63,15 @@ export type RunResult = {
 	afterPath: string | null;
 };
 
+/** A run that stopped before the driver: nothing sent, no evidence. */
+const NOTHING_SENT = {
+	outcome: "failed" as const,
+	finalUrl: null,
+	pageText: null,
+	beforePath: null,
+	afterPath: null,
+};
+
 export type FinishInput = {
 	attemptId: number;
 	outcome: AttemptOutcome;
@@ -184,6 +193,15 @@ export function createApplyActivities(deps: ApplyDeps) {
 			if ("error" in loaded) throw new Error(loaded.error);
 			const { attempt, stored } = loaded;
 			if (driver === null) throw new Error("SUBMIT_DRIVER is off");
+			// The plan was made from the values Yuri approved. A save between the
+			// two activities, the letter's included, must not go out under it.
+			if (valuesFingerprint(stored) !== attempt.fingerprint) {
+				return {
+					...NOTHING_SENT,
+					reason:
+						"The values changed after the plan was made, so nothing was sent.",
+				};
+			}
 
 			let cvHtml: string | null = null;
 			if (plan.steps.some((s) => s.kind === "upload" && s.file.kind === "cv")) {
@@ -194,33 +212,20 @@ export function createApplyActivities(deps: ApplyDeps) {
 						: await getSnapshotById(db, stored.cvRevisionId);
 				if (!snapshot) {
 					return {
-						outcome: "failed",
+						...NOTHING_SENT,
 						reason: "The attached CV is gone, so it cannot be uploaded.",
-						finalUrl: null,
-						pageText: null,
-						beforePath: null,
-						afterPath: null,
 					};
 				}
 				cvHtml = renderHtml(toCv(snapshot), snapshot.template);
 			}
 
+			// Its text is the letter Yuri reviewed: it travels in the plan, so a
+			// later save cannot change what is printed.
 			let coverLetterHtml: string | null = null;
-			if (
-				plan.steps.some((s) => s.kind === "upload" && s.file.kind === "letter")
-			) {
-				// Its text is the letter Yuri reviewed; gone means nothing is sent.
-				if (stored.coverLetter === null) {
-					return {
-						outcome: "failed",
-						reason: "The cover letter is gone, so it cannot be uploaded.",
-						finalUrl: null,
-						pageText: null,
-						beforePath: null,
-						afterPath: null,
-					};
+			for (const step of plan.steps) {
+				if (step.kind === "upload" && step.file.kind === "letter") {
+					coverLetterHtml = renderLetterHtml(step.file.text);
 				}
-				coverLetterHtml = renderLetterHtml(stored.coverLetter);
 			}
 
 			const result = await driver.run(

@@ -73,11 +73,15 @@ export type PlanOptions = {
 	allowPrivateAddresses?: boolean;
 };
 
-/** A file to upload: one on this machine, or the CV or the letter printed. */
+/**
+ * A file to upload: one on this machine, or the CV or the letter printed. The
+ * letter carries its own text, so the driver prints what the plan was made
+ * from rather than reading a letter that may have changed since.
+ */
 export type PlanFile =
 	| { kind: "path"; path: string; name: string }
 	| { kind: "cv"; name: string }
-	| { kind: "letter"; name: string };
+	| { kind: "letter"; name: string; text: string };
 
 export type PlanStep =
 	| { kind: "fill"; selector: string; value: string }
@@ -714,7 +718,7 @@ function letterSteps(
 					{
 						kind: "upload",
 						selector: control.selector,
-						file: { kind: "letter", name: letter.name },
+						file: { kind: "letter", name: letter.name, text: letter.text },
 					},
 				]
 			: none;

@@ -72,11 +72,11 @@ The CV counts as a field: a file field labelled résumé is filled from the atta
 `packages/apply/src/plan.ts` learns one rule: a field whose label names a cover letter and that has no value of its own is filled from the submission's letter.
 
 - Text and long-text fields get the letter as text (`fill`).
-- File fields get the letter as a PDF: `PlanFile` gains `{ kind: "letter", name }` and `PlanFiles` gains `coverLetter: { name, text } | null`. The worker renders `coverLetterHtml` to HTML and the driver prints it, the way `{ kind: "cv" }` works today.
+- File fields get the letter as a PDF: `PlanFile` gains `{ kind: "letter", name, text }` and `PlanFiles` gains `coverLetter: { name, text } | null`. The letter's text travels inside the plan, so the worker renders `coverLetterHtml` from the text the plan was made with and the driver prints it, the way `{ kind: "cv" }` works today.
 - The label test: `cover letter`, `carta de apresentação`/`carta de motivação`, `lettre de motivation`, `anschreiben`, case- and space-insensitive.
 - A field with its own value is never overwritten: Yuri's edit wins, and the driver's fingerprint covers it.
 - A letter file is never uploaded when the submission has no letter: the field stays unfilled and the plan says why, exactly as an empty file field does today.
-- `DriverDeps` gains `coverLetterHtml: string | null`; the apply activity renders it only when the plan uploads a letter, and fails the attempt with a named reason when the letter was deleted between the click and the run.
+- `DriverDeps` gains `coverLetterHtml: string | null`; the apply activity renders it from the letter in the plan, and the run re-checks the approval fingerprint before the driver: a save between the plan and the run, the letter's included, stops the attempt with a named reason and sends nothing.
 
 ## The agent
 

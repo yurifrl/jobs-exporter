@@ -522,13 +522,14 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 		expect(run?.plan.steps).toContainEqual({
 			kind: "upload",
 			selector: "#letter",
-			file: { kind: "letter", name: "cover-letter.pdf" },
+			file: { kind: "letter", name: "cover-letter.pdf", text: "Dear Acme," },
 		});
-		expect(run?.deps.coverLetterHtml).toMatch(/<html/i);
+		expect(run?.deps.coverLetterHtml).toContain("Dear Acme,");
 	});
 
-	it("a letter the plan uploads but the submission no longer has fails with its reason", async () => {
+	it("the PDF is the letter in the plan, not the submission's letter now", async () => {
 		const id = await submission();
+		await updateSubmission(db, id, { coverLetter: "Dear Acme," }, NOW);
 		const started = await attempt(id, "preview");
 		const activities = createApplyActivities({
 			db,
@@ -542,7 +543,11 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 				{
 					kind: "upload",
 					selector: "#letter",
-					file: { kind: "letter", name: "cover-letter.pdf" },
+					file: {
+						kind: "letter",
+						name: "cover-letter.pdf",
+						text: "Dear approved,",
+					},
 				},
 			],
 			submitSelector: "#go",
@@ -551,9 +556,48 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 			problems: [],
 		};
 		const result = await activities.applyRun({ attemptId: started.id, plan });
+		expect(result.outcome).toBe("previewed");
+		const [run] = fake.state.runs;
+		expect(run?.deps.coverLetterHtml).toContain("Dear approved,");
+		expect(run?.deps.coverLetterHtml).not.toContain("Dear Acme,");
+	});
+
+	it("a letter saved between the plan and the run stops the run", async () => {
+		const id = await submission();
+		await updateSubmission(db, id, { coverLetter: "Dear Acme," }, NOW);
+		await setFields(db, {
+			submissionId: id,
+			items: [{ label: "Cover letter", type: "file", value: null }],
+			origin: "yuri",
+			protectYuriValues: false,
+			now: NOW,
+		});
+		fake.state.html = FORM.replace(
+			"<button",
+			'<label for="letter">Cover letter *</label><input id="letter" type="file" name="letter" required><button',
+		);
+		const started = await attempt(id, "preview");
+		const activities = createApplyActivities({
+			db,
+			driver: fake.driver,
+			evidenceDir: evidence,
+			now: () => NOW,
+		});
+		const planned = await activities.applyPlan({ attemptId: started.id });
+		if (!planned.ok) throw new Error(planned.reason);
+		expect(planned.plan.steps).toContainEqual({
+			kind: "upload",
+			selector: "#letter",
+			file: { kind: "letter", name: "cover-letter.pdf", text: "Dear Acme," },
+		});
+		await updateSubmission(db, id, { coverLetter: "Something else." }, NOW);
+		const result = await activities.applyRun({
+			attemptId: started.id,
+			plan: planned.plan,
+		});
 		expect(result.outcome).toBe("failed");
 		expect(result.reason).toBe(
-			"The cover letter is gone, so it cannot be uploaded.",
+			"The values changed after the plan was made, so nothing was sent.",
 		);
 		expect(fake.state.runs).toEqual([]);
 	});

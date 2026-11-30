@@ -381,7 +381,11 @@ describe("buildPlan: the cover letter (SM9)", () => {
 			{
 				kind: "upload",
 				selector: "#letter",
-				file: { kind: "letter", name: "cover-letter.pdf" },
+				file: {
+					kind: "letter",
+					name: "cover-letter.pdf",
+					text: LETTER.text,
+				},
 			},
 		]);
 	});
