@@ -6,7 +6,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "$here/../.." && pwd)"
+root="$(cd "$here/../../.." && pwd)"
 version="${FIRECRAWL_LOCAL_VERSION:-0.1.1}"
 memory="${FIRECRAWL_BUILD_MEMORY:-8g}"
 cpus="${FIRECRAWL_BUILD_CPUS:-6}"

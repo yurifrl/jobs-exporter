@@ -52,9 +52,9 @@ tasks:
       - docker compose up -d --wait temporal
 
   firecrawl:
-    desc: Build and start Firecrawl Local only (port 3002, token header; docker/firecrawl-local/README.md)
+    desc: Build and start Firecrawl Local only (port 3002, token header; deploy/docker/firecrawl-local/README.md)
     cmds:
-      - test -x docker/firecrawl-local/bin/bin/firecrawl-local || docker/firecrawl-local/build.sh
+      - test -x deploy/docker/firecrawl-local/bin/bin/firecrawl-local || deploy/docker/firecrawl-local/build.sh
       - docker compose up -d --build --wait firecrawl
 
   playwright:
