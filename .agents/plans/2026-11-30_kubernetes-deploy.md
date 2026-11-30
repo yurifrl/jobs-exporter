@@ -107,14 +107,9 @@ Until login exists (multi-tenant plan, MT1), the API has **no auth**. So:
 - Temporal UI at `exporter-temporal.syscd.tech`.
 - `/mcp` reachable on the tailnet; Claude Code on the Mac points at `https://exporter.syscd.tech/mcp`.
 
-## Evidence screenshots (K6, open)
+## Submitting and its screenshots (K6, set aside 2026-11-30)
 
-Worker writes PNGs, API reads them; in Compose they share a volume. Longhorn RWX needs NFS on the Talos nodes, which is not set up.
-
-- A. Store the PNGs in Postgres (`submission_attempt_images`, `bytea`); drops the shared volume and is per-user-ready for multi-tenancy. Small change in `packages/apply/src/evidence.ts`.
-- B. One RWO Longhorn PVC, and co-schedule api + worker with pod affinity on the same node.
-
-Recommended: **A**.
+Yuri: the submit step should run through Firecrawl, take no screenshots, and use Longhorn if it ever needs a shared folder. Firecrawl Local cannot click or type, so which driver submits in the cluster is set aside. Until it is decided, `SUBMIT_DRIVER` stays `off` in the chart and `EVIDENCE_DIR` is an emptyDir.
 
 ## Things that keep working as they are
 
