@@ -21,14 +21,36 @@
  * single-label name `api`.
  */
 
-/** The `host:port` values that mean "the app itself" on a given port. */
-export function allowedHosts(port: number): Set<string> {
-	return new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
+/** A comma list from an environment variable, trimmed and lower-cased. */
+function listFromEnv(value: string | undefined): string[] {
+	return (value ?? "")
+		.split(",")
+		.map((item) => item.trim().toLowerCase())
+		.filter((item) => item !== "");
+}
+
+/**
+ * The `host:port` values that mean "the app itself" on a given port, plus
+ * the public hostnames in `ALLOWED_HOSTS` (a comma list, for example
+ * `exporter.syscd.tech` behind a gateway that ends TLS). A name without a
+ * port is the default port, which is how the browser writes `Host` and
+ * `Origin`. Unset means loopback only.
+ */
+export function allowedHosts(
+	port: number,
+	publicHosts: string | undefined = undefined,
+): Set<string> {
+	return new Set([
+		`127.0.0.1:${port}`,
+		`localhost:${port}`,
+		`[::1]:${port}`,
+		...listFromEnv(publicHosts),
+	]);
 }
 
 /**
  * The `host:port` values accepted only from programs, never browsers: the
- * API's name on the Compose network.
+ * API's name on the Compose network and the `api` Service in Kubernetes.
  */
 export function serverHosts(port: number): Set<string> {
 	return new Set([`api:${port}`]);
@@ -65,10 +87,21 @@ export function checkOrigin(
 	if (origin === null) {
 		return { ok: true };
 	}
-	// The page is served over plain HTTP on the loopback address. Anything
-	// else, including the opaque origin "null", is another site.
+	// The page is served over plain HTTP on the loopback address, or over
+	// either scheme on a configured public host (a gateway may end TLS, so
+	// the browser's origin is https while the pod sees http). Anything else,
+	// including the opaque origin "null", is another site.
 	const lower = origin.toLowerCase();
 	if (lower.startsWith("http://") && allowed.has(lower.slice(7))) {
+		return { ok: true };
+	}
+	// Loopback is never served over https.
+	const secure = lower.startsWith("https://") ? lower.slice(8) : undefined;
+	if (
+		secure !== undefined &&
+		allowed.has(secure) &&
+		!/^(127\.0\.0\.1|localhost|\[::1\])(:|$)/.test(secure)
+	) {
 		return { ok: true };
 	}
 	return { ok: false, reason: `Origin "${origin}" is not this app` };

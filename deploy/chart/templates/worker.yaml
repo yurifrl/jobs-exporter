@@ -1,0 +1,25 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: exporter-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels: {{- include "exporter.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels: {app: exporter-worker}
+  template:
+    metadata:
+      labels: {app: exporter-worker}
+    spec:
+      containers:
+        - name: worker
+          image: {{ .Values.images.worker }}:{{ .Values.imageTags.worker }}
+          envFrom: {{- include "exporter.secretEnvFrom" . | nindent 12 }}
+          env: {{- include "exporter.env" (dict "env" .Values.worker.env "root" .) | nindent 12 }}
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          volumeMounts:
+            - {name: evidence, mountPath: /data/evidence}
+      volumes:
+        - {name: evidence, emptyDir: {}}

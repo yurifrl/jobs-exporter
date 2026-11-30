@@ -4,8 +4,9 @@
 
 # Stage 1: build the web page (apps/web) to static files. Needs dev
 # dependencies (Vite), so it installs everything; none of it reaches the
-# final image except apps/web/dist.
-FROM oven/bun:1.4.4-debian AS web
+# final image except apps/web/dist. The output is static, so it runs on the
+# build platform and is not emulated for other target platforms.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.4-debian AS web
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/api/package.json apps/api/
@@ -45,6 +46,7 @@ COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
 COPY packages/agents/package.json packages/agents/
+COPY packages/apply/package.json packages/apply/
 COPY packages/classify/package.json packages/classify/
 COPY packages/companies/package.json packages/companies/
 COPY packages/contract/package.json packages/contract/

@@ -31,7 +31,7 @@ describe("the firecrawl container's LinkedIn block", () => {
 	});
 
 	it("the entrypoint adds the same names to /etc/hosts and then runs the program as the unprivileged user", () => {
-		const script = read("docker/firecrawl-local/entrypoint.sh");
+		const script = read("deploy/docker/firecrawl-local/entrypoint.sh");
 		for (const name of NAMES) expect(script).toContain(name);
 		expect(script.match(/\b[a-z.]*(linkedin\.com|lnkd\.in)\b/g)?.length).toBe(
 			NAMES.length,
@@ -45,7 +45,7 @@ describe("the firecrawl container's LinkedIn block", () => {
 	});
 
 	it("the Dockerfile copies and runs the entrypoint, and no longer sets USER (the entrypoint drops root)", () => {
-		const dockerfile = read("docker/firecrawl-local/Dockerfile");
+		const dockerfile = read("deploy/docker/firecrawl-local/Dockerfile");
 		expect(dockerfile).toMatch(/^COPY .*entrypoint\.sh/m);
 		expect(dockerfile).toMatch(
 			/^ENTRYPOINT \["\/usr\/local\/bin\/entrypoint\.sh"\]/m,

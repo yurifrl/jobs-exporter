@@ -119,7 +119,7 @@ const app = createApp({
 			runGws(args, { timeoutMs: GWS_TIMEOUT_MS, path: mailSettings.gwsPath }),
 	},
 	forms: { settings: formSettings, http: formsHttp(formSettings) },
-	allowedHosts: allowedHosts(config.port),
+	allowedHosts: allowedHosts(config.port, process.env.ALLOWED_HOSTS),
 	serverHosts: serverHosts(config.port),
 	staticDir: staticDirFromEnv(),
 });

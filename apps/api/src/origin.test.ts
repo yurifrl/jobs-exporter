@@ -8,7 +8,7 @@ function check(headers: Record<string, string>) {
 }
 
 describe("the Host and Origin check", () => {
-	test("accepts api:4400 from a program (the worker in Compose) only", () => {
+	test("accepts api:4400 from a program (the worker, as the `api` Service or Compose service) only", () => {
 		const servers = serverHosts(4400);
 		const of = (headers: Record<string, string>) =>
 			checkOrigin(new Headers(headers), allowed, servers);
@@ -101,5 +101,38 @@ describe("the Host and Origin check", () => {
 		).toEqual({ ok: true });
 		// curl, the CLI and MCP clients send no Sec-Fetch-* headers.
 		expect(check({ host: "localhost:4400" })).toEqual({ ok: true });
+	});
+
+	test("accepts configured public hosts, with either scheme", () => {
+		const pub = allowedHosts(4400, "Exporter.Syscd.Tech, other.example:8443");
+		const of = (headers: Record<string, string>) =>
+			checkOrigin(new Headers(headers), pub);
+		expect(of({ host: "exporter.syscd.tech" })).toEqual({ ok: true });
+		expect(
+			of({
+				host: "exporter.syscd.tech",
+				origin: "https://exporter.syscd.tech",
+				"sec-fetch-site": "same-origin",
+			}),
+		).toEqual({ ok: true });
+		expect(
+			of({ host: "exporter.syscd.tech", origin: "http://exporter.syscd.tech" })
+				.ok,
+		).toBe(true);
+		expect(
+			of({ host: "other.example:8443", origin: "https://other.example:8443" })
+				.ok,
+		).toBe(true);
+		// Sec-Fetch-Site and foreign origins are still refused.
+		expect(
+			of({ host: "exporter.syscd.tech", "sec-fetch-site": "cross-site" }).ok,
+		).toBe(false);
+		expect(
+			of({ host: "exporter.syscd.tech", origin: "https://evil.example" }).ok,
+		).toBe(false);
+		expect(of({ host: "evil.example" }).ok).toBe(false);
+		// Unset means today's behaviour.
+		expect(check({ host: "exporter.syscd.tech" }).ok).toBe(false);
+		expect(allowedHosts(4400, "").size).toBe(3);
 	});
 });

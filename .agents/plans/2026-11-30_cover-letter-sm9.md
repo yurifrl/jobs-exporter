@@ -11,7 +11,7 @@ Spec: `docs/designs/submission-manager-sm9.md` (S62 to S66 agreed). Work in a wo
 
 ## Done means
 
-1. Migration 0026 applies on a copy of the real database (dump first) and on the real one; `\d submissions` shows both columns and the check.
+1. Migration 0027 applies on a copy of the real database (dump first) and on the real one; `\d submissions` shows both columns and the check.
 2. API tests: set, read (on `submissions.get`), replace, delete; whitespace-only and 20 001 characters refused; editing the letter after `requestApproval` drops the approval; `valuesFingerprint` changes with the letter.
 3. MCP lists `submissions_setCoverLetter` and `submissions_deleteCoverLetter` (destructive hint); chat has them; `submissions.text` prints the letter under `COVER LETTER`.
 4. Plan tests (`packages/apply`): an empty text field labelled "Cover letter" gets the letter; an empty file field gets `{ kind: "letter" }`; a field with its own value is untouched; no letter means unfilled with a reason. The Playwright test form gets a letter text box and a letter file field and both are filled.
@@ -24,7 +24,7 @@ Spec: `docs/designs/submission-manager-sm9.md` (S62 to S66 agreed). Work in a wo
 
 | # | Task | Owner | Check |
 | --- | --- | --- | --- |
-| 1 | Migration 0026, contract `coverLetter`/`coverLetterUpdatedAt` on `Submission`, `isCoverLetterLabel` in contract | Sonnet | 1, typecheck |
+| 1 | Migration 0027, contract `coverLetter`/`coverLetterUpdatedAt` on `Submission`, `isCoverLetterLabel` in contract | Sonnet | 1, typecheck |
 | 2 | `packages/submissions`: store read/write, `updateSubmission` stamps the time and calls `leaveApproval`, fingerprint, `renderText` | Sonnet | 2 (package part), 3 (text) |
 | 3 | Operations `setCoverLetter`, `deleteCoverLetter`, `coverLetterHtml` (one HTML render, A4 print CSS) through API, MCP, chat, CLI | Sonnet | 2, 3 |
 | 4 | `packages/apply`: label rule, `PlanFile { kind: "letter" }`, `DriverDeps.coverLetterHtml`, worker activity renders it, Playwright prints and uploads | Opus | 4 |

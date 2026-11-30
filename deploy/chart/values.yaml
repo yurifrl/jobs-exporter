@@ -1,0 +1,84 @@
+# Image tags, rewritten by .github/workflows/deploy.yml with yq. Keep this
+# block at the top level with these three keys.
+imageTags:
+  api: sha-50669cc
+  worker: sha-50669cc
+  firecrawl: fc-450a5af3349e
+images:
+  api: ghcr.io/yurifrl/exporter-api
+  worker: ghcr.io/yurifrl/exporter-worker
+  firecrawl: ghcr.io/yurifrl/exporter-firecrawl
+# Page and API host (tailnet only until login exists, K5).
+host: exporter.syscd.tech
+gateways:
+  - istio-system/tailscale
+# Temporal frontend, from the Temporal Helm release `exporter-temporal`.
+temporalAddress: exporter-temporal-frontend.exporter.svc.cluster.local:7233
+# Secret `exporter` holds only the 1Password item fields listed in `keys`
+# (app keys; DB role passwords and the Argo CD key stay out of the pods).
+# api, worker and migrate envFrom it; firecrawl reads FIRECRAWL_TOKEN.
+# EXPORTER_READONLY_PASSWORD is not listed: migrate uses it only when
+# DATABASE_READONLY_URL has no password.
+externalSecret:
+  enabled: true
+  secretName: exporter
+  store: onepassword
+  key: exporter
+  refreshInterval: 1h
+  keys:
+    - DATABASE_URL
+    - DATABASE_READONLY_URL
+    - BRIGHTDATA_API_TOKEN
+    - APIFY_TOKEN
+    - ANTHROPIC_API_KEY
+    - OPENROUTER_API_KEY
+    - CHAT_MODEL
+    - FIRECRAWL_TOKEN
+# Each component's `env` map is rendered as container env; add new variables
+# here without touching templates.
+api:
+  replicas: 1
+  env:
+    TEMPORAL_ADDRESS: "{{ .Values.temporalAddress }}"
+    FIRECRAWL_URL: http://firecrawl:3002
+    SUBMIT_DRIVER: "off"
+    AGENTS_ENABLED: ""
+    ALLOWED_HOSTS: "{{ .Values.host }}"
+    APP_URL: "https://{{ .Values.host }}"
+    # Screenshots of attempts. emptyDir for now: lost on restart and not shared
+    # with the worker. Persistent storage is undecided (K6).
+    EVIDENCE_DIR: /data/evidence
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 768Mi}
+worker:
+  replicas: 1
+  env:
+    TEMPORAL_ADDRESS: "{{ .Values.temporalAddress }}"
+    API_URL: http://api:4400
+    FIRECRAWL_URL: http://firecrawl:3002
+    SUBMIT_DRIVER: "off"
+    AGENTS_ENABLED: ""
+    EVIDENCE_DIR: /data/evidence
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 1Gi}
+migrate:
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+firecrawl:
+  env:
+    FIRECRAWL_CLOUD: "off"
+  # Chromium keeps its sandbox, which needs user namespaces; RuntimeDefault
+  # blocks them. Requires the Talos machine config `machine.seccompProfiles`
+  # entry `firecrawl.json`, with the content of
+  # deploy/docker/firecrawl-local/seccomp.json, on the amd64 nodes (done in
+  # home-systems/nostos, not here). Talos writes it under
+  # /var/lib/kubelet/seccomp/profiles/.
+  seccompProfile:
+    type: Localhost
+    localhostProfile: profiles/firecrawl.json
+  resources:
+    requests: {cpu: 200m, memory: 512Mi}
+    limits: {memory: 2Gi}

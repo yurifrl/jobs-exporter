@@ -15,7 +15,8 @@
 			"!**/dist",
 			"!*.md",
 			"!skills-lock.json",
-			"!docker/firecrawl-local/seccomp.json"
+			"!deploy/docker/firecrawl-local/seccomp.json",
+			"!deploy/chart"
 		]
 	},
 	"formatter": {

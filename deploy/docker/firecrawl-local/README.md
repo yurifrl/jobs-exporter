@@ -52,7 +52,7 @@ What is not covered: only these seven names. Any other name that leads to Linked
 ## Build
 
 ```sh
-docker/firecrawl-local/build.sh
+deploy/docker/firecrawl-local/build.sh
 ```
 
 The crate does not compile in the 2 CPU / 2 GB builder VM that `docker build` uses on this Mac (`docker` is a shim over Apple's `container`, and the builder is recreated at that size; three attempts died there). So `build.sh` compiles outside the image build: `docker run --rm --memory 8g --cpus 6 -v bin:/out rust:1-bookworm cargo install firecrawl-local --locked --root /out`, after checking inside the container that it really got the memory (aborts if under 6 GB). The binary is `bin/bin/firecrawl-local` (Linux arm64, git-ignored, never committed); delete it to force a recompile. Then `docker compose build firecrawl` only runs the `Dockerfile`: apt installs and a `COPY`. The build and runtime images are both Debian bookworm, so the glibc matches. Set `FIRECRAWL_BUILD_MEMORY` and `FIRECRAWL_BUILD_CPUS` to change the limits.

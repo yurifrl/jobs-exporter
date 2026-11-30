@@ -1,0 +1,19 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: exporter-migrate
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: {{ .Values.images.api }}:{{ .Values.imageTags.api }}
+          workingDir: /app/packages/store
+          command: [bun, src/migrate.ts]
+          envFrom: {{- include "exporter.secretEnvFrom" . | nindent 12 }}
+          resources: {{- toYaml .Values.migrate.resources | nindent 12 }}

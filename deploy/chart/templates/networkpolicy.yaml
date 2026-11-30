@@ -1,0 +1,23 @@
+# Only the API and the worker may reach Firecrawl. Ingress only: there is
+# no egress policy (the LinkedIn rule is held by the firecrawl hostAliases and
+# the drivers' own checks).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: exporter-browsers-ingress
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [exporter-firecrawl]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [exporter-api, exporter-worker]
+      ports:
+        - {protocol: TCP, port: 3002}

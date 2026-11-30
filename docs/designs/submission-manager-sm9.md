@@ -1,6 +1,6 @@
 # Submission manager, ninth version (SM9): the cover letter
 
-Status: design, written 2026-11-26, agreed by Yuri the same day from four questions (one text per submission; injected into the form both as text and as a PDF file; part of the approval fingerprint; downloaded as PDF and text). Decisions S62 to S65 in `.agents/plans/SUBMISSION-MANAGER.md`. Not built (checked 2026-11-30: no migration 0026, no `coverLetter` in any package or worktree). Amended 2026-11-30 from Yuri's request (S66, agreed the same day): the letter is a tab of the submission, and it counts as a field the way the CV does, so `field-filler` routes a cover-letter field to the `cover-letter` agent instead of `answer-writer`. Build steps and checks: `.agents/plans/2026-11-30_cover-letter-sm9.md`.
+Status: design, written 2026-11-26, agreed by Yuri the same day from four questions (one text per submission; injected into the form both as text and as a PDF file; part of the approval fingerprint; downloaded as PDF and text). Decisions S62 to S65 in `.agents/plans/SUBMISSION-MANAGER.md`. Not built (checked 2026-11-30: no migration 0027, no `coverLetter` in any package or worktree). Amended 2026-11-30 from Yuri's request (S66, agreed the same day): the letter is a tab of the submission, and it counts as a field the way the CV does, so `field-filler` routes a cover-letter field to the `cover-letter` agent instead of `answer-writer`. Build steps and checks: `.agents/plans/2026-11-30_cover-letter-sm9.md`.
 
 ## Why
 
@@ -14,7 +14,7 @@ A `cover_letters` table with revisions, a snapshot on attach and a review gate w
 
 ## Data
 
-Migration `0026_cover_letter.sql` (journal `idx: 26`, tag `0026_cover_letter`):
+Migration `0027_cover_letter.sql` (journal `idx: 27`, tag `0027_cover_letter`):
 
 ```sql
 ALTER TABLE "submissions" ADD COLUMN "cover_letter" text;
