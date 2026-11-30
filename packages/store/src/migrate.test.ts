@@ -650,11 +650,15 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 					to: "raw_postings",
 				},
 			]);
-			// No constraint, index or sequence keeps the old name.
+			// No constraint, index or sequence keeps the old name. On PostgreSQL
+			// 18 each NOT NULL is a named constraint too, which 0010 missed and
+			// 0026 renames.
+			await apply("0026_not_null_names");
 			const stale = await up<{ name: string }[]>`
 				SELECT conname AS name FROM pg_constraint
-					WHERE conname LIKE '%\_postings\_%' AND conname NOT LIKE '%raw\_postings%'
-						AND conname NOT LIKE 'search\_postings\_%' AND conname NOT LIKE 'posting\_%'
+					WHERE connamespace = 'public'::regnamespace
+						AND (conname LIKE 'postings\_%' OR conname LIKE '%\_postings\_id\_fk')
+						AND conname NOT LIKE '%raw\_postings%'
 				UNION ALL SELECT indexname FROM pg_indexes
 					WHERE schemaname = 'public' AND indexname LIKE 'postings\_%'
 				UNION ALL SELECT sequencename FROM pg_sequences WHERE sequencename LIKE 'postings\_%'`;
@@ -771,7 +775,9 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			await up`DELETE FROM filter_postings WHERE posting_id = ${posting.id}`;
 			await up`DELETE FROM raw_postings WHERE id = ${posting.id}`;
 			expect(await up`SELECT 1 FROM filter_dismissals`).toHaveLength(0);
-			// Nothing keeps a name with "search" in it,.
+			// Nothing keeps a name with "search" in it. On PostgreSQL 18 each NOT
+			// NULL is a named constraint too, which 0011 missed and 0026 renames.
+			await apply("0026_not_null_names");
 			const stale = await up<{ name: string }[]>`
 				SELECT conname AS name FROM pg_constraint
 					WHERE connamespace = 'public'::regnamespace AND conname LIKE '%search%'
@@ -787,6 +793,16 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			await up.end({ timeout: 5 });
 			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
 		}
+	});
+
+	it("name every NOT NULL constraint after its table and column, renamed tables included (0026)", async () => {
+		const misnamed = await owner<{ name: string }[]>`
+			SELECT c.conname AS name FROM pg_constraint c
+			JOIN pg_class cl ON cl.oid = c.conrelid
+			JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+			WHERE c.contype = 'n' AND c.connamespace = 'public'::regnamespace
+				AND c.conname <> cl.relname || '_' || a.attname || '_not_null'`;
+		expect(misnamed).toEqual([]);
 	});
 
 	it("turn locations into LinkedIn sets and switch on the sources that run: data survives 0012", async () => {
