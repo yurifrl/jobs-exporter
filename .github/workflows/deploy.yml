@@ -1,0 +1,191 @@
+# Continuous deploy: every push to main that can change an image builds it as
+# `sha-<short>` and pins the tag in deploy/chart/values.yaml, where Argo CD
+# rolls the Deployments from. The pin commit is made by github-actions[bot]
+# and is skipped here, so it cannot loop.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/**'
+      - 'packages/**'
+      - 'agents/**'
+      - 'deploy/docker/**'
+      - 'deploy/chart/templates/**'
+      - 'bun.lock'
+      - 'package.json'
+  workflow_dispatch:
+
+# Newest wins: a push that lands during a build cancels the older one.
+concurrency:
+  group: deploy-main
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  FIRECRAWL_LOCAL_VERSION: '0.1.1'
+
+jobs:
+  changes:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.vars.outputs.tag }}
+      firecrawl: ${{ steps.vars.outputs.firecrawl }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: vars
+        run: |
+          echo "tag=sha-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          before="${{ github.event.before }}"
+          # Manual runs, new branches and unknown parents rebuild everything.
+          if [ "${{ github.event_name }}" != push ] || [ -z "$before" ] \
+             || [ "$before" = 0000000000000000000000000000000000000000 ] \
+             || ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+            echo "firecrawl=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$before" HEAD -- deploy/docker/firecrawl-local; then
+            echo "firecrawl=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "firecrawl=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  images:
+    name: Build ${{ matrix.image }}
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: exporter-api
+            dockerfile: apps/api/Dockerfile
+          - image: exporter-worker
+            dockerfile: apps/worker/Dockerfile
+    env:
+      IMAGE: ${{ github.repository_owner }}/${{ matrix.image }}
+      TAG: ${{ needs.changes.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE }}:${{ env.TAG }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/yurifrl/jobs-exporter
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          provenance: false
+          sbom: false
+
+  firecrawl:
+    name: Build exporter-firecrawl
+    needs: changes
+    if: needs.changes.outputs.firecrawl == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      IMAGE: ${{ github.repository_owner }}/exporter-firecrawl
+      TAG: ${{ needs.changes.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # build.sh compiles the Rust crate in a rust:1-bookworm run container
+      # (same Debian release as the Dockerfile, so the glibc matches) and the
+      # Dockerfile only copies bin/bin/firecrawl-local. Do the same here; the
+      # runner is amd64, which is the only platform this image targets.
+      - name: Cache the compiled binary
+        id: bin
+        uses: actions/cache@v5
+        with:
+          path: deploy/docker/firecrawl-local/bin
+          key: firecrawl-local-${{ env.FIRECRAWL_LOCAL_VERSION }}-bookworm-amd64
+      - name: Compile firecrawl-local
+        if: steps.bin.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p deploy/docker/firecrawl-local/bin
+          docker run --rm -v "$PWD/deploy/docker/firecrawl-local/bin:/out" rust:1-bookworm \
+            cargo install firecrawl-local --version "$FIRECRAWL_LOCAL_VERSION" --locked --root /out
+      - run: test -x deploy/docker/firecrawl-local/bin/bin/firecrawl-local
+
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: deploy/docker/firecrawl-local
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE }}:${{ env.TAG }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/yurifrl/jobs-exporter
+          cache-from: type=gha,scope=exporter-firecrawl
+          cache-to: type=gha,mode=max,scope=exporter-firecrawl
+          provenance: false
+          sbom: false
+
+  pin:
+    name: Pin tags (Argo CD rolls from this)
+    needs: [changes, images, firecrawl]
+    # firecrawl may be skipped; images must have succeeded.
+    if: ${{ !cancelled() && needs.images.result == 'success' && needs.firecrawl.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.changes.outputs.tag }}
+      FIRECRAWL_BUILT: ${{ needs.firecrawl.result == 'success' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Pin image tags
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Commit on top of the current tip: a push that landed during the
+          # build must not be rolled back. Retry from the new tip on a race.
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git checkout -B deploy-pin origin/main
+            yq -i ".imageTags.api = \"${TAG}\" | .imageTags.worker = \"${TAG}\"" deploy/chart/values.yaml
+            if [ "$FIRECRAWL_BUILT" = true ]; then
+              yq -i ".imageTags.firecrawl = \"${TAG}\"" deploy/chart/values.yaml
+            fi
+            if git diff --quiet -- deploy/chart/values.yaml; then
+              echo "values.yaml already pins ${TAG}, nothing to commit"
+              exit 0
+            fi
+            git add deploy/chart/values.yaml
+            git commit -m "chore(deploy): pin images ${TAG} [skip ci]"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "push lost a race, retrying (${attempt}/3)"
+            sleep 5
+          done
+          echo "::error::could not pin ${TAG} after 3 attempts"
+          exit 1
