@@ -18,6 +18,7 @@ const flat = (name: string) =>
 const SHIPPED = [
 	"answer-writer",
 	"company-brief",
+	"cover-letter",
 	"cv-tailor",
 	"field-filler",
 	"follow-up-writer",
@@ -25,7 +26,7 @@ const SHIPPED = [
 ];
 
 describe("the agent files in agents/", () => {
-	test("are the five of the design and the form reader (SM4), and every one validates", () => {
+	test("are the six of the design, the form reader (SM4) and the cover letter (SM9), and every one validates", () => {
 		expect(agents.map((agent) => agent.name)).toEqual(SHIPPED);
 		for (const agent of agents) {
 			expect(agent.error, agent.name).toBeNull();
@@ -141,10 +142,11 @@ describe("the agent files in agents/", () => {
 		}
 	});
 
-	test("field-filler calls the answer-writer, and the tool names in the text exist", () => {
+	test("field-filler calls the answer-writer and the cover letter, and the tool names in the text exist", () => {
 		const filler = byName.get("field-filler");
-		expect(filler?.agents).toEqual(["answer-writer"]);
+		expect(filler?.agents).toEqual(["answer-writer", "cover-letter"]);
 		expect(filler?.instructions).toContain("agent_answer-writer");
+		expect(filler?.instructions).toContain("agent_cover-letter");
 		// Every `operation_name` an instruction mentions as a tool is one the
 		// file lists.
 		for (const agent of agents) {
@@ -217,5 +219,33 @@ describe("the agent files in agents/", () => {
 		expect(reader?.agents).toEqual(["field-filler"]);
 		expect(reader?.instructions).toContain("agent_field-filler");
 		expect(flat("form-reader")).toContain("Never pass a value");
+	});
+
+	test("cover-letter writes the one letter with setCoverLetter, after the posting and Yuri's data", () => {
+		const letter = byName.get("cover-letter");
+		expect(letter?.tools).toEqual([
+			"submissions.get",
+			"postings.get",
+			"profile.list",
+			"submissions.setCoverLetter",
+		]);
+		expect(letter?.agents).toEqual([]);
+		expect((letter?.inputs ?? []).map((input) => input.name)).toEqual([
+			"submissionId",
+		]);
+		// Only this agent stores a letter: a cover-letter field is not a value the
+		// field-filler may write.
+		for (const agent of agents) {
+			expect(
+				agent.tools.includes("submissions.setCoverLetter"),
+				agent.name,
+			).toBe(agent.name === "cover-letter");
+		}
+		const text = flat("cover-letter");
+		expect(text).toMatch(/first person/);
+		expect(text).toMatch(/Four paragraphs at most/);
+		expect(text).toMatch(/never leave a placeholder/i);
+		expect(text).toMatch(/never invent a fact/i);
+		expect(text).toMatch(/his text wins/);
 	});
 });
