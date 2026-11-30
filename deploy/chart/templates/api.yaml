@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: exporter-api
+  labels: {{- include "exporter.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.api.replicas }}
+  selector:
+    matchLabels: {app: exporter-api}
+  template:
+    metadata:
+      labels: {app: exporter-api}
+    spec:
+      containers:
+        - name: api
+          image: {{ .Values.images.api }}:{{ .Values.imageTags.api }}
+          ports:
+            - {name: http, containerPort: 4400}
+          envFrom: {{- include "exporter.secretEnvFrom" . | nindent 12 }}
+          env: {{- include "exporter.env" (dict "env" .Values.api.env "root" .) | nindent 12 }}
+          readinessProbe:
+            tcpSocket: {port: 4400}
+            periodSeconds: 10
+            failureThreshold: 12
+          resources: {{- toYaml .Values.api.resources | nindent 12 }}
+          volumeMounts:
+            - {name: evidence, mountPath: /data/evidence}
+      volumes:
+        - {name: evidence, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: exporter-api
+spec:
+  selector: {app: exporter-api}
+  ports:
+    - {name: http, port: 4400, targetPort: 4400}
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: exporter-api
+spec:
+  hosts: [{{ .Values.host | quote }}]
+  gateways: {{- toYaml .Values.gateways | nindent 4 }}
+  http:
+    - route:
+        - destination:
+            host: exporter-api.{{ .Release.Namespace }}.svc.cluster.local
+            port: {number: 4400}

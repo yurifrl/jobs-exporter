@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: exporter-firecrawl
+  labels: {{- include "exporter.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: exporter-firecrawl}
+  template:
+    metadata:
+      labels: {app: exporter-firecrawl}
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      # The kubelet writes these into /etc/hosts; entrypoint.sh adds them too.
+      hostAliases:
+        - ip: "0.0.0.0"
+          hostnames: [linkedin.com, www.linkedin.com, lnkd.in, www.lnkd.in, br.linkedin.com, mobile.linkedin.com, touch.www.linkedin.com]
+      securityContext:
+        seccompProfile: {{- toYaml .Values.firecrawl.seccompProfile | nindent 10 }}
+      containers:
+        - name: firecrawl
+          image: {{ .Values.images.firecrawl }}:{{ .Values.imageTags.firecrawl }}
+          # The entrypoint starts as root, edits /etc/hosts, then drops to uid
+          # 10001. The Service name is the Host the API sends.
+          args: [firecrawl-local, serve, --host, 0.0.0.0, --port, "3002", --allowed-host, exporter-firecrawl, --allowed-host, firecrawl]
+          ports:
+            - {name: http, containerPort: 3002}
+          env:
+            - name: FIRECRAWL_LOCAL_TOKEN
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.externalSecret.secretName }}, key: FIRECRAWL_TOKEN}
+            {{- include "exporter.env" (dict "env" .Values.firecrawl.env "root" .) | nindent 12 }}
+          readinessProbe:
+            tcpSocket: {port: 3002}
+            periodSeconds: 10
+          resources: {{- toYaml .Values.firecrawl.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: exporter-firecrawl
+spec:
+  selector: {app: exporter-firecrawl}
+  ports:
+    - {name: http, port: 3002, targetPort: 3002}

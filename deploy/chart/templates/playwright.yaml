@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: exporter-playwright
+  labels: {{- include "exporter.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: exporter-playwright}
+  template:
+    metadata:
+      labels: {app: exporter-playwright}
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+        - name: playwright
+          image: {{ .Values.images.playwright }}
+          command: [/bin/sh, -c]
+          args:
+            - npx -y playwright@{{ .Values.playwrightVersion }} run-server --port 3000 --host 0.0.0.0 --unsafe
+          ports:
+            - {name: ws, containerPort: 3000}
+          env:
+            - {name: HOME, value: /tmp/home}
+            {{- include "exporter.env" (dict "env" .Values.playwright.env "root" .) | nindent 12 }}
+          readinessProbe:
+            tcpSocket: {port: 3000}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources: {{- toYaml .Values.playwright.resources | nindent 12 }}
+          volumeMounts:
+            - {name: shm, mountPath: /dev/shm}
+            - {name: home, mountPath: /tmp/home}
+      volumes:
+        - name: shm
+          emptyDir: {medium: Memory}
+        - {name: home, emptyDir: {}}
+---
+# Named `playwright` (not exporter-playwright): the driver accepts only
+# loopback or the host `playwright` in PLAYWRIGHT_WS_URL.
+apiVersion: v1
+kind: Service
+metadata:
+  name: playwright
+spec:
+  selector: {app: exporter-playwright}
+  ports:
+    - {name: ws, port: 3000, targetPort: 3000}
