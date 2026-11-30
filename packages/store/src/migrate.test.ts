@@ -1258,9 +1258,11 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 				SELECT version_id FROM cv_revisions WHERE id = ${revision.id}`,
 			),
 		).toEqual({ version_id: null });
+		// ON DELETE RESTRICT: PostgreSQL 18 reports restrict_violation (23001),
+		// earlier versions foreign_key_violation (23503).
 		await expect(
 			owner`DELETE FROM cv_revisions WHERE id = ${revision.id}`,
-		).rejects.toMatchObject({ code: "23503" });
+		).rejects.toMatchObject({ code: "23001" });
 		const linked = one(
 			await owner<{ id: number }[]>`
 			INSERT INTO cv_versions (name, submission_id, created_by) VALUES ('Linked CV', ${submission.id}, 'yuri')
