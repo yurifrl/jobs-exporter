@@ -90,14 +90,15 @@ Recommended: **A**.
 ## home-systems changes (pushed straight to main, per its AGENTS.md)
 
 1. **1Password item `exporter`** (vault `kubernetes`), fields: `DATABASE_URL`, `DATABASE_READONLY_URL`, `EXPORTER_DB_PASSWORD`, `EXPORTER_READONLY_PASSWORD`, `TEMPORAL_DB_PASSWORD`, `BRIGHTDATA_API_TOKEN`, `APIFY_TOKEN`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `CHAT_MODEL`, `FIRECRAWL_TOKEN`, `ARGOCD_SSH_PRIVATE_KEY`. Yuri creates it (or I script it like `budget/scripts/create-1password-item.sh` once approved; it writes to his vault).
-2. **`k8s/applications/postgres.yaml`**: managed roles `exporter`, `exporter_readonly` (login, no superuser), `exporter_temporal`; `Database` CRs `exporter` (owner `exporter`), `exporter_temporal`, `exporter_temporal_visibility`, `databaseReclaimPolicy: retain`. The `basic-auth` secrets come from ExternalSecrets in `databases` declared inside `exporter.yaml` (budget pattern).
-   - The migrate step creates the read-only role itself today (`packages/store/src/migrate.ts`). With CNPG owning roles, migrate must only `GRANT` and not `CREATE ROLE` when the role exists (it should already be idempotent; verify).
+2. **`k8s/applications/postgres.yaml`**: managed roles `exporter` (login, createrole) and `exporter_temporal`; `Database` CRs `exporter` (owner `exporter`), `exporter_temporal`, `exporter_temporal_visibility`, `databaseReclaimPolicy: retain`. The `basic-auth` secrets come from ExternalSecrets in `databases` declared inside `exporter.yaml` (budget pattern).
+   - `exporter_readonly` is **not** a CNPG managed role. `migrate.ts` creates and alters it, and on PG 16 altering another role needs CREATEROLE plus ADMIN on that role. So the managed role `exporter` gets `createrole: true`, and migrate keeps owning the read-only role (review finding, 2026-11-30).
 3. **`k8s/applications/exporter.yaml`**: Application in `argocd`, namespace `exporter`, ambient label, automated prune + selfHeal, sources:
    - `git@github.com:yurifrl/jobs-exporter.git`, `path: deploy/chart`, `targetRevision: main`, `valueFiles: [values.yaml]`.
    - `https://go.temporal.io/helm-charts` `temporal` 1.8.0, `releaseName: exporter-temporal`, values copied from budget (postgres12 driver, `numHistoryShards: 512`, hooks off, admintools on, UI on).
    - `k8s/charts/support` for the `databases`-namespace ExternalSecrets, the `argocd-exporter` repository secret (deploy key), and the Temporal UI VirtualService on `exporter-temporal.syscd.tech`.
 4. Deploy key: read-only deploy key on `yurifrl/jobs-exporter`, private half in 1Password `exporter.ARGOCD_SSH_PRIVATE_KEY`.
-5. Verify: `helm template` the chart; push; `kubectl get application exporter -n argocd -o jsonpath='{.status.sync.status} {.status.health.status}'` → `Synced Healthy`.
+5. Firecrawl seccomp: add `machine.seccompProfiles` entry `firecrawl.json` (content of `deploy/docker/firecrawl-local/seccomp.json`) to the amd64 Talos node templates in `nostos/templates/`. This changes node config, so it waits for Yuri's OK.
+6. Verify: `helm template` the chart; push; `kubectl get application exporter -n argocd -o jsonpath='{.status.sync.status} {.status.health.status}'` → `Synced Healthy`.
 
 ## Exposure (K5)
 
