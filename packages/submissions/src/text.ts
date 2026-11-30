@@ -66,12 +66,14 @@ export function renderText(submission: TextSubmission): string {
 	if (submission.formUrl !== null && submission.formUrl !== "") {
 		header.push(`Form: ${submission.formUrl}`);
 	}
+	const hasLetter =
+		submission.coverLetter !== null && submission.coverLetter.trim() !== "";
 
 	const fields = [...submission.fields]
 		.sort((a, b) => a.position - b.position || a.id - b.id)
 		.map((field) => {
 			const shown =
-				field.value === null && isCoverLetterLabel(field.label)
+				field.value === null && hasLetter && isCoverLetterLabel(field.label)
 					? "(the cover letter, below)"
 					: valueText(field.type, field.value);
 			return `${field.label}${field.required ? " (required)" : ""}\n${shown}`;
@@ -81,7 +83,7 @@ export function renderText(submission: TextSubmission): string {
 	if (submission.cvText !== null && submission.cvText.trim() !== "") {
 		blocks.push(`CV\n${submission.cvText}`);
 	}
-	if (submission.coverLetter !== null && submission.coverLetter.trim() !== "") {
+	if (hasLetter) {
 		blocks.push(`COVER LETTER\n${submission.coverLetter}`);
 	}
 	return blocks.join("\n\n");

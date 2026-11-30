@@ -253,6 +253,18 @@ describe("renderText", () => {
 		expect(text.endsWith("COVER LETTER\nDear Acme,")).toBe(true);
 	});
 
+	it("leaves the field empty when there is no letter to point at", () => {
+		const text = renderText({
+			...EXAMPLE,
+			cvText: null,
+			coverLetter: null,
+			fields: [field({ label: "Cover letter", type: "long_text" })],
+		});
+		expect(text).toContain("Cover letter\n(empty)");
+		expect(text).not.toContain("(the cover letter, below)");
+		expect(text).not.toContain("COVER LETTER");
+	});
+
 	it("keeps a cover-letter field that has its own value", () => {
 		const text = renderText({
 			...EXAMPLE,
