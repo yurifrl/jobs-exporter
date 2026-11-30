@@ -12,13 +12,7 @@ import {
 } from "@exporter/contract";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import {
-	type FocusEvent,
-	type FormEvent,
-	type MouseEvent,
-	useCallback,
-	useState,
-} from "react";
+import { type FocusEvent, type FormEvent, useCallback, useState } from "react";
 import { client, type Failure, failureOf } from "../client.ts";
 import { CoverLetterValue } from "../components/CoverLetterValue.tsx";
 import {
@@ -117,9 +111,6 @@ function Body({
 	onSaved: () => void;
 	sub: string | null;
 }) {
-	// The letter's edits the API does not have yet: the tabs ask before taking
-	// the page away from them.
-	const [dirty, setDirty] = useState(false);
 	// The approval screen: at the top when an AI asked for it, or when the
 	// address names it; otherwise under the fields.
 	const onTop =
@@ -131,18 +122,14 @@ function Body({
 			focus={sub === "apply"}
 		/>
 	);
-	const tabs = <Tabs submission={submission} on={sub} dirty={dirty} />;
+	const tabs = <Tabs submission={submission} on={sub} />;
 
 	if (sub === "cover") {
 		return (
 			<article className="sm-edit">
 				<Header submission={submission} onSaved={onSaved} />
 				{tabs}
-				<SubmissionCover
-					submission={submission}
-					onSaved={onSaved}
-					onDirty={setDirty}
-				/>
+				<SubmissionCover submission={submission} onSaved={onSaved} />
 			</article>
 		);
 	}
@@ -213,30 +200,17 @@ function Body({
 /**
  * The submission page's tabs (SM9): the submission itself, and its cover
  * letter with a dot when one is written. Leaving the letter with unsaved text
- * asks first.
+ * is asked about by the letter's own tab, which holds those edits.
  */
 function Tabs({
 	submission,
 	on,
-	dirty,
 }: {
 	submission: Submission;
 	on: string | null;
-	dirty: boolean;
 }) {
 	const base = `#submission/${submission.id}`;
 	const letter = on === "cover";
-
-	function ask(event: MouseEvent<HTMLAnchorElement>) {
-		// Only the cover tab holds edits the API does not have.
-		if (
-			letter &&
-			dirty &&
-			!window.confirm("The cover letter has text that is not saved. Leave it?")
-		) {
-			event.preventDefault();
-		}
-	}
 
 	return (
 		<nav className="sm-tabs" aria-label="This submission and its cover letter">
@@ -244,7 +218,6 @@ function Tabs({
 				href={base}
 				className={letter ? "sm-tab" : "sm-tab active"}
 				aria-current={letter ? undefined : "page"}
-				onClick={ask}
 			>
 				Submission
 			</a>
@@ -252,7 +225,6 @@ function Tabs({
 				href={`${base}/cover`}
 				className={letter ? "sm-tab active" : "sm-tab"}
 				aria-current={letter ? "page" : undefined}
-				onClick={ask}
 			>
 				Cover letter
 				{submission.coverLetter !== null && (

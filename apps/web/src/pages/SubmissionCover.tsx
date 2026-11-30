@@ -8,6 +8,8 @@ import { CopyButton, ErrorNote, formatNumber } from "../components/ui.tsx";
 /** The A4 page width at 96 dpi: what the preview frame is laid out at. */
 const PAGE_WIDTH = 794;
 
+const LEAVE_MESSAGE = "The cover letter has text that is not saved. Leave it?";
+
 const PDF_HINT_KEY = "cover:pdfhint";
 
 /**
@@ -19,12 +21,9 @@ const PDF_HINT_KEY = "cover:pdfhint";
 export function SubmissionCover({
 	submission,
 	onSaved,
-	onDirty,
 }: {
 	submission: Submission;
 	onSaved: () => void;
-	/** Told when saved text and editor text differ, so the tabs can ask first. */
-	onDirty: (dirty: boolean) => void;
 }) {
 	const [text, setText] = useState(submission.coverLetter ?? "");
 	const [saved, setSaved] = useState(submission.coverLetter ?? "");
@@ -52,11 +51,28 @@ export function SubmissionCover({
 		.replace(/^-+|-+$/g, "");
 	const file = `cover-letter-${slug === "" ? String(submission.id) : slug}`;
 
+	// Leaving the tab with unsaved text asks first: the tabs' own links are not
+	// the only way out (the nav, the back button and a link in the page all
+	// change the hash), so the guard watches the hash, and puts the letter's
+	// address back when Yuri keeps editing.
 	useEffect(() => {
-		onDirty(unsaved);
-	}, [onDirty, unsaved]);
+		if (!unsaved) {
+			return;
+		}
+		const here = `#submission/${submission.id}/cover`;
+		const ask = () => {
+			if (location.hash === here) {
+				return;
+			}
+			if (!window.confirm(LEAVE_MESSAGE)) {
+				location.hash = here;
+			}
+		};
+		window.addEventListener("hashchange", ask);
+		return () => window.removeEventListener("hashchange", ask);
+	}, [submission.id, unsaved]);
 
-	// Leaving the page with unsaved text asks first.
+	// Closing the page with unsaved text asks first too.
 	useEffect(() => {
 		if (!unsaved) {
 			return;
