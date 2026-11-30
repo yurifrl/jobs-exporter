@@ -1902,3 +1902,125 @@ button.primary {
 	max-height: 280px;
 	overflow-y: auto;
 }
+
+/* A rendered page (the CV, the cover letter) --------------------------------- */
+
+.page-stage {
+	background: var(--code-bg);
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	padding: 28px 0;
+	display: flex;
+	justify-content: center;
+	overflow-x: auto;
+}
+
+.page-frame {
+	display: block;
+	border: 0;
+	background: #fff;
+	box-shadow:
+		0 1px 2px rgba(0, 0, 0, 0.1),
+		0 6px 20px rgba(0, 0, 0, 0.06);
+}
+
+/* An A4 page shows as one sheet, even when its text is short. */
+.page-stage .page-frame {
+	min-height: 1123px;
+}
+
+/* The submission page's tabs and the cover letter tab ------------------------ */
+
+.sm-tabs {
+	display: flex;
+	gap: 16px;
+	margin: 12px 0 0;
+	border-bottom: 1px solid var(--border);
+}
+
+.sm-tab {
+	color: var(--muted);
+	text-decoration: none;
+	font-weight: 600;
+	padding: 4px 2px 6px;
+	border-bottom: 2px solid transparent;
+	margin-bottom: -1px;
+}
+
+.sm-tab:hover {
+	color: var(--text);
+}
+
+.sm-tab.active {
+	color: var(--text);
+	border-bottom-color: var(--accent);
+}
+
+.sm-tabs-dot {
+	display: inline-block;
+	width: 6px;
+	height: 6px;
+	margin-left: 6px;
+	border-radius: 50%;
+	background: var(--accent);
+	vertical-align: middle;
+}
+
+.cover-split {
+	display: grid;
+	grid-template-columns: minmax(320px, 1fr) minmax(0, 1fr);
+	gap: 16px;
+	align-items: start;
+}
+
+@media (max-width: 1000px) {
+	.cover-split {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.cover-tools {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 8px;
+}
+
+.cover-tools .cover-grow {
+	flex: 1;
+}
+
+.cover-editor {
+	font: inherit;
+	font-family: var(--mono, ui-monospace, monospace);
+	font-size: 13px;
+	line-height: 1.6;
+	width: 100%;
+	min-height: 460px;
+	resize: vertical;
+	padding: 10px 12px;
+	border-radius: 8px;
+	border: 1px solid var(--border);
+	background: var(--bg);
+	color: var(--text);
+}
+
+.cover-error {
+	color: var(--bad);
+	font-size: 13px;
+}
+
+.cover-unsaved {
+	color: var(--warn);
+	font-weight: 600;
+}
+
+.cover-letter {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 320px;
+	overflow-y: auto;
+	margin: 4px 0 0;
+	font-size: 13px;
+}

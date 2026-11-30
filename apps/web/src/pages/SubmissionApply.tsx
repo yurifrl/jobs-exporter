@@ -296,6 +296,31 @@ export function SubmissionApply({
 								". No CV attached. Attach one in the CV section above."}
 						</p>
 					</details>
+					<div className="sm-section">
+						<h3>Cover letter</h3>
+						<p className="muted small">
+							{submission.coverLetter === null ? (
+								<>
+									Not written.{" "}
+									<a href={`#submission/${submission.id}/cover`}>
+										Write the letter
+									</a>
+									.
+								</>
+							) : (
+								<>
+									Sent with the application:{" "}
+									<a href={`#submission/${submission.id}/cover`}>
+										open the letter
+									</a>
+									.
+								</>
+							)}
+						</p>
+						{submission.coverLetter !== null && (
+							<p className="cover-letter">{submission.coverLetter}</p>
+						)}
+					</div>
 					<div className="apply-actions">
 						<button
 							type="button"

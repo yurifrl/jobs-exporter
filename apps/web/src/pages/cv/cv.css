@@ -991,29 +991,6 @@ button.cvx-add {
 	margin: 8px 0 0;
 }
 
-.cvx-stage {
-	background: var(--code-bg);
-	border: 1px solid var(--border);
-	border-radius: 10px;
-	padding: 28px 0;
-	display: flex;
-	justify-content: center;
-	overflow-x: auto;
-}
-
-.cvx-frame {
-	display: block;
-	border: 0;
-	background: #fff;
-	box-shadow:
-		0 1px 2px rgba(0, 0, 0, 0.1),
-		0 6px 20px rgba(0, 0, 0, 0.06);
-}
-
-.cvx-sidecol.beside {
-	padding-bottom: 14px;
-}
-
 .cvx-mini {
 	background: var(--code-bg);
 	border: 1px solid var(--border);

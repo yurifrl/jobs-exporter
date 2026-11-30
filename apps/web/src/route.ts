@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
  * the same view: `#sources`, `#runs?filter=3&status=running`,
  * `#postings?page=2`, `#posting/12`, `#submissions?stage=applied`,
  * `#submission/12`, `#companies`, `#company/5`, `#profile`, `#cv`, `#cv/3`,
+ * `#submission/12/cover` (the cover letter tab),
  * `#submission/12/apply` (the approval screen),
  * `#agents`, `#agentrun/7`, `#tools`. No router library.
  */

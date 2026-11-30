@@ -1,4 +1,5 @@
 import {
+	COVER_LETTER_LABEL,
 	FIELD_TYPES,
 	type Field,
 	type FieldInput,
@@ -11,7 +12,13 @@ import {
 } from "@exporter/contract";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { type FocusEvent, type FormEvent, useCallback, useState } from "react";
+import {
+	type FocusEvent,
+	type FormEvent,
+	type MouseEvent,
+	useCallback,
+	useState,
+} from "react";
 import { client, type Failure, failureOf } from "../client.ts";
 import {
 	CopyButton,
@@ -24,6 +31,7 @@ import {
 import { navigate } from "../route.ts";
 import { SubmissionAgents } from "./SubmissionAgents.tsx";
 import { SubmissionApply } from "./SubmissionApply.tsx";
+import { SubmissionCover } from "./SubmissionCover.tsx";
 import { ReadForm } from "./SubmissionForm.tsx";
 import { SubmissionMail } from "./SubmissionMail.tsx";
 import { lastSubmissionsHash } from "./Submissions.tsx";
@@ -108,6 +116,9 @@ function Body({
 	onSaved: () => void;
 	sub: string | null;
 }) {
+	// The letter's edits the API does not have yet: the tabs ask before taking
+	// the page away from them.
+	const [dirty, setDirty] = useState(false);
 	// The approval screen: at the top when an AI asked for it, or when the
 	// address names it; otherwise under the fields.
 	const onTop =
@@ -119,9 +130,26 @@ function Body({
 			focus={sub === "apply"}
 		/>
 	);
+	const tabs = <Tabs submission={submission} on={sub} dirty={dirty} />;
+
+	if (sub === "cover") {
+		return (
+			<article className="sm-edit">
+				<Header submission={submission} onSaved={onSaved} />
+				{tabs}
+				<SubmissionCover
+					submission={submission}
+					onSaved={onSaved}
+					onDirty={setDirty}
+				/>
+			</article>
+		);
+	}
+
 	return (
 		<article className="sm-edit">
 			<Header submission={submission} onSaved={onSaved} />
+			{tabs}
 			{onTop && apply}
 			<PostingPanel postingId={submission.postingId} />
 
@@ -149,6 +177,7 @@ function Body({
 								key={field.id}
 								submissionId={submission.id}
 								field={field}
+								coverLetter={submission.coverLetter}
 								onSaved={onSaved}
 							/>
 						))}
@@ -177,6 +206,59 @@ function Body({
 
 			<Stages submission={submission} onSaved={onSaved} />
 		</article>
+	);
+}
+
+/**
+ * The submission page's tabs (SM9): the submission itself, and its cover
+ * letter with a dot when one is written. Leaving the letter with unsaved text
+ * asks first.
+ */
+function Tabs({
+	submission,
+	on,
+	dirty,
+}: {
+	submission: Submission;
+	on: string | null;
+	dirty: boolean;
+}) {
+	const base = `#submission/${submission.id}`;
+	const letter = on === "cover";
+
+	function ask(event: MouseEvent<HTMLAnchorElement>) {
+		// Only the cover tab holds edits the API does not have.
+		if (
+			letter &&
+			dirty &&
+			!window.confirm("The cover letter has text that is not saved. Leave it?")
+		) {
+			event.preventDefault();
+		}
+	}
+
+	return (
+		<nav className="sm-tabs" aria-label="This submission and its cover letter">
+			<a
+				href={base}
+				className={letter ? "sm-tab" : "sm-tab active"}
+				aria-current={letter ? undefined : "page"}
+				onClick={ask}
+			>
+				Submission
+			</a>
+			<a
+				href={`${base}/cover`}
+				className={letter ? "sm-tab active" : "sm-tab"}
+				aria-current={letter ? "page" : undefined}
+				onClick={ask}
+			>
+				Cover letter
+				{submission.coverLetter !== null && (
+					<span className="sm-tabs-dot" title="The letter is written" />
+				)}
+			</a>
+		</nav>
 	);
 }
 
@@ -315,6 +397,12 @@ function CvAttach({
 						</button>
 					</>
 				)}
+			</p>
+			<p className="muted small">
+				Cover letter:{" "}
+				<a href={`#submission/${submission.id}/cover`}>
+					{submission.coverLetter === null ? "not written" : "written"}
+				</a>
 			</p>
 			<div className="sm-form-row sm-edit">
 				<label>
@@ -528,7 +616,11 @@ function Header({
 				{submission.formUrl !== null && (
 					<>
 						<ExternalLink href={submission.formUrl}>Open the form</ExternalLink>
-						<ReadForm submissionId={submission.id} onSaved={onSaved} />
+						<ReadForm
+							submissionId={submission.id}
+							coverLetter={submission.coverLetter}
+							onSaved={onSaved}
+						/>
 					</>
 				)}
 				{submission.postingId !== null && (
@@ -911,10 +1003,13 @@ function valueText(value: FieldValue): string {
 function FieldRow({
 	submissionId,
 	field,
+	coverLetter,
 	onSaved,
 }: {
 	submissionId: number;
 	field: Field;
+	/** The letter the page shows for a field that asks for one; null when none. */
+	coverLetter: string | null;
 	onSaved: () => void;
 }) {
 	const [draft, setDraft] = useState<Draft>(() => draftOf(field));
@@ -989,6 +1084,17 @@ function FieldRow({
 				{field.profileKey !== null && (
 					<span className="sm-field-hint">
 						from profile: <code>{field.profileKey}</code>
+					</span>
+				)}
+				{field.value === null && COVER_LETTER_LABEL.test(field.label) && (
+					<span className="sm-field-hint">
+						from the cover letter:{" "}
+						<a href={`#submission/${submissionId}/cover`}>the letter</a>
+						{coverLetter === null ? (
+							" (not written)"
+						) : (
+							<span className="cover-letter">{coverLetter}</span>
+						)}
 					</span>
 				)}
 			</div>

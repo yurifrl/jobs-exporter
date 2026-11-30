@@ -1,4 +1,8 @@
-import type { FieldInput, FormReadOutput } from "@exporter/contract";
+import {
+	COVER_LETTER_LABEL,
+	type FieldInput,
+	type FormReadOutput,
+} from "@exporter/contract";
 import { useState } from "react";
 import { client, type Failure, failureOf } from "../client.ts";
 import { ErrorNote } from "../components/ui.tsx";
@@ -18,9 +22,12 @@ const MODES: Record<FormReadOutput["mode"], string> = {
  */
 export function ReadForm({
 	submissionId,
+	coverLetter,
 	onSaved,
 }: {
 	submissionId: number;
+	/** The letter the page shows for a field that asks for one; null when none. */
+	coverLetter: string | null;
 	onSaved: () => void;
 }) {
 	const [result, setResult] = useState<FormReadOutput | null>(null);
@@ -133,6 +140,19 @@ export function ReadForm({
 												: ""}
 											{field.exists ? " (already on the submission)" : ""}
 										</span>
+										{COVER_LETTER_LABEL.test(field.label) && !field.exists && (
+											<span className="sm-field-hint">
+												from the cover letter:{" "}
+												<a href={`#submission/${submissionId}/cover`}>
+													the letter
+												</a>
+												{coverLetter === null ? (
+													" (not written)"
+												) : (
+													<span className="cover-letter">{coverLetter}</span>
+												)}
+											</span>
+										)}
 									</li>
 								))}
 							</ul>
