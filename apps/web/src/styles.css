@@ -1924,11 +1924,6 @@ button.primary {
 		0 6px 20px rgba(0, 0, 0, 0.06);
 }
 
-/* An A4 page shows as one sheet, even when its text is short. */
-.page-stage .page-frame {
-	min-height: 1123px;
-}
-
 /* The submission page's tabs and the cover letter tab ------------------------ */
 
 .sm-tabs {
@@ -1991,7 +1986,10 @@ button.primary {
 	flex: 1;
 }
 
-.cover-editor {
+/* The letter's editor is a textarea inside the submissions editor, whose field
+   rules (`main .sm-edit textarea`: 64px tall) would otherwise win on
+   specificity and shrink it to two lines. */
+main .sm-edit .cover-editor {
 	font: inherit;
 	font-family: var(--mono, ui-monospace, monospace);
 	font-size: 13px;
@@ -2016,11 +2014,34 @@ button.primary {
 	font-weight: 600;
 }
 
+.cover-stage {
+	background: var(--code-bg);
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	padding: 12px;
+	overflow: hidden;
+}
+
+/* The letter a field asks for, in the field's own column: the box a long text
+   value sits in, and how to change it. */
 .cover-letter {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-	max-height: 320px;
+	max-height: 260px;
 	overflow-y: auto;
-	margin: 4px 0 0;
+	padding: 8px 10px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--bg);
 	font-size: 13px;
+}
+
+.cover-note {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin: 6px 0 0;
+	font-size: 12px;
+	color: var(--muted);
 }

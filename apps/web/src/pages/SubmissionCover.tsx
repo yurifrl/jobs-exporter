@@ -2,7 +2,7 @@ import { COVER_LETTER_LIMIT, type Submission } from "@exporter/contract";
 import { useCallback, useEffect, useState } from "react";
 import { client, failureOf } from "../client.ts";
 import { download, printPdf } from "../components/download.ts";
-import { PageFrame } from "../components/page.tsx";
+import { ScaledPage } from "../components/page.tsx";
 import { CopyButton, ErrorNote, formatNumber } from "../components/ui.tsx";
 
 /** The A4 page width at 96 dpi: what the preview frame is laid out at. */
@@ -237,17 +237,16 @@ export function SubmissionCover({
 					<span className="muted small">A4, as printed</span>
 				</div>
 				{problem !== null && <p className="cover-error">{problem}</p>}
-				<div className="page-stage">
-					{html === null ? (
-						<p className="muted">Rendering the letter…</p>
-					) : (
-						<PageFrame
-							html={html}
-							width={PAGE_WIDTH}
-							title="The cover letter"
-						/>
-					)}
-				</div>
+				{html === null ? (
+					<p className="muted">Rendering the letter…</p>
+				) : (
+					<ScaledPage
+						className="cover-stage"
+						html={html}
+						width={PAGE_WIDTH}
+						title="The cover letter"
+					/>
+				)}
 			</section>
 		</div>
 	);

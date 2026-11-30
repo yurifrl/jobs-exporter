@@ -22,12 +22,9 @@ const MODES: Record<FormReadOutput["mode"], string> = {
  */
 export function ReadForm({
 	submissionId,
-	coverLetter,
 	onSaved,
 }: {
 	submissionId: number;
-	/** The letter the page shows for a field that asks for one; null when none. */
-	coverLetter: string | null;
 	onSaved: () => void;
 }) {
 	const [result, setResult] = useState<FormReadOutput | null>(null);
@@ -142,15 +139,7 @@ export function ReadForm({
 										</span>
 										{COVER_LETTER_LABEL.test(field.label) && !field.exists && (
 											<span className="sm-field-hint">
-												from the cover letter:{" "}
-												<a href={`#submission/${submissionId}/cover`}>
-													the letter
-												</a>
-												{coverLetter === null ? (
-													" (not written)"
-												) : (
-													<span className="cover-letter">{coverLetter}</span>
-												)}
+												from the cover letter
 											</span>
 										)}
 									</li>

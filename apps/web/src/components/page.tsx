@@ -6,7 +6,13 @@ import { useEffect, useRef, useState } from "react";
  * out. The frame allows no scripts.
  */
 
-/** The page at its own width, as tall as its content. */
+/**
+ * An A4 page at 96 dpi, in pixels: the shortest a page shows, so a page with
+ * little text still shows as one sheet of paper.
+ */
+const PAGE_HEIGHT = 1123;
+
+/** The page at its own width, as tall as its content, and never less than A4. */
 export function PageFrame({
 	html,
 	width,
@@ -19,7 +25,7 @@ export function PageFrame({
 	onHeight?: (height: number) => void;
 }) {
 	const frame = useRef<HTMLIFrameElement>(null);
-	const [height, setHeight] = useState(1123);
+	const [height, setHeight] = useState(PAGE_HEIGHT);
 
 	function measure() {
 		const doc = frame.current?.contentDocument;
@@ -27,6 +33,7 @@ export function PageFrame({
 			const next = Math.max(
 				doc.documentElement.scrollHeight,
 				doc.body?.scrollHeight ?? 0,
+				PAGE_HEIGHT,
 			);
 			setHeight(next);
 			onHeight?.(next);
@@ -63,7 +70,7 @@ export function ScaledPage({
 }) {
 	const box = useRef<HTMLDivElement>(null);
 	const [available, setAvailable] = useState(372);
-	const [height, setHeight] = useState(1123);
+	const [height, setHeight] = useState(PAGE_HEIGHT);
 
 	useEffect(() => {
 		const element = box.current;

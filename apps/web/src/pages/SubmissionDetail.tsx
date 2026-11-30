@@ -20,6 +20,7 @@ import {
 	useState,
 } from "react";
 import { client, type Failure, failureOf } from "../client.ts";
+import { CoverLetterValue } from "../components/CoverLetterValue.tsx";
 import {
 	CopyButton,
 	ErrorNote,
@@ -616,11 +617,7 @@ function Header({
 				{submission.formUrl !== null && (
 					<>
 						<ExternalLink href={submission.formUrl}>Open the form</ExternalLink>
-						<ReadForm
-							submissionId={submission.id}
-							coverLetter={submission.coverLetter}
-							onSaved={onSaved}
-						/>
+						<ReadForm submissionId={submission.id} onSaved={onSaved} />
 					</>
 				)}
 				{submission.postingId !== null && (
@@ -1022,6 +1019,9 @@ function FieldRow({
 	}
 	const [message, setMessage] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
+	// A field that asks for a letter, before the letter is its value: `own`
+	// swaps the letter for the field's own editor (S64).
+	const [own, setOwn] = useState(false);
 	const action = useAction(onSaved);
 
 	function change(patch: Partial<Draft>, save: boolean) {
@@ -1057,8 +1057,16 @@ function FieldRow({
 	}
 
 	const parsedNow = parseDraft(field, draft);
+	// The letter is written once, in its tab; a field that asks for one shows
+	// it rather than an empty box.
+	const cover = field.value === null && COVER_LETTER_LABEL.test(field.label);
+	const showsLetter = cover && !own;
+	const letter = showsLetter ? coverLetter : null;
 	const copyText =
-		parsedNow.ok && parsedNow.value !== null ? valueText(parsedNow.value) : "";
+		letter ??
+		(parsedNow.ok && parsedNow.value !== null
+			? valueText(parsedNow.value)
+			: "");
 	const inputId = `field-${field.id}`;
 	const blur = () => void commit(draft);
 	// A group of inputs saves when focus leaves the whole group.
@@ -1071,7 +1079,7 @@ function FieldRow({
 	return (
 		<li className="sm-field">
 			<div className="sm-field-label">
-				<label htmlFor={inputId}>{field.label}</label>{" "}
+				<label htmlFor={showsLetter ? undefined : inputId}>{field.label}</label>{" "}
 				{field.required && (
 					<span className="required" title="The form requires this field">
 						required
@@ -1086,172 +1094,185 @@ function FieldRow({
 						from profile: <code>{field.profileKey}</code>
 					</span>
 				)}
-				{field.value === null && COVER_LETTER_LABEL.test(field.label) && (
-					<span className="sm-field-hint">
-						from the cover letter:{" "}
-						<a href={`#submission/${submissionId}/cover`}>the letter</a>
-						{coverLetter === null ? (
-							" (not written)"
-						) : (
-							<span className="cover-letter">{coverLetter}</span>
-						)}
-					</span>
-				)}
+				{cover && <span className="sm-field-hint">from the cover letter</span>}
 			</div>
 			<div className="sm-field-control">
-				{(field.type === "text" || field.type === "link") && (
-					<input
-						id={inputId}
-						value={draft.text}
-						onChange={(e) => change({ text: e.target.value }, false)}
-						onBlur={blur}
+				{showsLetter ? (
+					<CoverLetterValue
+						submissionId={submissionId}
+						letter={coverLetter}
+						onOwn={() => setOwn(true)}
 					/>
-				)}
-				{field.type === "long_text" && (
-					<textarea
-						id={inputId}
-						rows={4}
-						value={draft.text}
-						onChange={(e) => change({ text: e.target.value }, false)}
-						onBlur={blur}
-					/>
-				)}
-				{field.type === "choice" &&
-					(field.options.length > 0 ? (
-						<select
-							id={inputId}
-							value={draft.text}
-							onChange={(e) => change({ text: e.target.value }, true)}
-						>
-							<option value="" />
-							{draft.text !== "" && !field.options.includes(draft.text) && (
-								<option value={draft.text}>
-									{draft.text} (not in the list)
-								</option>
-							)}
-							{field.options.map((option) => (
-								<option key={option} value={option}>
-									{option}
-								</option>
-							))}
-						</select>
-					) : (
-						<input
-							id={inputId}
-							value={draft.text}
-							onChange={(e) => change({ text: e.target.value }, false)}
-							onBlur={blur}
-						/>
-					))}
-				{field.type === "multi_choice" &&
-					(field.options.length > 0 ? (
-						<fieldset className="sm-checks" id={inputId}>
-							{[
-								...field.options,
-								...draft.choices.filter((c) => !field.options.includes(c)),
-							].map((option) => (
-								<label key={option} className="check">
-									<input
-										type="checkbox"
-										checked={draft.choices.includes(option)}
-										onChange={(e) =>
-											change(
-												{
-													choices: e.target.checked
-														? [...draft.choices, option]
-														: draft.choices.filter((c) => c !== option),
-												},
-												true,
-											)
-										}
-									/>
-									{option}
-									{!field.options.includes(option) && (
-										<span className="muted"> (not in the list)</span>
+				) : (
+					<>
+						{(field.type === "text" || field.type === "link") && (
+							<input
+								id={inputId}
+								value={draft.text}
+								onChange={(e) => change({ text: e.target.value }, false)}
+								onBlur={blur}
+							/>
+						)}
+						{field.type === "long_text" && (
+							<textarea
+								id={inputId}
+								rows={4}
+								value={draft.text}
+								onChange={(e) => change({ text: e.target.value }, false)}
+								onBlur={blur}
+							/>
+						)}
+						{field.type === "choice" &&
+							(field.options.length > 0 ? (
+								<select
+									id={inputId}
+									value={draft.text}
+									onChange={(e) => change({ text: e.target.value }, true)}
+								>
+									<option value="" />
+									{draft.text !== "" && !field.options.includes(draft.text) && (
+										<option value={draft.text}>
+											{draft.text} (not in the list)
+										</option>
 									)}
-								</label>
+									{field.options.map((option) => (
+										<option key={option} value={option}>
+											{option}
+										</option>
+									))}
+								</select>
+							) : (
+								<input
+									id={inputId}
+									value={draft.text}
+									onChange={(e) => change({ text: e.target.value }, false)}
+									onBlur={blur}
+								/>
 							))}
-						</fieldset>
-					) : (
-						<textarea
-							id={inputId}
-							rows={3}
-							placeholder="One entry per line"
-							value={draft.choicesText}
-							onChange={(e) => change({ choicesText: e.target.value }, false)}
-							onBlur={blur}
-						/>
-					))}
-				{field.type === "yes_no" && (
-					<select
-						id={inputId}
-						value={draft.yesNo}
-						onChange={(e) => change({ yesNo: e.target.value }, true)}
-					>
-						<option value="" />
-						<option value="yes">Yes</option>
-						<option value="no">No</option>
-					</select>
-				)}
-				{field.type === "date" && (
-					<input
-						id={inputId}
-						type="date"
-						value={draft.date}
-						onChange={(e) => change({ date: e.target.value }, false)}
-						onBlur={blur}
-					/>
-				)}
-				{field.type === "money" && (
-					<fieldset className="sm-field-parts" onBlur={groupBlur}>
-						<input
-							id={inputId}
-							inputMode="decimal"
-							placeholder="Amount"
-							aria-label={`${field.label}: amount`}
-							value={draft.amount}
-							onChange={(e) => change({ amount: e.target.value }, false)}
-						/>
-						<input
-							className="narrow"
-							placeholder="USD"
-							maxLength={3}
-							aria-label={`${field.label}: currency`}
-							value={draft.currency}
-							onChange={(e) => change({ currency: e.target.value }, false)}
-						/>
-						<select
-							aria-label={`${field.label}: period`}
-							value={draft.period}
-							onChange={(e) => change({ period: e.target.value }, true)}
-						>
-							<option value="" />
-							{MONEY_PERIODS.map((period) => (
-								<option key={period} value={period}>
-									per {period}
-								</option>
+						{field.type === "multi_choice" &&
+							(field.options.length > 0 ? (
+								<fieldset className="sm-checks" id={inputId}>
+									{[
+										...field.options,
+										...draft.choices.filter((c) => !field.options.includes(c)),
+									].map((option) => (
+										<label key={option} className="check">
+											<input
+												type="checkbox"
+												checked={draft.choices.includes(option)}
+												onChange={(e) =>
+													change(
+														{
+															choices: e.target.checked
+																? [...draft.choices, option]
+																: draft.choices.filter((c) => c !== option),
+														},
+														true,
+													)
+												}
+											/>
+											{option}
+											{!field.options.includes(option) && (
+												<span className="muted"> (not in the list)</span>
+											)}
+										</label>
+									))}
+								</fieldset>
+							) : (
+								<textarea
+									id={inputId}
+									rows={3}
+									placeholder="One entry per line"
+									value={draft.choicesText}
+									onChange={(e) =>
+										change({ choicesText: e.target.value }, false)
+									}
+									onBlur={blur}
+								/>
 							))}
-						</select>
-					</fieldset>
+						{field.type === "yes_no" && (
+							<select
+								id={inputId}
+								value={draft.yesNo}
+								onChange={(e) => change({ yesNo: e.target.value }, true)}
+							>
+								<option value="" />
+								<option value="yes">Yes</option>
+								<option value="no">No</option>
+							</select>
+						)}
+						{field.type === "date" && (
+							<input
+								id={inputId}
+								type="date"
+								value={draft.date}
+								onChange={(e) => change({ date: e.target.value }, false)}
+								onBlur={blur}
+							/>
+						)}
+						{field.type === "money" && (
+							<fieldset className="sm-field-parts" onBlur={groupBlur}>
+								<input
+									id={inputId}
+									inputMode="decimal"
+									placeholder="Amount"
+									aria-label={`${field.label}: amount`}
+									value={draft.amount}
+									onChange={(e) => change({ amount: e.target.value }, false)}
+								/>
+								<input
+									className="narrow"
+									placeholder="USD"
+									maxLength={3}
+									aria-label={`${field.label}: currency`}
+									value={draft.currency}
+									onChange={(e) => change({ currency: e.target.value }, false)}
+								/>
+								<select
+									aria-label={`${field.label}: period`}
+									value={draft.period}
+									onChange={(e) => change({ period: e.target.value }, true)}
+								>
+									<option value="" />
+									{MONEY_PERIODS.map((period) => (
+										<option key={period} value={period}>
+											per {period}
+										</option>
+									))}
+								</select>
+							</fieldset>
+						)}
+						{field.type === "file" && (
+							<fieldset className="sm-field-parts" onBlur={groupBlur}>
+								<input
+									id={inputId}
+									placeholder="File name"
+									aria-label={`${field.label}: file name`}
+									value={draft.fileName}
+									onChange={(e) => change({ fileName: e.target.value }, false)}
+								/>
+								<input
+									placeholder="Location"
+									aria-label={`${field.label}: file location`}
+									value={draft.fileLocation}
+									onChange={(e) =>
+										change({ fileLocation: e.target.value }, false)
+									}
+								/>
+							</fieldset>
+						)}
+						{field.type === "link" && <LinkAfter value={field.value?.text} />}
+						{cover && (
+							<button
+								type="button"
+								className="sm-small-button"
+								onClick={() => setOwn(false)}
+							>
+								Use the cover letter instead
+							</button>
+						)}
+					</>
 				)}
-				{field.type === "file" && (
-					<fieldset className="sm-field-parts" onBlur={groupBlur}>
-						<input
-							id={inputId}
-							placeholder="File name"
-							aria-label={`${field.label}: file name`}
-							value={draft.fileName}
-							onChange={(e) => change({ fileName: e.target.value }, false)}
-						/>
-						<input
-							placeholder="Location"
-							aria-label={`${field.label}: file location`}
-							value={draft.fileLocation}
-							onChange={(e) => change({ fileLocation: e.target.value }, false)}
-						/>
-					</fieldset>
-				)}
-				{field.type === "link" && <LinkAfter value={field.value?.text} />}
 			</div>
 			<div className="sm-field-actions">
 				{field.value !== null && field.valueOrigin !== null && (
