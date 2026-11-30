@@ -85,9 +85,10 @@ describe("the cover letter in the agent files", () => {
 			"profile.list",
 			"submissions.setCoverLetter",
 		]) {
-			expect(resolveTool(operationToolName(operation), writer), operation).toEqual(
-				{ kind: "operation", operation },
-			);
+			expect(
+				resolveTool(operationToolName(operation), writer),
+				operation,
+			).toEqual({ kind: "operation", operation });
 		}
 	});
 
