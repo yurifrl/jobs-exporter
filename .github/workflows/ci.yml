@@ -40,7 +40,7 @@ jobs:
           bun-version: 1.4.4
 
       # Package tests run on Node (vitest); engines.node is >=26.13.1.
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 26
 
@@ -54,6 +54,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
       - run: helm lint deploy/chart
       - run: helm template exporter deploy/chart -n exporter > /dev/null
