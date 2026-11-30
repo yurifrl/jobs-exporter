@@ -493,7 +493,7 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 		expect(plan.steps).toContainEqual({
 			kind: "upload",
 			selector: "#letter-file",
-			file: { kind: "letter", name: "cover-letter.pdf" },
+			file: { kind: "letter", name: "cover-letter.pdf", text: "Dear Acme," },
 		});
 		const result = await driver.run(plan, options(false), {
 			cvHtml: null,
