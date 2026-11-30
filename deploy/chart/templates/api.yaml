@@ -2,6 +2,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: exporter-api
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
   labels: {{- include "exporter.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.api.replicas }}
@@ -31,7 +33,9 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: exporter-api
+  # Named `api`: the worker's appFetch accepts only loopback or the host `api`
+  # (packages/sources/src/http.ts), and the API's origin check accepts api:4400.
+  name: api
 spec:
   selector: {app: exporter-api}
   ports:
@@ -47,5 +51,5 @@ spec:
   http:
     - route:
         - destination:
-            host: exporter-api.{{ .Release.Namespace }}.svc.cluster.local
+            host: api.{{ .Release.Namespace }}.svc.cluster.local
             port: {number: 4400}

@@ -2,6 +2,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: exporter-firecrawl
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
   labels: {{- include "exporter.labels" . | nindent 4 }}
 spec:
   replicas: 1
@@ -23,8 +25,8 @@ spec:
         - name: firecrawl
           image: {{ .Values.images.firecrawl }}:{{ .Values.imageTags.firecrawl }}
           # The entrypoint starts as root, edits /etc/hosts, then drops to uid
-          # 10001. The Service name is the Host the API sends.
-          args: [firecrawl-local, serve, --host, 0.0.0.0, --port, "3002", --allowed-host, exporter-firecrawl, --allowed-host, firecrawl]
+          # 10001. The image CMD already allows the host `firecrawl`, which is
+          # the Service name and the Host the API sends.
           ports:
             - {name: http, containerPort: 3002}
           env:
@@ -40,7 +42,8 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: exporter-firecrawl
+  # Named `firecrawl`: FIRECRAWL_HOSTS in packages/sources/src/http.ts.
+  name: firecrawl
 spec:
   selector: {app: exporter-firecrawl}
   ports:

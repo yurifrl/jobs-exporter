@@ -18,24 +18,30 @@ playwrightVersion: "1.65.1"
 host: exporter.syscd.tech
 gateways:
   - istio-system/tailscale
-  - istio-system/dev
 
 # Temporal frontend, from the Temporal Helm release `exporter-temporal`.
 temporalAddress: exporter-temporal-frontend.exporter.svc.cluster.local:7233
 
-# 1Password item `exporter` becomes Secret `exporter` (DATABASE_URL,
-# DATABASE_READONLY_URL, API tokens, ...). api, worker and migrate envFrom it.
+# Secret `exporter` holds only the 1Password item fields listed in `keys`
+# (app keys; DB role passwords and the Argo CD key stay out of the pods).
+# api, worker and migrate envFrom it; firecrawl reads FIRECRAWL_TOKEN.
+# EXPORTER_READONLY_PASSWORD is not listed: migrate uses it only when
+# DATABASE_READONLY_URL has no password.
 externalSecret:
   enabled: true
   secretName: exporter
   store: onepassword
   key: exporter
   refreshInterval: 1h
-
-# Second wall for the LinkedIn rule: deny egress to LinkedIn names from the
-# browser pods. Needs Cilium with DNS-aware policy (toFQDNs).
-linkedinEgressDeny:
-  enabled: true
+  keys:
+    - DATABASE_URL
+    - DATABASE_READONLY_URL
+    - BRIGHTDATA_API_TOKEN
+    - APIFY_TOKEN
+    - ANTHROPIC_API_KEY
+    - OPENROUTER_API_KEY
+    - CHAT_MODEL
+    - FIRECRAWL_TOKEN
 
 # Each component's `env` map is rendered as container env; add new variables
 # here without touching templates.
@@ -43,14 +49,14 @@ api:
   replicas: 1
   env:
     TEMPORAL_ADDRESS: "{{ .Values.temporalAddress }}"
-    FIRECRAWL_URL: http://exporter-firecrawl:3002
+    FIRECRAWL_URL: http://firecrawl:3002
     # Service is named `playwright`, not exporter-playwright: the driver only
     # accepts loopback or the host `playwright` (packages/apply/src/playwright.ts).
     PLAYWRIGHT_WS_URL: ws://playwright:3000/
     SUBMIT_DRIVER: "off"
     AGENTS_ENABLED: ""
     ALLOWED_HOSTS: "{{ .Values.host }}"
-    API_INTERNAL_HOSTS: exporter-api:4400,exporter-api.exporter.svc:4400
+    APP_URL: "https://{{ .Values.host }}"
     # Screenshots of attempts. emptyDir for now: lost on restart and not shared
     # with the worker. Persistent storage is undecided (K6).
     EVIDENCE_DIR: /data/evidence
@@ -62,8 +68,8 @@ worker:
   replicas: 1
   env:
     TEMPORAL_ADDRESS: "{{ .Values.temporalAddress }}"
-    API_URL: http://exporter-api:4400
-    FIRECRAWL_URL: http://exporter-firecrawl:3002
+    API_URL: http://api:4400
+    FIRECRAWL_URL: http://firecrawl:3002
     PLAYWRIGHT_WS_URL: ws://playwright:3000/
     SUBMIT_DRIVER: "off"
     AGENTS_ENABLED: ""
@@ -80,16 +86,15 @@ migrate:
 firecrawl:
   env:
     FIRECRAWL_CLOUD: "off"
-  # Chromium keeps its sandbox, which needs user namespaces; Docker's and
-  # containerd's RuntimeDefault profile blocks them (see
-  # deploy/docker/firecrawl-local/README.md, which runs a custom profile and
-  # never unconfined). Talos has no easy way to install a Localhost profile, so
-  # the default is RuntimeDefault and is UNVERIFIED for Chromium. If scrapes
-  # fail with sandbox errors, install seccomp.json on the node under
-  # /var/lib/kubelet/seccomp and set
-  #   seccompProfile: {type: Localhost, localhostProfile: firecrawl.json}
+  # Chromium keeps its sandbox, which needs user namespaces; RuntimeDefault
+  # blocks them. Requires the Talos machine config `machine.seccompProfiles`
+  # entry `firecrawl.json`, with the content of
+  # deploy/docker/firecrawl-local/seccomp.json, on the amd64 nodes (done in
+  # home-systems/nostos, not here). Talos writes it under
+  # /var/lib/kubelet/seccomp/profiles/.
   seccompProfile:
-    type: RuntimeDefault
+    type: Localhost
+    localhostProfile: profiles/firecrawl.json
   resources:
     requests: {cpu: 200m, memory: 512Mi}
     limits: {memory: 2Gi}
