@@ -7,7 +7,7 @@ tags: [submission-manager, sm9, cover-letter]
 
 # Cover letter (SM9): build plan
 
-Spec: `docs/designs/submission-manager-sm9.md` (S62 to S65 agreed, S66 proposed). Work in a worktree `.worktrees/cover-letter`, branch `cover-letter`, off `main`. Each task ends green on `bun run typecheck`, `bun run lint` and `bun run test`.
+Spec: `docs/designs/submission-manager-sm9.md` (S62 to S66 agreed). Work in a worktree `.worktrees/cover-letter`, branch `cover-letter`, off `main`. Each task ends green on `bun run typecheck`, `bun run lint` and `bun run test`.
 
 ## Done means
 

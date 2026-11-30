@@ -1,6 +1,6 @@
 # Submission manager, ninth version (SM9): the cover letter
 
-Status: design, written 2026-11-26, agreed by Yuri the same day from four questions (one text per submission; injected into the form both as text and as a PDF file; part of the approval fingerprint; downloaded as PDF and text). Decisions S62 to S65 in `.agents/plans/SUBMISSION-MANAGER.md`. Not built (checked 2026-11-30: no migration 0026, no `coverLetter` in any package or worktree). Amended 2026-11-30 from Yuri's request (proposed, S66): the letter is a tab of the submission, and it counts as a field the way the CV does, so `field-filler` routes a cover-letter field to the `cover-letter` agent instead of `answer-writer`. Build steps and checks: `.agents/plans/2026-11-30_cover-letter-sm9.md`.
+Status: design, written 2026-11-26, agreed by Yuri the same day from four questions (one text per submission; injected into the form both as text and as a PDF file; part of the approval fingerprint; downloaded as PDF and text). Decisions S62 to S65 in `.agents/plans/SUBMISSION-MANAGER.md`. Not built (checked 2026-11-30: no migration 0026, no `coverLetter` in any package or worktree). Amended 2026-11-30 from Yuri's request (S66, agreed the same day): the letter is a tab of the submission, and it counts as a field the way the CV does, so `field-filler` routes a cover-letter field to the `cover-letter` agent instead of `answer-writer`. Build steps and checks: `.agents/plans/2026-11-30_cover-letter-sm9.md`.
 
 ## Why
 
@@ -50,7 +50,7 @@ No new package: the letter is a submission's own column, and `packages/submissio
 
 ## The page
 
-`#submission/<id>/cover` — a sub-route of the submission, like `#submission/<id>/apply`, shown as a tab (S66, proposed): the submission page gains a tab bar, **Submission** (`#submission/<id>`) and **Cover letter** (`#submission/<id>/cover`, with a dot when written). The tab holds the editor on the left and the rendered page on the right.
+`#submission/<id>/cover` — a sub-route of the submission, like `#submission/<id>/apply`, shown as a tab (S66): the submission page gains a tab bar, **Submission** (`#submission/<id>`) and **Cover letter** (`#submission/<id>/cover`, with a dot when written). The tab holds the editor on the left and the rendered page on the right.
 
 - A textarea is the editor (the letter is prose; nothing to structure). Save is explicit, with a "not saved" marker and Cmd-S; leaving with unsaved text asks first. `Save` calls `setCoverLetter` and keeps the returned submission, so the fingerprint moves with it.
 - The preview is an iframe of `coverLetterHtml` for the text in the editor, debounced 400 ms, so what is printed is what is stored by the same function.
@@ -58,7 +58,7 @@ No new package: the letter is a submission's own column, and `packages/submissio
 - The CV line in the submission header gains a "Cover letter: written / not written" line linking to the tab, and the Apply panel shows a line for it: "Cover letter — written / not written", linking to the editor.
 - The approval screen shows the letter read-only, below the fields and above the button: Yuri approves the letter text together with the values (S63).
 
-## The letter as a field (S66, proposed)
+## The letter as a field (S66)
 
 The CV counts as a field: a file field labelled résumé is filled from the attached CV, and nobody types into it. The letter works the same way.
 
