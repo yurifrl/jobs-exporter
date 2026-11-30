@@ -2,7 +2,7 @@
 // docs/designs/submission-manager-sm1.md and "The letter as a field" in
 // docs/designs/submission-manager-sm9.md.
 
-import { COVER_LETTER_LABEL } from "@exporter/contract";
+import { isCoverLetterLabel } from "@exporter/contract";
 import type { FieldType } from "./tables.ts";
 import type { FieldValue } from "./values.ts";
 
@@ -71,7 +71,7 @@ export function renderText(submission: TextSubmission): string {
 		.sort((a, b) => a.position - b.position || a.id - b.id)
 		.map((field) => {
 			const shown =
-				field.value === null && COVER_LETTER_LABEL.test(field.label)
+				field.value === null && isCoverLetterLabel(field.label)
 					? "(the cover letter, below)"
 					: valueText(field.type, field.value);
 			return `${field.label}${field.required ? " (required)" : ""}\n${shown}`;

@@ -443,6 +443,34 @@ describe("buildPlan: the cover letter (SM9)", () => {
 		expect(plan.unusedFields).toEqual([]);
 	});
 
+	it("leaves a control that is not a box alone, a URL or a date one", () => {
+		const plan = buildPlan(
+			page(`
+				<label for="letter">Cover letter *</label><input id="letter" type="url" name="letter" required>
+			`),
+			URL,
+			[{ label: "Cover letter", type: "long_text", value: null }],
+			withLetter,
+		);
+		expect(plan.steps).toEqual([]);
+		expect(plan.unusedFields).toEqual(["Cover letter"]);
+		expect(plan.unmatchedRequired).toEqual(["Cover letter"]);
+	});
+
+	it("does not take a link to the letter for the letter", () => {
+		const plan = buildPlan(
+			page(`
+				<label for="letter">Cover letter link</label><textarea id="letter" name="letter"></textarea>
+			`),
+			URL,
+			[{ label: "Cover letter link", type: "link", value: null }],
+			withLetter,
+		);
+		expect(plan.steps).toEqual([]);
+		expect(plan.unusedFields).toEqual([]);
+		expect(plan.notes).toEqual([]);
+	});
+
 	it("leaves a letter field unfilled with no letter written, and says which", () => {
 		const plan = buildPlan(
 			page(`

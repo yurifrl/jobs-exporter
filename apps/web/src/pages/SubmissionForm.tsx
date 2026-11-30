@@ -1,7 +1,7 @@
 import {
-	COVER_LETTER_LABEL,
 	type FieldInput,
 	type FormReadOutput,
+	isCoverLetterLabel,
 } from "@exporter/contract";
 import { useState } from "react";
 import { client, type Failure, failureOf } from "../client.ts";
@@ -137,7 +137,7 @@ export function ReadForm({
 												: ""}
 											{field.exists ? " (already on the submission)" : ""}
 										</span>
-										{COVER_LETTER_LABEL.test(field.label) && !field.exists && (
+										{isCoverLetterLabel(field.label) && !field.exists && (
 											<span className="sm-field-hint">
 												from the cover letter
 											</span>

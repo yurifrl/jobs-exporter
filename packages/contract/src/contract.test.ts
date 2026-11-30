@@ -3,13 +3,13 @@ import { describe, expect, it } from "vitest";
 import * as z from "zod";
 import {
 	APPLY_ACTIONS,
-	COVER_LETTER_LABEL,
 	COVER_LETTER_LIMIT,
 	contract,
 	costly,
 	DRAFT_STATUSES,
 	EFFECTS,
 	effectOf,
+	isCoverLetterLabel,
 	listProcedures,
 	NoInput,
 	operationsByName,
@@ -609,19 +609,32 @@ describe("the cover letter label", () => {
 			"Anschreiben",
 			"Motivation Letter",
 		]) {
-			expect(COVER_LETTER_LABEL.test(label), label).toBe(true);
+			expect(isCoverLetterLabel(label), label).toBe(true);
 		}
 	});
 
-	it("leaves every other field alone", () => {
+	it("leaves every other field alone, a word that only contains it included", () => {
 		for (const label of [
 			"Resume",
 			"CV",
 			"Coverage area",
+			"Recover letters",
 			"Why do you want this job?",
 			"LinkedIn",
 		]) {
-			expect(COVER_LETTER_LABEL.test(label), label).toBe(false);
+			expect(isCoverLetterLabel(label), label).toBe(false);
+		}
+	});
+
+	it("is not a link to the letter: a label that also says url or link", () => {
+		for (const label of [
+			"Cover letter URL",
+			"Link to cover letter",
+			"Cover letter (link)",
+			"Anschreiben link",
+			"Motivation letter: https://example.test/letter",
+		]) {
+			expect(isCoverLetterLabel(label), label).toBe(false);
 		}
 	});
 });

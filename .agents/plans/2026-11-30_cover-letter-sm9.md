@@ -24,7 +24,7 @@ Spec: `docs/designs/submission-manager-sm9.md` (S62 to S66 agreed). Work in a wo
 
 | # | Task | Owner | Check |
 | --- | --- | --- | --- |
-| 1 | Migration 0026, contract `coverLetter`/`coverLetterUpdatedAt` on `Submission`, `COVER_LETTER_LABEL` in contract | Sonnet | 1, typecheck |
+| 1 | Migration 0026, contract `coverLetter`/`coverLetterUpdatedAt` on `Submission`, `isCoverLetterLabel` in contract | Sonnet | 1, typecheck |
 | 2 | `packages/submissions`: store read/write, `updateSubmission` stamps the time and calls `leaveApproval`, fingerprint, `renderText` | Sonnet | 2 (package part), 3 (text) |
 | 3 | Operations `setCoverLetter`, `deleteCoverLetter`, `coverLetterHtml` (one HTML render, A4 print CSS) through API, MCP, chat, CLI | Sonnet | 2, 3 |
 | 4 | `packages/apply`: label rule, `PlanFile { kind: "letter" }`, `DriverDeps.coverLetterHtml`, worker activity renders it, Playwright prints and uploads | Opus | 4 |

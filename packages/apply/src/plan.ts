@@ -16,7 +16,7 @@
 // as the printed PDF in a file control. A field with its own value is never
 // overwritten.
 
-import { COVER_LETTER_LABEL } from "@exporter/contract";
+import { isCoverLetterLabel } from "@exporter/contract";
 import { type HTMLElement, type Node, NodeType, parse } from "node-html-parser";
 import { nonPublicHost, notPublic } from "./hosts.ts";
 
@@ -130,6 +130,8 @@ const TEXT_LIKE = new Set([
 	"url",
 	"date",
 ]);
+/** Controls that hold a passage of typed text: the letter fits these, no other. */
+const PLAIN_TEXT: Record<string, true> = { text: true, textarea: true };
 const RESUME_LABEL = /r[ée]sum[ée]|\bcv\b|curriculum/i;
 /** Hosts of LinkedIn; the plan refuses any form that is or posts there. */
 const LINKEDIN = /(^|\.)(linkedin\.com|lnkd\.in)$/i;
@@ -729,12 +731,9 @@ function letterSteps(
 				]
 			: none;
 	}
-	if (
-		control.kind === "text" &&
-		(TEXT_LIKE.has(control.inputType) ||
-			control.inputType === "textarea" ||
-			control.inputType === "text")
-	) {
+	// A passage of text goes in a box, never in a control that expects a URL or
+	// a date: the letter is not either.
+	if (control.kind === "text" && PLAIN_TEXT[control.inputType] === true) {
 		return letter
 			? [{ kind: "fill", selector: control.selector, value: letter.text }]
 			: none;
@@ -899,13 +898,13 @@ export function buildPlan(
 	const used = new Set<Control>();
 	for (const field of fields) {
 		// An empty field is left alone, except one that asks for the letter.
-		if (!present(field.value) && !COVER_LETTER_LABEL.test(field.label)) {
+		if (!present(field.value) && !isCoverLetterLabel(field.label)) {
 			continue;
 		}
 		const key = normalise(field.label);
 		// A field with a value, or one that asks for the letter, is a candidate.
 		const sameField = (fieldsByKey.get(key) ?? []).filter(
-			(f) => present(f.value) || COVER_LETTER_LABEL.test(f.label),
+			(f) => present(f.value) || isCoverLetterLabel(f.label),
 		);
 		const candidates = controlsByKey.get(key) ?? [];
 		// Two fields of one label, or controls nothing chooses between: not

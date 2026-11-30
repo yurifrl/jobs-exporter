@@ -1,9 +1,9 @@
 import {
-	COVER_LETTER_LABEL,
 	FIELD_TYPES,
 	type Field,
 	type FieldInput,
 	type FieldValue,
+	isCoverLetterLabel,
 	MONEY_PERIODS,
 	STAGES,
 	type Stage,
@@ -1059,7 +1059,7 @@ function FieldRow({
 	const parsedNow = parseDraft(field, draft);
 	// The letter is written once, in its tab; a field that asks for one shows
 	// it rather than an empty box.
-	const cover = field.value === null && COVER_LETTER_LABEL.test(field.label);
+	const cover = field.value === null && isCoverLetterLabel(field.label);
 	const showsLetter = cover && !own;
 	const letter = showsLetter ? coverLetter : null;
 	const copyText =
