@@ -102,4 +102,58 @@ describe("the Host and Origin check", () => {
 		// curl, the CLI and MCP clients send no Sec-Fetch-* headers.
 		expect(check({ host: "localhost:4400" })).toEqual({ ok: true });
 	});
+
+	test("accepts configured public hosts, with either scheme", () => {
+		const pub = allowedHosts(4400, "Exporter.Syscd.Tech, other.example:8443");
+		const of = (headers: Record<string, string>) =>
+			checkOrigin(new Headers(headers), pub);
+		expect(of({ host: "exporter.syscd.tech" })).toEqual({ ok: true });
+		expect(
+			of({
+				host: "exporter.syscd.tech",
+				origin: "https://exporter.syscd.tech",
+				"sec-fetch-site": "same-origin",
+			}),
+		).toEqual({ ok: true });
+		expect(
+			of({ host: "exporter.syscd.tech", origin: "http://exporter.syscd.tech" })
+				.ok,
+		).toBe(true);
+		expect(
+			of({ host: "other.example:8443", origin: "https://other.example:8443" })
+				.ok,
+		).toBe(true);
+		// Sec-Fetch-Site and foreign origins are still refused.
+		expect(
+			of({ host: "exporter.syscd.tech", "sec-fetch-site": "cross-site" }).ok,
+		).toBe(false);
+		expect(
+			of({ host: "exporter.syscd.tech", origin: "https://evil.example" }).ok,
+		).toBe(false);
+		expect(of({ host: "evil.example" }).ok).toBe(false);
+		// Unset means today's behaviour.
+		expect(check({ host: "exporter.syscd.tech" }).ok).toBe(false);
+		expect(allowedHosts(4400, "").size).toBe(3);
+	});
+
+	test("accepts configured internal hosts from programs only", () => {
+		const servers = serverHosts(
+			4400,
+			"exporter-api:4400, exporter-api.exporter.svc:4400",
+		);
+		const of = (headers: Record<string, string>) =>
+			checkOrigin(new Headers(headers), allowed, servers);
+		expect(of({ host: "exporter-api.exporter.svc:4400" })).toEqual({
+			ok: true,
+		});
+		expect(of({ host: "exporter-api:4400" })).toEqual({ ok: true });
+		expect(of({ host: "api:4400" })).toEqual({ ok: true });
+		expect(
+			of({ host: "exporter-api:4400", origin: "https://evil.example" }).ok,
+		).toBe(false);
+		expect(of({ host: "exporter-api:4400", "sec-fetch-mode": "cors" }).ok).toBe(
+			false,
+		);
+		expect(of({ host: "exporter-api:9999" }).ok).toBe(false);
+	});
 });
