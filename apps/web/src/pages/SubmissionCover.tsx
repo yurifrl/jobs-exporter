@@ -25,7 +25,19 @@ export function SubmissionCover({
 	submission: Submission;
 	onSaved: () => void;
 }) {
-	const [text, setText] = useState(submission.coverLetter ?? "");
+	// The editor holds the visit's text: the draft survives the ask-and-restore
+	// below, which walks off the tab and back, and a reload of the page.
+	const [text, setText] = useState(() => {
+		try {
+			return (
+				sessionStorage.getItem(`cover:draft:${submission.id}`) ??
+				submission.coverLetter ??
+				""
+			);
+		} catch {
+			return submission.coverLetter ?? "";
+		}
+	});
 	const [saved, setSaved] = useState(submission.coverLetter ?? "");
 	const [html, setHtml] = useState<string | null>(null);
 	const [problem, setProblem] = useState<string | null>(null);
@@ -84,6 +96,21 @@ export function SubmissionCover({
 		window.addEventListener("beforeunload", ask);
 		return () => window.removeEventListener("beforeunload", ask);
 	}, [unsaved]);
+
+	// The draft is the text the API does not have: kept while it differs from
+	// the saved letter, and dropped once they match.
+	useEffect(() => {
+		const key = `cover:draft:${submission.id}`;
+		try {
+			if (text === saved) {
+				sessionStorage.removeItem(key);
+			} else {
+				sessionStorage.setItem(key, text);
+			}
+		} catch {
+			// The editor just does not keep the draft.
+		}
+	}, [saved, submission.id, text]);
 
 	// The preview: the editor's text, 400 ms after the last keystroke. Text over
 	// the limit is not asked for: the API refuses it, and the counter says what
