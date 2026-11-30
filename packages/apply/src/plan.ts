@@ -102,6 +102,12 @@ export type Plan = {
 	 * or a letter the submission does not have.
 	 */
 	unusedFields: string[];
+	/**
+	 * What the plan chose between ways the form offers, in words for the
+	 * attempt's reason: today, a letter pasted into the box of a question that
+	 * also takes a file.
+	 */
+	notes: string[];
 	/** Reasons the form cannot be submitted at all; empty when it can. */
 	problems: string[];
 };
@@ -795,6 +801,32 @@ function moneySteps(
 }
 
 /**
+ * The control a field takes: the only one labelled like it, or, for a field
+ * that asks for the cover letter, the paste box of a question that offers a
+ * file input and a box (Greenhouse's "attach or paste"), with a note saying the
+ * file input was left. Anything else is not guessed.
+ */
+function controlFor(
+	field: PlanField,
+	candidates: readonly Control[],
+): { control: Control; note: string | null } | null {
+	if (candidates.length === 1) {
+		const [only] = candidates;
+		return only ? { control: only, note: null } : null;
+	}
+	if (present(field.value) || candidates.length !== 2) return null;
+	const box = candidates.find(
+		(control) => control.kind === "text" && control.inputType === "textarea",
+	);
+	const file = candidates.find((control) => control.kind === "file");
+	if (!box || !file) return null;
+	return {
+		control: box,
+		note: "The cover letter was pasted into the form's text box; the file input was left empty.",
+	};
+}
+
+/**
  * The plan for a page. `fields` are the submission's, `files` what can be
  * uploaded. Never throws: what cannot be done is in `problems`,
  * `unmatchedRequired` and `unusedFields`.
@@ -812,6 +844,7 @@ export function buildPlan(
 		submitSelector: null,
 		unmatchedRequired: [],
 		unusedFields: [],
+		notes: [],
 		problems: [],
 	};
 	if (isLinkedInUrl(url)) {
@@ -875,12 +908,15 @@ export function buildPlan(
 			(f) => present(f.value) || COVER_LETTER_LABEL.test(f.label),
 		);
 		const candidates = controlsByKey.get(key) ?? [];
-		// Two fields or two controls of one label: not guessed.
-		if (sameField.length !== 1 || candidates.length !== 1) {
+		// Two fields of one label, or controls nothing chooses between: not
+		// guessed.
+		const choice =
+			sameField.length === 1 ? controlFor(field, candidates) : null;
+		if (choice === null) {
 			plan.unusedFields.push(field.label);
 			continue;
 		}
-		const control = candidates[0] as Control;
+		const { control, note } = choice;
 		const steps = !present(field.value)
 			? letterSteps(field, control, files)
 			: field.type === "money"
@@ -890,6 +926,7 @@ export function buildPlan(
 			plan.unusedFields.push(field.label);
 			continue;
 		}
+		if (note !== null) plan.notes.push(note);
 		used.add(control);
 		plan.steps.push(...steps);
 	}

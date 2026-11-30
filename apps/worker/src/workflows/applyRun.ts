@@ -52,9 +52,9 @@ function messageOf(error: unknown): string {
 
 const list = (items: readonly string[]) => items.join(", ");
 
-/** What the plan could not fill, in words. */
+/** What the plan could not fill, and what it chose, in words. */
 function leftOut(plan: Plan): string[] {
-	const notes: string[] = [];
+	const notes = [...plan.notes];
 	if (plan.unmatchedRequired.length > 0) {
 		notes.push(
 			`Required controls with no value: ${list(plan.unmatchedRequired)}.`,

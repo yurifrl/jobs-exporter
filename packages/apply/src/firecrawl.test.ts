@@ -14,6 +14,7 @@ const PLAN: Plan = {
 	submitSelector: "#go",
 	unmatchedRequired: [],
 	unusedFields: [],
+	notes: [],
 	problems: [],
 };
 

@@ -527,6 +527,35 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 		expect(run?.deps.coverLetterHtml).toContain("Dear Acme,");
 	});
 
+	it("an attach-or-paste letter question gets the text, and the reason says the file was left", async () => {
+		const id = await submission();
+		await updateSubmission(db, id, { coverLetter: "Dear Acme," }, NOW);
+		await setFields(db, {
+			submissionId: id,
+			items: [{ label: "Cover letter", type: "long_text", value: null }],
+			origin: "yuri",
+			protectYuriValues: false,
+			now: NOW,
+		});
+		fake.state.html = FORM.replace(
+			"<button",
+			'<label for="letter_file">Cover letter</label><input id="letter_file" type="file" name="letter_file">' +
+				'<label for="letter_text">Cover letter</label><textarea id="letter_text" name="letter_text"></textarea><button',
+		);
+		const started = await attempt(id, "submit");
+		const result = await execute(started.id);
+		expect(result.outcome).toBe("submitted");
+		const [run] = fake.state.runs;
+		expect(run?.plan.steps).toContainEqual({
+			kind: "fill",
+			selector: "#letter_text",
+			value: "Dear Acme,",
+		});
+		expect(result.reason).toContain(
+			"The cover letter was pasted into the form's text box; the file input was left empty.",
+		);
+	});
+
 	it("the PDF is the letter in the plan, not the submission's letter now", async () => {
 		const id = await submission();
 		await updateSubmission(db, id, { coverLetter: "Dear Acme," }, NOW);
@@ -553,6 +582,7 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 			submitSelector: "#go",
 			unmatchedRequired: [],
 			unusedFields: [],
+			notes: [],
 			problems: [],
 		};
 		const result = await activities.applyRun({ attemptId: started.id, plan });

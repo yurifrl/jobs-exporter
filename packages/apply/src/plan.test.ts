@@ -390,6 +390,40 @@ describe("buildPlan: the cover letter (SM9)", () => {
 		]);
 	});
 
+	it("fills the paste box of an attach-or-paste question, and says the file was left", () => {
+		const plan = buildPlan(
+			page(`
+				<label for="letter_file">Cover letter</label><input id="letter_file" type="file" name="letter_file">
+				<label for="letter_text">Cover letter</label><textarea id="letter_text" name="letter_text"></textarea>
+			`),
+			URL,
+			[{ label: "Cover letter", type: "long_text", value: null }],
+			withLetter,
+		);
+		expect(plan.steps).toEqual([
+			{ kind: "fill", selector: "#letter_text", value: LETTER.text },
+		]);
+		expect(plan.unusedFields).toEqual([]);
+		expect(plan.notes).toEqual([
+			"The cover letter was pasted into the form's text box; the file input was left empty.",
+		]);
+	});
+
+	it("fills nothing when the letter's question gives two boxes", () => {
+		const plan = buildPlan(
+			page(`
+				<label for="a">Cover letter</label><textarea id="a" name="a"></textarea>
+				<label for="b">Cover letter</label><textarea id="b" name="b"></textarea>
+			`),
+			URL,
+			[{ label: "Cover letter", type: "long_text", value: null }],
+			withLetter,
+		);
+		expect(plan.steps).toEqual([]);
+		expect(plan.unusedFields).toEqual(["Cover letter"]);
+		expect(plan.notes).toEqual([]);
+	});
+
 	it("matches the letter's label in its other languages", () => {
 		const plan = buildPlan(
 			page(`
