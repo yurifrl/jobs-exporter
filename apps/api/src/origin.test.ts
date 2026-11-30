@@ -8,7 +8,7 @@ function check(headers: Record<string, string>) {
 }
 
 describe("the Host and Origin check", () => {
-	test("accepts api:4400 from a program (the worker in Compose) only", () => {
+	test("accepts api:4400 from a program (the worker, as the `api` Service or Compose service) only", () => {
 		const servers = serverHosts(4400);
 		const of = (headers: Record<string, string>) =>
 			checkOrigin(new Headers(headers), allowed, servers);
@@ -134,26 +134,5 @@ describe("the Host and Origin check", () => {
 		// Unset means today's behaviour.
 		expect(check({ host: "exporter.syscd.tech" }).ok).toBe(false);
 		expect(allowedHosts(4400, "").size).toBe(3);
-	});
-
-	test("accepts configured internal hosts from programs only", () => {
-		const servers = serverHosts(
-			4400,
-			"exporter-api:4400, exporter-api.exporter.svc:4400",
-		);
-		const of = (headers: Record<string, string>) =>
-			checkOrigin(new Headers(headers), allowed, servers);
-		expect(of({ host: "exporter-api.exporter.svc:4400" })).toEqual({
-			ok: true,
-		});
-		expect(of({ host: "exporter-api:4400" })).toEqual({ ok: true });
-		expect(of({ host: "api:4400" })).toEqual({ ok: true });
-		expect(
-			of({ host: "exporter-api:4400", origin: "https://evil.example" }).ok,
-		).toBe(false);
-		expect(of({ host: "exporter-api:4400", "sec-fetch-mode": "cors" }).ok).toBe(
-			false,
-		);
-		expect(of({ host: "exporter-api:9999" }).ok).toBe(false);
 	});
 });

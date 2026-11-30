@@ -38,7 +38,7 @@ function listFromEnv(value: string | undefined): string[] {
  */
 export function allowedHosts(
 	port: number,
-	publicHosts: string | undefined = process.env.ALLOWED_HOSTS,
+	publicHosts: string | undefined = undefined,
 ): Set<string> {
 	return new Set([
 		`127.0.0.1:${port}`,
@@ -50,15 +50,10 @@ export function allowedHosts(
 
 /**
  * The `host:port` values accepted only from programs, never browsers: the
- * API's name on the Compose network, plus the `host[:port]` values in
- * `API_INTERNAL_HOSTS` (a comma list, for example
- * `exporter-api:4400,exporter-api.exporter.svc:4400` in Kubernetes).
+ * API's name on the Compose network and the `api` Service in Kubernetes.
  */
-export function serverHosts(
-	port: number,
-	internalHosts: string | undefined = process.env.API_INTERNAL_HOSTS,
-): Set<string> {
-	return new Set([`api:${port}`, ...listFromEnv(internalHosts)]);
+export function serverHosts(port: number): Set<string> {
+	return new Set([`api:${port}`]);
 }
 
 export type OriginCheck = { ok: true } | { ok: false; reason: string };
