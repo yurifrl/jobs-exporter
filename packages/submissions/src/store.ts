@@ -333,6 +333,8 @@ export type SubmissionChanges = {
 	cvText?: string | null;
 	/** The `@exporter/cv` revision attached; the router sets it, with `cvText`. */
 	cvRevisionId?: number | null;
+	/** The letter (S62). Set, it is trimmed and its time moves; null clears both. */
+	coverLetter?: string | null;
 	note?: string | null;
 };
 
@@ -369,6 +371,14 @@ export async function updateSubmission(
 			Object.assign(set, { [key]: value });
 		}
 	}
+	// The letter and its time move together, so the check constraint holds.
+	if (changes.coverLetter !== undefined) {
+		const text = changes.coverLetter?.trim() ?? null;
+		if (text !== current.coverLetter) {
+			set.coverLetter = text;
+			set.coverLetterUpdatedAt = text === null ? null : now;
+		}
+	}
 	if (Object.keys(set).length === 0) return current;
 
 	const [updated] = await db
@@ -376,8 +386,10 @@ export async function updateSubmission(
 		.set({ ...set, updatedAt: now })
 		.where(eq(submissions.id, id))
 		.returning();
-	// The link and the CV are part of what Yuri reviews (the fingerprint).
-	if ("formUrl" in set || "cvRevisionId" in set) await leaveApproval(db, id);
+	// The link, the CV and the letter are part of what Yuri reviews.
+	if ("formUrl" in set || "cvRevisionId" in set || "coverLetter" in set) {
+		await leaveApproval(db, id);
+	}
 	return updated ?? current;
 }
 

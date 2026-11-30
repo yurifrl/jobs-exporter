@@ -387,6 +387,8 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"note",
 		"created_at",
 		"updated_at",
+		"cover_letter",
+		"cover_letter_updated_at",
 	],
 };
 

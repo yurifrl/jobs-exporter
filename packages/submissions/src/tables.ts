@@ -123,6 +123,10 @@ export const submissions = pgTable(
 		 * store's migrations.
 		 */
 		cvRevisionId: integer("cv_revision_id"),
+		/** The letter sent with the application (S62); null when there is none. */
+		coverLetter: text("cover_letter"),
+		/** When the letter was last set; null exactly when `coverLetter` is. */
+		coverLetterUpdatedAt: at("cover_letter_updated_at"),
 		note: text("note"),
 		/** Never changed. */
 		createdAt: at("created_at").notNull().defaultNow(),
@@ -135,6 +139,11 @@ export const submissions = pgTable(
 		check(
 			"submissions_apply_action_check",
 			sql`${t.applyAction} in (${quoted(APPLY_ACTIONS)})`,
+		),
+		// The letter and its time are both set or both null (the design's check).
+		check(
+			"submissions_cover_letter_check",
+			sql`(${t.coverLetter} is null) = (${t.coverLetterUpdatedAt} is null)`,
 		),
 	],
 );

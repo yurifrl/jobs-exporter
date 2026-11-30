@@ -1,6 +1,8 @@
 // The text form of a submission. See "The text form" in
-// docs/designs/submission-manager-sm1.md.
+// docs/designs/submission-manager-sm1.md and "The letter as a field" in
+// docs/designs/submission-manager-sm9.md.
 
+import { COVER_LETTER_LABEL } from "@exporter/contract";
 import type { FieldType } from "./tables.ts";
 import type { FieldValue } from "./values.ts";
 
@@ -10,6 +12,8 @@ export type TextSubmission = {
 	companyName: string;
 	formUrl: string | null;
 	cvText: string | null;
+	/** The letter (S62); null when there is none. */
+	coverLetter: string | null;
 	fields: readonly {
 		id: number;
 		label: string;
@@ -53,8 +57,9 @@ function valueText(type: FieldType, value: FieldValue | null): string {
 
 /**
  * The submission as plain text: title and company, the form link, each field
- * with its value in order, then the CV text. No trailing newline. Hints and
- * the note are left out.
+ * with its value in order, then the CV text and the letter. A letter field
+ * with no value of its own points at the letter. No trailing newline. Hints
+ * and the note are left out.
  */
 export function renderText(submission: TextSubmission): string {
 	const header = [`${submission.title} at ${submission.companyName}`];
@@ -64,14 +69,20 @@ export function renderText(submission: TextSubmission): string {
 
 	const fields = [...submission.fields]
 		.sort((a, b) => a.position - b.position || a.id - b.id)
-		.map(
-			(field) =>
-				`${field.label}${field.required ? " (required)" : ""}\n${valueText(field.type, field.value)}`,
-		);
+		.map((field) => {
+			const shown =
+				field.value === null && COVER_LETTER_LABEL.test(field.label)
+					? "(the cover letter, below)"
+					: valueText(field.type, field.value);
+			return `${field.label}${field.required ? " (required)" : ""}\n${shown}`;
+		});
 
 	const blocks = [header.join("\n"), ...fields];
 	if (submission.cvText !== null && submission.cvText.trim() !== "") {
 		blocks.push(`CV\n${submission.cvText}`);
+	}
+	if (submission.coverLetter !== null && submission.coverLetter.trim() !== "") {
+		blocks.push(`COVER LETTER\n${submission.coverLetter}`);
 	}
 	return blocks.join("\n\n");
 }

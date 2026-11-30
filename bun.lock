@@ -338,6 +338,7 @@
       "name": "@exporter/submissions",
       "version": "0.0.0",
       "dependencies": {
+        "@exporter/contract": "workspace:*",
         "drizzle-orm": "catalog:",
       },
       "devDependencies": {

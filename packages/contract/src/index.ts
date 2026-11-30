@@ -28,6 +28,8 @@ import {
 	CompanyCreateInput,
 	CompanyDetail,
 	CompanyUpdateInput,
+	CoverLetterHtmlInput,
+	CoverLetterHtmlOutput,
 	CvCreateVersionInput,
 	CvDuplicateItemInput,
 	CvDuplicateItemOutput,
@@ -102,6 +104,7 @@ import {
 	RunsListInput,
 	RunsListOutput,
 	SchedulesListOutput,
+	SetCoverLetterInput,
 	SetFieldsInput,
 	SetFieldsOutput,
 	Source,
@@ -126,6 +129,7 @@ import {
 	SuggestionsOutput,
 } from "./schemas.ts";
 
+export * from "./coverLetter.ts";
 export * from "./cron.ts";
 export * from "./effect.ts";
 export * from "./procedures.ts";
@@ -597,6 +601,33 @@ export const contract = {
 			})
 			.input(AttachCvInput)
 			.output(Submission),
+		setCoverLetter: write
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/cover-letter",
+				summary:
+					"Write the cover letter of a submission (1 to 20000 characters): the one text sent with the application, which fills a field that asks for a cover letter. Editing the letter after Yuri was asked to approve the submission takes it out of awaiting approval. Send the letter to Yuri to review; it goes out only through the page",
+			})
+			.input(SetCoverLetterInput)
+			.output(Submission),
+		deleteCoverLetter: write
+			.route({
+				method: "DELETE",
+				path: "/submissions/{id}/cover-letter",
+				summary:
+					"Delete a submission's cover letter (already having none is not an error) and return the submission",
+			})
+			.input(ById)
+			.output(Submission),
+		coverLetterHtml: read
+			.route({
+				method: "POST",
+				path: "/submissions/{id}/cover-letter/html",
+				summary:
+					"Render a cover letter's text (the text given, not the stored one) as one HTML document ready to print as an A4 PDF: what the page prints and what the driver uploads when the form asks for the letter as a file",
+			})
+			.input(CoverLetterHtmlInput)
+			.output(CoverLetterHtmlOutput),
 		pipeline: read
 			.route({
 				method: "GET",

@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import * as z from "zod";
 import {
 	APPLY_ACTIONS,
+	COVER_LETTER_LABEL,
+	COVER_LETTER_LIMIT,
 	contract,
 	costly,
 	DRAFT_STATUSES,
@@ -71,6 +73,9 @@ describe("the contract", () => {
 			"submissions.text",
 			"submissions.suggestions",
 			"submissions.attachCv",
+			"submissions.setCoverLetter",
+			"submissions.deleteCoverLetter",
+			"submissions.coverLetterHtml",
 			"submissions.pipeline",
 			"submissions.requestApproval",
 			"submissions.preview",
@@ -550,6 +555,74 @@ describe("submissions", () => {
 		expect(
 			input("update").parse({ id: 1, companyId: null, formUrl: null }),
 		).toEqual({ id: 1, companyId: null, formUrl: null });
+	});
+
+	it("setCoverLetter takes the text, refuses a blank one and anything over the limit", () => {
+		const set = input("setCoverLetter");
+		expect(set.parse({ id: "7", text: " Dear Acme, " })).toEqual({
+			id: 7,
+			text: " Dear Acme, ",
+		});
+		for (const text of ["", "  \n "]) {
+			expect(set.safeParse({ id: 7, text }).success, text).toBe(false);
+		}
+		expect(
+			set.safeParse({ id: 7, text: "x".repeat(COVER_LETTER_LIMIT + 1) })
+				.success,
+		).toBe(false);
+	});
+
+	it("coverLetterHtml prints a draft, so its text may be empty", () => {
+		const html = input("coverLetterHtml");
+		expect(html.parse({ id: "7", text: "" })).toEqual({ id: 7, text: "" });
+		expect(
+			html.safeParse({ id: 7, text: "x".repeat(COVER_LETTER_LIMIT + 1) })
+				.success,
+		).toBe(false);
+		expect(html.safeParse({ id: 7 }).success).toBe(false);
+	});
+
+	it("deleteCoverLetter takes the ID alone, and the routes sit under the submission", () => {
+		expect(input("deleteCoverLetter").parse({ id: "7" })).toEqual({ id: 7 });
+		expect(contract.submissions.deleteCoverLetter["~orpc"].route).toMatchObject(
+			{
+				method: "DELETE",
+				path: "/submissions/{id}/cover-letter",
+			},
+		);
+		expect(contract.submissions.coverLetterHtml["~orpc"].route).toMatchObject({
+			method: "POST",
+			path: "/submissions/{id}/cover-letter/html",
+		});
+	});
+});
+
+describe("the cover letter label", () => {
+	it("matches the names a form gives it, in the listed languages", () => {
+		for (const label of [
+			"Cover letter",
+			"COVER-LETTER",
+			"Carta de apresentação",
+			"carta de motivacao",
+			"Carta de motivação",
+			"Lettre de motivation",
+			"Anschreiben",
+			"Motivation Letter",
+		]) {
+			expect(COVER_LETTER_LABEL.test(label), label).toBe(true);
+		}
+	});
+
+	it("leaves every other field alone", () => {
+		for (const label of [
+			"Resume",
+			"CV",
+			"Coverage area",
+			"Why do you want this job?",
+			"LinkedIn",
+		]) {
+			expect(COVER_LETTER_LABEL.test(label), label).toBe(false);
+		}
 	});
 });
 

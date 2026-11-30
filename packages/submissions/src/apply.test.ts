@@ -48,6 +48,7 @@ describe("valuesFingerprint", () => {
 	const base = {
 		formUrl: "https://jobs.example.test/apply",
 		cvRevisionId: 3,
+		coverLetter: null,
 		fields: [
 			{
 				id: 1,
@@ -73,12 +74,13 @@ describe("valuesFingerprint", () => {
 		expect(valuesFingerprint(base)).toMatch(/^[0-9a-f]{64}$/);
 	});
 
-	it("changes with the link, the CV, and each field's label, type or value", () => {
+	it("changes with the link, the CV, the letter and each field's label, type or value", () => {
 		const reference = valuesFingerprint(base);
 		const changed = [
 			{ ...base, formUrl: "https://jobs.example.test/other" },
 			{ ...base, cvRevisionId: 4 },
 			{ ...base, cvRevisionId: null },
+			{ ...base, coverLetter: "Dear Acme," },
 			{
 				...base,
 				fields: [

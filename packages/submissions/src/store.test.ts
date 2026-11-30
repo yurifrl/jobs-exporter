@@ -9,7 +9,7 @@
 
 import { randomBytes } from "node:crypto";
 import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
-import { count } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -241,6 +241,52 @@ describe.skipIf(!databaseUrl)(
 					cvRevisionId: null,
 					cvText: "CV text",
 				});
+			});
+
+			it("trims the letter, stamps when it changed, and clears both with null", async () => {
+				const id = await make();
+				const set = await updateSubmission(
+					db,
+					id,
+					{ coverLetter: "  Dear Acme,  " },
+					LATER,
+				);
+				expect(set).toMatchObject({
+					coverLetter: "Dear Acme,",
+					coverLetterUpdatedAt: LATER,
+				});
+				// The same text again changes nothing, its time included.
+				const same = await updateSubmission(
+					db,
+					id,
+					{ coverLetter: "Dear Acme," },
+					new Date("2026-11-23T00:00:00Z"),
+				);
+				expect(same?.coverLetterUpdatedAt).toEqual(LATER);
+				const cleared = await updateSubmission(
+					db,
+					id,
+					{ coverLetter: null },
+					new Date("2026-11-24T00:00:00Z"),
+				);
+				expect(cleared).toMatchObject({
+					coverLetter: null,
+					coverLetterUpdatedAt: null,
+				});
+			});
+
+			it("leaves awaiting approval when the letter changes", async () => {
+				const id = await make();
+				await db
+					.update(submissions)
+					.set({ applyAction: "awaiting_approval" })
+					.where(eq(submissions.id, id));
+				await updateSubmission(db, id, { coverLetter: "Dear Acme," }, LATER);
+				const [row] = await db
+					.select({ action: submissions.applyAction })
+					.from(submissions)
+					.where(eq(submissions.id, id));
+				expect(row?.action).toBe("not_started");
 			});
 		});
 

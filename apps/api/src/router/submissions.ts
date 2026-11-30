@@ -50,6 +50,7 @@ import {
 	listSubmissions,
 	type Origin,
 	readPipelineRows,
+	renderLetterHtml,
 	renderText,
 	requestApproval,
 	StageDateError,
@@ -172,6 +173,8 @@ function toSubmission(
 		cvRevisionId: row.cvRevisionId,
 		cvVersionName: cvVersion?.name ?? null,
 		cvVersionId: cvVersion?.id ?? null,
+		coverLetter: row.coverLetter,
+		coverLetterUpdatedAt: row.coverLetterUpdatedAt?.toISOString() ?? null,
 		note: row.note,
 		company,
 		currentStage: row.currentStage,
@@ -614,6 +617,40 @@ export function submissionsRouter({
 			});
 			return present(input.id);
 		}),
+
+		setCoverLetter: os.submissions.setCoverLetter.handler(async ({ input }) => {
+			const updated = await updateSubmission(
+				db,
+				input.id,
+				{ coverLetter: input.text },
+				now(),
+			);
+			if (!updated) throw notFound("submission", input.id);
+			return present(input.id);
+		}),
+
+		deleteCoverLetter: os.submissions.deleteCoverLetter.handler(
+			async ({ input }) => {
+				// A submission without a letter is returned as it is.
+				const updated = await updateSubmission(
+					db,
+					input.id,
+					{ coverLetter: null },
+					now(),
+				);
+				if (!updated) throw notFound("submission", input.id);
+				return present(input.id);
+			},
+		),
+
+		coverLetterHtml: os.submissions.coverLetterHtml.handler(
+			async ({ input }) => {
+				if (!(await getSubmission(db, input.id))) {
+					throw notFound("submission", input.id);
+				}
+				return { html: renderLetterHtml(input.text) };
+			},
+		),
 
 		pipeline: os.submissions.pipeline.handler(async () => {
 			const rows = await readPipelineRows(db);

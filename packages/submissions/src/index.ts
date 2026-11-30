@@ -15,6 +15,7 @@ export {
 	type StoredAttempt,
 	valuesFingerprint,
 } from "./apply.ts";
+export { renderLetterHtml } from "./letter.ts";
 export {
 	type Conversion,
 	type CvStats,

@@ -22,6 +22,7 @@ import type {
 } from "@exporter/contract";
 import { filterPostings, filters } from "@exporter/filters";
 import { jobs, rawPostings } from "@exporter/postings";
+import { requestApproval } from "@exporter/submissions";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { call, ORPCError } from "@orpc/server";
@@ -1690,6 +1691,95 @@ Staff SRE, 15 years`,
 		expect((await failure(call(r.submissions.delete, { id }, cli))).code).toBe(
 			"NOT_FOUND",
 		);
+	});
+
+	describe("the cover letter", () => {
+		test("setCoverLetter trims, stamps the time, and the letter comes back", async () => {
+			const { id } = await addSubmission();
+			const r = router();
+			expect((await call(r.submissions.get, { id }, cli)).coverLetter).toBe(
+				null,
+			);
+			const saved = await call(
+				r.submissions.setCoverLetter,
+				{ id, text: "  Dear Acme,\n\nYuri  " },
+				cli,
+			);
+			expect(saved.coverLetter).toBe("Dear Acme,\n\nYuri");
+			expect(saved.coverLetterUpdatedAt).not.toBeNull();
+			expect((await call(r.submissions.get, { id }, cli)).coverLetter).toBe(
+				"Dear Acme,\n\nYuri",
+			);
+		});
+
+		test("a new letter moves the fingerprint and drops the approval asked for", async () => {
+			const { id } = await addSubmission();
+			const r = router();
+			const before = await call(r.submissions.get, { id }, cli);
+			expect(await requestApproval(db, id, new Date())).toEqual({ ok: true });
+			const saved = await call(
+				r.submissions.setCoverLetter,
+				{ id, text: "Dear Acme," },
+				agent,
+			);
+			expect(saved.fingerprint).not.toBe(before.fingerprint);
+			expect(saved.applyAction).toBe("not_started");
+		});
+
+		test("deleteCoverLetter clears both, and no letter is a no-op", async () => {
+			const { id } = await addSubmission();
+			const r = router();
+			const none = await call(r.submissions.deleteCoverLetter, { id }, cli);
+			expect(none.coverLetter).toBeNull();
+			expect(none.coverLetterUpdatedAt).toBeNull();
+			await call(r.submissions.setCoverLetter, { id, text: "Dear Acme," }, cli);
+			const cleared = await call(r.submissions.deleteCoverLetter, { id }, cli);
+			expect(cleared.coverLetter).toBeNull();
+			expect(cleared.coverLetterUpdatedAt).toBeNull();
+			expect(
+				(await failure(call(r.submissions.deleteCoverLetter, { id: 99 }, cli)))
+					.code,
+			).toBe("NOT_FOUND");
+		});
+
+		test("coverLetterHtml prints the draft it is given, empty included", async () => {
+			const { id } = await addSubmission();
+			const r = router();
+			const empty = await call(
+				r.submissions.coverLetterHtml,
+				{ id, text: "" },
+				cli,
+			);
+			expect(empty.html).toContain("@page { size: A4");
+			const draft = await call(
+				r.submissions.coverLetterHtml,
+				{ id, text: "Dear Acme,\n\nI fix things." },
+				cli,
+			);
+			expect(draft.html).toContain("<p>Dear Acme,</p>");
+			expect(draft.html).toContain("<p>I fix things.</p>");
+			expect(
+				(
+					await failure(
+						call(r.submissions.coverLetterHtml, { id: 99, text: "x" }, cli),
+					)
+				).code,
+			).toBe("NOT_FOUND");
+		});
+
+		test("text points at the letter from a cover-letter field and prints it below", async () => {
+			const { id } = await addSubmission();
+			const r = router();
+			await call(
+				r.submissions.setFields,
+				{ id, fields: [{ label: "Cover letter", type: "long_text" }] },
+				cli,
+			);
+			await call(r.submissions.setCoverLetter, { id, text: "Dear Acme," }, cli);
+			const text = (await call(r.submissions.text, { id }, cli)).text;
+			expect(text).toContain("Cover letter\n(the cover letter, below)");
+			expect(text).toContain("COVER LETTER\nDear Acme,");
+		});
 	});
 });
 

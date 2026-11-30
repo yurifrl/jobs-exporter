@@ -10,6 +10,7 @@
  * boolean reads the string "false" as true.
  */
 import * as z from "zod";
+import { COVER_LETTER_LIMIT } from "./coverLetter.ts";
 import { cronProblem } from "./cron.ts";
 import { STARTED_BY } from "./effect.ts";
 
@@ -1266,6 +1267,19 @@ export type Skipped = z.infer<typeof Skipped>;
 export const CompanySummary = z.object({ id: Id, name: z.string() });
 export type CompanySummary = z.infer<typeof CompanySummary>;
 
+/**
+ * A cover letter's text: 1 to `COVER_LETTER_LIMIT` characters, never only
+ * whitespace (S62). The setter trims before storing.
+ */
+export const CoverLetterText = z
+	.string()
+	.max(COVER_LETTER_LIMIT)
+	.refine(
+		(text) => text.trim() !== "",
+		"A cover letter cannot be empty or only whitespace",
+	);
+export type CoverLetterText = z.infer<typeof CoverLetterText>;
+
 /** Whether the Submit button works for a submission now, and if not, why. */
 export const CanSubmit = z.object({
 	allowed: z.boolean(),
@@ -1295,6 +1309,10 @@ export const Submission = z.object({
 	cvVersionName: z.string().nullable(),
 	/** The ID of the live CV the attached snapshot came from; null when none, or when that CV was deleted. */
 	cvVersionId: Id.nullable(),
+	/** The letter sent with the application; null when there is none (S62). */
+	coverLetter: z.string().nullable(),
+	/** When the letter was last set; null exactly when `coverLetter` is. */
+	coverLetterUpdatedAt: Timestamp.nullable(),
 	note: z.string().nullable(),
 	/** Null when `companyId` is null. */
 	company: CompanySummary.nullable(),
@@ -1431,6 +1449,28 @@ export const AttachCvInput = z.object({
 	versionId: Id.nullable(),
 });
 export type AttachCvInput = z.input<typeof AttachCvInput>;
+
+export const SetCoverLetterInput = z.object({
+	id: IdInput,
+	text: CoverLetterText,
+});
+export type SetCoverLetterInput = z.input<typeof SetCoverLetterInput>;
+
+/**
+ * The editor's text, saved or not, and the submission it belongs to. A draft
+ * may be empty: the preview prints what has been typed so far.
+ */
+export const CoverLetterHtmlInput = z.object({
+	id: IdInput,
+	text: z.string().max(COVER_LETTER_LIMIT),
+});
+export type CoverLetterHtmlInput = z.input<typeof CoverLetterHtmlInput>;
+
+export const CoverLetterHtmlOutput = z.object({
+	/** One HTML document, ready to print as an A4 PDF. */
+	html: z.string(),
+});
+export type CoverLetterHtmlOutput = z.infer<typeof CoverLetterHtmlOutput>;
 
 /** A field the form behind a submission's link asks for, not yet added. */
 export const FormReadField = z.object({

@@ -18,6 +18,7 @@
 		"vitest": "catalog:"
 	},
 	"dependencies": {
+		"@exporter/contract": "workspace:*",
 		"drizzle-orm": "catalog:"
 	}
 }

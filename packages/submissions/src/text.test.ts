@@ -92,6 +92,7 @@ const EXAMPLE: TextSubmission = {
 	companyName: "Acme Inc.",
 	formUrl: "https://boards.example.com/acme/jobs/4821/apply",
 	cvText: "Alex Example\nStaff SRE, 15 years",
+	coverLetter: null,
 	fields: EXAMPLE_FIELDS,
 };
 
@@ -227,5 +228,44 @@ describe("renderText", () => {
 		});
 		expect(text.indexOf("B\n")).toBeLessThan(text.indexOf("C\n"));
 		expect(text.indexOf("C\n")).toBeLessThan(text.indexOf("A\n"));
+	});
+
+	it("prints the letter under COVER LETTER, after the CV", () => {
+		const text = renderText({
+			...EXAMPLE,
+			coverLetter: "Dear Acme,\nI applied.",
+		});
+		expect(
+			text.endsWith(
+				"CV\nAlex Example\nStaff SRE, 15 years\n\nCOVER LETTER\nDear Acme,\nI applied.",
+			),
+		).toBe(true);
+	});
+
+	it("points an empty cover-letter field at the letter below", () => {
+		const text = renderText({
+			...EXAMPLE,
+			cvText: null,
+			coverLetter: "Dear Acme,",
+			fields: [field({ label: "Carta de apresentação", type: "long_text" })],
+		});
+		expect(text).toContain("Carta de apresentação\n(the cover letter, below)");
+		expect(text.endsWith("COVER LETTER\nDear Acme,")).toBe(true);
+	});
+
+	it("keeps a cover-letter field that has its own value", () => {
+		const text = renderText({
+			...EXAMPLE,
+			cvText: null,
+			coverLetter: "Dear Acme,",
+			fields: [
+				field({
+					label: "Cover letter",
+					type: "long_text",
+					value: { text: "Yuri's own words." },
+				}),
+			],
+		});
+		expect(text).toContain("Cover letter\nYuri's own words.");
 	});
 });

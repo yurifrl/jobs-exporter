@@ -35,10 +35,12 @@ export const STALE_ATTEMPT_MS = 15 * 60 * 1000;
 /** The most characters of page text an attempt keeps. */
 export const PAGE_TEXT_LIMIT = 20_000;
 
-/** What the fingerprint covers: the link, the CV and every field. */
+/** What the fingerprint covers: the link, the CV, the letter and every field. */
 export type Fingerprinted = {
 	formUrl: string | null;
 	cvRevisionId: number | null;
+	/** The letter text (S62); null when there is none. */
+	coverLetter: string | null;
 	/** In position order, then ID (as `getSubmission` lists them). */
 	fields: {
 		id: number;
@@ -50,8 +52,9 @@ export type Fingerprinted = {
 
 /**
  * SHA-256 over the form link, each field's ID, label, type and value parts in
- * position order, and the attached CV revision ID (S27). Yuri's click carries
- * the fingerprint of what the page showed; the app refuses when it differs.
+ * position order, the attached CV revision ID and the letter text (S27,
+ * S62). Yuri's click carries the fingerprint of what the page showed; the
+ * app refuses when it differs.
  */
 export function valuesFingerprint(submission: Fingerprinted): string {
 	const parts = (value: FieldValue | null) =>
@@ -64,6 +67,7 @@ export function valuesFingerprint(submission: Fingerprinted): string {
 	const canonical = JSON.stringify([
 		submission.formUrl,
 		submission.cvRevisionId,
+		submission.coverLetter,
 		submission.fields.map((field) => [
 			field.id,
 			field.label,
