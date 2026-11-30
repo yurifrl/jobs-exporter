@@ -12,7 +12,6 @@ on:
       - "packages/**"
       - "agents/**"
       - "deploy/docker/**"
-      - "deploy/chart/templates/**"
       - "bun.lock"
       - "package.json"
   workflow_dispatch:
@@ -36,21 +35,24 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.vars.outputs.tag }}
-      firecrawl: ${{ steps.vars.outputs.firecrawl }}
+      fc_tag: ${{ steps.vars.outputs.fc_tag }}
+      firecrawl: ${{ steps.fc.outputs.firecrawl }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - id: vars
         run: |
           echo "tag=sha-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
-          before="${{ github.event.before }}"
-          # Manual runs, new branches and unknown parents rebuild everything.
-          if [ "${{ github.event_name }}" != push ] || [ -z "$before" ] \
-             || [ "$before" = 0000000000000000000000000000000000000000 ] \
-             || ! git cat-file -e "$before^{commit}" 2>/dev/null; then
-            echo "firecrawl=true" >> "$GITHUB_OUTPUT"
-          elif git diff --quiet "$before" HEAD -- deploy/docker/firecrawl-local; then
+          # The firecrawl image is tagged by the content of its directory, so
+          # it is rebuilt only when that content has no image yet.
+          echo "fc_tag=fc-$(git rev-parse --short=12 HEAD:deploy/docker/firecrawl-local)" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: fc
+        run: |
+          if docker manifest inspect "${REGISTRY}/${{ github.repository_owner }}/exporter-firecrawl:${{ steps.vars.outputs.fc_tag }}" >/dev/null 2>&1; then
             echo "firecrawl=false" >> "$GITHUB_OUTPUT"
           else
             echo "firecrawl=true" >> "$GITHUB_OUTPUT"
@@ -105,7 +107,7 @@ jobs:
     timeout-minutes: 90
     env:
       IMAGE: ${{ github.repository_owner }}/exporter-firecrawl
-      TAG: ${{ needs.changes.outputs.tag }}
+      TAG: ${{ needs.changes.outputs.fc_tag }}
     steps:
       - uses: actions/checkout@v7
 
@@ -140,7 +142,6 @@ jobs:
           push: true
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE }}:${{ env.TAG }}
-            ${{ env.REGISTRY }}/${{ env.IMAGE }}:latest
           labels: |
             org.opencontainers.image.source=https://github.com/yurifrl/jobs-exporter
           cache-from: type=gha,scope=exporter-firecrawl
@@ -157,7 +158,7 @@ jobs:
     timeout-minutes: 10
     env:
       TAG: ${{ needs.changes.outputs.tag }}
-      FIRECRAWL_BUILT: ${{ needs.firecrawl.result == 'success' }}
+      FC_TAG: ${{ needs.changes.outputs.fc_tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -172,9 +173,7 @@ jobs:
             git fetch origin main
             git checkout -B deploy-pin origin/main
             yq -i ".imageTags.api = \"${TAG}\" | .imageTags.worker = \"${TAG}\"" deploy/chart/values.yaml
-            if [ "$FIRECRAWL_BUILT" = true ]; then
-              yq -i ".imageTags.firecrawl = \"${TAG}\"" deploy/chart/values.yaml
-            fi
+            yq -i ".imageTags.firecrawl = \"${FC_TAG}\"" deploy/chart/values.yaml
             if git diff --quiet -- deploy/chart/values.yaml; then
               echo "values.yaml already pins ${TAG}, nothing to commit"
               exit 0
