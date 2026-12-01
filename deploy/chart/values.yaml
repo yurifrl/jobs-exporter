@@ -8,10 +8,16 @@ images:
   api: ghcr.io/yurifrl/exporter-api
   worker: ghcr.io/yurifrl/exporter-worker
   firecrawl: ghcr.io/yurifrl/exporter-firecrawl
-# Page and API host (tailnet only until login exists, K5).
+# Page and API host. `host` is the canonical one (APP_URL); `extraHosts` are
+# also routed and accepted by the origin check. exporter.syscd.live goes through
+# the Cloudflare tunnel and must have a Cloudflare Access app (the app has no
+# login of its own until MT1).
 host: exporter.syscd.tech
+extraHosts:
+  - exporter.syscd.live
 gateways:
   - istio-system/tailscale
+  - istio-system/cloudflare
 # Temporal frontend, from the Temporal Helm release `exporter-temporal`.
 temporalAddress: exporter-temporal-frontend.exporter.svc.cluster.local:7233
 # Secret `exporter` holds only the 1Password item fields listed in `keys`
@@ -43,7 +49,7 @@ api:
     FIRECRAWL_URL: http://firecrawl:3002
     SUBMIT_DRIVER: "off"
     AGENTS_ENABLED: ""
-    ALLOWED_HOSTS: "{{ .Values.host }}"
+    ALLOWED_HOSTS: "{{ join \",\" (prepend .Values.extraHosts .Values.host) }}"
     APP_URL: "https://{{ .Values.host }}"
     # Screenshots of attempts. emptyDir for now: lost on restart and not shared
     # with the worker. Persistent storage is undecided (K6).

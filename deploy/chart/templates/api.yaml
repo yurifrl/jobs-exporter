@@ -46,7 +46,7 @@ kind: VirtualService
 metadata:
   name: exporter-api
 spec:
-  hosts: [{{ .Values.host | quote }}]
+  hosts: {{- toYaml (prepend .Values.extraHosts .Values.host) | nindent 4 }}
   gateways: {{- toYaml .Values.gateways | nindent 4 }}
   http:
     - route:
