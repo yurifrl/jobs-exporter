@@ -5,6 +5,7 @@ export {
 	inCvOrder,
 	toCv,
 } from "./cv.ts";
+export { exportToFile } from "./exportFile.ts";
 export {
 	type Imported,
 	type ImportOptions,
@@ -81,4 +82,9 @@ export {
 	type VersionItem,
 	type VersionSummary,
 } from "./versions.ts";
-export { exportYaml, YamlError, type YamlSource } from "./yaml.ts";
+export {
+	type ExportOptions,
+	exportYaml,
+	YamlError,
+	type YamlSource,
+} from "./yaml.ts";

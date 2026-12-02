@@ -92,6 +92,8 @@ export type StoredVersion = SectionSettings & {
 	createdBy: Author;
 	template: TemplateName;
 	needsApproval: boolean;
+	/** Where "Export to file" writes the CV's YAML; null when none is saved. */
+	exportPath: string | null;
 	/** The picks Claude changed that Yuri has not settled. */
 	pending: number;
 	/** Set when this is a snapshot of the CV rather than the CV. */
@@ -210,6 +212,7 @@ function infoOf(row: VersionRow) {
 		skillsMinWeight: row.skillsMinWeight,
 		projectsTitle: row.projectsTitle,
 		experienceTitle: row.experienceTitle,
+		exportPath: row.exportPath,
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
 	};

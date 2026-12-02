@@ -2006,6 +2006,8 @@ export const CvVersion = z.object({
 	skillsMinWeight: z.number().int(),
 	projectsTitle: z.string(),
 	experienceTitle: z.string(),
+	/** Where "Export to file" writes the CV's YAML (`cv.exportToFile`); null when none is saved. */
+	exportPath: z.string().nullable(),
 	createdAt: Timestamp,
 	updatedAt: Timestamp,
 	/** The picked items in CV order, a bullet after its parent. */
@@ -2172,6 +2174,25 @@ export const CvExportYamlInput = CvRenderInput.extend({
 	withIds: z.enum(["yes", "no"]).optional(),
 });
 export type CvExportYamlInput = z.input<typeof CvExportYamlInput>;
+
+export const CvExportToFileInput = z.object({
+	id: IdInput,
+	/**
+	 * An absolute path ending in `.yml` or `.yaml`, in a folder that exists:
+	 * saved on the CV, then written. Left out: the path saved on the CV. `null`
+	 * clears the saved path and writes nothing.
+	 */
+	path: z.string().trim().min(1).max(4096).nullable().optional(),
+});
+export type CvExportToFileInput = z.input<typeof CvExportToFileInput>;
+
+export const CvExportToFileOutput = z.object({
+	/** The file written; null when the saved path was cleared. */
+	path: z.string().nullable(),
+	/** Whether the file's content changed: false when it already said the same. */
+	changed: z.boolean(),
+});
+export type CvExportToFileOutput = z.infer<typeof CvExportToFileOutput>;
 
 /** A CV, or a snapshot by its ID (it outlives its CV): exactly one of `id` and `snapshotId`. */
 const CvRenderTarget = z.object({

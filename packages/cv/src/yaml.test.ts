@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { CV_YAML, EXTRAS_YAML } from "./fixtures.ts";
-import { exportYaml, parseCvYaml, YamlError, type YamlSource } from "./yaml.ts";
+import { CV_YAML, EXTRAS_YAML, SITE_YAML } from "./fixtures.ts";
+import {
+	exportYaml,
+	type ParsedCv,
+	parseCvYaml,
+	YamlError,
+	type YamlSource,
+} from "./yaml.ts";
 
 describe("reading the file", () => {
 	const file = parseCvYaml(CV_YAML);
@@ -534,5 +540,328 @@ highlights:
 
 	it("writes an empty CV as nothing", () => {
 		expect(exportYaml(source([]))).toBe("{}\n");
+	});
+});
+
+describe("writing onto an existing file", () => {
+	type Item = YamlSource["items"][number];
+
+	/** The CV a parsed file is, as the export reads it: every piece picked, in file order. */
+	function sourceOf(file: ParsedCv): YamlSource {
+		const items: Item[] = [];
+		const add = (fields: Partial<Item> & Pick<Item, "kind">) => {
+			const id = items.length + 1;
+			items.push({
+				id,
+				parentId: null,
+				title: null,
+				text: null,
+				link: null,
+				period: null,
+				weight: null,
+				pending: null,
+				...fields,
+				slug: fields.slug ?? `${fields.kind}-${id}`,
+			});
+			return id;
+		};
+		for (const line of file.header) {
+			add({ kind: "header", title: line.line, text: line.text });
+		}
+		if (file.summary !== null) add({ kind: "summary", text: file.summary });
+		for (const skill of file.skills) {
+			add({ kind: "skill", title: skill.title, weight: skill.weight });
+		}
+		for (const project of file.projects) {
+			const parentId = add({
+				kind: "project",
+				title: project.title,
+				link: project.link,
+				text: project.text,
+			});
+			for (const bullet of project.bullets) {
+				add({ kind: "bullet", parentId, text: bullet.text });
+			}
+		}
+		for (const job of file.experiences) {
+			const parentId = add({
+				kind: "experience",
+				slug: job.id,
+				title: job.title,
+				period: job.period,
+				text: job.context,
+			});
+			for (const bullet of job.bullets) {
+				add({ kind: "bullet", parentId, text: bullet.text, slug: bullet.id });
+			}
+		}
+		return {
+			skillsTitle: file.skillsTitle ?? "Skills",
+			skillsMinWeight: file.skillsMinWeight ?? 1,
+			projectsTitle: file.projectsTitle ?? "Projects",
+			experienceTitle: file.experienceTitle ?? "Professional Experience",
+			items,
+		};
+	}
+
+	/**
+	 * The site file with `change` made to what it holds, written onto itself.
+	 * Every case also checks that the write settles: the same content written
+	 * onto the result gives the result back.
+	 */
+	const onto = (
+		change: (file: ParsedCv) => void,
+		file = SITE_YAML,
+		options: { withIds?: boolean } = {},
+	) => {
+		const parsed = parseCvYaml(file);
+		change(parsed);
+		const source = sourceOf(parsed);
+		const written = exportYaml(source, { ...options, onto: file });
+		expect(exportYaml(source, { ...options, onto: written })).toBe(written);
+		return written;
+	};
+
+	it("gives the file back byte for byte when nothing changed", () => {
+		expect(onto(() => {})).toBe(SITE_YAML);
+		// The plain export would not: the quotes and blank lines are the file's.
+		expect(exportYaml(sourceOf(parseCvYaml(SITE_YAML)))).not.toBe(SITE_YAML);
+	});
+
+	it("changes only the line of one changed bullet", () => {
+		const written = onto((file) => {
+			const job = file.experiences[0];
+			if (job?.bullets[1]) job.bullets[1].text = "Cut the deploy pipeline to 5";
+		});
+		expect(written).toBe(
+			SITE_YAML.replace(
+				"        - Cut the deploy pipeline from 30 minutes to 6 with remote caching\n",
+				"        - Cut the deploy pipeline to 5\n",
+			),
+		);
+	});
+
+	it("keeps the quotes of a changed value", () => {
+		const written = onto((file) => {
+			const languages = file.header.find((line) => line.line === "languages");
+			if (languages) languages.text = "English, Spanish";
+			const email = file.header.find((line) => line.line === "email");
+			if (email) email.text = "sam@example.org";
+		});
+		expect(written).toBe(
+			SITE_YAML.replace(
+				'languages: "English (fluent), Portuguese (native)"',
+				'languages: "English, Spanish"',
+			).replace("email: sam@example.com", "email: sam@example.org"),
+		);
+	});
+
+	it("moves the lines of a reordered list and changes nothing else", () => {
+		const written = onto((file) => {
+			file.skills.reverse();
+			file.projects.reverse();
+		});
+		expect(written).toBe(
+			SITE_YAML.replace(
+				`    - title: "Kubernetes"
+      weight: 9
+    - title: "Go"
+      weight: 9
+    - title: "Terraform"
+      weight: 5
+`,
+				`    - title: "Terraform"
+      weight: 5
+    - title: "Go"
+      weight: 9
+    - title: "Kubernetes"
+      weight: 9
+`,
+			).replace(
+				`    - title: Anvil CLI
+      link: https://github.com/sam-rivers/anvil
+      content: A command line tool that forges build plans.
+      contents:
+        - "Parses a plan file: YAML in, a task graph out"
+        - Runs tasks in parallel with a shared cache
+    - title: Quill
+      link: https://example.com/quill
+      contents:
+        - "Tiny text editor for the terminal"
+`,
+				`    - title: Quill
+      link: https://example.com/quill
+      contents:
+        - "Tiny text editor for the terminal"
+    - title: Anvil CLI
+      link: https://github.com/sam-rivers/anvil
+      content: A command line tool that forges build plans.
+      contents:
+        - "Parses a plan file: YAML in, a task graph out"
+        - Runs tasks in parallel with a shared cache
+`,
+			),
+		);
+	});
+
+	it("adds and removes items, and a new item takes the quotes of its neighbours", () => {
+		const written = onto((file) => {
+			file.projects = file.projects.filter((p) => p.title !== "Quill");
+			file.skills.splice(2, 0, { title: "Rust", weight: 4 });
+			file.experiences.splice(1, 0, {
+				title: "Lead Engineer - Lampwick",
+				period: "2018 to 2020",
+				context: "Another made-up company: lamps again.",
+				bullets: [{ text: "Ran the build team" }],
+			});
+		});
+		expect(written).toBe(
+			SITE_YAML.replace(
+				`    - title: "Go"
+      weight: 9
+`,
+				`    - title: "Go"
+      weight: 9
+    - title: "Rust"
+      weight: 4
+`,
+			)
+				.replace(
+					`    - title: Quill
+      link: https://example.com/quill
+      contents:
+        - "Tiny text editor for the terminal"
+`,
+					"",
+				)
+				.replace(
+					`    - title: Senior Software Engineer - Quillbyte
+`,
+					`    - title: Lead Engineer - Lampwick
+      period: 2018 to 2020
+      context: "Another made-up company: lamps again."
+      contents:
+        - "Ran the build team"
+    - title: Senior Software Engineer - Quillbyte
+`,
+				),
+		);
+	});
+
+	it("removes a top-level section that is no longer in the CV", () => {
+		const written = onto((file) => {
+			file.projects = [];
+		});
+		const start = SITE_YAML.indexOf("\nprojects:");
+		const end = SITE_YAML.indexOf("\nprevious:");
+		expect(written).toBe(SITE_YAML.slice(0, start) + SITE_YAML.slice(end));
+	});
+
+	it("adds a top-level section after the one before it, with a blank line", () => {
+		const start = SITE_YAML.indexOf("\nprojects:");
+		const end = SITE_YAML.indexOf("\nprevious:");
+		const without = SITE_YAML.slice(0, start) + SITE_YAML.slice(end);
+		const written = onto((file) => {
+			file.projects = [
+				{ title: "Quill", link: null, text: "An editor.", bullets: [] },
+			];
+		}, without);
+		expect(written).toBe(
+			without.replace(
+				"\nprevious:",
+				`
+projects:
+  title: Projects
+  items:
+    - title: Quill
+      content: An editor.
+
+previous:`,
+			),
+		);
+	});
+
+	it("removes the first top-level key without leaving a blank line behind", () => {
+		const file = "# c\n\nlocation: L\n\ntitle: T\n";
+		const written = onto((parsed) => {
+			parsed.header = parsed.header.filter((line) => line.line !== "location");
+		}, file);
+		expect(written).toBe("# c\n\ntitle: T\n");
+	});
+
+	it("with ids, keeps the nodes of bullets written as mappings", () => {
+		const file = `previous:
+  title: Experience
+  items:
+    - id: dev-acme
+      title: Dev - Acme
+      contents:
+        - id: did-thing
+          text: "Did a thing"
+        - id: plain
+          text: Plain
+`;
+		expect(onto(() => {}, file, { withIds: true })).toBe(file);
+		const written = onto(
+			(parsed) => {
+				const bullet = parsed.experiences[0]?.bullets[1];
+				if (bullet) bullet.text = "Plainer";
+			},
+			file,
+			{ withIds: true },
+		);
+		expect(written).toBe(file.replace("text: Plain\n", "text: Plainer\n"));
+	});
+
+	it("refuses a file whose formatting the export cannot keep, and says so", () => {
+		const refused = {
+			"an unindented list": `proficiencies:
+  title: Skills
+  min_weight: 1
+  items:
+  - title: Go
+    weight: 9
+`,
+			"CRLF line ends": "title: T\r\nlocation: L\r\n",
+			"folded text": "content: >\n  One\n  line.\n",
+			"no final newline": "title: T",
+		};
+		for (const [what, file] of Object.entries(refused)) {
+			const source = sourceOf(parseCvYaml(file));
+			expect(() => exportYaml(source, { onto: file }), what).toThrow(
+				/formatting cannot be kept/,
+			);
+			expect(() => exportYaml(source, { onto: file }), what).toThrow(YamlError);
+		}
+	});
+
+	it("refuses, without ids, a file that holds what only the export with ids writes", () => {
+		const base = "title: T\n";
+		const withIds = {
+			"an ids key": `${base}ids:\n  title: role-t\n`,
+			"a tags key": `${base}tags:\n  title:\n    - x\n`,
+			summaries: `${base}summaries:\n  - content: Two.\n`,
+			highlights: `${base}highlights:\n  - title: Win\n`,
+			"an id on an entry": `${base}proficiencies:\n  title: Skills\n  min_weight: 1\n  items:\n    - id: go\n      title: Go\n      weight: 9\n`,
+			"a note on an entry": `${base}projects:\n  title: Projects\n  items:\n    - title: Quill\n      note: Later\n`,
+			"a bullet written as a mapping": `${base}previous:\n  title: Experience\n  items:\n    - title: Dev\n      contents:\n        - text: Did a thing\n`,
+		};
+		for (const [what, file] of Object.entries(withIds)) {
+			const source = sourceOf(parseCvYaml(file));
+			expect(() => exportYaml(source, { onto: file }), what).toThrow(
+				/holds ids/,
+			);
+			// With ids the same file is written onto.
+			expect(() =>
+				exportYaml(source, { onto: file, withIds: true }),
+			).not.toThrow();
+		}
+	});
+
+	it("refuses to write onto a file that is not a CV file", () => {
+		const source = sourceOf(parseCvYaml(SITE_YAML));
+		for (const text of ["shopping: [milk]\n", "a: [", "- one\n- two\n"]) {
+			expect(() => exportYaml(source, { onto: text }), text).toThrow(YamlError);
+		}
 	});
 });

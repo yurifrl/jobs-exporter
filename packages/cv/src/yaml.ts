@@ -6,7 +6,20 @@
 // `summaries` (more summaries beside `content`), `highlights`, a `note` on a
 // project or an experience, and a bullet written as `{text, note, id}`.
 
-import { parse, stringify } from "yaml";
+import {
+	type Document,
+	isMap,
+	isScalar,
+	isSeq,
+	type Node,
+	Pair,
+	parse,
+	parseDocument,
+	Scalar,
+	stringify,
+	type YAMLMap,
+	type YAMLSeq,
+} from "yaml";
 import { type CvSource, type CvSourceItem, toCv } from "./cv.ts";
 import { HEADER_LINES, type HeaderLine } from "./tables.ts";
 
@@ -382,8 +395,25 @@ export type YamlSource = Omit<CvSource, "items"> & {
  */
 export function exportYaml(
 	source: YamlSource,
-	options: { withIds?: boolean } = {},
+	options: ExportOptions = {},
 ): string {
+	const out = fileOf(source, options);
+	if (options.onto === undefined) return stringify(out, WRITE_OPTIONS);
+	return writeOnto(options.onto, out, options.withIds === true);
+}
+
+export type ExportOptions = {
+	withIds?: boolean;
+	/**
+	 * The text of an existing CV file to write onto: the result is that file
+	 * with the CV's content, and every part whose value did not change keeps
+	 * its quotes, blank lines and comments. See `writeOnto`.
+	 */
+	onto?: string;
+};
+
+/** The file `exportYaml` writes, as a plain object. */
+function fileOf(source: YamlSource, options: ExportOptions) {
 	const items = source.items.filter((item) => item.pending !== "removed");
 	const cv = toCv(source);
 	type Item = (typeof items)[number];
@@ -534,5 +564,254 @@ export function exportYaml(
 			...tagKey(item),
 		}));
 	}
-	return stringify(out, { lineWidth: 0 });
+	return out;
+}
+
+// Writing onto an existing file ------------------------------------------
+//
+// A hand-formatted file has no rule a plain `stringify` could follow: some
+// texts are quoted and some are not, sections are set apart by blank lines.
+// So the new content is written onto the file's own Document: a node whose
+// value did not change is left as it is, and only what changed is written
+// anew.
+
+/** How the export writes text; also what an existing file is checked against. */
+const WRITE_OPTIONS = { lineWidth: 0 } as const;
+
+/**
+ * The file `existing` with the content `out`. Throws `YamlError`, and so
+ * leaves the file alone, when `existing` is not a CV file, when its
+ * formatting is one the library cannot write back (so even an unchanged
+ * export would rewrite it), and, without ids, when it holds what only the
+ * export with ids writes (it would be lost). So a file is either written with
+ * only its content changed, or not at all.
+ *
+ * - A mapping keeps its keys in place; a key no longer in `out` is removed,
+ *   a new one goes after the key before it in `out`.
+ * - A list keeps the node of each element it still has (a text by its value,
+ *   a mapping by its `id`, else its `title`, else its `text`), in the new
+ *   order; an element with no match takes the node of an unmatched one at
+ *   the same place, else is new, and its texts take the quotes of a
+ *   neighbour's.
+ * - A text that changed keeps its quotes where they can still write it.
+ */
+function writeOnto(
+	existing: string,
+	out: Record<string, unknown>,
+	withIds: boolean,
+): string {
+	parseCvYaml(existing);
+	const doc = parseDocument(existing);
+	if (doc.errors.length > 0 || !isMap(doc.contents)) {
+		throw new YamlError("The existing file is not a CV file.");
+	}
+	if (doc.toString(WRITE_OPTIONS) !== existing) {
+		throw new YamlError(
+			"The file's formatting cannot be kept by the export (for example a list not indented under its key, folded text, Windows line ends or no newline at the end), so it was left alone. Reformat it once, or export to a new file.",
+		);
+	}
+	if (!withIds) {
+		const found = idsIn(doc.toJS() as Raw);
+		if (found !== null) {
+			throw new YamlError(
+				`The file holds ids (${found}), which this export, without ids, would strip, so it was left alone.`,
+			);
+		}
+	}
+	mergeMap(doc, doc.contents, out, []);
+	return doc.toString(WRITE_OPTIONS);
+}
+
+/** What in a file only the export with ids writes: the first such part, or null. */
+function idsIn(root: Raw): string | null {
+	for (const key of ["ids", "tags", "summaries", "highlights"]) {
+		if (root[key] !== undefined && root[key] !== null) return `\`${key}\``;
+	}
+	for (const section of ["proficiencies", "projects", "previous"]) {
+		const value = root[section];
+		const items = isObject(value) ? value.items : undefined;
+		for (const item of Array.isArray(items) ? items : []) {
+			if (!isObject(item)) continue;
+			for (const key of ["id", "tags", "note"]) {
+				if (item[key] !== undefined) return `\`${key}\` in ${section}`;
+			}
+			const bullets = Array.isArray(item.contents) ? item.contents : [];
+			if (bullets.some(isObject)) {
+				return `a bullet written as a mapping in ${section}`;
+			}
+		}
+	}
+	return null;
+}
+
+const keyOf = (pair: Pair): unknown =>
+	isScalar(pair.key) ? pair.key.value : pair.key;
+
+/** The node of `value` in place of `node`: `node` itself, updated, when it can be. */
+function merge(
+	doc: Document,
+	node: unknown,
+	value: unknown,
+	like: readonly unknown[],
+): unknown {
+	if (isObject(value) && isMap(node)) {
+		mergeMap(doc, node, value, like.filter(isMap));
+		return node;
+	}
+	if (Array.isArray(value) && isSeq(node)) {
+		mergeSeq(doc, node, value);
+		return node;
+	}
+	if (!isObject(value) && !Array.isArray(value) && isScalar(node)) {
+		if (sameScalar(node.value, value)) return node;
+		// Keeps the node's quotes, comment and blank line; the library falls
+		// back to other quotes when the old ones cannot write the new text.
+		node.value = value;
+		if (typeof value !== "string" && node.type !== Scalar.PLAIN) {
+			node.type = undefined;
+		}
+		return node;
+	}
+	return created(doc, value, like);
+}
+
+/** A number in the file is the same as its text in the CV (a year, for a period). */
+const sameScalar = (old: unknown, value: unknown) =>
+	old === value || (typeof old === "number" && String(old) === value);
+
+function mergeMap(
+	doc: Document,
+	map: YAMLMap,
+	value: Record<string, unknown>,
+	like: readonly YAMLMap[],
+) {
+	const keys = Object.keys(value);
+	// The space before the first key belongs to the place, not the key (the
+	// blank line after a comment at the top): the new first key takes it.
+	const first = map.items[0]?.key;
+	const firstSpace = isScalar(first) ? first.spaceBefore : undefined;
+	map.items = map.items.filter((pair) => keys.includes(String(keyOf(pair))));
+	keys.forEach((key, index) => {
+		const pair = map.items.find((item) => keyOf(item) === key);
+		const siblings = like.map((other) => other.get(key, true));
+		if (pair) {
+			pair.value = merge(doc, pair.value, value[key], siblings) as Node;
+			return;
+		}
+		const before = keys[index - 1];
+		const at =
+			before === undefined
+				? 0
+				: map.items.findIndex((item) => keyOf(item) === before) + 1;
+		const added = new Pair(
+			doc.createNode(key),
+			created(doc, value[key], siblings),
+		);
+		// A new section is set apart like the one after it, or the one before.
+		const neighbour = map.items[at] ?? map.items[at - 1];
+		if (isScalar(neighbour?.key) && neighbour.key.spaceBefore && at > 0) {
+			(added.key as Scalar).spaceBefore = true;
+		}
+		map.items.splice(at, 0, added);
+	});
+	const now = map.items[0]?.key;
+	if (isScalar(now) && now !== first) now.spaceBefore = firstSpace;
+}
+
+/** What an element of a list is matched by: its text, or the `id`, `title` or `text` of a mapping. */
+function matchKey(element: unknown): string | undefined {
+	const field = (get: (key: string) => unknown) => {
+		for (const key of ["id", "title", "text"]) {
+			const found = get(key);
+			if (found !== undefined && found !== null)
+				return `${key}:${String(found)}`;
+		}
+		return undefined;
+	};
+	if (isScalar(element)) return `=${String(element.value)}`;
+	if (isMap(element)) return field((key) => element.get(key));
+	if (isObject(element)) return field((key) => element[key]);
+	if (element !== undefined && element !== null) return `=${String(element)}`;
+	return undefined;
+}
+
+function mergeSeq(doc: Document, seq: YAMLSeq, values: readonly unknown[]) {
+	const old = [...seq.items];
+	const used = new Set<number>();
+	const matches = values.map((value) => {
+		const key = matchKey(value);
+		if (key === undefined) return -1;
+		const index = old.findIndex(
+			(node, at) => !used.has(at) && matchKey(node) === key,
+		);
+		if (index >= 0) used.add(index);
+		return index;
+	});
+	// An element with no match takes an unmatched node at its place, of the
+	// same shape: a changed text or a renamed entry keeps its formatting.
+	values.forEach((value, at) => {
+		const node = old[at];
+		const sameShape = isObject(value) ? isMap(node) : isScalar(node);
+		if (matches[at] === -1 && !used.has(at) && sameShape) {
+			matches[at] = at;
+			used.add(at);
+		}
+	});
+	seq.items = values.map((value, at) => {
+		const index = matches[at] ?? -1;
+		// The neighbours whose formatting a new element follows.
+		const like = [
+			old[index],
+			old[matches[at - 1] ?? -1],
+			old[matches[at + 1] ?? -1],
+			...old,
+		];
+		return merge(
+			doc,
+			index >= 0 ? old[index] : undefined,
+			value,
+			like.filter((node) => node !== undefined),
+		);
+	});
+}
+
+/** A new node for `value`, its texts quoted like those of the first of `like` that has them. */
+function created(
+	doc: Document,
+	value: unknown,
+	like: readonly unknown[],
+): Node {
+	const node = doc.createNode(value);
+	styleLike(node, like);
+	return node;
+}
+
+function styleLike(node: unknown, like: readonly unknown[]) {
+	if (isScalar(node)) {
+		if (typeof node.value !== "string") return;
+		const model = like.find(
+			(other) => isScalar(other) && typeof other.value === "string",
+		) as Scalar | undefined;
+		if (
+			model?.type === Scalar.QUOTE_DOUBLE ||
+			model?.type === Scalar.QUOTE_SINGLE
+		) {
+			node.type = model.type;
+		}
+		return;
+	}
+	if (isMap(node)) {
+		for (const pair of node.items) {
+			const key = keyOf(pair);
+			styleLike(
+				pair.value,
+				like.filter(isMap).map((other) => other.get(key, true)),
+			);
+		}
+		return;
+	}
+	if (isSeq(node)) {
+		const items = like.filter(isSeq).flatMap((other) => other.items);
+		for (const item of node.items) styleLike(item, items);
+	}
 }

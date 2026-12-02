@@ -113,3 +113,58 @@ previous:
         - text: Improved things a lot
           note: Declined; too vague
 `;
+
+// A site file as a person formats it by hand, for writing onto an existing
+// file: some strings double-quoted and some plain, a blank line between the
+// top-level sections, a comment, text with ": " and an en dash.
+export const SITE_YAML = `title: Platform Engineer
+location: Nowhere Land
+email: sam@example.com
+github: https://github.com/sam-rivers
+languages: "English (fluent), Portuguese (native)"
+content: "Platform engineer with ten years of building internal tooling: build systems, deploy pipelines and CLIs."
+
+# Skills lighter than min_weight are hidden by the template.
+proficiencies:
+  title: Skills
+  min_weight: 3
+  items:
+    - title: "Kubernetes"
+      weight: 9
+    - title: "Go"
+      weight: 9
+    - title: "Terraform"
+      weight: 5
+
+projects:
+  title: Projects
+  items:
+    - title: Anvil CLI
+      link: https://github.com/sam-rivers/anvil
+      content: A command line tool that forges build plans.
+      contents:
+        - "Parses a plan file: YAML in, a task graph out"
+        - Runs tasks in parallel with a shared cache
+    - title: Quill
+      link: https://example.com/quill
+      contents:
+        - "Tiny text editor for the terminal"
+
+previous:
+  title: Professional Experience
+  items:
+    - title: Staff Platform Engineer - Brightloom
+      period: 02/2024 to Present
+      context: "A made-up maker of lamps – with a made-up platform team."
+      contents:
+        - "Tech lead of the platform team: set direction, review designs and mentor"
+        - Cut the deploy pipeline from 30 minutes to 6 with remote caching
+        - 'Wrote the "lamp-ctl" CLI used by 120 developers'
+    - title: Senior Software Engineer - Quillbyte
+      period: 11/2020 to 02/2024
+      context: A made-up note-taking company.
+      contents:
+        - Built the sync service in Go
+    - title: Freelance Developer
+      period: 2009
+`;

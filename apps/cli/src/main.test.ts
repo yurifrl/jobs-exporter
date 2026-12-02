@@ -898,6 +898,12 @@ describe("cv", () => {
 			],
 			[["cv", "exportYaml", "--id", "3"], "GET", "/api/cv/versions/3/yaml"],
 			[
+				["cv", "exportToFile", "--id", "3", "--path", "/tmp/cv.yml"],
+				"POST",
+				"/api/cv/versions/3/file",
+			],
+			[["cv", "exportToFile", "--id", "3"], "POST", "/api/cv/versions/3/file"],
+			[
 				["cv", "importYaml", "--text", "title: x", "--name", "Sam"],
 				"POST",
 				"/api/cv/yaml",
