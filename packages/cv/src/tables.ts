@@ -241,6 +241,12 @@ export const cvRevisions = pgTable(
 		/** When the snapshot was taken. */
 		frozenAt: at("frozen_at").notNull(),
 		note: text("note"),
+		/**
+		 * The CV waited for Yuri's review (Claude's changes) when the snapshot
+		 * was taken. Such a snapshot is sent only once he reviewed the CV and it
+		 * still renders the same (S67).
+		 */
+		unreviewed: boolean("unreviewed").notNull().default(false),
 		createdAt: at("created_at").notNull().defaultNow(),
 	},
 	(t) => [

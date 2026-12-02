@@ -3,11 +3,10 @@
 // deletion of an item or of the CV does not change it. See "Attach" in
 // docs/designs/submission-manager-sm8.md.
 
-import { and, count, eq, isNotNull, max } from "drizzle-orm";
+import { and, eq, max } from "drizzle-orm";
 import { type CvSource, type CvSourceItem, inCvOrder } from "./cv.ts";
 import type { Db } from "./library.ts";
 import {
-	cvPicks,
 	cvRevisionItems,
 	cvRevisions,
 	cvVersions,
@@ -23,8 +22,9 @@ import {
  * Takes a snapshot of a CV as it renders today, as it would be if every mark
  * were accepted (picks Claude added are in, picks it removed are out), and
  * returns it with the CV as it was taken. A CV that needs Yuri's approval is
- * not refused: the approval gates sending, not attaching (S67). Returns null
- * when the CV is missing.
+ * not refused: the snapshot is marked `unreviewed`, and the approval gates
+ * sending, not attaching (S67, `snapshotSendable`). Returns null when the CV
+ * is missing.
  */
 export async function snapshotVersion(
 	db: Db,
@@ -62,17 +62,15 @@ export async function snapshotVersion(
 				template: version.template,
 				frozenAt: now,
 				note: note ?? null,
+				unreviewed: version.needsApproval || version.pending > 0,
 				createdAt: now,
 			})
 			.returning({ id: cvRevisions.id });
 		if (!revision) throw new Error("The snapshot was not stored.");
 
-		// Parents first: a bullet follows its experience or project. A pick
-		// Claude removed is left out, and so is a bullet whose parent is.
+		// Parents first: a bullet follows its experience or project.
 		const copies = new Map<number, number>();
-		for (const item of version.items) {
-			if (item.pending === "removed") continue;
-			if (item.parentId !== null && !copies.has(item.parentId)) continue;
+		for (const item of renderedItems(version.items)) {
 			const [copy] = await tx
 				.insert(cvRevisionItems)
 				.values({
@@ -94,6 +92,20 @@ export async function snapshotVersion(
 			copies.set(item.id, copy.id);
 		}
 		return { revisionId: revision.id, number, version };
+	});
+}
+
+/**
+ * The items a snapshot copies, in order: the CV as it renders, a pick Claude
+ * removed left out and a bullet whose parent is.
+ */
+function renderedItems(items: readonly VersionItem[]): VersionItem[] {
+	const kept = new Set<number>();
+	return items.filter((item) => {
+		if (item.pending === "removed") return false;
+		if (item.parentId !== null && !kept.has(item.parentId)) return false;
+		kept.add(item.id);
+		return true;
 	});
 }
 
@@ -230,40 +242,109 @@ export async function getSnapshot(
 	};
 }
 
-/**
- * The CV a snapshot was taken of, or null when it is deleted or the snapshot
- * is missing. With what sending checks (S67): whether the CV still waits for
- * Yuri's review (`needsApproval`, `pending` marks), when the snapshot was
- * taken and when the CV last changed.
- */
+/** The CV a snapshot was taken of, or null when it is deleted or the snapshot is missing. */
 export async function versionOfRevision(
 	db: Db,
 	revisionId: number,
-): Promise<{
-	versionId: number;
-	name: string;
-	needsApproval: boolean;
-	pending: number;
-	frozenAt: Date;
-	updatedAt: Date;
-} | null> {
+): Promise<{ versionId: number; name: string } | null> {
 	const [found] = await db
-		.select({
-			versionId: cvVersions.id,
-			name: cvVersions.name,
-			needsApproval: cvVersions.needsApproval,
-			frozenAt: cvRevisions.frozenAt,
-			updatedAt: cvVersions.updatedAt,
-		})
+		.select({ versionId: cvVersions.id, name: cvVersions.name })
 		.from(cvRevisions)
 		.innerJoin(cvVersions, eq(cvVersions.id, cvRevisions.versionId))
 		.where(eq(cvRevisions.id, revisionId));
-	if (!found) return null;
-	const [marks] = await db
-		.select({ pending: count() })
-		.from(cvPicks)
-		.where(
-			and(eq(cvPicks.versionId, found.versionId), isNotNull(cvPicks.pending)),
-		);
-	return { ...found, pending: marks?.pending ?? 0 };
+	return found ?? null;
+}
+
+/**
+ * Whether a snapshot may be sent (S67). A snapshot taken while the CV waited
+ * for Yuri's review (`unreviewed`) may be sent only when the CV still exists,
+ * no longer waits for him, and renders today exactly what the snapshot holds.
+ * Any other snapshot is what was attached and is sent as it is (S60).
+ */
+export async function snapshotSendable(
+	db: Db,
+	revisionId: number,
+): Promise<
+	| { ok: true }
+	| { ok: false; reason: "deleted" }
+	| {
+			ok: false;
+			reason: "waiting" | "changed";
+			versionId: number;
+			name: string;
+	  }
+> {
+	const [revision] = await db
+		.select({
+			versionId: cvRevisions.versionId,
+			unreviewed: cvRevisions.unreviewed,
+		})
+		.from(cvRevisions)
+		.where(eq(cvRevisions.id, revisionId));
+	if (!revision?.unreviewed) return { ok: true };
+	const live =
+		revision.versionId === null
+			? null
+			: await getVersion(db, revision.versionId);
+	if (!live) return { ok: false, reason: "deleted" };
+	const named = { versionId: live.id, name: live.name };
+	if (live.needsApproval || live.pending > 0) {
+		return { ok: false, reason: "waiting", ...named };
+	}
+	const snapshot = await getSnapshotById(db, revisionId);
+	if (!snapshot) return { ok: true };
+	const libraryIds = new Map(
+		snapshot.items.map((item) => [item.id, item.itemId]),
+	);
+	const sent = contentOf(
+		snapshot,
+		snapshot.items.map((item) => ({
+			...item,
+			parentItemId:
+				item.parentId === null ? null : (libraryIds.get(item.parentId) ?? null),
+		})),
+	);
+	const now = contentOf(
+		live,
+		renderedItems(live.items).map((item) => ({
+			...item,
+			itemId: item.id,
+			parentItemId: item.parentId,
+		})),
+	);
+	return sent === now
+		? { ok: true }
+		: { ok: false, reason: "changed", ...named };
+}
+
+/** What a snapshot holds, as one string to compare: settings, then items in order. */
+function contentOf(
+	settings: Pick<
+		CvSource,
+		"skillsTitle" | "skillsMinWeight" | "projectsTitle" | "experienceTitle"
+	> & { template: TemplateName },
+	items: (CvSourceItem & {
+		slug: string;
+		itemId: number | null;
+		parentItemId: number | null;
+	})[],
+): string {
+	return JSON.stringify([
+		settings.template,
+		settings.skillsTitle,
+		settings.skillsMinWeight,
+		settings.projectsTitle,
+		settings.experienceTitle,
+		items.map((item) => [
+			item.itemId,
+			item.parentItemId,
+			item.kind,
+			item.slug,
+			item.title,
+			item.text,
+			item.link,
+			item.period,
+			item.weight,
+		]),
+	]);
 }

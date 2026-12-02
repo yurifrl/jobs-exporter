@@ -918,8 +918,7 @@ export type ReviewInput =
  * removed one; reject does the reverse. A deleted pick takes its bullets with
  * it. When no mark is left the CV no longer needs approval; `all: "accept"`
  * settles every mark and clears the approval even when no mark is left (an
- * order or a template Claude changed). `updatedAt` moves only when a reject
- * changed the CV. Returns the CV, or null when missing.
+ * order or a template Claude changed). Returns the CV, or null when missing.
  */
 export async function reviewVersion(
 	db: Db,
@@ -995,20 +994,13 @@ export async function reviewVersion(
 				!settled.has(pick.id) &&
 				!doomedIds.includes(pick.id),
 		).length;
-		// Only a reject changes the CV as it renders (accepting keeps Claude's
-		// proposal), so only a reject moves `updatedAt`: a snapshot taken
-		// before it is no longer what Yuri reviewed (S67).
-		const changed = decisions.some(({ decision }) => decision === "reject");
-		const approved = "all" in input || left === 0;
-		if (changed || approved) {
-			await tx
-				.update(cvVersions)
-				.set({
-					...(changed ? { updatedAt: now } : {}),
-					...(approved ? { needsApproval: false } : {}),
-				})
-				.where(eq(cvVersions.id, versionId));
-		}
+		await tx
+			.update(cvVersions)
+			.set({
+				updatedAt: now,
+				...("all" in input || left === 0 ? { needsApproval: false } : {}),
+			})
+			.where(eq(cvVersions.id, versionId));
 		return getVersion(tx, versionId);
 	});
 }

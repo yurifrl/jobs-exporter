@@ -642,7 +642,7 @@ export const contract = {
 				method: "POST",
 				path: "/submissions/{id}/approval",
 				summary:
-					"Ask Yuri to review a submission and send it through the app: sets its state to awaiting approval and returns the link of the page's approval screen. Give him the link; you cannot submit, preview or see screenshots yourself. Refused when the form link is on LinkedIn (he applies by hand), when there is no form link, when sending through the app is turned off (SUBMIT_DRIVER; use the copy-and-paste page), when the attached CV waits for Yuri's review (he reviews it on its CV page) or changed after it was attached (attach it again), and when the submission is submitted or being submitted. A later change to any value takes it back out of awaiting approval",
+					"Ask Yuri to review a submission and send it through the app: sets its state to awaiting approval and returns the link of the page's approval screen. Give him the link; you cannot submit, preview or see screenshots yourself. Refused when the form link is on LinkedIn (he applies by hand), when there is no form link, when sending through the app is turned off (SUBMIT_DRIVER; use the copy-and-paste page), when the attached CV was attached before Yuri reviewed it and still waits for his review (he reviews it on its CV page), was deleted, or no longer renders what was attached (attach it again), and when the submission is submitted or being submitted. A later change to any value takes it back out of awaiting approval",
 			})
 			.input(ById)
 			.output(ApprovalOutput),
@@ -868,7 +868,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/items",
 				summary:
-					"Add or change up to 200 library items: an item with id (its number or readable id) is changed in every CV that picks it, one without is created (kind required; a bullet needs parentId, an experience or project). slug names a new item or renames one: lower case letters, digits and single hyphens, 3 to 60 characters, with a letter. An AI may create items, change note and position, and change the text, title, link, period and weight of an item it wrote itself (contentBy claude), but never those of Yuri's, nor any item's id or parent: to reword one of Yuri's, duplicate it with cv.duplicateItem, change the copy here, pick the copy and unpick the original. tags replaces an item's tags (up to 10 short labels; either caller may set them, on an existing item too). reviewed: true (Yuri marking text as read) is for a person only",
+					"Add or change up to 200 library items: an item with id (its number or readable id) is changed in every CV that picks it, one without is created (kind required; a bullet needs parentId, an experience or project). slug names a new item or renames one: lower case letters, digits and single hyphens, 3 to 60 characters, with a letter. An AI may create items, change note and position, and change the text, title, link, period and weight of an item it wrote itself (contentBy claude; every CV that picks it then needs Yuri's approval again), but never those of Yuri's, nor any item's id or parent: to reword one of Yuri's, duplicate it with cv.duplicateItem, change the copy here, pick the copy and unpick the original. tags replaces an item's tags (up to 10 short labels; either caller may set them, on an existing item too). reviewed: true (Yuri marking text as read) is for a person only",
 			})
 			.input(CvSetItemsInput)
 			.output(CvItemsOutput),
