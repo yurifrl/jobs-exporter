@@ -1,7 +1,7 @@
 import { COVER_LETTER_LIMIT, type Submission } from "@exporter/contract";
 import { useCallback, useEffect, useState } from "react";
 import { client, failureOf } from "../client.ts";
-import { download, printPdf } from "../components/download.ts";
+import { documentName, download, printPdf } from "../components/download.ts";
 import { ScaledPage } from "../components/page.tsx";
 import { CopyButton, ErrorNote, formatNumber } from "../components/ui.tsx";
 
@@ -57,11 +57,6 @@ export function SubmissionCover({
 
 	const unsaved = text !== saved;
 	const over = text.length > COVER_LETTER_LIMIT;
-	const slug = submission.title
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "");
-	const file = `cover-letter-${slug === "" ? String(submission.id) : slug}`;
 
 	// Leaving the tab with unsaved text asks first: the tabs' own links are not
 	// the only way out (the nav, the back button and a link in the page all
@@ -206,7 +201,7 @@ export function SubmissionCover({
 				id: submission.id,
 				text,
 			});
-			printPdf(done.html, file);
+			printPdf(done.html, documentName("Cover Letter"));
 			try {
 				localStorage.setItem(PDF_HINT_KEY, "used");
 			} catch {
@@ -232,7 +227,13 @@ export function SubmissionCover({
 					<button
 						type="button"
 						disabled={text === ""}
-						onClick={() => download(`${file}.txt`, text, "text/plain")}
+						onClick={() =>
+							download(
+								`${documentName("Cover Letter")}.txt`,
+								text,
+								"text/plain",
+							)
+						}
 					>
 						Download text
 					</button>
