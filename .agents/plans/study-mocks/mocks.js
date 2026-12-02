@@ -3,6 +3,11 @@
 	const $ = (s, r = document) => r.querySelector(s);
 	const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
+	// Tab strip: on a phone the nav scrolls sideways; bring the current tab into view without moving the page.
+	const nav = $(".topbar nav");
+	const here = nav && $('[aria-current="page"]', nav);
+	if (here && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = here.offsetLeft - (nav.clientWidth - here.offsetWidth) / 2;
+
 	// Segmented controls (5 / 12 / 30 minutes on home).
 	for (const seg of $$(".seg")) {
 		seg.addEventListener("click", (e) => {
@@ -33,7 +38,7 @@
 		}
 		onAnswer?.(c.hasAttribute("data-correct"), c);
 	}
-	for (const g of $$("[data-check]")) if (!g.closest("[data-drill]")) wireCheck(g);
+	for (const g of $$("[data-check]")) if (!g.closest("[data-drill]") && !g.closest("[data-playlist]")) wireCheck(g);
 
 	// JSON highlighting for the catalog.
 	for (const pre of $$("pre.json")) {
@@ -111,8 +116,12 @@
 				it.next.forEach((n, k) => {
 					$("span", grades[k]).textContent = n;
 				});
-				$(".card-face", node).addEventListener("click", () => node.classList.add("flipped"));
+				const face = $(".card-face", node);
+				const flip = () => node.classList.add("flipped");
+				face.addEventListener("click", flip);
+				$(".flip-btn", node)?.addEventListener("click", flip);
 				for (const g of grades) g.addEventListener("click", next);
+				swipeToGrade(face, node, grades);
 			}
 			if (it.type === "choice") {
 				const box = $(".choices", node);
@@ -140,6 +149,34 @@
 					i = 0;
 					render();
 				});
+		}
+		// Touch only: once the answer shows, swipe the card left for Again or right for Good. Taps still work.
+		function swipeToGrade(face, node, grades) {
+			let x0 = null;
+			let dx = 0;
+			face.addEventListener("pointerdown", (e) => {
+				if (e.pointerType === "mouse" || !node.classList.contains("flipped")) return;
+				x0 = e.clientX;
+				dx = 0;
+				face.classList.add("dragging");
+			});
+			face.addEventListener("pointermove", (e) => {
+				if (x0 === null) return;
+				dx = e.clientX - x0;
+				face.style.transform = `translateX(${dx}px) rotate(${dx / 40}deg)`;
+				face.dataset.swipe = dx < -40 ? "again" : dx > 40 ? "good" : "";
+			});
+			const end = () => {
+				if (x0 === null) return;
+				x0 = null;
+				face.classList.remove("dragging");
+				face.style.transform = "";
+				delete face.dataset.swipe;
+				if (dx < -70) grades[0].click();
+				else if (dx > 70) grades[2].click();
+			};
+			face.addEventListener("pointerup", end);
+			face.addEventListener("pointercancel", end);
 		}
 		function next() {
 			if (i < items.length - 1) {
@@ -188,7 +225,7 @@
 			wireCheck(step, (_ok, c) => {
 				for (const h of (c.dataset.hits || "").split(" ").filter(Boolean)) hits.add(h);
 				const cons = $(`.consequence[data-for="${c.dataset.key}"]`, step);
-				cons.style.display = "block";
+				cons.classList.add("shown");
 				$("[data-continue]", step).hidden = false;
 				if (log[k]) {
 					log[k].classList.add("done");
@@ -217,4 +254,81 @@
 		}
 		window.__drill = { hits };
 	}
+
+	// ---------------- Playlist block ----------------
+	// Stops: questions at marked seconds of one clip, answered in order.
+	const stopsBlock = $('[data-playlist="stops"]');
+	if (stopsBlock) {
+		const dots = $$("button.stop", stopsBlock);
+		const qs = $$("[data-stop-q]", stopsBlock);
+		const head = $(".head", stopsBlock);
+		const result = $("[data-result]", stopsBlock);
+		let frontier = 0;
+		let score = 0;
+		const show = (k) => {
+			qs.forEach((q, j) => (q.hidden = j !== k));
+			dots.forEach((d, j) => d.setAttribute("aria-current", String(j === k)));
+		};
+		const paint = () => {
+			dots.forEach((d, j) => {
+				const answered = qs[j].classList.contains("answered");
+				d.classList.toggle("done", answered);
+				d.classList.toggle("now", !answered && j === frontier);
+				d.disabled = j > frontier;
+			});
+			head.style.left = frontier >= dots.length ? "100%" : dots[frontier].style.left;
+		};
+		qs.forEach((q, k) => {
+			wireCheck(q, (ok) => {
+				if (ok) score++;
+				$("[data-continue]", q).hidden = k !== frontier;
+				paint();
+			});
+			$("[data-continue]", q).addEventListener("click", () => {
+				frontier++;
+				paint();
+				if (frontier < qs.length) show(frontier);
+				else {
+					qs.forEach((x) => (x.hidden = true));
+					$("[data-score]", result).textContent = score;
+					result.hidden = false;
+				}
+			});
+		});
+		dots.forEach((d, j) =>
+			d.addEventListener("click", () => {
+				if (j <= frontier) show(j);
+			}),
+		);
+		show(0);
+		paint();
+	}
+
+	// Per clip: answering both questions of the current clip finishes it and opens the next.
+	const perClip = $('[data-playlist="per-clip"]');
+	if (perClip) {
+		const cur = $(".pl-item.now", perClip);
+		const checks = $$("[data-check]", cur);
+		let n = 0;
+		let right = 0;
+		for (const c of checks)
+			wireCheck(c, (ok) => {
+				n++;
+				if (ok) right++;
+				if (n < checks.length) return;
+				cur.classList.replace("now", "done");
+				$(".pl-state", cur).innerHTML = `<span class="badge pass">${right} of ${checks.length}</span>`;
+				$(".pl-item.next .pl-state", perClip).innerHTML = '<span class="badge now">Ready to play</span>';
+				$("[data-pl-progress]", perClip).textContent = "3 of 5 watched, 19 minutes left";
+				$(".pl-progress .bar > i", perClip).style.width = "60%";
+			});
+	}
+
+	// Plain: tick a clip as watched.
+	for (const t of $$(".tick"))
+		t.addEventListener("click", () => {
+			const on = t.getAttribute("aria-pressed") !== "true";
+			t.setAttribute("aria-pressed", String(on));
+			t.closest(".pl-item").classList.toggle("watched", on);
+		});
 })();

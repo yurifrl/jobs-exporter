@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Study · SLOs and error budgets, playlists (mock)</title>
+<link rel="stylesheet" href="mocks.css">
+</head>
+<body>
+<header class="topbar">
+	<a class="brand" href="index.html"><span class="pre">exporter<i>/</i></span>Study</a>
+	<nav>
+		<a href="home.html">Home</a>
+		<a href="topic.html">Topics</a>
+		<a href="playlist.html" aria-current="page">Playlists</a>
+		<a href="company.html">C6 Bank</a>
+		<a href="drill.html">Drills</a>
+		<a href="exercises.html">Exercises</a>
+		<a href="catalog.html">Catalog</a>
+	</nav>
+	<span class="mockflag">Design mock · static data</span>
+</header>
+
+<main class="page narrow">
+	<header class="topic-head">
+		<div class="eyebrow">Topic · Reliability</div>
+		<h1>SLOs and error budgets</h1>
+		<div class="row wrap" style="margin-top:14px;gap:8px">
+			<span class="why"><b>in 8 of 11</b> of your postings</span>
+			<span class="why interview">C6 Bank SRE interview in 3 days</span>
+			<span class="why weak">your mastery 52%</span>
+		</div>
+		<p class="agent-note"><span class="dot"></span>Added by the study agent today, 3 playlist blocks.</p>
+	</header>
+
+	<!-- 1. one clip, questions at marked stops -->
+	<section class="block" data-playlist="stops">
+		<span class="block-label">playlist · quiz at stops</span>
+		<h3>Burn rate in six minutes <span class="why source">SREcon talk, 6:20 of 38:15</span></h3>
+		<div class="frame small wide">
+			<div class="slide">
+				<svg viewBox="0 0 400 140" fill="none" stroke="#7a7a84" stroke-width="1.4">
+					<path d="M30 20V110H380"/>
+					<path d="M30 30L380 110" stroke-dasharray="4 4"/>
+					<path d="M30 30L130 110" stroke="#7aa2ff" stroke-width="2"/>
+					<text x="40" y="24" fill="#c9c9cf" stroke="none" font-size="11" font-family="system-ui">budget left</text>
+					<text x="215" y="66" fill="#c9c9cf" stroke="none" font-size="11" font-family="system-ui">burn rate 1</text>
+					<text x="136" y="104" fill="#7aa2ff" stroke="none" font-size="11" font-family="system-ui">fast burn</text>
+				</svg>
+			</div>
+			<div class="src">SREcon talk recording · placeholder frame</div>
+			<div class="play" aria-hidden="true"></div>
+			<div class="scrub stops"><span>08:10</span>
+				<div class="track">
+					<div class="clip" style="left:0;width:100%"></div>
+					<button class="stop" style="left:34.2%" aria-label="Stop 1 at 10:20"><b>10:20</b></button>
+					<button class="stop" style="left:61.8%" aria-label="Stop 2 at 12:05"><b>12:05</b></button>
+					<button class="stop" style="left:86.8%" aria-label="Stop 3 at 13:40"><b>13:40</b></button>
+					<div class="head" style="left:34.2%"></div>
+				</div>
+				<span>14:30</span></div>
+		</div>
+		<p class="small muted" style="margin-top:10px"><span class="num">6:20</span>, from 08:10 to 14:30. The video pauses at the three dots and asks a question. Click a dot to open its question.</p>
+
+		<div class="stops-wrap">
+			<div class="stop-q check" data-stop-q data-check>
+				<div class="stop-at">Stop 1 of 3 · 10:20</div>
+				<p class="check-q">An SLO is 99.9% over 30 days. How much error budget is that?</p>
+				<div class="choices">
+					<button class="choice"><span class="k">A</span><span>About 4.3 minutes of full downtime</span><span class="mark"></span></button>
+					<button class="choice" data-correct><span class="k">B</span><span>About 43 minutes of full downtime, or 0.1% of requests failing</span><span class="mark"></span></button>
+					<button class="choice"><span class="k">C</span><span>About 7.2 hours of full downtime</span><span class="mark"></span></button>
+					<button class="choice"><span class="k">D</span><span>1% of requests, spread over the 30 days</span><span class="mark"></span></button>
+				</div>
+				<div class="explain"><b>The budget is 1 minus the SLO.</b> 43,200 minutes in 30 days x 0.001 = 43.2 minutes. 99% would give 7.2 hours; 99.99% would give 4.3 minutes. The budget is in requests as well as time, so it is spent by partial failures too.</div>
+				<div class="actions"><button class="btn primary" data-continue hidden>Continue the video</button></div>
+			</div>
+			<div class="stop-q check" data-stop-q data-check hidden>
+				<div class="stop-at">Stop 2 of 3 · 12:05</div>
+				<p class="check-q">What does a burn rate of 1 mean?</p>
+				<div class="choices">
+					<button class="choice"><span class="k">A</span><span>The service spends its whole budget in one hour</span><span class="mark"></span></button>
+					<button class="choice" data-correct><span class="k">B</span><span>The budget runs out exactly at the end of the SLO window</span><span class="mark"></span></button>
+					<button class="choice"><span class="k">C</span><span>The error rate equals the SLO target, for example 99.9%</span><span class="mark"></span></button>
+					<button class="choice"><span class="k">D</span><span>The service has no errors at all</span><span class="mark"></span></button>
+				</div>
+				<div class="explain"><b>Burn rate is the observed error rate divided by the allowed error rate</b> (1 minus the SLO). At 1 you spend the budget at exactly the pace that empties it on the last day of the window. At 14.4 you spend 2% of a 30-day budget in one hour.</div>
+				<div class="actions"><button class="btn primary" data-continue hidden>Continue the video</button></div>
+			</div>
+			<div class="stop-q check" data-stop-q data-check hidden>
+				<div class="stop-at">Stop 3 of 3 · 13:40</div>
+				<p class="check-q">The SLO is 99.9% over 30 days and 1.44% of requests are failing. What is the burn rate, and how long until the budget is gone if it stays that way?</p>
+				<div class="choices">
+					<button class="choice"><span class="k">A</span><span>1.44, about 21 days</span><span class="mark"></span></button>
+					<button class="choice" data-correct><span class="k">B</span><span>14.4, about 50 hours</span><span class="mark"></span></button>
+					<button class="choice"><span class="k">C</span><span>14.4, about 14 hours</span><span class="mark"></span></button>
+					<button class="choice"><span class="k">D</span><span>144, about 5 hours</span><span class="mark"></span></button>
+				</div>
+				<div class="explain"><b>1.44% / 0.1% = 14.4.</b> The 30-day window is 720 hours, so 720 / 14.4 = 50 hours. This is the fast-burn threshold in the SRE Workbook, the rate that should page someone.</div>
+				<div class="actions"><button class="btn primary" data-continue hidden>Continue the video</button></div>
+			</div>
+			<div class="result-box pass" data-result hidden>
+				<div class="head"><span><b data-score>0</b> of 3, clip marked watched</span></div>
+			</div>
+		</div>
+	</section>
+
+	<!-- 2. playlist, questions per clip -->
+	<section class="block" data-playlist="per-clip">
+		<span class="block-label">playlist · questions per clip</span>
+		<h3>SLO alerting, five clips <span class="why">45 minutes, 8 questions</span></h3>
+		<div class="pl-progress">
+			<div class="bar"><i style="width:40%"></i></div>
+			<span class="small muted num" data-pl-progress>2 of 5 watched, 31 minutes left</span>
+		</div>
+		<ol class="pl">
+			<li class="pl-item done">
+				<span class="pl-n">1</span>
+				<div>
+					<div class="pl-t">Why 100% is the wrong target</div>
+					<div class="pl-meta"><span>SREcon talk</span><span class="num">6:10</span><span class="why"><b>in 8 of 11</b> postings</span></div>
+				</div>
+				<span class="pl-state"><span class="badge pass">2 of 2</span></span>
+			</li>
+			<li class="pl-item done">
+				<span class="pl-n">2</span>
+				<div>
+					<div class="pl-t">Picking SLIs users can feel</div>
+					<div class="pl-meta"><span>Google Cloud Tech</span><span class="num">8:20</span><span class="why weak">your mastery 52%</span></div>
+				</div>
+				<span class="pl-state"><span class="badge pass">1 of 2</span></span>
+			</li>
+			<li class="pl-item now">
+				<span class="pl-n">3</span>
+				<div>
+					<div class="pl-t">Multiwindow, multi-burn-rate alerts</div>
+					<div class="pl-meta"><span>KubeCon talk</span><span class="num">12:10</span><span class="why interview">C6 Bank SRE interview in 3 days</span></div>
+				</div>
+				<span class="pl-state"><span class="badge now">Watching now</span></span>
+				<div class="pl-body">
+					<div class="frame small wide">
+						<div class="slide">
+							<svg viewBox="0 0 400 140" fill="none" stroke="#7a7a84" stroke-width="1.4">
+								<rect x="40" y="30" width="140" height="34" rx="6" stroke="#7aa2ff"/><rect x="40" y="82" width="140" height="34" rx="6"/>
+								<rect x="230" y="56" width="130" height="34" rx="6"/>
+								<path d="M180 47H214V73H230M180 99H214V73" stroke="#7aa2ff" stroke-width="1.6"/>
+								<text x="110" y="51" fill="#c9c9cf" stroke="none" font-size="11" text-anchor="middle" font-family="system-ui">1h and 5m, 14.4x</text>
+								<text x="110" y="103" fill="#c9c9cf" stroke="none" font-size="11" text-anchor="middle" font-family="system-ui">6h and 30m, 6x</text>
+								<text x="295" y="77" fill="#c9c9cf" stroke="none" font-size="11" text-anchor="middle" font-family="system-ui">page or ticket</text>
+							</svg>
+						</div>
+						<div class="src">KubeCon talk recording · placeholder frame</div>
+						<div class="play" aria-hidden="true"></div>
+						<div class="scrub"><span>21:05</span><div class="track"><div class="clip" style="left:0;width:100%"></div></div><span>33:15</span></div>
+					</div>
+					<div class="check" data-check>
+						<p class="check-q">A 99.9% SLO. Which alert pages on a fast burn without flapping on short spikes?</p>
+						<div class="choices">
+							<button class="choice"><span class="k">A</span><span>Error ratio over 5 minutes above 1.44%</span><span class="mark"></span></button>
+							<button class="choice" data-correct><span class="k">B</span><span>Error ratio over both 1 hour and 5 minutes above 1.44%</span><span class="mark"></span></button>
+							<button class="choice"><span class="k">C</span><span>Error ratio over 30 days above 0.1%</span><span class="mark"></span></button>
+							<button class="choice"><span class="k">D</span><span>Error ratio over 1 hour above 0.1%</span><span class="mark"></span></button>
+						</div>
+						<div class="explain"><b>The long window proves it matters, the short one makes the alert reset fast.</b> 1.44% is a burn rate of 14.4. With only the 1-hour window the alert keeps firing for up to an hour after the problem is fixed; the 5-minute window (1/12 of the long one) clears it.</div>
+					</div>
+					<div class="check" data-check>
+						<p class="check-q">Why keep a second alert at 6x over 6 hours that opens a ticket instead of paging?</p>
+						<div class="choices">
+							<button class="choice" data-correct><span class="k">A</span><span>It catches a slow, steady burn that would empty the budget in days, which needs no 3 a.m. page</span><span class="mark"></span></button>
+							<button class="choice"><span class="k">B</span><span>The fast alert cannot see burn rates above 6x</span><span class="mark"></span></button>
+							<button class="choice"><span class="k">C</span><span>The budget resets every 6 hours</span><span class="mark"></span></button>
+							<button class="choice"><span class="k">D</span><span>It lowers the cardinality of the metrics</span><span class="mark"></span></button>
+						</div>
+						<div class="explain"><b>6x over 6 hours spends 5% of the budget</b> (6 x 6 / 720) and would empty it in 5 days. That is real but not urgent: a ticket gets it fixed in working hours, and a slow burn is exactly what the fast alert misses.</div>
+					</div>
+				</div>
+			</li>
+			<li class="pl-item next">
+				<span class="pl-n">4</span>
+				<div>
+					<div class="pl-t">Spending the budget: freezes and error budget policy</div>
+					<div class="pl-meta"><span>SREcon talk</span><span class="num">9:30</span><span class="why source">Site Reliability Workbook, ch. 2</span></div>
+				</div>
+				<span class="pl-state"><span class="badge next">Up next</span></span>
+			</li>
+			<li class="pl-item locked">
+				<span class="pl-n">5</span>
+				<div>
+					<div class="pl-t">SLOs for a dependency you do not own</div>
+					<div class="pl-meta"><span>Grafana Labs</span><span class="num">9:20</span><span class="why">in 5 of 11 postings</span></div>
+				</div>
+				<span class="pl-state">Locked until clip 4 is answered</span>
+			</li>
+		</ol>
+	</section>
+
+	<!-- 3. just the playlist -->
+	<section class="block">
+		<span class="block-label">playlist · plain</span>
+		<h3>SLO basics, to watch in a row <span class="why">5 clips, 28 minutes, no questions</span></h3>
+		<div class="pl-bar">
+			<button class="btn primary">Play all, 28 minutes</button>
+			<span class="small muted">Tick a clip when you have watched it.</span>
+		</div>
+		<ol class="pl">
+			<li class="pl-item plain">
+				<span class="pl-n">1</span>
+				<div>
+					<div class="pl-t">Error budgets in one picture</div>
+					<div class="pl-meta"><span>Google Cloud Tech</span><span class="why"><b>in 8 of 11</b> postings</span></div>
+				</div>
+				<span class="pl-len">5:30</span>
+				<button class="tick" aria-pressed="true" aria-label="Watched"></button>
+			</li>
+			<li class="pl-item plain">
+				<span class="pl-n">2</span>
+				<div>
+					<div class="pl-t">Error budget policy in practice</div>
+					<div class="pl-meta"><span>SREcon talk</span><span class="why source">Site Reliability Workbook, ch. 2</span></div>
+				</div>
+				<span class="pl-len">6:10</span>
+				<button class="tick" aria-pressed="false" aria-label="Watched"></button>
+			</li>
+			<li class="pl-item plain">
+				<span class="pl-n">3</span>
+				<div>
+					<div class="pl-t">Alerting on SLOs, the short version</div>
+					<div class="pl-meta"><span>Grafana Labs</span><span class="why weak">your mastery 52%</span></div>
+				</div>
+				<span class="pl-len">5:40</span>
+				<button class="tick" aria-pressed="false" aria-label="Watched"></button>
+			</li>
+			<li class="pl-item plain">
+				<span class="pl-n">4</span>
+				<div>
+					<div class="pl-t">Negotiating an SLO with product</div>
+					<div class="pl-meta"><span>SREcon talk</span><span class="why interview">C6 Bank SRE interview in 3 days</span></div>
+				</div>
+				<span class="pl-len">4:50</span>
+				<button class="tick" aria-pressed="false" aria-label="Watched"></button>
+			</li>
+			<li class="pl-item plain">
+				<span class="pl-n">5</span>
+				<div>
+					<div class="pl-t">Measuring SLIs at the load balancer</div>
+					<div class="pl-meta"><span>KubeCon talk</span><span class="why">in 5 of 11 postings</span></div>
+				</div>
+				<span class="pl-len">5:50</span>
+				<button class="tick" aria-pressed="false" aria-label="Watched"></button>
+			</li>
+		</ol>
+		<p class="small muted num" style="margin-top:14px">Total 28:00</p>
+	</section>
+</main>
+<script src="mocks.js"></script>
+</body>
+</html>

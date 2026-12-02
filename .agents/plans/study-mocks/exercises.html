@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Study · Exercise types (mock)</title>
 <link rel="stylesheet" href="mocks.css">
 </head>
 <body>
 <header class="topbar">
-	<a class="brand" href="index.html">exporter<span>/</span>Study</a>
+	<a class="brand" href="index.html"><span class="pre">exporter<i>/</i></span>Study</a>
 	<nav>
 		<a href="home.html">Home</a>
 		<a href="topic.html">Topics</a>
+		<a href="playlist.html">Playlists</a>
 		<a href="company.html">C6 Bank</a>
 		<a href="drill.html">Drills</a>
 		<a href="exercises.html" aria-current="page">Exercises</a>
@@ -119,8 +120,8 @@
 				<div class="head">Returned series equal the expected ones</div>
 				<table class="t" style="margin-top:10px">
 					<tr><th class="mono">series</th><th>returned</th><th>expected</th></tr>
-					<tr class="ok"><td class="mono">{instance="a"}</td><td class="mono">41.0</td><td class="mono">41.0</td></tr>
-					<tr class="ok"><td class="mono">{instance="b"}</td><td class="mono">38.8</td><td class="mono">38.8</td></tr>
+					<tr class="ok"><td class="mono">{instance="a"}</td><td class="mono" data-label="returned">41.0</td><td class="mono" data-label="expected">41.0</td></tr>
+					<tr class="ok"><td class="mono">{instance="b"}</td><td class="mono" data-label="returned">38.8</td><td class="mono" data-label="expected">38.8</td></tr>
 				</table>
 				<p class="small muted">Compared by label set and value, tolerance 0.01. Without <code>sum by (instance)</code> you would get four series, one per code.</p>
 			</div>
@@ -160,8 +161,8 @@
 				<div class="head">Result differs from the expected rows</div>
 				<table class="t" style="margin-top:10px">
 					<tr><th>service</th><th>n</th><th>longest_min</th></tr>
-					<tr class="diff"><td>payments</td><td class="cell-bad"><s>2</s>3</td><td>162</td></tr>
-					<tr class="ok"><td>checkout</td><td>2</td><td>72</td></tr>
+					<tr class="diff"><td>payments</td><td class="cell-bad" data-label="n"><s>2</s>3</td><td data-label="longest_min">162</td></tr>
+					<tr class="ok"><td>checkout</td><td data-label="n">2</td><td data-label="longest_min">72</td></tr>
 				</table>
 				<p>Struck values are expected, bold ones are yours. Incident 4 is sev 3 and was counted: the <code>WHERE sev &lt;= 2</code> filter is missing.</p>
 			</div>
@@ -214,7 +215,7 @@
 			<span class="badge pass">Correct</span>
 			<div class="whyrow"><span class="why">incident response: <b>in 9 of 11</b> postings</span><span class="why source">simulated cluster, no real kubectl</span></div>
 		</div>
-		<div class="ex-body" style="grid-template-columns:1.55fr 1fr">
+		<div class="ex-body wide-left">
 			<div class="term" style="font-size:12.5px"><span class="p">$</span> kubectl get pods -n checkout
 <span class="dim">NAME                        READY  STATUS            RESTARTS      AGE</span>
 checkout-7d9f8c6b5-2xkqp    1/1    Running           0             3h

@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Study · Block catalog (mock)</title>
 <link rel="stylesheet" href="mocks.css">
 </head>
 <body>
 <header class="topbar">
-	<a class="brand" href="index.html">exporter<span>/</span>Study</a>
+	<a class="brand" href="index.html"><span class="pre">exporter<i>/</i></span>Study</a>
 	<nav>
 		<a href="home.html">Home</a>
 		<a href="topic.html">Topics</a>
+		<a href="playlist.html">Playlists</a>
 		<a href="company.html">C6 Bank</a>
 		<a href="drill.html">Drills</a>
 		<a href="exercises.html">Exercises</a>
@@ -22,7 +23,7 @@
 
 <main class="page">
 	<header class="page-head" style="margin-bottom:28px">
-		<div class="eyebrow">Block catalog · v1 · 9 types</div>
+		<div class="eyebrow">Block catalog · v1 · 10 types</div>
 		<h1>What the study agent can send</h1>
 	</header>
 	<p class="cat-intro">A page is a list of blocks. The agent can only send blocks from this catalog; anything else is refused.</p>
@@ -134,6 +135,60 @@
 // shell    { "sim": "sim-oomkill", "expect": "checkout-7d9f8c6b5-9tmwz" }</pre>
 	</section>
 
+	<!-- playlist -->
+	<section class="cat-row">
+		<div>
+			<div class="type">playlist</div>
+			<div class="desc">Ordered clips, each with optional questions. <code>mode</code> picks how the questions appear.</div>
+			<div class="frame small wide">
+				<div class="slide"><svg viewBox="0 0 400 140" fill="none" stroke="#7a7a84" stroke-width="1.4"><path d="M30 20V110H380"/><path d="M30 30L380 110" stroke-dasharray="4 4"/><path d="M30 30L130 110" stroke="#7aa2ff" stroke-width="2"/></svg></div>
+				<div class="src">SREcon talk · placeholder frame</div>
+				<div class="play" aria-hidden="true"></div>
+				<div class="scrub stops"><span>08:10</span><div class="track"><div class="clip" style="left:0;width:100%"></div><i class="stop done" style="left:34.2%"><b>10:20</b></i><i class="stop now" style="left:61.8%"><b>12:05</b></i><i class="stop" style="left:86.8%"><b>13:40</b></i><div class="head" style="left:61.8%"></div></div><span>14:30</span></div>
+			</div>
+			<div class="kinds"><code>stops</code><code>per-clip</code><code>plain</code></div>
+			<ol class="pl pl-mini">
+				<li class="pl-item done"><span class="pl-n">1</span><div><div class="pl-t">Why 100% is the wrong target</div><div class="pl-meta"><span>SREcon talk</span><span class="num">6:10</span></div></div><span class="pl-state"><span class="badge pass">2 of 2</span></span></li>
+				<li class="pl-item now"><span class="pl-n">2</span><div><div class="pl-t">Multiwindow, multi-burn-rate alerts</div><div class="pl-meta"><span>KubeCon talk</span><span class="num">12:10</span></div></div><span class="pl-state"><span class="badge now">Watching now</span></span></li>
+			</ol>
+			<p class="small muted" style="margin-top:10px">All three forms are shown working on <a href="playlist.html">Playlists</a>.</p>
+		</div>
+<pre class="json">{
+  "type": "playlist",
+  "id": "pl-slo-alerting",
+  "topic": "slo-error-budgets",
+  "why": { "kind": "interview", "label": "C6 SRE interview in 3 days", "ref": "submission:c6-sre/stage:technical" },
+  "title": "SLO alerting, five clips",
+  "mode": "stops",
+  "items": [
+    {
+      "clip": {
+        "title": "Burn rate in six minutes",
+        "video": { "source": "src-srecon-slo", "duration": 2295 },
+        "start": 490,
+        "end": 870
+      },
+      "checks": [
+        {
+          "kind": "choice",
+          "at": 620,
+          "prompt": "An SLO is 99.9% over 30 days. How much error budget is that?",
+          "options": ["About 4.3 minutes", "About 43 minutes", "About 7.2 hours", "..."],
+          "correct": 1,
+          "explain": "43,200 min x 0.001 = 43.2"
+        }
+      ]
+    }
+  ]
+}
+
+// "mode" is how the page asks the questions:
+// stops    one item; every check has "at", seconds in the source video between start and end
+// per-clip checks have no "at"; they open after the clip, and the next clip unlocks once all are answered
+// plain    no "checks"; the page shows a watched tick per clip and "Play all"
+// a check here is the same object as a check block, minus "id", "topic" and "why"</pre>
+	</section>
+
 	<!-- diagram -->
 	<section class="cat-row">
 		<div>
@@ -215,11 +270,16 @@
       "prompt": "The page just fired. What do you do first?",
       "options": [
         { "text": "Open the slowest traces", "outcome": "meh", "consequence": "..." },
-        { "text": "Declare, post, check changes", "outcome": "good", "hits": ["communicate", "changes"] }
+        { "text": "Declare, post, check changes", "outcome": "good", "hits": ["declare", "changes"] }
       ]
     }
   ],
-  "rubric": ["mitigate", "communicate", "changes", "rollback"],
+  "rubric": [
+    { "label": "Mitigate before you diagnose", "rule": ["mitigate"] },
+    { "label": "Communicate", "rule": ["declare", "update"] },
+    { "label": "Check recent changes", "rule": ["changes"] },
+    { "label": "Roll back", "rule": ["rollback"] }
+  ],
   "addsCards": ["c-burn-2pct", "c-scale-pool"]
 }</pre>
 	</section>
