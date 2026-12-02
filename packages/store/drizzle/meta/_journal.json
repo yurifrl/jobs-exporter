@@ -211,6 +211,20 @@
       "when": 1796177303631,
       "tag": "0029_cv_export_path",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796253722333,
+      "tag": "0030_study",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796253734566,
+      "tag": "0031_study_keys",
+      "breakpoints": true
     }
   ]
 }
