@@ -990,6 +990,19 @@ describe("cv", () => {
 		expect(file.parse({ id: 3, path: null })).toEqual({ id: 3, path: null });
 		expect(file.safeParse({ id: 3, path: "  " }).success).toBe(false);
 		expect(file.safeParse({ path: "/tmp/cv.yml" }).success).toBe(false);
+		expect(file.parse({ id: 3, path: "/tmp/cv.yml", write: "no" })).toEqual({
+			id: 3,
+			path: "/tmp/cv.yml",
+			write: "no",
+		});
+		// Saving without writing needs the path to save.
+		expect(file.safeParse({ id: 3, write: "no" }).success).toBe(false);
+		expect(file.safeParse({ id: 3, path: null, write: "no" }).success).toBe(
+			false,
+		);
+		expect(
+			file.safeParse({ id: 3, path: "/tmp/cv.yml", write: false }).success,
+		).toBe(false);
 		const output = zodShape(contract.cv.exportToFile["~orpc"].outputSchema);
 		expect(output.parse({ path: "/tmp/cv.yml", changed: true })).toEqual({
 			path: "/tmp/cv.yml",
