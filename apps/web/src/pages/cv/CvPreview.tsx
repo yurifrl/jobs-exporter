@@ -1,5 +1,5 @@
 import { CV_TEMPLATES, type CvTemplate } from "@exporter/contract";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { client, failureOf } from "../../client.ts";
 import { download, printPdf } from "../../components/download.ts";
 import { PageFrame, ScaledPage } from "../../components/page.tsx";
@@ -184,24 +184,41 @@ export function CvPreview() {
  * formatting. Always the site's format: the ids toggle does not apply.
  */
 function CvExportFile() {
-	const { cv, run } = useCv();
+	const { cv, run, clearFailure } = useCv();
 	const saved = cv.exportPath;
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState("");
 	const [written, setWritten] = useState<string | null>(null);
+	const [busy, setBusy] = useState(false);
+	// The request in flight for the CV shown; null after a switch, so a late
+	// reply for another CV changes nothing here.
+	const latest = useRef<object | null>(null);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: another CV starts afresh
 	useEffect(() => {
+		latest.current = null;
 		setEditing(false);
 		setDraft("");
 		setWritten(null);
+		setBusy(false);
+		clearFailure("file");
 	}, [cv.id]);
 
 	const exportTo = async (path?: string) => {
+		const request = {};
+		latest.current = request;
 		setWritten(null);
+		setBusy(true);
 		const done = await run("file", () =>
 			client.cv.exportToFile({ id: cv.id, path }),
 		);
+		if (latest.current !== request) {
+			// Its failure is another CV's: drop it, unless a newer request owns the line.
+			if (!done.ok && latest.current === null) clearFailure("file");
+			return;
+		}
+		latest.current = null;
+		setBusy(false);
 		if (!done.ok || done.value.path === null) return;
 		setEditing(false);
 		setWritten(
@@ -226,7 +243,7 @@ function CvExportFile() {
 					/>
 					<button
 						type="button"
-						disabled={draft.trim() === ""}
+						disabled={busy || draft.trim() === ""}
 						onClick={() => void exportTo(draft.trim())}
 					>
 						Save and export
@@ -239,7 +256,7 @@ function CvExportFile() {
 				</>
 			) : (
 				<>
-					<button type="button" onClick={() => void exportTo()}>
+					<button type="button" disabled={busy} onClick={() => void exportTo()}>
 						Export to file
 					</button>
 					<span className="muted small cvx-grow">{saved}</span>
