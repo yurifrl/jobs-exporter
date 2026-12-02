@@ -328,6 +328,180 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		).toEqual({});
 	});
 
+	test("home with an empty database: zero counts and no interview", async () => {
+		const view = await call(router().study.home, {}, mcp);
+		expect(view.counts).toEqual({ topics: 0, pages: 0, cards: 0, due: 0 });
+		expect(view.interview).toBeNull();
+		expect(view.previews["12"]).toEqual({
+			cards: 0,
+			clips: 0,
+			checks: 0,
+			minutes: 0,
+		});
+		expect(view.minutesByDay).toHaveLength(14);
+	});
+
+	test("studying through the operations: session, grade, answer, flag, topics, progress, home", async () => {
+		const { r, document, submissionId, stageId, k8sCards } = await seed();
+		await call(
+			r.study.putPage,
+			{ topic: "k8s-networking", document: document as never },
+			mcp,
+		);
+		await call(
+			r.study.setInterview,
+			{
+				submissionId,
+				stageId,
+				at: new Date(clock.getTime() + 3 * 86_400_000).toISOString(),
+			},
+			mcp,
+		);
+		const session = await call(r.study.nextSession, {}, page);
+		expect(session.minutes).toBe(12);
+		expect(session.interview?.companyName).toBe("C6 Bank");
+		expect(session.items.map((i) => i.kind)).toEqual([
+			"card",
+			"card",
+			"card",
+			"card",
+			"clip",
+			"check",
+			"check",
+			"check",
+		]);
+		const first = session.items[0];
+		expect(first?.kind === "card" && first.why.map((c) => c.text)).toEqual([
+			"source: Kubernetes docs: Service",
+			"C6 Bank SRE interview in 3 days",
+		]);
+
+		const id = "4f1d7f7a-3c9e-4c55-9b0c-2f8d3b8e6a11";
+		const graded = await call(
+			r.study.grade,
+			{
+				id: k8sCards[0] as number,
+				rating: "good",
+				session: id,
+				durationMs: 3000,
+			},
+			page,
+		);
+		expect(graded.card.state).toBe("learning");
+		const repeated = await call(
+			r.study.grade,
+			{ id: k8sCards[0] as number, rating: "easy", session: id },
+			page,
+		);
+		expect(repeated.review.id).toBe(graded.review.id);
+
+		const verdict = await call(
+			r.study.answer,
+			{
+				topic: "k8s-networking",
+				block: "mtu",
+				answer: { kind: "numeric", text: "14,4" },
+				version: 1,
+				session: id,
+			},
+			page,
+		);
+		expect(verdict.verdict).toMatchObject({ kind: "numeric", correct: true });
+		const bad = await failure(
+			call(
+				r.study.answer,
+				{
+					topic: "k8s-networking",
+					block: "mtu",
+					answer: { kind: "numeric", text: "1,000.5" },
+				},
+				page,
+			),
+		);
+		expect(bad.status).toBe(400);
+		expect(bad.data?.reason).toBe("bad_answer");
+		expect(bad.data?.problems?.map((p) => p.code)).toEqual(["not_a_number"]);
+		expect(
+			(
+				await db.execute(
+					"select count(*)::int as n from study_attempts" as never,
+				)
+			)[0],
+		).toEqual({ n: 1 });
+
+		const { flag } = await call(
+			r.study.flag,
+			{ topic: "k8s-networking", block: "dns", note: "unclear" },
+			page,
+		);
+		expect(flag).toMatchObject({
+			topic: "k8s-networking",
+			block: "dns",
+			note: "unclear",
+			resolution: null,
+		});
+		expect((await call(r.study.listFlags, {}, mcp)).flags).toHaveLength(1);
+
+		const { topics } = await call(r.study.listTopics, {}, mcp);
+		// k8s-networking has a right answer now, so its gap is smaller.
+		expect(topics.map((t) => t.slug)).toEqual([
+			"sql-indexes",
+			"k8s-networking",
+		]);
+		const k8s = topics.find((t) => t.slug === "k8s-networking");
+		expect(k8s).toMatchObject({
+			demandCount: 1,
+			inPlay: 1,
+			activeCount: 1,
+			pageVersion: 1,
+			urgency: expect.any(Number),
+		});
+		expect(k8s?.nearestInterview?.submissionId).toBe(submissionId);
+
+		const { topics: progressed } = await call(
+			r.study.progress,
+			{ topic: "k8s-networking" },
+			mcp,
+		);
+		expect(progressed[0]?.cards).toMatchObject({ live: 8, new: 7 });
+
+		const view = await call(r.study.home, {}, page);
+		expect(view.counts).toMatchObject({ topics: 2, pages: 1, cards: 12 });
+		expect(view.readiness[0]).toMatchObject({
+			submissionId,
+			companyName: "C6 Bank",
+		});
+		expect(view.minutesByDay.at(-1)?.minutes).toBe(0.1);
+
+		await call(r.study.retireCard, { id: k8sCards[2] as number }, mcp);
+		const retired = await failure(
+			call(r.study.grade, { id: k8sCards[2] as number, rating: "good" }, page),
+		);
+		expect(retired.data?.reason).toBe("card_retired");
+	});
+
+	test("resetProgress is attended only and puts cards back to new", async () => {
+		const { r, k8sCards } = await seed();
+		await call(
+			r.study.grade,
+			{ id: k8sCards[0] as number, rating: "easy" },
+			page,
+		);
+		for (const who of [mcp, chat]) {
+			const refused = await failure(call(r.study.resetProgress, {}, who));
+			expect(refused.data?.reason).toBe("attended_only");
+		}
+		expect(
+			await call(r.study.resetProgress, { topic: "k8s-networking" }, page),
+		).toEqual({ cards: 8, reviews: 1, attempts: 0 });
+		const { cards } = await call(
+			r.study.listCards,
+			{ topic: "k8s-networking" },
+			mcp,
+		);
+		expect(cards.every((c) => c.state === "new" && c.reps === 0)).toBe(true);
+	});
+
 	test("catalog returns the writing rules and the page schema", async () => {
 		const { rules, schema } = await call(router().study.catalog, {}, mcp);
 		expect(rules).toContain("study.putSources");
@@ -360,11 +534,20 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 				"study_getPage",
 				"study_putPage",
 				"study_patchPage",
+				"study_listTopics",
+				"study_progress",
+				"study_nextSession",
+				"study_grade",
+				"study_answer",
+				"study_flag",
+				"study_listFlags",
+				"study_home",
 			]) {
 				expect(names, name).toContain(name);
 			}
 			expect(names).not.toContain("study_deletePage");
 			expect(names).not.toContain("study_deleteCard");
+			expect(names).not.toContain("study_resetProgress");
 			const catalog = await client.callTool({
 				name: "study_catalog",
 				arguments: {},

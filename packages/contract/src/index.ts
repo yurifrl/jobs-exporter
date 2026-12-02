@@ -131,18 +131,34 @@ import {
 	SuggestionsOutput,
 } from "./schemas.ts";
 import {
+	FlagView,
 	StudyAddCardsInput,
+	StudyAnswerInput,
+	StudyAnswerOutput,
 	StudyCardsOutput,
 	StudyCatalogOutput,
+	StudyFlagInput,
+	StudyFlagsOutput,
 	StudyGetPageInput,
+	StudyGradeInput,
+	StudyGradeOutput,
+	StudyHome,
 	StudyListCardsInput,
+	StudyListFlagsInput,
 	StudyListSourcesInput,
+	StudyListTopicsOutput,
+	StudyNextSessionInput,
 	StudyPage,
 	StudyPatchPageInput,
+	StudyProgressInput,
+	StudyProgressOutput,
 	StudyPutPageInput,
 	StudyPutSourcesInput,
+	StudyResetProgressInput,
+	StudyResetProgressOutput,
 	StudyRetireCardInput,
 	StudyRetireCardOutput,
+	StudySession,
 	StudySetDemandInput,
 	StudySetInterviewInput,
 	StudySetInterviewOutput,
@@ -1322,6 +1338,88 @@ export const contract = {
 			})
 			.input(StudyTopicInput)
 			.output(NoOutput),
+		listTopics: read
+			.route({
+				method: "GET",
+				path: "/study/topics",
+				summary:
+					"List the study topics, highest score first: demand (how many applications in play ask for it, as N of M), mastery (0 to 1, null before any study), score (demand × gap × urgency), page version, live, new and due cards, and the nearest interview",
+			})
+			.input(NoInput)
+			.output(StudyListTopicsOutput),
+		progress: read
+			.route({
+				method: "GET",
+				path: "/study/progress",
+				summary:
+					"Study progress per topic (or one): mastery, live, new and due cards and lapses, the checks whose latest answer was wrong, and when the topic was last studied",
+			})
+			.input(StudyProgressInput)
+			.output(StudyProgressOutput),
+		nextSession: read
+			.route({
+				method: "GET",
+				path: "/study/session",
+				summary:
+					"The next study session for a number of minutes (1 to 60, 12 by default): due cards first (at most 60% of the time when there is other material), then the topics of the nearest interview in 14 days, weakest first, then the rest by score: new cards, a clip, checks. Nothing is stored; the same data and clock give the same items",
+			})
+			.input(StudyNextSessionInput)
+			.output(StudySession),
+		grade: write
+			.route({
+				method: "POST",
+				path: "/study/cards/{id}/grade",
+				summary:
+					"Grade a card again, hard, good or easy; FSRS sets its next due date. With session, a repeated grade in the same session records nothing new. A retired card is refused",
+			})
+			.input(StudyGradeInput)
+			.output(StudyGradeOutput),
+		answer: write
+			.route({
+				method: "POST",
+				path: "/study/topics/{topic}/page/blocks/{block}/answers",
+				summary:
+					"Answer a check (choice, numeric or order) or mark a clip watched or skipped; the verdict comes from the check's own checker, against the page version given (or the current one). An answer the check cannot grade is refused as bad_answer and not recorded",
+			})
+			.input(StudyAnswerInput)
+			.output(StudyAnswerOutput),
+		flag: write
+			.route({
+				method: "POST",
+				path: "/study/flags",
+				summary:
+					"Flag a card (cardId) or a page block (topic and block) as wrong, with an optional note. A flag resolves itself when the card is retired or the block changes",
+			})
+			.input(StudyFlagInput)
+			.output(z.object({ flag: FlagView })),
+		listFlags: read
+			.route({
+				method: "GET",
+				path: "/study/flags",
+				summary:
+					"List study flags: open ones by default (open: no for resolved ones, all for both), each with its topic, card or block, note and how it was resolved",
+			})
+			.input(StudyListFlagsInput)
+			.output(StudyFlagsOutput),
+		home: read
+			.route({
+				method: "GET",
+				path: "/study/home",
+				summary:
+					"The study home screen: today, the nearest interview, what 5, 12 and 30 minutes would hold, readiness per application, the ranked topics, minutes studied in the last 14 days and the counts",
+			})
+			.input(NoInput)
+			.output(StudyHome),
+		resetProgress: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "POST",
+				path: "/study/progress/reset",
+				summary:
+					"Delete the reviews and answers of a topic (or of all) and put its cards back to new; page and CLI only",
+			})
+			.input(StudyResetProgressInput)
+			.output(StudyResetProgressOutput),
 	},
 };
 

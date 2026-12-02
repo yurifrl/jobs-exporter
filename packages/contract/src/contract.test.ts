@@ -145,6 +145,15 @@ describe("the contract", () => {
 			"study.putPage",
 			"study.patchPage",
 			"study.deletePage",
+			"study.listTopics",
+			"study.progress",
+			"study.nextSession",
+			"study.grade",
+			"study.answer",
+			"study.flag",
+			"study.listFlags",
+			"study.home",
+			"study.resetProgress",
 		]);
 		expect(procedures.find((p) => p.name === "filters.run")?.path).toEqual([
 			"filters",
@@ -1610,7 +1619,17 @@ describe("study", () => {
 		zodShape(contract.study[name]["~orpc"].inputSchema);
 
 	it("effects and routes are the design's; only the deletes are attended only", () => {
-		const reads = ["catalog", "listSources", "listCards", "getPage"];
+		const reads = [
+			"catalog",
+			"listSources",
+			"listCards",
+			"getPage",
+			"listTopics",
+			"progress",
+			"nextSession",
+			"listFlags",
+			"home",
+		];
 		for (const { path, procedure } of study) {
 			expect(effectOf(procedure), path.join(".")).toBe(
 				reads.includes(path[1] as string) ? "read" : "write",
@@ -1620,7 +1639,7 @@ describe("study", () => {
 			study
 				.filter((p) => p.procedure["~orpc"].meta.attendedOnly === true)
 				.map((p) => p.name),
-		).toEqual(["study.deleteCard", "study.deletePage"]);
+		).toEqual(["study.deleteCard", "study.deletePage", "study.resetProgress"]);
 		expect(contract.study.putPage["~orpc"].route).toMatchObject({
 			method: "PUT",
 			path: "/study/topics/{topic}/page",
@@ -1640,6 +1659,30 @@ describe("study", () => {
 				document: { root: "page", elements: {} },
 			}).success,
 		).toBe(false);
+	});
+
+	it("a session is 1 to 60 minutes, 12 by default; a flag names a card or a block, not both", () => {
+		expect(input("nextSession").parse({})).toEqual({ minutes: 12 });
+		expect(input("nextSession").parse({ minutes: "30" })).toEqual({
+			minutes: 30,
+		});
+		expect(input("nextSession").safeParse({ minutes: 61 }).success).toBe(false);
+		expect(input("flag").safeParse({ cardId: 3 }).success).toBe(true);
+		expect(
+			input("flag").safeParse({ topic: "k8s-networking", block: "dns" })
+				.success,
+		).toBe(true);
+		expect(input("flag").safeParse({ topic: "k8s-networking" }).success).toBe(
+			false,
+		);
+		expect(
+			input("flag").safeParse({
+				cardId: 3,
+				topic: "k8s-networking",
+				block: "dns",
+			}).success,
+		).toBe(false);
+		expect(z.toJSONSchema(input("flag")).type).toBe("object");
 	});
 
 	it("caps the batches: 50 sources, 20 cards, 50 patch ops", () => {

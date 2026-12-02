@@ -43,6 +43,13 @@ export {
 	fixturePage,
 } from "./fixtures.ts";
 export {
+	addFlag,
+	type FlagInput,
+	type FlagRow,
+	type FlagWithTopic,
+	listFlags,
+} from "./flags.ts";
+export {
 	type CardState,
 	emptyCard,
 	fromCard,

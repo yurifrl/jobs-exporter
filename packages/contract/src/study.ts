@@ -294,4 +294,281 @@ export const StudyCatalogOutput = z.object({
 	schema: z.record(z.string(), z.unknown()),
 });
 
+// Studying (slice 2) ------------------------------------------------------
+
+export const TopicSummary = TopicView.extend({
+	/** Submissions in the topic's demand. */
+	demandCount: z.number().int(),
+	/** Of those, the ones not rejected or withdrawn: the N of "N of M". */
+	inPlay: z.number().int(),
+	/** Submissions not rejected or withdrawn: the M of "N of M". */
+	activeCount: z.number().int(),
+	/** 0 to 1; null before any review or answer. */
+	mastery: z.number().nullable(),
+	/** demand × gap × urgency, 0 to 3. */
+	score: z.number(),
+	demandShare: z.number(),
+	gap: z.number(),
+	urgency: z.number(),
+	cards: z.object({
+		live: z.number().int(),
+		new: z.number().int(),
+		due: z.number().int(),
+	}),
+	nearestInterview: InterviewView.nullable(),
+});
+export type TopicSummary = z.infer<typeof TopicSummary>;
+
+export const StudyListTopicsOutput = z.object({
+	/** Highest score first. */
+	topics: z.array(TopicSummary),
+});
+
+export const StudyProgressInput = z.object({ topic: StudySlug.optional() });
+export type StudyProgressInput = z.input<typeof StudyProgressInput>;
+
+export const StudyProgressOutput = z.object({
+	topics: z.array(
+		z.object({
+			slug: z.string(),
+			mastery: z.number().nullable(),
+			cards: z.object({
+				live: z.number().int(),
+				new: z.number().int(),
+				due: z.number().int(),
+				lapses: z.number().int(),
+			}),
+			/** Checks whose latest answer was wrong. */
+			failedChecks: z.array(
+				z.object({ block: z.string(), prompt: z.string(), lastAt: Timestamp }),
+			),
+			lastStudiedAt: Timestamp.nullable(),
+		}),
+	),
+});
+
+export const StudyNextSessionInput = z.object({
+	/** 1 to 60; 12 when not given. */
+	minutes: z.coerce.number().int().min(1).max(60).default(12),
+});
+export type StudyNextSessionInput = z.input<typeof StudyNextSessionInput>;
+
+/** A block's props as stored (see study.catalog), typed loosely. */
+const BlockProps = z.record(z.string(), z.unknown());
+
+export const SessionItem = z.discriminatedUnion("kind", [
+	z.object({
+		kind: z.literal("card"),
+		card: CardView,
+		why: z.array(Chip),
+		/** The due date each grade would give. */
+		next: z.object({
+			again: Timestamp,
+			hard: Timestamp,
+			good: Timestamp,
+			easy: Timestamp,
+		}),
+	}),
+	z.object({
+		kind: z.literal("check"),
+		topic: z.string(),
+		pageVersion: z.number().int(),
+		block: z.string(),
+		props: BlockProps,
+		source: SourceView.nullable(),
+		why: z.array(Chip),
+		lastCorrect: z.boolean().nullable(),
+	}),
+	z.object({
+		kind: z.literal("clip"),
+		topic: z.string(),
+		pageVersion: z.number().int(),
+		block: z.string(),
+		props: BlockProps,
+		videoId: z.string().nullable(),
+		source: SourceView.nullable(),
+		why: z.array(Chip),
+	}),
+]);
+export type SessionItem = z.infer<typeof SessionItem>;
+
+export const StudySession = z.object({
+	minutes: z.number().int(),
+	plannedMinutes: z.number(),
+	/** Due cards left for another session. */
+	moreDue: z.number().int(),
+	interview: InterviewView.nullable(),
+	/** The topics in the session, with their mastery at the start. */
+	topics: z.array(
+		z.object({
+			slug: z.string(),
+			title: z.string(),
+			mastery: z.number().nullable(),
+		}),
+	),
+	items: z.array(SessionItem),
+});
+export type StudySession = z.infer<typeof StudySession>;
+
+export const STUDY_RATINGS = ["again", "hard", "good", "easy"] as const;
+
+export const StudyGradeInput = z.object({
+	id: IdInput,
+	rating: z.enum(STUDY_RATINGS),
+	/** The session's ID: a repeated grade in it records nothing new. */
+	session: z.uuid().optional(),
+	durationMs: DurationMs.optional(),
+});
+export type StudyGradeInput = z.input<typeof StudyGradeInput>;
+
+export const StudyGradeOutput = z.object({
+	card: CardView,
+	review: z.object({ id: Id, reviewedAt: Timestamp }),
+});
+
+export const StudyAnswer = z.discriminatedUnion("kind", [
+	z.object({ kind: z.literal("choice"), choice: z.number().int() }),
+	z.object({ kind: z.literal("numeric"), text: z.string().max(100) }),
+	z.object({
+		kind: z.literal("order"),
+		order: z.array(z.number().int()).max(8),
+	}),
+	z.object({ kind: z.literal("clip"), watched: z.boolean() }),
+]);
+
+export const StudyVerdict = z.discriminatedUnion("kind", [
+	z.object({
+		kind: z.literal("choice"),
+		correct: z.boolean(),
+		chosen: z.number().int(),
+		right: z.number().int(),
+	}),
+	z.object({
+		kind: z.literal("numeric"),
+		correct: z.boolean(),
+		value: z.number(),
+		expected: z.number(),
+		tolerance: z.number(),
+	}),
+	z.object({
+		kind: z.literal("order"),
+		correct: z.boolean(),
+		inPlace: z.number().int(),
+		misplaced: z.array(
+			z.object({ position: z.number().int(), belongsAt: z.number().int() }),
+		),
+	}),
+]);
+
+export const StudyAnswerInput = z.object({
+	topic: StudySlug,
+	block: BlockKey,
+	answer: StudyAnswer.meta({
+		flag: "json",
+		description:
+			'The answer, as JSON: { "kind": "choice", "choice": 1 }, { "kind": "numeric", "text": "14.4" }, { "kind": "order", "order": [2, 0, 1] } or { "kind": "clip", "watched": true }',
+	}),
+	/** The page version the answer was given on; left out: the current one. */
+	version: z.number().int().min(1).optional(),
+	session: z.uuid().optional(),
+	durationMs: DurationMs.optional(),
+});
+export type StudyAnswerInput = z.input<typeof StudyAnswerInput>;
+
+export const StudyAnswerOutput = z.object({
+	/** Null for a clip. */
+	verdict: StudyVerdict.nullable(),
+	attemptId: Id,
+});
+
+export const FLAG_RESOLUTIONS = [
+	"card_retired",
+	"block_changed",
+	"block_removed",
+] as const;
+
+export const FlagView = z.object({
+	id: Id,
+	cardId: Id.nullable(),
+	topic: z.string(),
+	block: z.string().nullable(),
+	note: z.string().nullable(),
+	startedBy: z.enum(STARTED_BY),
+	createdAt: Timestamp,
+	resolvedAt: Timestamp.nullable(),
+	resolution: z.enum(FLAG_RESOLUTIONS).nullable(),
+});
+export type FlagView = z.infer<typeof FlagView>;
+
+/** Either a card, or a topic and one of its page's blocks. One object, so its JSON Schema is an object. */
+export const StudyFlagInput = z
+	.object({
+		cardId: Id.optional(),
+		topic: StudySlug.optional(),
+		block: BlockKey.optional(),
+		note: z.string().trim().max(500).optional(),
+	})
+	.refine(
+		(v) =>
+			v.cardId !== undefined
+				? v.topic === undefined && v.block === undefined
+				: v.topic !== undefined && v.block !== undefined,
+		{ message: "flag either a card (cardId) or a block (topic and block)" },
+	);
+export type StudyFlagInput = z.input<typeof StudyFlagInput>;
+
+export const StudyListFlagsInput = z.object({
+	/** `yes` (the default) lists open flags, `no` resolved ones, `all` both. */
+	open: z.enum(["yes", "no", "all"]).default("yes"),
+});
+
+export const StudyFlagsOutput = z.object({ flags: z.array(FlagView) });
+
+const Preview = z.object({
+	cards: z.number().int(),
+	clips: z.number().int(),
+	checks: z.number().int(),
+	minutes: z.number(),
+});
+
+export const StudyHome = z.object({
+	/** Today's date in the app's time zone. */
+	today: z.string(),
+	/** The nearest interview in the next 14 days. */
+	interview: InterviewView.nullable(),
+	/** What a session of 5, 12 and 30 minutes would hold. */
+	previews: z.object({ "5": Preview, "12": Preview, "30": Preview }),
+	readiness: z.array(
+		z.object({
+			submissionId: Id,
+			title: z.string(),
+			companyName: z.string(),
+			/** Mean mastery of its demanded topics, null counted as 0. */
+			readiness: z.number(),
+			weakest: z.string(),
+			interviewAt: Timestamp.nullable(),
+		}),
+	),
+	topics: z.array(TopicSummary),
+	/** The last 14 days, oldest first. */
+	minutesByDay: z.array(z.object({ day: z.string(), minutes: z.number() })),
+	counts: z.object({
+		topics: z.number().int(),
+		pages: z.number().int(),
+		cards: z.number().int(),
+		due: z.number().int(),
+	}),
+});
+export type StudyHome = z.infer<typeof StudyHome>;
+
+export const StudyResetProgressInput = z.object({
+	topic: StudySlug.optional(),
+});
+
+export const StudyResetProgressOutput = z.object({
+	cards: z.number().int(),
+	reviews: z.number().int(),
+	attempts: z.number().int(),
+});
+
 export { BlockKey as StudyBlockKey, DurationMs as StudyDurationMs };

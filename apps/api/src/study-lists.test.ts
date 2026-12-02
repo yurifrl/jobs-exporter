@@ -13,4 +13,6 @@ test("the study package's callers, stages and tiers are the contract's and the t
 	expect([...study.STAGES]).toEqual([...submissions.STAGES]);
 	expect([...study.STAGES]).toEqual([...contract.STAGES]);
 	expect([...study.SOURCE_TIERS]).toEqual([...contract.STUDY_SOURCE_TIERS]);
+	expect([...study.FLAG_RESOLUTIONS]).toEqual([...contract.FLAG_RESOLUTIONS]);
+	expect([...study.RATINGS]).toEqual([...contract.STUDY_RATINGS]);
 });

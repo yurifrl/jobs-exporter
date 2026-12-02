@@ -6,22 +6,41 @@ import { pageShape, pageWritingRules } from "@exporter/blocks";
 import {
 	CARD_STATES,
 	type CardView,
+	type FlagView,
+	type InterviewView,
+	type SessionItem as SessionItemView,
 	type SourceView,
 	type StudyPage,
+	type StudySession,
+	type TopicSummary as TopicSummaryView,
 	type TopicView,
 } from "@exporter/contract";
 import {
 	addCards,
+	addFlag,
+	answer as answerBlock,
 	type CardWithTopic,
 	deleteCard,
 	deletePage,
+	type FlagWithTopic,
 	getPage,
+	grade,
+	home,
+	type InterviewRow,
 	listCards,
+	listFlags,
 	listSources,
+	loadSnapshot,
+	minutesByDay,
+	nextSession,
 	patchPage,
+	progress,
 	putPage,
 	putSources,
+	resetProgress,
 	retireCard,
+	type Session,
+	type Snapshot,
 	type SourceRow,
 	type StoredPage,
 	StudyNotFound,
@@ -30,8 +49,10 @@ import {
 	setInterview,
 	studyPages,
 	type TopicRow,
+	type TopicSummary,
 	type TrackedSubmission,
 	type Tracker,
+	topicSummaries,
 	VersionConflict,
 } from "@exporter/study";
 import { submissionStages, submissions } from "@exporter/submissions";
@@ -220,8 +241,103 @@ async function answer<T>(name: string, run: () => Promise<T>): Promise<T> {
 	}
 }
 
+function toInterviewView(
+	row: InterviewRow,
+	submission: TrackedSubmission | undefined,
+): InterviewView {
+	return {
+		submissionId: row.submissionId,
+		stageId: row.stageId,
+		at: row.at.toISOString(),
+		setBy: row.setBy,
+		title: submission?.title ?? "",
+		companyName: submission?.companyName ?? "",
+		stage: submission?.stage ?? "saved",
+	};
+}
+
+function toTopicSummary(
+	summary: TopicSummary,
+	snapshot: Snapshot,
+): TopicSummaryView {
+	const demandCount = new Set(summary.row.demand.map((d) => d.submissionId))
+		.size;
+	return {
+		...toTopicView(summary.row, summary.pageVersion),
+		demandCount,
+		inPlay: summary.inPlay,
+		activeCount: snapshot.activeCount,
+		mastery: summary.mastery,
+		score: summary.score,
+		demandShare: summary.demand,
+		gap: summary.gap,
+		urgency: summary.urgency,
+		cards: summary.cards,
+		nearestInterview: summary.interview
+			? toInterviewView(
+					summary.interview,
+					snapshot.submissions.get(summary.interview.submissionId),
+				)
+			: null,
+	};
+}
+
+function toSession(session: Session): StudySession {
+	const items = session.items.map((item): SessionItemView => {
+		if (item.kind === "card") {
+			return {
+				kind: "card",
+				card: toCardView(item.card),
+				why: item.why,
+				next: {
+					again: item.next.again.toISOString(),
+					hard: item.next.hard.toISOString(),
+					good: item.next.good.toISOString(),
+					easy: item.next.easy.toISOString(),
+				},
+			};
+		}
+		const common = {
+			topic: item.topic,
+			pageVersion: item.pageVersion,
+			block: item.block,
+			props: item.props as Record<string, unknown>,
+			source: item.source ? toSourceView(item.source) : null,
+			why: item.why,
+		};
+		return item.kind === "check"
+			? { kind: "check", ...common, lastCorrect: item.lastCorrect }
+			: { kind: "clip", ...common, videoId: item.videoId };
+	});
+	return {
+		minutes: session.minutes,
+		plannedMinutes: session.plannedMinutes,
+		moreDue: session.moreDue,
+		interview: session.interview
+			? toInterviewView(session.interview, session.interview.submission)
+			: null,
+		topics: session.topics,
+		items,
+	};
+}
+
+function toFlagView(flag: FlagWithTopic): FlagView {
+	return {
+		id: flag.id,
+		cardId: flag.cardId,
+		topic: flag.topic,
+		block: flag.blockKey,
+		note: flag.note,
+		startedBy: flag.startedBy,
+		createdAt: flag.createdAt.toISOString(),
+		resolvedAt: iso(flag.resolvedAt),
+		resolution: flag.resolution,
+	};
+}
+
 export function studyRouter({ db, now, timeZone }: StudyDeps) {
 	const tracker = trackerOn(db);
+	const snapshot = () => loadSnapshot(db, tracker, { now: now(), timeZone });
 
 	async function pageVersions(
 		topicIds: number[],
@@ -386,6 +502,107 @@ export function studyRouter({ db, now, timeZone }: StudyDeps) {
 				await deletePage(db, input.topic);
 				return {};
 			}),
+		),
+
+		listTopics: os.study.listTopics.handler(async () => {
+			const snap = await snapshot();
+			return {
+				topics: topicSummaries(snap).map((t) => toTopicSummary(t, snap)),
+			};
+		}),
+
+		progress: os.study.progress.handler(async ({ input }) => ({
+			topics: progress(await snapshot(), input.topic).map((t) => ({
+				...t,
+				failedChecks: t.failedChecks.map((f) => ({
+					...f,
+					lastAt: f.lastAt.toISOString(),
+				})),
+				lastStudiedAt: iso(t.lastStudiedAt),
+			})),
+		})),
+
+		nextSession: os.study.nextSession.handler(async ({ input }) =>
+			toSession(nextSession(input.minutes, await snapshot())),
+		),
+
+		grade: os.study.grade.handler(({ input, context }) =>
+			answer("study.grade", async () => {
+				const { card, review } = await grade(db, input, {
+					startedBy: context.startedBy,
+					now: now(),
+				});
+				return {
+					card: toCardView(card),
+					review: {
+						id: review.id,
+						reviewedAt: review.reviewedAt.toISOString(),
+					},
+				};
+			}),
+		),
+
+		answer: os.study.answer.handler(({ input, context }) =>
+			answer("study.answer", () =>
+				answerBlock(db, input, { startedBy: context.startedBy, now: now() }),
+			),
+		),
+
+		flag: os.study.flag.handler(({ input, context }) =>
+			answer("study.flag", async () => {
+				const target =
+					input.cardId !== undefined
+						? { cardId: input.cardId, note: input.note }
+						: {
+								topic: input.topic as string,
+								block: input.block as string,
+								note: input.note,
+							};
+				return {
+					flag: toFlagView(
+						await addFlag(db, target, {
+							startedBy: context.startedBy,
+							now: now(),
+						}),
+					),
+				};
+			}),
+		),
+
+		listFlags: os.study.listFlags.handler(async ({ input }) => ({
+			flags: (await listFlags(db, input.open)).map(toFlagView),
+		})),
+
+		home: os.study.home.handler(async () => {
+			const snap = await snapshot();
+			const view = home(
+				snap,
+				await minutesByDay(db, { now: snap.now, timeZone }),
+			);
+			return {
+				today: view.today,
+				interview: view.interview
+					? toInterviewView(view.interview, view.interview.submission)
+					: null,
+				previews: {
+					"5": view.previews[5],
+					"12": view.previews[12],
+					"30": view.previews[30],
+				},
+				readiness: view.readiness.map((r) => ({
+					...r,
+					interviewAt: iso(r.interviewAt),
+				})),
+				topics: view.topics.map((t) => toTopicSummary(t, snap)),
+				minutesByDay: view.minutesByDay,
+				counts: view.counts,
+			};
+		}),
+
+		resetProgress: os.study.resetProgress.handler(({ input }) =>
+			answer("study.resetProgress", () =>
+				resetProgress(db, { topic: input.topic, now: now() }),
+			),
 		),
 	};
 }
