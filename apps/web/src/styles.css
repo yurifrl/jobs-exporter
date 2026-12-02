@@ -244,6 +244,7 @@ main {
 }
 
 .msg {
+	min-width: 0;
 	padding: 8px 12px;
 	border-radius: 8px;
 	background: var(--code-bg);
@@ -261,6 +262,7 @@ main {
 .msg-text {
 	margin: 2px 0;
 	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }
 
 .tool {
@@ -1455,6 +1457,98 @@ fieldset.sm-field-parts {
 .mail-send {
 	border-color: var(--accent);
 	color: var(--accent);
+}
+
+/* What the model draws with render_ui (L1): Blocks.tsx. A wide table
+   scrolls inside its own box; a row of children wraps. */
+
+.ui-answer {
+	margin: 6px 0;
+	min-width: 0;
+}
+
+.ui-stack {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 8px;
+}
+
+.ui-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 8px;
+}
+
+.ui-row > :not(.ui-button) {
+	min-width: 0;
+	flex: 1 1 200px;
+}
+
+.ui-card {
+	background: var(--panel);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	padding: 10px 12px;
+	min-width: 0;
+}
+
+.ui-card-title {
+	margin: 0 0 6px;
+	font-size: 14px;
+}
+
+.ui-h {
+	margin: 4px 0 0;
+	line-height: 1.3;
+}
+
+.ui-h1 {
+	font-size: 18px;
+}
+
+.ui-h2 {
+	font-size: 16px;
+}
+
+.ui-h3 {
+	font-size: 14px;
+}
+
+.ui-text {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.ui-caption {
+	font-size: 13px;
+	color: var(--muted);
+}
+
+.ui-list {
+	margin: 0;
+	padding-left: 20px;
+}
+
+.ui-table {
+	background: var(--panel);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+}
+
+.ui-table td.wrap {
+	min-width: 120px;
+}
+
+.ui-stack > .ui-button {
+	justify-self: start;
+}
+
+.ui-divider {
+	width: 100%;
+	border: none;
+	border-top: 1px solid var(--border);
+	margin: 4px 0;
 }
 
 /* Sources page (D72) ------------------------------------------------------- */

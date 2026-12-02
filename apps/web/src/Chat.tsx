@@ -1,7 +1,8 @@
 import { useChat } from "@ai-sdk/react";
+import { actionMessage, type SendParams } from "@exporter/blocks";
 import { DefaultChatTransport, getToolName, isToolUIPart } from "ai";
 import { type FormEvent, useEffect, useState } from "react";
-import { A2uiAnswer, actionMessage, renderedMessages } from "./A2ui.tsx";
+import { Blocks, documentOf } from "./Blocks.tsx";
 import { parseErrorBody } from "./client.ts";
 
 const transport = new DefaultChatTransport({ api: "/chat" });
@@ -40,6 +41,26 @@ function useChatOff(): string | null {
 		};
 	}, []);
 	return off;
+}
+
+/**
+ * What a drawn button or row does: it sends its action as the person's next
+ * message, unless a reply is still arriving, when it sends nothing.
+ */
+export function actionHandler({
+	busy,
+	clearError,
+	send,
+}: {
+	busy: boolean;
+	clearError: () => void;
+	send: (text: string) => void;
+}) {
+	return (params: SendParams) => {
+		if (busy) return;
+		clearError();
+		send(actionMessage(params));
+	};
 }
 
 export function Chat() {
@@ -89,33 +110,40 @@ export function Chat() {
 								);
 							}
 							if (isToolUIPart(part) && getToolName(part) === "render_ui") {
-								// Generative UI (D71, proposed). A failed program goes back
-								// to the model, which fixes it; only a note shows here.
+								// Generative UI (L1 of the study plan). A document the API
+								// refused goes back to the model, which fixes it; only a
+								// note shows here.
 								if (part.state === "output-error") {
 									return (
 										<p key={key} className="muted small">
-											The model's UI did not compile; it is trying again.
+											The model's UI did not pass the check; it is trying again.
 										</p>
 									);
 								}
-								const rendered =
-									part.state === "output-available"
-										? renderedMessages(part.output)
-										: null;
-								return rendered === null ? (
-									<p key={key} className="muted small">
-										Drawing…
+								if (part.state !== "output-available") {
+									return (
+										<p key={key} className="muted small">
+											Drawing…
+										</p>
+									);
+								}
+								const drawn = documentOf(part.output);
+								return "errors" in drawn ? (
+									<p key={key} className="bad small">
+										The UI could not be drawn:{" "}
+										{drawn.errors
+											.map((e) => `${e.path} ${e.message}`)
+											.join("; ")}
 									</p>
 								) : (
-									<A2uiAnswer
+									<Blocks
 										key={key}
-										messages={rendered}
-										onAction={(action) => {
-											if (!busy) {
-												clearError();
-												void sendMessage({ text: actionMessage(action) });
-											}
-										}}
+										document={drawn.document}
+										onAction={actionHandler({
+											busy,
+											clearError,
+											send: (text) => void sendMessage({ text }),
+										})}
 									/>
 								);
 							}

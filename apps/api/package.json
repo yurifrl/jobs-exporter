@@ -10,11 +10,10 @@
 		"dev": "bun --watch src/server.ts"
 	},
 	"dependencies": {
-		"@a2ui/agent": "0.1.0",
-		"@a2ui/web_core": "0.15.0",
 		"@ai-sdk/anthropic": "4.0.105",
 		"@exporter/agents": "workspace:*",
 		"@exporter/apply": "workspace:*",
+		"@exporter/blocks": "workspace:*",
 		"@exporter/classify": "workspace:*",
 		"@exporter/companies": "workspace:*",
 		"@exporter/contract": "workspace:*",
