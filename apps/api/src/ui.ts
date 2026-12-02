@@ -1,5 +1,5 @@
-// Generative UI in the chat (L1 of the study plan, replacing the A2UI part
-// of D71): the model answers with a json-render document as well as text.
+// Generative UI in the chat (D71, its first renderer replaced by L1 of the
+// study plan): the model answers with a json-render document as well as text.
 // It calls the `render_ui` tool with the document as the tool input; the
 // document is checked here against the catalog in `@exporter/blocks`. One
 // that fails comes back to the model as a tool error naming what is wrong,
