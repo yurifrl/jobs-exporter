@@ -35,7 +35,7 @@ describe("writingRules", () => {
 	});
 
 	test("says the document is a tree", () => {
-		expect(text).toContain("Every element appears exactly once");
+		expect(text).toContain("every element appears exactly once");
 	});
 
 	test("stays short, unlike the library's generic prompt", () => {
