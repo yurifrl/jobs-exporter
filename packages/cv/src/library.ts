@@ -671,6 +671,18 @@ async function setOne(
 		.set({ ...merged, contentBy, updatedAt: now })
 		.where(eq(cvItems.id, id))
 		.returning();
+	// Claude's new text changes every CV that picks the item: each needs
+	// Yuri's approval again before a submission it is attached to is sent (S67).
+	if (contentChanged && author === "claude") {
+		const pickedBy = tx
+			.select({ versionId: cvPicks.versionId })
+			.from(cvPicks)
+			.where(eq(cvPicks.itemId, id));
+		await tx
+			.update(cvVersions)
+			.set({ needsApproval: true, updatedAt: now })
+			.where(inArray(cvVersions.id, pickedBy));
+	}
 	return updated ?? current;
 }
 

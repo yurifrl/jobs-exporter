@@ -5,7 +5,7 @@
 
 import { and, eq, max } from "drizzle-orm";
 import { type CvSource, type CvSourceItem, inCvOrder } from "./cv.ts";
-import { CvConflictError, type Db } from "./library.ts";
+import type { Db } from "./library.ts";
 import {
 	cvRevisionItems,
 	cvRevisions,
@@ -19,10 +19,12 @@ import {
 } from "./versions.ts";
 
 /**
- * Takes a snapshot of a CV, as it would be if every mark were accepted, and
- * returns it with the CV as it was taken. Refused (`CvConflictError`) while the
- * CV needs Yuri's approval or has a mark waiting. Returns null when the CV is
- * missing.
+ * Takes a snapshot of a CV as it renders today, as it would be if every mark
+ * were accepted (picks Claude added are in, picks it removed are out), and
+ * returns it with the CV as it was taken. A CV that needs Yuri's approval is
+ * not refused: the snapshot is marked `unreviewed`, and the approval gates
+ * sending, not attaching (S67, `snapshotSendable`). Returns null when the CV
+ * is missing.
  */
 export async function snapshotVersion(
 	db: Db,
@@ -43,11 +45,6 @@ export async function snapshotVersion(
 		if (!row) return null;
 		const version = await getVersion(tx, versionId);
 		if (!version) return null;
-		if (version.needsApproval || version.pending > 0) {
-			throw new CvConflictError(
-				`Claude changed CV "${version.name}" and Yuri has not approved it: he reviews it on the CV page (#cv/${versionId}) before it can be attached.`,
-			);
-		}
 		const [last] = await tx
 			.select({ number: max(cvRevisions.number) })
 			.from(cvRevisions)
@@ -65,6 +62,7 @@ export async function snapshotVersion(
 				template: version.template,
 				frozenAt: now,
 				note: note ?? null,
+				unreviewed: version.needsApproval || version.pending > 0,
 				createdAt: now,
 			})
 			.returning({ id: cvRevisions.id });
@@ -72,7 +70,7 @@ export async function snapshotVersion(
 
 		// Parents first: a bullet follows its experience or project.
 		const copies = new Map<number, number>();
-		for (const item of version.items) {
+		for (const item of renderedItems(version.items)) {
 			const [copy] = await tx
 				.insert(cvRevisionItems)
 				.values({
@@ -94,6 +92,20 @@ export async function snapshotVersion(
 			copies.set(item.id, copy.id);
 		}
 		return { revisionId: revision.id, number, version };
+	});
+}
+
+/**
+ * The items a snapshot copies, in order: the CV as it renders, a pick Claude
+ * removed left out and a bullet whose parent is.
+ */
+function renderedItems(items: readonly VersionItem[]): VersionItem[] {
+	const kept = new Set<number>();
+	return items.filter((item) => {
+		if (item.pending === "removed") return false;
+		if (item.parentId !== null && !kept.has(item.parentId)) return false;
+		kept.add(item.id);
+		return true;
 	});
 }
 
@@ -241,4 +253,98 @@ export async function versionOfRevision(
 		.innerJoin(cvVersions, eq(cvVersions.id, cvRevisions.versionId))
 		.where(eq(cvRevisions.id, revisionId));
 	return found ?? null;
+}
+
+/**
+ * Whether a snapshot may be sent (S67). A snapshot taken while the CV waited
+ * for Yuri's review (`unreviewed`) may be sent only when the CV still exists,
+ * no longer waits for him, and renders today exactly what the snapshot holds.
+ * Any other snapshot is what was attached and is sent as it is (S60).
+ */
+export async function snapshotSendable(
+	db: Db,
+	revisionId: number,
+): Promise<
+	| { ok: true }
+	| { ok: false; reason: "deleted" }
+	| {
+			ok: false;
+			reason: "waiting" | "changed";
+			versionId: number;
+			name: string;
+	  }
+> {
+	const [revision] = await db
+		.select({
+			versionId: cvRevisions.versionId,
+			unreviewed: cvRevisions.unreviewed,
+		})
+		.from(cvRevisions)
+		.where(eq(cvRevisions.id, revisionId));
+	if (!revision?.unreviewed) return { ok: true };
+	const live =
+		revision.versionId === null
+			? null
+			: await getVersion(db, revision.versionId);
+	if (!live) return { ok: false, reason: "deleted" };
+	const named = { versionId: live.id, name: live.name };
+	if (live.needsApproval || live.pending > 0) {
+		return { ok: false, reason: "waiting", ...named };
+	}
+	const snapshot = await getSnapshotById(db, revisionId);
+	if (!snapshot) return { ok: true };
+	const libraryIds = new Map(
+		snapshot.items.map((item) => [item.id, item.itemId]),
+	);
+	const sent = contentOf(
+		snapshot,
+		snapshot.items.map((item) => ({
+			...item,
+			parentItemId:
+				item.parentId === null ? null : (libraryIds.get(item.parentId) ?? null),
+		})),
+	);
+	const now = contentOf(
+		live,
+		renderedItems(live.items).map((item) => ({
+			...item,
+			itemId: item.id,
+			parentItemId: item.parentId,
+		})),
+	);
+	return sent === now
+		? { ok: true }
+		: { ok: false, reason: "changed", ...named };
+}
+
+/** What a snapshot holds, as one string to compare: settings, then items in order. */
+function contentOf(
+	settings: Pick<
+		CvSource,
+		"skillsTitle" | "skillsMinWeight" | "projectsTitle" | "experienceTitle"
+	> & { template: TemplateName },
+	items: (CvSourceItem & {
+		slug: string;
+		itemId: number | null;
+		parentItemId: number | null;
+	})[],
+): string {
+	return JSON.stringify([
+		settings.template,
+		settings.skillsTitle,
+		settings.skillsMinWeight,
+		settings.projectsTitle,
+		settings.experienceTitle,
+		items.map((item) => [
+			item.itemId,
+			item.parentItemId,
+			item.kind,
+			item.slug,
+			item.title,
+			item.text,
+			item.link,
+			item.period,
+			item.weight,
+		]),
+	]);
 }

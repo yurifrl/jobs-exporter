@@ -1,5 +1,5 @@
 {
-  "id": "2e1cecb8-7d19-41cd-8551-bc3304ed07b7",
+  "id": "8439701a-7a2d-4405-a9b5-b5e79cd37ea1",
   "prevId": "48f4eea7-430e-40b4-ae6a-f37302e182fa",
   "version": "7",
   "dialect": "postgresql",
@@ -1492,6 +1492,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "unreviewed": {
+          "name": "unreviewed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1628,12 +1635,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'Professional Experience'"
-        },
-        "export_path": {
-          "name": "export_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",

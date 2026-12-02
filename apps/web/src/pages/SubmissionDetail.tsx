@@ -503,7 +503,8 @@ function CvAttach({
 			<p className="muted small">
 				Attaching keeps a snapshot of the CV. Edits to the CV after attaching do
 				not reach the submission until you press Update snapshot. A CV Claude
-				changed needs Yuri's approval first.
+				changed can be attached, but the submission is not sent until you
+				approve the CV.
 			</p>
 			{fork.failure !== null && (
 				<ErrorNote failure={fork.failure} what="Could not fork the CV" />

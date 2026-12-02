@@ -250,6 +250,7 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"template",
 		"frozen_at",
 		"note",
+		"unreviewed",
 		"created_at",
 	],
 	cv_revision_items: [

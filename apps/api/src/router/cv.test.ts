@@ -649,7 +649,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			expect(kept.cvVersionId).toBeNull();
 		});
 
-		test("is refused while the CV needs approval, detaches, and reports missing ones", async () => {
+		test("attaches a CV that needs approval for any caller, detaches, and reports missing ones (S67)", async () => {
 			const { go } = await seed();
 			const cv = await call(
 				router().cv.createVersion,
@@ -657,22 +657,16 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				mcp,
 			);
 			const sub = await submission();
-			const refused = await failure(
-				call(
-					router().submissions.attachCv,
-					{ id: sub.id, versionId: cv.id },
-					cli,
-				),
-			);
-			expect(refused.code).toBe("CONFLICT");
-			expect(refused.message).toContain("approved");
-			await call(router().cv.review, { id: cv.id, all: "accept" }, cli);
 			const attached = await call(
 				router().submissions.attachCv,
 				{ id: sub.id, versionId: cv.id },
-				cli,
+				mcp,
 			);
 			expect(attached.cvRevisionId).not.toBeNull();
+			expect(attached.cvText).toContain("Go");
+			// The approval stays for Yuri's review.
+			const { versions } = await call(router().cv.listVersions, {}, cli);
+			expect(versions.find((v) => v.id === cv.id)?.needsApproval).toBe(true);
 			const detached = await call(
 				router().submissions.attachCv,
 				{ id: sub.id, versionId: null },

@@ -4,7 +4,8 @@
 // A CV has no text of its own: it is a list of picks of library items
 // (`cv_picks`). By Yuri a change to the picks applies at once. By Claude an
 // added pick is stored with the mark `added`, a removed one stays with the
-// mark `removed`, and the CV needs Yuri's approval before it can be attached.
+// mark `removed`, and the CV needs Yuri's approval before it can be sent (S67:
+// it can be attached before, as it renders, Claude's proposal included).
 // A missing row gives `null` or `false`; a bad input throws one of the errors
 // in `library.ts`. Functions that write take the clock; none reads it.
 // Nothing here reads another package's tables.

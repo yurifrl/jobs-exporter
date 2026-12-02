@@ -1137,6 +1137,47 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		}
 	});
 
+	it("mark every existing CV snapshot as reviewed: data survives 0028", async () => {
+		const upgraded = `${database}_up28`;
+		await admin`CREATE DATABASE ${admin(upgraded)}`;
+		const upUrl = new URL(env.DATABASE_URL as string);
+		upUrl.pathname = `/${upgraded}`;
+		const up = postgres(upUrl.href, { max: 1, onnotice: () => {} });
+		try {
+			const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
+			const journal = JSON.parse(
+				readFileSync(`${folder}/meta/_journal.json`, "utf8"),
+			) as { entries: { tag: string }[] };
+			const apply = async (tag: string) => {
+				const file = readFileSync(`${folder}/${tag}.sql`, "utf8");
+				for (const statement of file.split("--> statement-breakpoint")) {
+					if (statement.trim()) await up.unsafe(statement);
+				}
+			};
+			const tags = journal.entries.map((entry) => entry.tag);
+			const last = tags.indexOf("0028_cv_snapshot_unreviewed");
+			expect(last).toBeGreaterThan(0);
+			for (const tag of tags.slice(0, last)) await apply(tag);
+
+			// A snapshot taken before: S60 keeps it sendable whatever the CV does.
+			const [version] = await up<{ id: number }[]>`
+				INSERT INTO cv_versions (name, created_by, needs_approval)
+				VALUES ('Main', 'claude', true) RETURNING id`;
+			await up`
+				INSERT INTO cv_revisions (version_id, number, frozen_at)
+				VALUES (${version?.id ?? 0}, 1, now())`;
+
+			await apply("0028_cv_snapshot_unreviewed");
+
+			expect(await up`SELECT number, unreviewed FROM cv_revisions`).toEqual([
+				{ number: 1, unreviewed: false },
+			]);
+		} finally {
+			await up.end({ timeout: 5 });
+			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
+		}
+	});
+
 	it("null the link when a posting, company or person a submission points at is deleted", async () => {
 		const job = one(
 			await owner<{ id: number }[]>`

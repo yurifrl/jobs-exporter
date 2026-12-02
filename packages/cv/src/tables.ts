@@ -156,8 +156,9 @@ export const cvVersions = pgTable(
 		/** The template the CV is rendered in unless a call names another. */
 		template: text("template").$type<TemplateName>().notNull().default("site"),
 		/**
-		 * Claude changed this CV and Yuri has not approved it: it cannot be
-		 * attached to a submission until he does.
+		 * Claude changed this CV and Yuri has not approved it: it can be
+		 * attached to a submission, but the submission is not sent until he
+		 * does (S67).
 		 */
 		needsApproval: boolean("needs_approval").notNull().default(false),
 		skillsTitle: text("skills_title").notNull().default("Skills"),
@@ -245,6 +246,12 @@ export const cvRevisions = pgTable(
 		/** When the snapshot was taken. */
 		frozenAt: at("frozen_at").notNull(),
 		note: text("note"),
+		/**
+		 * The CV waited for Yuri's review (Claude's changes) when the snapshot
+		 * was taken. Such a snapshot is sent only once he reviewed the CV and it
+		 * still renders the same (S67).
+		 */
+		unreviewed: boolean("unreviewed").notNull().default(false),
 		createdAt: at("created_at").notNull().defaultNow(),
 	},
 	(t) => [
