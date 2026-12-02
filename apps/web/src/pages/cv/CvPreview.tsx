@@ -1,7 +1,7 @@
 import { CV_TEMPLATES, type CvTemplate } from "@exporter/contract";
 import { useEffect, useRef, useState } from "react";
 import { client, failureOf } from "../../client.ts";
-import { download, printPdf } from "../../components/download.ts";
+import { documentName, download, printPdf } from "../../components/download.ts";
 import { PageFrame, ScaledPage } from "../../components/page.tsx";
 import { CvError, useCv } from "./CvState.tsx";
 
@@ -66,7 +66,6 @@ export function CvPreview() {
 			return false;
 		}
 	});
-	const file = cv.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "cv";
 
 	return (
 		<>
@@ -108,7 +107,11 @@ export function CvPreview() {
 								"preview",
 								async () => {
 									const done = await client.cv.html({ id: cv.id });
-									download(`${file}.html`, done.text, "text/html");
+									download(
+										`${documentName("CV")}.html`,
+										done.text,
+										"text/html",
+									);
 								},
 								{ reload: false },
 							)
@@ -126,7 +129,7 @@ export function CvPreview() {
 										id: cv.id,
 										withIds: withIds ? "yes" : "no",
 									});
-									download(`${file}.yml`, done.text, "text/yaml");
+									download(`${documentName("CV")}.yml`, done.text, "text/yaml");
 								},
 								{ reload: false },
 							)
@@ -139,7 +142,7 @@ export function CvPreview() {
 						disabled={html === null}
 						onClick={() => {
 							if (html !== null) {
-								printPdf(html, cv.name);
+								printPdf(html, documentName("CV"));
 								try {
 									localStorage.setItem(PDF_HINT_KEY, "used");
 								} catch {
