@@ -130,12 +130,33 @@ import {
 	SubmitInput,
 	SuggestionsOutput,
 } from "./schemas.ts";
+import {
+	StudyAddCardsInput,
+	StudyCardsOutput,
+	StudyCatalogOutput,
+	StudyGetPageInput,
+	StudyListCardsInput,
+	StudyListSourcesInput,
+	StudyPage,
+	StudyPatchPageInput,
+	StudyPutPageInput,
+	StudyPutSourcesInput,
+	StudyRetireCardInput,
+	StudyRetireCardOutput,
+	StudySetDemandInput,
+	StudySetInterviewInput,
+	StudySetInterviewOutput,
+	StudySourcesOutput,
+	StudyTopicInput,
+	StudyTopicsOutput,
+} from "./study.ts";
 
 export * from "./coverLetter.ts";
 export * from "./cron.ts";
 export * from "./effect.ts";
 export * from "./procedures.ts";
 export * from "./schemas.ts";
+export * from "./study.ts";
 export * from "./workflows.ts";
 
 /**
@@ -1176,6 +1197,131 @@ export const contract = {
 			})
 			.input(ById)
 			.output(AgentRun),
+	},
+
+	// The study section (ST2): topic pages of study blocks, sources, cards
+	// with FSRS, demand from the tracker and interview dates. Open to MCP and
+	// the chat (L16) except the deletes and the progress reset.
+	study: {
+		catalog: read
+			.route({
+				method: "GET",
+				path: "/study/catalog",
+				summary:
+					"How to write a study page: the page shape, the five blocks (Summary, Sources, Deck, Check, Clip) and their fields, the why.ref grammar, the order of calls (study.putSources, study.setDemand, study.addCards, study.putPage), every refusal code and an example; with the JSON Schema of a stored page. Read it before writing a page",
+			})
+			.input(NoInput)
+			.output(StudyCatalogOutput),
+		listSources: read
+			.route({
+				method: "GET",
+				path: "/study/sources",
+				summary:
+					"List the study sources (the citations of pages, checks, clips and cards), optionally of one tier: primary (official docs, specs), curated (talks, books, good blogs) or anecdotal (forums)",
+			})
+			.input(StudyListSourcesInput)
+			.output(StudySourcesOutput),
+		putSources: write
+			.route({
+				method: "POST",
+				path: "/study/sources",
+				summary:
+					"Add or update up to 50 study sources by URL (normalized: lower-case host, no fragment, no utm_*, no trailing slash), all or nothing; returns them with their IDs. LinkedIn is refused; reddit, glassdoor and blind can only be anecdotal; a source that live cards use keeps its tier",
+			})
+			.input(StudyPutSourcesInput)
+			.output(StudySourcesOutput),
+		setDemand: write
+			.route({
+				method: "POST",
+				path: "/study/demand",
+				summary:
+					"Create study topics that do not exist and replace each listed topic's demand: the submissions (tracker IDs) that ask for it, each with the line of the posting that does (quote). Up to 50 topics, all or nothing; an unknown submission is refused",
+			})
+			.input(StudySetDemandInput)
+			.output(StudyTopicsOutput),
+		setInterview: write
+			.route({
+				method: "POST",
+				path: "/study/interviews",
+				summary:
+					"Set when a submission's next interview is (at, an ISO time with offset), optionally tied to one of its tracker stages; at null clears it. One upcoming interview per submission; the session puts its topics first in the 14 days before it",
+			})
+			.input(StudySetInterviewInput)
+			.output(StudySetInterviewOutput),
+		listCards: read
+			.route({
+				method: "GET",
+				path: "/study/cards",
+				summary:
+					"List study cards with their FSRS state, of one topic or all; live cards by default (retired: yes for retired ones, all for both)",
+			})
+			.input(StudyListCardsInput)
+			.output(StudyCardsOutput),
+		addCards: write
+			.route({
+				method: "POST",
+				path: "/study/cards",
+				summary:
+					"Create up to 20 flash cards (topic, front, back, a primary source), all or nothing; returns their IDs for a Deck block. A card is never edited: to change one, add a new card and call study.retireCard with replacedBy. AI callers may add 20 cards a day in all",
+			})
+			.input(StudyAddCardsInput)
+			.output(StudyCardsOutput),
+		retireCard: write
+			.route({
+				method: "POST",
+				path: "/study/cards/{id}/retire",
+				summary:
+					"Retire a card. With replacedBy (a live card of the same topic) the new card takes its place in every deck; without it the card leaves its decks (an emptied deck leaves the page). Each changed page gets a new version",
+			})
+			.input(StudyRetireCardInput)
+			.output(StudyRetireCardOutput),
+		deleteCard: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "DELETE",
+				path: "/study/cards/{id}",
+				summary:
+					"Delete a card with its reviews, taking it out of its decks with a new page version; page and CLI only",
+			})
+			.input(ById)
+			.output(NoOutput),
+		getPage: read
+			.route({
+				method: "GET",
+				path: "/study/topics/{topic}/page",
+				summary:
+					"Read a topic's page (or an earlier version) with its cards, sources, the chip each block shows, the last answer to each block and the blocks changed since the previous version",
+			})
+			.input(StudyGetPageInput)
+			.output(StudyPage),
+		putPage: write
+			.route({
+				method: "PUT",
+				path: "/study/topics/{topic}/page",
+				summary:
+					"Write a topic's whole page (see study.catalog). Every rule is checked; a refusal lists every problem at once and the page keeps its last good version. expectedVersion: the version you read (null: the page must be new). AI callers may create 3 new pages a day in all",
+			})
+			.input(StudyPutPageInput)
+			.output(StudyPage),
+		patchPage: write
+			.route({
+				method: "PATCH",
+				path: "/study/topics/{topic}/page",
+				summary:
+					"Change part of a topic's page with JSON Patch ops (add, remove, replace, test) on paths under /elements/, then check the whole page as study.putPage does. A missing path or an index past the end is refused",
+			})
+			.input(StudyPatchPageInput)
+			.output(StudyPage),
+		deletePage: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "DELETE",
+				path: "/study/topics/{topic}/page",
+				summary:
+					"Delete a topic's page with its versions, answers and block flags; page and CLI only",
+			})
+			.input(StudyTopicInput)
+			.output(NoOutput),
 	},
 };
 

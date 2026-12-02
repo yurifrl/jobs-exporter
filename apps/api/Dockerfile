@@ -15,6 +15,7 @@ COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
 COPY packages/agents/package.json packages/agents/
 COPY packages/apply/package.json packages/apply/
+COPY packages/blocks/package.json packages/blocks/
 COPY packages/classify/package.json packages/classify/
 COPY packages/companies/package.json packages/companies/
 COPY packages/contract/package.json packages/contract/
@@ -27,6 +28,7 @@ COPY packages/profile/package.json packages/profile/
 COPY packages/runs/package.json packages/runs/
 COPY packages/sources/package.json packages/sources/
 COPY packages/store/package.json packages/store/
+COPY packages/study/package.json packages/study/
 COPY packages/submissions/package.json packages/submissions/
 RUN bun install --frozen-lockfile
 COPY tsconfig.base.json ./
@@ -47,6 +49,7 @@ COPY apps/web/package.json apps/web/
 COPY apps/worker/package.json apps/worker/
 COPY packages/agents/package.json packages/agents/
 COPY packages/apply/package.json packages/apply/
+COPY packages/blocks/package.json packages/blocks/
 COPY packages/classify/package.json packages/classify/
 COPY packages/companies/package.json packages/companies/
 COPY packages/contract/package.json packages/contract/
@@ -59,6 +62,7 @@ COPY packages/profile/package.json packages/profile/
 COPY packages/runs/package.json packages/runs/
 COPY packages/sources/package.json packages/sources/
 COPY packages/store/package.json packages/store/
+COPY packages/study/package.json packages/study/
 COPY packages/submissions/package.json packages/submissions/
 RUN bun install --frozen-lockfile --production
 

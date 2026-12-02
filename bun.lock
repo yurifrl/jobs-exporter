@@ -35,6 +35,7 @@
         "@exporter/runs": "workspace:*",
         "@exporter/sources": "workspace:*",
         "@exporter/store": "workspace:*",
+        "@exporter/study": "workspace:*",
         "@exporter/submissions": "workspace:*",
         "@modelcontextprotocol/sdk": "1.32.2",
         "@orpc/ai-sdk": "catalog:",

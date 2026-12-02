@@ -12,7 +12,7 @@ export const FIXTURE_TOPICS = [
 ] as const;
 
 /** In this order: primary (k8s), primary (Postgres), curated video, curated blog, anecdotal. */
-export const FIXTURE_SOURCES: SourceInput[] = [
+export const FIXTURE_SOURCES: Omit<SourceInput, "readAt">[] = [
 	{
 		url: "https://kubernetes.io/docs/concepts/services-networking/service/",
 		title: "Kubernetes docs: Service",

@@ -1,0 +1,391 @@
+// The study operations (ST2). The handlers wire `@exporter/study` to the
+// tracker: `trackerOn` reads `submissions` and `submission_stages` here, so
+// the study package never imports the submissions package. See
+// "5. Operations" in docs/designs/study-st2.md.
+import { pageShape, pageWritingRules } from "@exporter/blocks";
+import {
+	CARD_STATES,
+	type CardView,
+	type SourceView,
+	type StudyPage,
+	type TopicView,
+} from "@exporter/contract";
+import {
+	addCards,
+	type CardWithTopic,
+	deleteCard,
+	deletePage,
+	getPage,
+	listCards,
+	listSources,
+	patchPage,
+	putPage,
+	putSources,
+	retireCard,
+	type SourceRow,
+	type StoredPage,
+	StudyNotFound,
+	StudyRefusal,
+	setDemand,
+	setInterview,
+	studyPages,
+	type TopicRow,
+	type TrackedSubmission,
+	type Tracker,
+	VersionConflict,
+} from "@exporter/study";
+import { submissionStages, submissions } from "@exporter/submissions";
+import { ORPCError } from "@orpc/server";
+import { desc, inArray, sql } from "drizzle-orm";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { z } from "zod";
+import { os } from "./base.ts";
+
+export type StudyDeps = {
+	db: PostgresJsDatabase;
+	now: () => Date;
+	timeZone: string;
+};
+
+/** The tracker as the study package sees it, on this database. */
+export function trackerOn(db: PostgresJsDatabase): Tracker {
+	return {
+		async submissions(ids) {
+			if (ids.length === 0) return [];
+			const rows = await db
+				.select({
+					id: submissions.id,
+					title: submissions.title,
+					companyName: submissions.companyName,
+				})
+				.from(submissions)
+				.where(inArray(submissions.id, ids));
+			if (rows.length === 0) return [];
+			const stages = await db
+				.select({
+					id: submissionStages.id,
+					submissionId: submissionStages.submissionId,
+					stage: submissionStages.stage,
+				})
+				.from(submissionStages)
+				.where(
+					inArray(
+						submissionStages.submissionId,
+						rows.map((r) => r.id),
+					),
+				)
+				.orderBy(desc(submissionStages.enteredAt), desc(submissionStages.id));
+			return rows.map((row): TrackedSubmission => {
+				const own = stages.filter((s) => s.submissionId === row.id);
+				return {
+					...row,
+					stage: own[0]?.stage ?? "saved",
+					stageIds: own.map((s) => s.id),
+				};
+			});
+		},
+		async countActive() {
+			const [count] = await db.execute<{ n: number }>(sql`
+				select count(*)::int as n
+				from submissions s
+				left join lateral (
+					select stage from submission_stages st
+					where st.submission_id = s.id
+					order by st.entered_at desc, st.id desc
+					limit 1
+				) current on true
+				where coalesce(current.stage, 'saved') not in ('rejected', 'withdrawn')`);
+			return Number(count?.n ?? 0);
+		},
+	};
+}
+
+const iso = (date: Date | null) => date?.toISOString() ?? null;
+
+export function toSourceView(row: SourceRow): SourceView {
+	return {
+		id: row.id,
+		url: row.url,
+		title: row.title,
+		tier: row.tier,
+		readAt: iso(row.readAt),
+		createdAt: row.createdAt.toISOString(),
+		updatedAt: row.updatedAt.toISOString(),
+	};
+}
+
+export function toTopicView(
+	row: TopicRow,
+	pageVersion: number | null,
+): TopicView {
+	return {
+		id: row.id,
+		slug: row.slug,
+		title: row.title,
+		demand: row.demand,
+		demandSetAt: iso(row.demandSetAt),
+		pageVersion,
+		createdAt: row.createdAt.toISOString(),
+		updatedAt: row.updatedAt.toISOString(),
+	};
+}
+
+export function toCardView(card: CardWithTopic): CardView {
+	return {
+		id: card.id,
+		topic: card.topic,
+		sourceId: card.sourceId,
+		front: card.front,
+		back: card.back,
+		state: CARD_STATES[card.state] ?? "new",
+		due: card.due.toISOString(),
+		stability: card.stability,
+		difficulty: card.difficulty,
+		reps: card.reps,
+		lapses: card.lapses,
+		lastReview: iso(card.lastReview),
+		retiredAt: iso(card.retiredAt),
+		replacedBy: card.replacedBy,
+		createdBy: card.createdBy,
+		createdAt: card.createdAt.toISOString(),
+	};
+}
+
+function toStudyPage(page: StoredPage, currentVersion: number): StudyPage {
+	return {
+		topic: toTopicView(page.topic, currentVersion),
+		version: page.version,
+		writtenBy: page.writtenBy,
+		updatedAt: page.updatedAt.toISOString(),
+		document: page.document as StudyPage["document"],
+		cards: Object.fromEntries(
+			page.cards.map((card) => [
+				String(card.id),
+				toCardView({ ...card, topic: page.topic.slug }),
+			]),
+		),
+		sources: Object.fromEntries(
+			page.sources.map((s) => [String(s.id), toSourceView(s)]),
+		),
+		why: page.why,
+		lastAttempts: Object.fromEntries(
+			Object.entries(page.lastAttempts).map(([key, a]) => [
+				key,
+				{ correct: a.correct, at: a.at.toISOString() },
+			]),
+		),
+		changed: page.changed,
+	};
+}
+
+/** What a refusal asks to send again. */
+const AGAIN: Record<string, string> = {
+	page_refused: "the page",
+	cards_refused: "the cards",
+	sources_refused: "the sources",
+	demand_refused: "the topics",
+};
+
+/** The most problems the message spells out; `data.problems` has them all. */
+const MESSAGE_PROBLEMS = 20;
+
+/** Runs a study call, turning the study package's errors into oRPC errors. */
+async function answer<T>(name: string, run: () => Promise<T>): Promise<T> {
+	try {
+		return await run();
+	} catch (error) {
+		if (error instanceof StudyRefusal) {
+			const { problems, reason } = error;
+			const lines = problems
+				.slice(0, MESSAGE_PROBLEMS)
+				.map((p) => `- ${p.path}: ${p.message}`);
+			if (problems.length > MESSAGE_PROBLEMS)
+				lines.push(`and ${problems.length - MESSAGE_PROBLEMS} more`);
+			const count = `${problems.length} ${problems.length === 1 ? "problem" : "problems"}`;
+			throw new ORPCError("BAD_REQUEST", {
+				message: `Refused "${name}": ${count}. Fix these and send ${AGAIN[reason] ?? "it"} again:\n${lines.join("\n")}`,
+				data: { reason, problems },
+			});
+		}
+		if (error instanceof VersionConflict) {
+			throw new ORPCError("CONFLICT", {
+				message: `Refused "${name}": version_conflict: the page is at version ${error.version}, not the one you sent`,
+				data: { reason: "version_conflict", version: error.version },
+			});
+		}
+		if (error instanceof StudyNotFound) {
+			throw new ORPCError("NOT_FOUND", { message: error.message });
+		}
+		throw error;
+	}
+}
+
+export function studyRouter({ db, now, timeZone }: StudyDeps) {
+	const tracker = trackerOn(db);
+
+	async function pageVersions(
+		topicIds: number[],
+	): Promise<Map<number, number>> {
+		if (topicIds.length === 0) return new Map();
+		const rows = await db
+			.select({ topicId: studyPages.topicId, version: studyPages.version })
+			.from(studyPages)
+			.where(inArray(studyPages.topicId, topicIds));
+		return new Map(rows.map((r) => [r.topicId, r.version]));
+	}
+
+	async function readPage(topic: string, version?: number): Promise<StudyPage> {
+		const page = await getPage(
+			db,
+			tracker,
+			{ topic, version },
+			{ now: now(), timeZone },
+		);
+		const current =
+			(await pageVersions([page.topic.id])).get(page.topic.id) ?? page.version;
+		return toStudyPage(page, current);
+	}
+
+	return {
+		catalog: os.study.catalog.handler(async () => ({
+			rules: pageWritingRules(),
+			schema: z.toJSONSchema(pageShape) as Record<string, unknown>,
+		})),
+
+		listSources: os.study.listSources.handler(async ({ input }) => ({
+			sources: (await listSources(db, { tier: input.tier })).map(toSourceView),
+		})),
+
+		putSources: os.study.putSources.handler(({ input }) =>
+			answer("study.putSources", async () => {
+				const rows = await putSources(
+					db,
+					input.sources.map((s) => ({
+						url: s.url,
+						title: s.title,
+						tier: s.tier,
+						...(s.readAt === undefined
+							? {}
+							: { readAt: s.readAt === null ? null : new Date(s.readAt) }),
+					})),
+					now(),
+				);
+				return { sources: rows.map(toSourceView) };
+			}),
+		),
+
+		setDemand: os.study.setDemand.handler(({ input }) =>
+			answer("study.setDemand", async () => {
+				const topics = await setDemand(db, tracker, input.topics, now());
+				const versions = await pageVersions(topics.map((t) => t.id));
+				return {
+					topics: topics.map((t) => toTopicView(t, versions.get(t.id) ?? null)),
+				};
+			}),
+		),
+
+		setInterview: os.study.setInterview.handler(({ input, context }) =>
+			answer("study.setInterview", async () => {
+				const row = await setInterview(db, tracker, {
+					submissionId: input.submissionId,
+					stageId: input.stageId ?? null,
+					at: input.at === null ? null : new Date(input.at),
+					setBy: context.startedBy,
+					now: now(),
+				});
+				if (!row) return { interview: null };
+				const [submission] = await tracker.submissions([row.submissionId]);
+				return {
+					interview: {
+						submissionId: row.submissionId,
+						stageId: row.stageId,
+						at: row.at.toISOString(),
+						setBy: row.setBy,
+						title: submission?.title ?? "",
+						companyName: submission?.companyName ?? "",
+						stage: submission?.stage ?? "saved",
+					},
+				};
+			}),
+		),
+
+		listCards: os.study.listCards.handler(async ({ input }) => ({
+			cards: (await listCards(db, input)).map(toCardView),
+		})),
+
+		addCards: os.study.addCards.handler(({ input, context }) =>
+			answer("study.addCards", async () => ({
+				cards: (
+					await addCards(db, input.cards, {
+						startedBy: context.startedBy,
+						now: now(),
+						timeZone,
+					})
+				).map(toCardView),
+			})),
+		),
+
+		retireCard: os.study.retireCard.handler(({ input, context }) =>
+			answer("study.retireCard", async () => {
+				const { card, pagesChanged } = await retireCard(db, input, {
+					startedBy: context.startedBy,
+					now: now(),
+				});
+				return { card: toCardView(card), pagesChanged };
+			}),
+		),
+
+		deleteCard: os.study.deleteCard.handler(({ input, context }) =>
+			answer("study.deleteCard", async () => {
+				await deleteCard(db, input.id, {
+					startedBy: context.startedBy,
+					now: now(),
+				});
+				return {};
+			}),
+		),
+
+		getPage: os.study.getPage.handler(({ input }) =>
+			answer("study.getPage", () => readPage(input.topic, input.version)),
+		),
+
+		putPage: os.study.putPage.handler(({ input, context }) =>
+			answer("study.putPage", async () => {
+				await putPage(
+					db,
+					tracker,
+					{
+						topic: input.topic,
+						document: input.document,
+						expectedVersion: input.expectedVersion,
+					},
+					{ startedBy: context.startedBy, now: now(), timeZone },
+				);
+				return readPage(input.topic);
+			}),
+		),
+
+		patchPage: os.study.patchPage.handler(({ input, context }) =>
+			answer("study.patchPage", async () => {
+				await patchPage(
+					db,
+					tracker,
+					{
+						topic: input.topic,
+						ops: input.ops,
+						expectedVersion: input.expectedVersion,
+					},
+					{ startedBy: context.startedBy, now: now(), timeZone },
+				);
+				return readPage(input.topic);
+			}),
+		),
+
+		deletePage: os.study.deletePage.handler(({ input }) =>
+			answer("study.deletePage", async () => {
+				await deletePage(db, input.topic);
+				return {};
+			}),
+		),
+	};
+}
