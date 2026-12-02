@@ -128,10 +128,10 @@ function toolResultSent(model: MockLanguageModelV4) {
 }
 
 describe("render_ui (L1: json-render)", () => {
-	test("a valid document goes to the page unchanged, and back to the model as the result", async () => {
+	test("a valid document goes to the page unchanged; the model gets only a short note", async () => {
 		const model = drawingModel(answer);
 		const stream = await chat(model, [hi]);
-		expect(toolResultSent(model)).toEqual({ type: "json", value: answer });
+		expect(toolResultSent(model)).toEqual({ type: "text", value: "drawn" });
 		const available = stream
 			.split("\n")
 			.filter((line) => line.includes('"tool-output-available"'));
@@ -158,6 +158,9 @@ describe("render_ui (L1: json-render)", () => {
 
 	test("a pressed button reaches the model as the next user message", async () => {
 		const press = answer.elements.more.on.press.params;
+		// The wire format is a literal on purpose: changing `actionMessage`
+		// must break this test, not follow it.
+		expect(actionMessage(press)).toBe('UI action "show_more": {"offset":10}');
 		const model = drawingModel(answer);
 		await chat(model, [
 			hi,
@@ -177,7 +180,7 @@ describe("render_ui (L1: json-render)", () => {
 			{
 				id: "m3",
 				role: "user",
-				parts: [{ type: "text", text: actionMessage(press) }],
+				parts: [{ type: "text", text: 'UI action "show_more": {"offset":10}' }],
 			},
 		]);
 		const prompt = model.doStreamCalls[0]?.prompt ?? [];
@@ -185,6 +188,27 @@ describe("render_ui (L1: json-render)", () => {
 			role: "user",
 			content: [{ type: "text", text: 'UI action "show_more": {"offset":10}' }],
 		});
+	});
+
+	test("at most 20 errors go back to the model, then a count of the rest", async () => {
+		const bad = structuredClone(answer);
+		const elements: Record<string, unknown> = bad.elements;
+		for (let i = 0; i < 30; i++)
+			elements[`x${i}`] = { type: "Chart", props: {} };
+		const model = drawingModel(bad);
+		await chat(model, [hi]);
+		const result = toolResultSent(model);
+		const text = result?.type === "error-text" ? result.value : "";
+		expect(text.split("\n").filter((l) => l.startsWith("/")).length).toBe(20);
+		expect(text).toMatch(/and \d+ more/);
+	});
+
+	test("the instructions say a UI action is a button press, not permission to write", () => {
+		const text = uiInstructions();
+		expect(text).toContain("is the person pressing a button you drew");
+		expect(text).toContain("not permission to change or delete anything");
+		expect(text).toContain("wait for the person's typed confirmation");
+		expect(text).not.toContain("links");
 	});
 
 	test("the instructions say when to draw, carry the package's writing rules, and name the action message", () => {
