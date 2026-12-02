@@ -11,6 +11,14 @@ export function download(name: string, text: string, type: string) {
 	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** "Yuri Freire Lima - CV - 2026-12-01 14-30": the name of every document saved, stamped with the local time of the click. */
+export function documentName(kind: "CV" | "Cover Letter"): string {
+	const now = new Date();
+	const pad = (n: number) => String(n).padStart(2, "0");
+	const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+	return `Yuri Freire Lima - ${kind} - ${day} ${pad(now.getHours())}-${pad(now.getMinutes())}`;
+}
+
 /** Print rules for a page that has none: A4 with margins, and whole lines and bullets across pages. */
 const PRINT_RULES =
 	"@page { size: A4; margin: 16mm 18mm; } html, body { margin: 0; } li, .entry-head, .c-head, .c-erow { break-inside: avoid; } h2, h3 { break-after: avoid; }";
@@ -30,43 +38,22 @@ function forPrinting(html: string, title: string): string {
 }
 
 /**
- * Opens the browser's print dialog for `html` alone. The page is printed from
- * a hidden frame of its own, so nothing of the app is on it, and the page's
- * title becomes `title`, which is what the browser names a saved PDF after.
+ * Opens the browser's print dialog for `html` alone: the page opens in a tab
+ * of its own and prints itself there, so nothing of the app is on it and the
+ * page's title, `title`, is what the browser names a saved PDF after. (A
+ * hidden frame is not used: Chrome silently ignores print() there.)
  */
 export function printPdf(html: string, title: string) {
-	const frame = document.createElement("iframe");
-	frame.setAttribute("aria-hidden", "true");
-	frame.setAttribute("sandbox", "allow-same-origin allow-modals");
-	frame.style.cssText =
-		"position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
-	const appTitle = document.title;
-	let done = false;
-	const cleanup = () => {
-		if (done) {
-			return;
-		}
-		done = true;
-		document.title = appTitle;
-		frame.remove();
-	};
-	frame.onload = () => {
-		const win = frame.contentWindow;
-		if (win === null) {
-			cleanup();
-			return;
-		}
-		// Chrome names the file after the page that asked, Firefox after the frame.
-		document.title = title;
-		win.addEventListener("afterprint", cleanup);
-		win.focus();
-		win.print();
-		// Chrome's print() returns when the dialog closes; the others do not wait.
-		window.setTimeout(cleanup, 120_000);
-		if (navigator.userAgent.includes("Chrome")) {
-			cleanup();
-		}
-	};
-	frame.srcdoc = forPrinting(html, title);
-	document.body.append(frame);
+	const script =
+		"<script>addEventListener('load',()=>setTimeout(()=>{print();},300));addEventListener('afterprint',()=>close());</script>";
+	const page = forPrinting(html, title).replace(/<\/body>|$/i, `${script}$&`);
+	const url = URL.createObjectURL(new Blob([page], { type: "text/html" }));
+	// Opened in the click's own turn, so the popup blocker lets it through.
+	const tab = window.open(url, "_blank");
+	if (tab === null) {
+		URL.revokeObjectURL(url);
+		window.alert("Allow pop-ups for this page, then click Download PDF again.");
+		return;
+	}
+	window.setTimeout(() => URL.revokeObjectURL(url), 120_000);
 }
