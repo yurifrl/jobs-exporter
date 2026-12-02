@@ -17,10 +17,10 @@
 		"vite": "8.3.8"
 	},
 	"dependencies": {
-		"@a2ui/react": "0.15.0",
-		"@a2ui/web_core": "0.15.0",
 		"@ai-sdk/react": "4.0.177",
+		"@exporter/blocks": "workspace:*",
 		"@exporter/contract": "workspace:*",
+		"@json-render/react": "0.23.2",
 		"@orpc/client": "catalog:",
 		"@orpc/contract": "catalog:",
 		"@orpc/openapi-client": "catalog:",
