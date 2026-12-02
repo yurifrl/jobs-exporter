@@ -1,0 +1,573 @@
+// Topic pages: the gates every write passes (L10), versions and revisions,
+// the daily page cap for AI callers, and flags that resolve themselves when
+// their block changes. See "3. The gates" and "Caps" in
+// docs/designs/study-st2.md.
+import {
+	applyPagePatch,
+	checkPage,
+	type PageDocument,
+	type PageProblem,
+	type PatchOp,
+	pageShape,
+	parseRef,
+	problem,
+} from "@exporter/blocks";
+import { and, count, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { dayBounds } from "./day.ts";
+import type { Db } from "./db.ts";
+import { type TopicRow, topicBySlug } from "./demand.ts";
+import {
+	type Chip,
+	chipFor,
+	type Evidence,
+	loadEvidence,
+	resolves,
+} from "./evidence.ts";
+import { latestAttempts, topicMastery } from "./mastery.ts";
+import {
+	changedBlocks,
+	deckCards,
+	orderedBlocks,
+	sameJson,
+} from "./page-document.ts";
+import { StudyNotFound, StudyRefusal, VersionConflict } from "./refusal.ts";
+import { type SourceRow, youtubeVideoId } from "./sources.ts";
+import {
+	AI_CALLERS,
+	type StartedBy,
+	studyCards,
+	studyFlags,
+	studyPageRevisions,
+	studyPages,
+	studyTopics,
+} from "./tables.ts";
+import type { Tracker } from "./tracker.ts";
+
+/** The most new pages AI callers may create per local day (L24). */
+export const PAGE_CAP = 3;
+
+export type PageRow = typeof studyPages.$inferSelect;
+export type CardRow = typeof studyCards.$inferSelect;
+
+export type WriteOptions = {
+	startedBy: StartedBy;
+	now: Date;
+	timeZone: string;
+};
+
+/** The data gates of a structurally valid page. */
+export async function gatePage(
+	db: Db,
+	tracker: Tracker,
+	document: PageDocument,
+	options: WriteOptions & {
+		topic: TopicRow;
+		routeTopic: string;
+		isNew: boolean;
+	},
+): Promise<PageProblem[]> {
+	const problems: PageProblem[] = [];
+	const add = (code: string, path: string, message: string) =>
+		problems.push(problem(code, path, message));
+	const blocks = orderedBlocks(document);
+	const root = document.elements[document.root];
+	if (root?.type === "Page" && root.props.topic !== options.routeTopic) {
+		add(
+			"topic_mismatch",
+			`/elements/${document.root}/props/topic`,
+			`the page is about "${root.props.topic}" but was sent for "${options.routeTopic}"`,
+		);
+	}
+
+	const cardIds = deckCards(document);
+	const cards = cardIds.length
+		? await db
+				.select()
+				.from(studyCards)
+				.where(inArray(studyCards.id, [...new Set(cardIds)]))
+		: [];
+	const cardById = new Map(cards.map((c) => [c.id, c]));
+	const evidence = await loadEvidence(db, tracker, {
+		topic: options.topic,
+		document,
+		mastery: await topicMastery(db, options.topic.id, options.now),
+		moreSources: cards.map((c) => c.sourceId),
+		now: options.now,
+		timeZone: options.timeZone,
+	});
+	const known = (id: number) => evidence.sources.has(id);
+	const onPage = (id: number) => evidence.cited.has(id);
+
+	for (const [key, block] of blocks) {
+		const at = `/elements/${key}/props`;
+		if (block.type === "Sources") {
+			block.props.items.forEach((id, i) => {
+				if (!known(id))
+					add(
+						"source_unknown",
+						`${at}/items/${i}`,
+						`no study source with ID ${id}`,
+					);
+			});
+			continue;
+		}
+		const ref = parseRef(block.props.why.ref);
+		if (ref?.kind === "source" && known(ref.source) && !onPage(ref.source)) {
+			add(
+				"source_not_on_page",
+				`${at}/why/ref`,
+				`source ${ref.source} is not listed in the Sources block`,
+			);
+		} else if (ref && !resolves(ref, evidence)) {
+			add(
+				"ref_unresolved",
+				`${at}/why/ref`,
+				`"${block.props.why.ref}" ${unresolvedReason(ref.kind, evidence)}`,
+			);
+		}
+		if (block.type === "Check" || block.type === "Clip") {
+			const id = block.props.source;
+			const source = evidence.sources.get(id);
+			if (!source) {
+				add("source_unknown", `${at}/source`, `no study source with ID ${id}`);
+				continue;
+			}
+			if (!onPage(id))
+				add(
+					"source_not_on_page",
+					`${at}/source`,
+					`source ${id} is not listed in the Sources block`,
+				);
+			if (block.type === "Check" && source.tier !== "primary") {
+				add(
+					"source_tier",
+					`${at}/source`,
+					`a check's source must be primary; source ${id} is ${source.tier}`,
+				);
+			}
+			if (block.type === "Clip") {
+				if (source.tier === "anecdotal") {
+					add(
+						"source_tier",
+						`${at}/source`,
+						`a clip's source cannot be anecdotal; source ${id} is`,
+					);
+				}
+				if (youtubeVideoId(source.url) === null) {
+					add(
+						"clip_not_youtube",
+						`${at}/source`,
+						`source ${id} is not a YouTube video address (${source.url})`,
+					);
+				}
+			}
+		}
+		if (block.type === "Deck") {
+			block.props.cards.forEach((id, i) => {
+				const card = cardById.get(id);
+				const path = `${at}/cards/${i}`;
+				if (!card) add("card_unknown", path, `no card with ID ${id}`);
+				else if (card.retiredAt)
+					add(
+						"card_retired",
+						path,
+						`card ${id} is retired${card.replacedBy ? `; use ${card.replacedBy}` : ""}`,
+					);
+				else if (card.topicId !== options.topic.id)
+					add(
+						"card_topic_mismatch",
+						path,
+						`card ${id} belongs to another topic`,
+					);
+				else if (!onPage(card.sourceId)) {
+					add(
+						"source_not_on_page",
+						path,
+						`card ${id}'s source ${card.sourceId} is not listed in the Sources block`,
+					);
+				}
+			});
+		}
+	}
+
+	if (options.isNew && AI_CALLERS.includes(options.startedBy)) {
+		const { start, end } = dayBounds(options.now, options.timeZone);
+		const [row] = await db
+			.select({ n: count() })
+			.from(studyPages)
+			.where(
+				and(
+					inArray(studyPages.createdBy, [...AI_CALLERS]),
+					gte(studyPages.createdAt, start),
+					lt(studyPages.createdAt, end),
+				),
+			);
+		if ((row?.n ?? 0) >= PAGE_CAP) {
+			add(
+				"page_cap",
+				"/",
+				`AI callers have already created ${PAGE_CAP} new pages today; change an existing page, or wait until tomorrow`,
+			);
+		}
+	}
+	return problems;
+}
+
+function unresolvedReason(kind: string, evidence: Evidence): string {
+	switch (kind) {
+		case "demand":
+			return "has no demand: no submission in play asks for this topic (study.setDemand)";
+		case "source":
+			return "names a source that does not exist";
+		case "weakness":
+			return evidence.mastery === null
+				? "has no evidence: the topic has no reviews or answers yet"
+				: `is not a weakness: mastery is ${Math.round(evidence.mastery * 100)}%`;
+		default:
+			return "names a stage that is not a stage of that submission";
+	}
+}
+
+async function loadTopic(db: Db, slug: string): Promise<TopicRow> {
+	const topic = await topicBySlug(db, slug);
+	if (!topic)
+		throw new StudyNotFound(
+			`No study topic "${slug}"; study.setDemand creates it`,
+		);
+	return topic;
+}
+
+async function pageOf(db: Db, topicId: number): Promise<PageRow | null> {
+	const [row] = await db
+		.select()
+		.from(studyPages)
+		.where(eq(studyPages.topicId, topicId));
+	return row ?? null;
+}
+
+function checkVersion(
+	page: PageRow | null,
+	expected: number | null | undefined,
+): void {
+	if (expected === undefined) return;
+	const current = page?.version ?? 0;
+	if (expected === null ? page !== null : expected !== current)
+		throw new VersionConflict(current);
+}
+
+/**
+ * Stores a new version: the page row, its revision, and the resolution of
+ * open flags on blocks that changed or went. Inside a transaction.
+ */
+export async function writeVersion(
+	tx: Db,
+	options: {
+		topicId: number;
+		page: PageRow | null;
+		document: unknown;
+		startedBy: StartedBy;
+		now: Date;
+		note?: string;
+	},
+): Promise<PageRow> {
+	const { page, document, startedBy, now } = options;
+	const version = (page?.version ?? 0) + 1;
+	const [row] = page
+		? await tx
+				.update(studyPages)
+				.set({ document, version, writtenBy: startedBy, updatedAt: now })
+				.where(eq(studyPages.id, page.id))
+				.returning()
+		: await tx
+				.insert(studyPages)
+				.values({
+					topicId: options.topicId,
+					document,
+					version,
+					writtenBy: startedBy,
+					createdBy: startedBy,
+					createdAt: now,
+					updatedAt: now,
+				})
+				.returning();
+	const written = row as PageRow;
+	await tx.insert(studyPageRevisions).values({
+		pageId: written.id,
+		version,
+		document,
+		writtenBy: startedBy,
+		writtenAt: now,
+		note: options.note ?? null,
+	});
+	if (page) {
+		const open = await tx
+			.select()
+			.from(studyFlags)
+			.where(
+				and(eq(studyFlags.pageId, page.id), isNull(studyFlags.resolvedAt)),
+			);
+		const before = new Map(orderedBlocks(page.document));
+		const after = new Map(orderedBlocks(document));
+		for (const flag of open) {
+			const key = flag.blockKey as string;
+			const resolution = !after.has(key)
+				? "block_removed"
+				: sameJson(before.get(key), after.get(key))
+					? null
+					: "block_changed";
+			if (resolution) {
+				await tx
+					.update(studyFlags)
+					.set({ resolvedAt: now, resolution })
+					.where(eq(studyFlags.id, flag.id));
+			}
+		}
+	}
+	return written;
+}
+
+/** Checks a whole page and refuses it with every problem found. */
+async function gateAll(
+	db: Db,
+	tracker: Tracker,
+	document: unknown,
+	options: WriteOptions & {
+		topic: TopicRow;
+		routeTopic: string;
+		isNew: boolean;
+	},
+): Promise<void> {
+	const checked = checkPage(document);
+	const problems: PageProblem[] = checked.ok ? [] : [...checked.problems];
+	// The data gates need typed blocks: they run once the strict shape holds,
+	// even when page rules (a clip's range, say) failed.
+	if (pageShape.safeParse(document).success) {
+		problems.push(
+			...(await gatePage(db, tracker, document as PageDocument, options)),
+		);
+	}
+	if (problems.length > 0) throw new StudyRefusal("page_refused", problems);
+}
+
+/** Serialises page writes, so the cap and the version check see each other. */
+async function lockPages(tx: Db): Promise<void> {
+	await tx.execute(sql`select pg_advisory_xact_lock(hashtext('study_pages'))`);
+}
+
+export type PutPageInput = {
+	topic: string;
+	document: unknown;
+	/** Null: the page must be new. Left out: no check. */
+	expectedVersion?: number | null;
+};
+
+export async function putPage(
+	db: Db,
+	tracker: Tracker,
+	input: PutPageInput,
+	options: WriteOptions,
+): Promise<PageRow> {
+	return db.transaction(async (tx) => {
+		await lockPages(tx);
+		const topic = await loadTopic(tx, input.topic);
+		const page = await pageOf(tx, topic.id);
+		checkVersion(page, input.expectedVersion);
+		await gateAll(tx, tracker, input.document, {
+			...options,
+			topic,
+			routeTopic: input.topic,
+			isNew: page === null,
+		});
+		return writeVersion(tx, {
+			topicId: topic.id,
+			page,
+			document: input.document,
+			...options,
+		});
+	});
+}
+
+export type PatchPageInput = {
+	topic: string;
+	ops: PatchOp[];
+	expectedVersion?: number;
+};
+
+export async function patchPage(
+	db: Db,
+	tracker: Tracker,
+	input: PatchPageInput,
+	options: WriteOptions,
+): Promise<PageRow> {
+	return db.transaction(async (tx) => {
+		await lockPages(tx);
+		const topic = await loadTopic(tx, input.topic);
+		const page = await pageOf(tx, topic.id);
+		if (!page)
+			throw new StudyNotFound(
+				`The topic "${input.topic}" has no page yet; study.putPage writes one`,
+			);
+		checkVersion(page, input.expectedVersion);
+		const patched = applyPagePatch(page.document, input.ops);
+		if (!patched.ok) throw new StudyRefusal("page_refused", patched.problems);
+		await gateAll(tx, tracker, patched.document, {
+			...options,
+			topic,
+			routeTopic: input.topic,
+			isNew: false,
+		});
+		return writeVersion(tx, {
+			topicId: topic.id,
+			page,
+			document: patched.document,
+			...options,
+		});
+	});
+}
+
+/** Deletes a topic's page with its revisions, attempts and block flags. */
+export async function deletePage(db: Db, slug: string): Promise<void> {
+	const topic = await loadTopic(db, slug);
+	const deleted = await db
+		.delete(studyPages)
+		.where(eq(studyPages.topicId, topic.id))
+		.returning({ id: studyPages.id });
+	if (deleted.length === 0)
+		throw new StudyNotFound(`The topic "${slug}" has no page`);
+}
+
+export type StoredPage = {
+	topic: TopicRow;
+	version: number;
+	writtenBy: StartedBy;
+	updatedAt: Date;
+	document: unknown;
+	cards: CardRow[];
+	sources: SourceRow[];
+	why: Record<string, Chip>;
+	lastAttempts: Record<string, { correct: boolean | null; at: Date }>;
+	/** Block keys added or changed since the previous version. */
+	changed: string[];
+};
+
+/** A topic's page (or one of its versions) with what it refers to. */
+export async function getPage(
+	db: Db,
+	tracker: Tracker,
+	input: { topic: string; version?: number },
+	options: { now: Date; timeZone: string },
+): Promise<StoredPage> {
+	const topic = await loadTopic(db, input.topic);
+	const page = await pageOf(db, topic.id);
+	if (!page)
+		throw new StudyNotFound(`The topic "${input.topic}" has no page yet`);
+	const version = input.version ?? page.version;
+	const revisions = await db
+		.select()
+		.from(studyPageRevisions)
+		.where(
+			and(
+				eq(studyPageRevisions.pageId, page.id),
+				inArray(studyPageRevisions.version, [version, version - 1]),
+			),
+		);
+	const current = revisions.find((r) => r.version === version);
+	if (!current)
+		throw new StudyNotFound(
+			`The page "${input.topic}" has no version ${version}`,
+		);
+	const previous = revisions.find((r) => r.version === version - 1);
+	const document = current.document;
+
+	const cardIds = deckCards(document);
+	const cards = cardIds.length
+		? await db
+				.select()
+				.from(studyCards)
+				.where(inArray(studyCards.id, [...new Set(cardIds)]))
+		: [];
+	const evidence = await loadEvidence(db, tracker, {
+		topic,
+		document,
+		mastery: await topicMastery(db, topic.id, options.now),
+		moreSources: cards.map((c) => c.sourceId),
+		...options,
+	});
+	const why: Record<string, Chip> = {};
+	for (const [key, block] of orderedBlocks(document)) {
+		if (block.type !== "Sources") why[key] = chipFor(block.props.why, evidence);
+	}
+	const lastAttempts: StoredPage["lastAttempts"] = {};
+	for (const attempt of await latestAttempts(db, [page.id])) {
+		lastAttempts[attempt.blockKey] = {
+			correct: attempt.correct,
+			at: attempt.answeredAt,
+		};
+	}
+	return {
+		topic,
+		version,
+		writtenBy: current.writtenBy,
+		updatedAt: current.writtenAt,
+		document,
+		cards,
+		sources: [...evidence.sources.values()],
+		why,
+		lastAttempts,
+		changed: previous
+			? changedBlocks(previous.document, document)
+			: orderedBlocks(document).map(([key]) => key),
+	};
+}
+
+/**
+ * Takes a card out of its topic's page, or puts `replacement` in its place,
+ * as a server-made revision; a deck left empty goes. A replacement's source is
+ * added to the Sources block when it is not listed, so the stored page still
+ * passes the gates. Returns the topic slugs whose page changed. Inside a
+ * transaction.
+ */
+export async function rewriteDecks(
+	tx: Db,
+	card: CardRow,
+	replacement: CardRow | null,
+	options: { startedBy: StartedBy; now: Date; note: string },
+): Promise<string[]> {
+	await lockPages(tx);
+	const page = await pageOf(tx, card.topicId);
+	if (!page || !deckCards(page.document).includes(card.id)) return [];
+	const document = structuredClone(page.document) as PageDocument;
+	const root = document.elements[document.root];
+	for (const [key, block] of orderedBlocks(document)) {
+		if (
+			block.type === "Sources" &&
+			replacement &&
+			!block.props.items.includes(replacement.sourceId)
+		) {
+			block.props.items.push(replacement.sourceId);
+		}
+		if (block.type !== "Deck" || !block.props.cards.includes(card.id)) continue;
+		const cards = block.props.cards;
+		const at = cards.indexOf(card.id);
+		if (replacement && !cards.includes(replacement.id))
+			cards[at] = replacement.id;
+		else cards.splice(at, 1);
+		if (cards.length === 0 && root?.type === "Page") {
+			delete document.elements[key];
+			root.children = root.children.filter((child) => child !== key);
+		}
+	}
+	await writeVersion(tx, {
+		topicId: card.topicId,
+		page,
+		document,
+		startedBy: options.startedBy,
+		now: options.now,
+		note: options.note,
+	});
+	const [topic] = await tx
+		.select({ slug: studyTopics.slug })
+		.from(studyTopics)
+		.where(eq(studyTopics.id, card.topicId));
+	return topic ? [topic.slug] : [];
+}
