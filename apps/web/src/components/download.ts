@@ -11,6 +11,58 @@ export function download(name: string, text: string, type: string) {
 	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** What `showSaveFilePicker` takes and gives, as far as `saveAs` uses it. */
+type SaveFilePicker = (options: {
+	suggestedName: string;
+	types: { description: string; accept: Record<string, string[]> }[];
+}) => Promise<{
+	createWritable(): Promise<{
+		write(text: string): Promise<void>;
+		close(): Promise<void>;
+	}>;
+}>;
+
+/**
+ * Saves the text `make` gives where the person chooses, in the system's save
+ * window (Chrome and Edge: `showSaveFilePicker`); elsewhere it downloads it
+ * as `download` does. Call it straight from a click: the window opens before
+ * anything is awaited, as the browser asks, and the text is fetched after.
+ * False when the person closed the window.
+ */
+export async function saveAs(
+	name: string,
+	type: { mime: string; description: string; extensions: string[] },
+	make: () => Promise<string>,
+): Promise<boolean> {
+	const host = window as { showSaveFilePicker?: SaveFilePicker };
+	if (host.showSaveFilePicker === undefined) {
+		download(name, await make(), type.mime);
+		return true;
+	}
+	let handle: Awaited<ReturnType<SaveFilePicker>>;
+	try {
+		handle = await host.showSaveFilePicker({
+			suggestedName: name,
+			types: [
+				{
+					description: type.description,
+					accept: { [type.mime]: type.extensions },
+				},
+			],
+		});
+	} catch (error) {
+		if (error instanceof DOMException && error.name === "AbortError") {
+			return false;
+		}
+		throw error;
+	}
+	const text = await make();
+	const file = await handle.createWritable();
+	await file.write(text);
+	await file.close();
+	return true;
+}
+
 /** Print rules for a page that has none: A4 with margins, and whole lines and bullets across pages. */
 const PRINT_RULES =
 	"@page { size: A4; margin: 16mm 18mm; } html, body { margin: 0; } li, .entry-head, .c-head, .c-erow { break-inside: avoid; } h2, h3 { break-after: avoid; }";
