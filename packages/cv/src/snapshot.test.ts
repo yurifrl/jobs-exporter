@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toCv } from "./cv.ts";
 import {
-	CvConflictError,
 	deleteItem,
 	type ItemInput,
 	type LibraryItem,
@@ -12,6 +11,7 @@ import {
 	getSnapshot,
 	getSnapshotById,
 	snapshotId,
+	snapshotSendable,
 	snapshotVersion,
 	versionOfRevision,
 } from "./snapshot.ts";
@@ -20,6 +20,7 @@ import {
 	createVersion,
 	deleteVersion,
 	getVersion,
+	reviewVersion,
 	setPicks,
 	updateVersion,
 } from "./versions.ts";
@@ -72,41 +73,175 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 		};
 	}
 
-	it("is refused while the CV needs approval or has a mark, and written otherwise", async () => {
+	it("is taken while the CV needs approval, as Claude's proposal: added picks in, removed picks out (S67)", async () => {
 		const w = await world();
+		const [extra] = await mk([{ kind: "skill", title: "Rust", weight: 8 }]);
 		await setPicks(
 			state.db,
 			w.cv.id,
-			{ remove: [w.go.id], reason: "x" },
+			{
+				remove: [w.job.id],
+				add: [{ item: (extra as LibraryItem).id }],
+				reason: "x",
+			},
 			LATER,
 			"claude",
 		);
-		await expect(snapshotVersion(state.db, w.cv.id, LATER)).rejects.toThrow(
-			CvConflictError,
+		const taken = await snapshotVersion(state.db, w.cv.id, LATEST);
+		expect(taken?.number).toBe(1);
+		const snapshot = await getSnapshotById(
+			state.db,
+			taken?.revisionId as number,
 		);
-		await expect(snapshotVersion(state.db, w.cv.id, LATER)).rejects.toThrow(
-			/has not approved/,
-		);
-		expect(await snapshotId(state.db, w.cv.id, 1)).toBeNull();
+		const titles = snapshot?.items.map((item) => item.title ?? item.text);
+		expect(titles).toContain("Rust");
+		// The removed experience and its bullet are left out.
+		expect(titles).not.toContain("Lead - Acme");
+		expect(titles).not.toContain("Cut the build to 6 minutes");
+		// The marks and the approval stay, for Yuri's review.
+		expect(await getVersion(state.db, w.cv.id)).toMatchObject({
+			needsApproval: true,
+			pending: 3,
+		});
+		const revisionId = taken?.revisionId as number;
+		expect(await snapshotSendable(state.db, revisionId)).toEqual({
+			ok: false,
+			reason: "waiting",
+			versionId: w.cv.id,
+			name: "Main",
+		});
 		expect(await snapshotVersion(state.db, 999, LATER)).toBeNull();
+	});
 
-		// Needs approval without a mark (a template change of Claude's).
-		const other = await createVersion(
-			state.db,
-			{ name: "Other", itemIds: [w.go.id] },
-			NOW,
-			"yuri",
-		);
-		await updateVersion(
-			state.db,
-			other.id,
-			{ template: "classic" },
-			LATER,
-			"claude",
-		);
-		await expect(snapshotVersion(state.db, other.id, LATER)).rejects.toThrow(
-			CvConflictError,
-		);
+	describe("whether a snapshot may be sent (S67)", () => {
+		/** Claude adds Rust to Yuri's CV and the CV is attached unreviewed. */
+		async function unreviewed() {
+			const w = await world();
+			const [rust] = (await setItems(
+				state.db,
+				[{ kind: "skill", title: "Rust", weight: 8 }],
+				NOW,
+				"claude",
+			)) as LibraryItem[];
+			await setPicks(
+				state.db,
+				w.cv.id,
+				{ add: [{ item: (rust as LibraryItem).id }], reason: "x" },
+				LATER,
+				"claude",
+			);
+			const taken = await snapshotVersion(state.db, w.cv.id, LATER);
+			return { w, rust: rust as LibraryItem, id: taken?.revisionId as number };
+		}
+
+		it("a snapshot of a reviewed CV is sent as it is, whatever the CV does later (S60)", async () => {
+			const w = await world();
+			const taken = await snapshotVersion(state.db, w.cv.id, LATER);
+			const id = taken?.revisionId as number;
+			await setPicks(state.db, w.cv.id, { remove: [w.go.id] }, LATEST, "yuri");
+			expect(await snapshotSendable(state.db, id)).toEqual({ ok: true });
+			await setPicks(
+				state.db,
+				w.cv.id,
+				{ remove: [w.summary.id], reason: "x" },
+				LATEST,
+				"claude",
+			);
+			expect(await snapshotSendable(state.db, id)).toEqual({ ok: true });
+			await deleteVersion(state.db, w.cv.id);
+			expect(await snapshotSendable(state.db, id)).toEqual({ ok: true });
+		});
+
+		it("is sent after Accept all, and after a rename or a brief, with no new snapshot", async () => {
+			const { w, id } = await unreviewed();
+			await reviewVersion(state.db, w.cv.id, { all: "accept" }, LATEST);
+			await updateVersion(
+				state.db,
+				w.cv.id,
+				{ name: "Renamed", brief: "Wants Rust", submissionId: 7 },
+				LATEST,
+				"yuri",
+			);
+			expect(await snapshotSendable(state.db, id)).toEqual({ ok: true });
+		});
+
+		it("is refused as changed after a reject, or any change to what renders, until a new snapshot", async () => {
+			const { w, rust, id } = await unreviewed();
+			await reviewVersion(
+				state.db,
+				w.cv.id,
+				{ decisions: [{ item: rust.id, decision: "reject" }] },
+				LATEST,
+			);
+			expect(await snapshotSendable(state.db, id)).toEqual({
+				ok: false,
+				reason: "changed",
+				versionId: w.cv.id,
+				name: "Main",
+			});
+			const again = await snapshotVersion(state.db, w.cv.id, LATEST);
+			expect(
+				await snapshotSendable(state.db, again?.revisionId as number),
+			).toEqual({ ok: true });
+
+			// A template change of Yuri's after an approval changes it too.
+			const next = await unreviewed2(w.cv.id);
+			await reviewVersion(state.db, w.cv.id, { all: "accept" }, LATEST);
+			await updateVersion(
+				state.db,
+				w.cv.id,
+				{ template: "classic" },
+				LATEST,
+				"yuri",
+			);
+			expect(await snapshotSendable(state.db, next)).toMatchObject({
+				reason: "changed",
+			});
+		});
+
+		/** A second unreviewed snapshot of the same CV. */
+		async function unreviewed2(versionId: number) {
+			await updateVersion(
+				state.db,
+				versionId,
+				{ skillsTitle: "Tech" },
+				LATEST,
+				"claude",
+			);
+			const taken = await snapshotVersion(state.db, versionId, LATEST);
+			return taken?.revisionId as number;
+		}
+
+		it("is refused while Claude edits the text of its own item again, then as changed", async () => {
+			const { w, rust, id } = await unreviewed();
+			await reviewVersion(state.db, w.cv.id, { all: "accept" }, LATEST);
+			expect(await snapshotSendable(state.db, id)).toEqual({ ok: true });
+			await setItems(
+				state.db,
+				[{ id: rust.id, title: "Rust (async)" }],
+				LATEST,
+				"claude",
+			);
+			expect(await getVersion(state.db, w.cv.id)).toMatchObject({
+				needsApproval: true,
+			});
+			expect(await snapshotSendable(state.db, id)).toMatchObject({
+				reason: "waiting",
+			});
+			await reviewVersion(state.db, w.cv.id, { all: "accept" }, LATEST);
+			expect(await snapshotSendable(state.db, id)).toMatchObject({
+				reason: "changed",
+			});
+		});
+
+		it("is refused when the CV is deleted", async () => {
+			const { w, id } = await unreviewed();
+			await deleteVersion(state.db, w.cv.id);
+			expect(await snapshotSendable(state.db, id)).toEqual({
+				ok: false,
+				reason: "deleted",
+			});
+		});
 	});
 
 	it("copies the template, the section settings and one row per rendered item, numbered 1, 2", async () => {

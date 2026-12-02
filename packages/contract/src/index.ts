@@ -597,7 +597,7 @@ export const contract = {
 				method: "POST",
 				path: "/submissions/{id}/cv",
 				summary:
-					"Attach a CV to a submission, or detach it with versionId null: a snapshot of the CV (a copy of its texts, which later edits do not change) is stored and its plain text is written to the submission's cvText. Refused while the CV needs Yuri's approval (Claude changed it). Attach only when Yuri says the CV is ready; detaching leaves the text",
+					"Attach a CV to a submission, or detach it with versionId null: a snapshot of the CV (a copy of its texts, which later edits do not change) is stored and its plain text is written to the submission's cvText. A CV that needs Yuri's approval (Claude changed it) can be attached: the snapshot is the CV as it renders now, picks an AI added in and picks it removed out; the submission cannot be sent until Yuri reviews the CV, and attached again if his review changed it. Detaching leaves the text",
 			})
 			.input(AttachCvInput)
 			.output(Submission),
@@ -642,7 +642,7 @@ export const contract = {
 				method: "POST",
 				path: "/submissions/{id}/approval",
 				summary:
-					"Ask Yuri to review a submission and send it through the app: sets its state to awaiting approval and returns the link of the page's approval screen. Give him the link; you cannot submit, preview or see screenshots yourself. Refused when the form link is on LinkedIn (he applies by hand), when there is no form link, when sending through the app is turned off (SUBMIT_DRIVER; use the copy-and-paste page), and when the submission is submitted or being submitted. A later change to any value takes it back out of awaiting approval",
+					"Ask Yuri to review a submission and send it through the app: sets its state to awaiting approval and returns the link of the page's approval screen. Give him the link; you cannot submit, preview or see screenshots yourself. Refused when the form link is on LinkedIn (he applies by hand), when there is no form link, when sending through the app is turned off (SUBMIT_DRIVER; use the copy-and-paste page), when the attached CV was attached before Yuri reviewed it and still waits for his review (he reviews it on its CV page), was deleted, or no longer renders what was attached (attach it again), and when the submission is submitted or being submitted. A later change to any value takes it back out of awaiting approval",
 			})
 			.input(ById)
 			.output(ApprovalOutput),
@@ -868,7 +868,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/items",
 				summary:
-					"Add or change up to 200 library items: an item with id (its number or readable id) is changed in every CV that picks it, one without is created (kind required; a bullet needs parentId, an experience or project). slug names a new item or renames one: lower case letters, digits and single hyphens, 3 to 60 characters, with a letter. An AI may create items, change note and position, and change the text, title, link, period and weight of an item it wrote itself (contentBy claude), but never those of Yuri's, nor any item's id or parent: to reword one of Yuri's, duplicate it with cv.duplicateItem, change the copy here, pick the copy and unpick the original. tags replaces an item's tags (up to 10 short labels; either caller may set them, on an existing item too). reviewed: true (Yuri marking text as read) is for a person only",
+					"Add or change up to 200 library items: an item with id (its number or readable id) is changed in every CV that picks it, one without is created (kind required; a bullet needs parentId, an experience or project). slug names a new item or renames one: lower case letters, digits and single hyphens, 3 to 60 characters, with a letter. An AI may create items, change note and position, and change the text, title, link, period and weight of an item it wrote itself (contentBy claude; every CV that picks it then needs Yuri's approval again), but never those of Yuri's, nor any item's id or parent: to reword one of Yuri's, duplicate it with cv.duplicateItem, change the copy here, pick the copy and unpick the original. tags replaces an item's tags (up to 10 short labels; either caller may set them, on an existing item too). reviewed: true (Yuri marking text as read) is for a person only",
 			})
 			.input(CvSetItemsInput)
 			.output(CvItemsOutput),
@@ -913,7 +913,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/versions",
 				summary:
-					"Make a CV: a fork of another (fromVersionId: the same picks, template and section settings), or one that picks library items (itemIds, in order, numbers or readable ids; the bullets of a picked experience or project come too unless withBullets is no), or an empty one. To tailor a CV for a submission, fork a CV with fromVersionId and submissionId, change its picks with cv.setPicks, write the brief and tell Yuri to approve it on the page. A CV an AI makes needs Yuri's approval",
+					"Make a CV: a fork of another (fromVersionId: the same picks, template and section settings), or one that picks library items (itemIds, in order, numbers or readable ids; the bullets of a picked experience or project come too unless withBullets is no), or an empty one. To tailor a CV for a submission, fork a CV with fromVersionId and submissionId, change its picks with cv.setPicks, write the brief and tell Yuri to approve it on the page. A CV an AI makes needs Yuri's approval before a submission it is attached to can be sent",
 			})
 			.input(CvCreateVersionInput)
 			.output(CvVersion),
@@ -940,7 +940,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/versions/{id}/picks",
 				summary:
-					"Change which library items a CV picks: remove (items to unpick; an experience or project takes its bullets), add ({item, after?, withBullets?}: after names a sibling, left out the item goes to its natural place; adding a bullet also picks its parent; an experience or project comes without its bullets unless withBullets is yes) and order (picks to put in this order among their siblings), applied in that order. By Yuri it applies at once. By an AI an added pick is marked added and a removed one stays marked removed, each with your reason (one line naming what the posting asks for), and the CV needs Yuri's approval before it can be attached; adding back a pick you removed, or removing one you added, clears the mark",
+					"Change which library items a CV picks: remove (items to unpick; an experience or project takes its bullets), add ({item, after?, withBullets?}: after names a sibling, left out the item goes to its natural place; adding a bullet also picks its parent; an experience or project comes without its bullets unless withBullets is yes) and order (picks to put in this order among their siblings), applied in that order. By Yuri it applies at once. By an AI an added pick is marked added and a removed one stays marked removed, each with your reason (one line naming what the posting asks for), and the CV needs Yuri's approval before a submission it is attached to can be sent; adding back a pick you removed, or removing one you added, clears the mark",
 			})
 			.input(CvSetPicksInput)
 			.output(CvVersion),

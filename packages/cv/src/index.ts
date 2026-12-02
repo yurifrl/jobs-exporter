@@ -34,6 +34,7 @@ export {
 	type SnapshotContent,
 	type SnapshotItem,
 	snapshotId,
+	snapshotSendable,
 	snapshotVersion,
 	versionOfRevision,
 } from "./snapshot.ts";

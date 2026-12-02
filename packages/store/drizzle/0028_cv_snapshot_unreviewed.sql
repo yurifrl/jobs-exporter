@@ -1,0 +1,1 @@
+ALTER TABLE "cv_revisions" ADD COLUMN "unreviewed" boolean DEFAULT false NOT NULL;

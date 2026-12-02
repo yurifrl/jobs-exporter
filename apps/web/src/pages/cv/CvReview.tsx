@@ -23,9 +23,10 @@ export function ApprovalNotice() {
 				<strong>Claude changed this CV.</strong>{" "}
 				{counts.length > 0
 					? `${counts.join(", ")}.`
-					: "It changed the order, the template or the sections."}{" "}
+					: "It changed an item's text, the order, the template or the sections."}{" "}
 				<span className="muted">
-					It cannot be attached to a submission until you approve it.
+					It can be attached to a submission, but the submission is not sent
+					until you approve it.
 				</span>
 			</div>
 			<button

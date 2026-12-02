@@ -1987,7 +1987,7 @@ export const CvVersion = z.object({
 	fromVersionName: z.string().nullable(),
 	createdBy: z.enum(CV_AUTHORS),
 	template: z.enum(CV_TEMPLATES),
-	/** Claude changed the CV and Yuri has not approved it: it cannot be attached. */
+	/** Claude changed the CV and Yuri has not approved it: it can be attached, but not sent (S67). */
 	needsApproval: z.boolean(),
 	/** How many picks carry a mark. */
 	pending: z.number().int().nonnegative(),
