@@ -5,7 +5,7 @@ export {
 	inCvOrder,
 	toCv,
 } from "./cv.ts";
-export { exportToFile, type WrittenFile, writeYamlFile } from "./exportFile.ts";
+export { exportToFile } from "./exportFile.ts";
 export {
 	type Imported,
 	type ImportOptions,

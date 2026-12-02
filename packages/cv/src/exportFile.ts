@@ -9,6 +9,10 @@
 
 import { randomBytes } from "node:crypto";
 import {
+	access,
+	chmod,
+	constants,
+	lstat,
 	readFile,
 	realpath,
 	rename,
@@ -43,23 +47,36 @@ export async function writeYamlFile(
 	if (!isAbsolute(path)) {
 		throw new CvInputError(`The path must be absolute: ${path}`);
 	}
-	if (!/\.ya?ml$/.test(path)) {
+	if (!/\.ya?ml$/i.test(path)) {
 		throw new CvInputError(`The path must end in .yml or .yaml: ${path}`);
 	}
-	const folder = await stat(dirname(path)).catch(() => null);
+	const folder = await stat(dirname(path)).catch((error: unknown) => {
+		if (errorCode(error) === "ENOENT") return null;
+		throw new CvInputError(
+			`Cannot use the folder ${dirname(path)}: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	});
 	if (!folder?.isDirectory()) {
 		throw new CvInputError(`The folder does not exist: ${dirname(path)}`);
 	}
 
-	const existing = await stat(path).catch((error: unknown) => {
+	const found = await lstat(path).catch((error: unknown) => {
 		if (errorCode(error) === "ENOENT") return null;
 		throw error;
 	});
+	// A link is followed: the file it points to is the one written.
+	let target = path;
+	let existing = found;
+	if (found?.isSymbolicLink()) {
+		target = await realpath(path).catch((error: unknown) => {
+			if (errorCode(error) !== "ENOENT") throw error;
+			throw new CvInputError(`The link points to nothing: ${path}`);
+		});
+		existing = await stat(target);
+	}
 	if (existing !== null && !existing.isFile()) {
 		throw new CvInputError(`Not a file: ${path}`);
 	}
-	// A link is followed: the file it points to is the one written.
-	const target = existing === null ? path : await realpath(path);
 	const before = existing === null ? null : await readFile(target, "utf8");
 
 	let text: string;
@@ -77,11 +94,16 @@ export async function writeYamlFile(
 		dirname(target),
 		`.${basename(target)}.${randomBytes(4).toString("hex")}.tmp`,
 	);
-	try {
-		await writeFile(temporary, text, {
-			flag: "wx",
-			...(existing === null ? {} : { mode: existing.mode }),
+	// A rename would replace a read-only file all the same: refuse it.
+	if (existing !== null) {
+		await access(target, constants.W_OK).catch(() => {
+			throw new CvInputError(`The file is not writable: ${path}`);
 		});
+	}
+	try {
+		await writeFile(temporary, text, { flag: "wx" });
+		// The mode the file had, not the one the umask would give.
+		if (existing !== null) await chmod(temporary, existing.mode & 0o7777);
 		await rename(temporary, target);
 	} catch (error) {
 		await rm(temporary, { force: true });

@@ -123,12 +123,54 @@ proficiencies:
 		expect(after.mtimeMs).toBe(before.mtimeMs);
 	});
 
-	it("keeps the mode of the file it replaces", async () => {
+	it("keeps the mode of the file it replaces, whatever the umask", async () => {
+		const path = join(folder, "cv.yml");
+		for (const mode of [0o600, 0o666]) {
+			await writeFile(path, FORMATTED);
+			await chmod(path, mode);
+			await writeYamlFile(path, source("Staff Engineer"));
+			expect((await stat(path)).mode & 0o777).toBe(mode);
+		}
+	});
+
+	it("refuses a file that is not writable, and leaves it", async () => {
 		const path = join(folder, "cv.yml");
 		await writeFile(path, FORMATTED);
-		await chmod(path, 0o600);
-		await writeYamlFile(path, source("Staff Engineer"));
-		expect((await stat(path)).mode & 0o777).toBe(0o600);
+		await chmod(path, 0o444);
+		const error = await failure(writeYamlFile(path, source("Staff")));
+		expect(error).toBeInstanceOf(CvInputError);
+		expect(error.message).toMatch(/not writable/);
+		expect(await readFile(path, "utf8")).toBe(FORMATTED);
+	});
+
+	it("refuses a link that points to nothing", async () => {
+		const link = join(folder, "cv.yml");
+		await symlink(join(folder, "gone.yml"), link);
+		const error = await failure(writeYamlFile(link, source()));
+		expect(error).toBeInstanceOf(CvInputError);
+		expect(error.message).toMatch(/points to nothing/);
+		expect(await readdir(folder)).toEqual(["cv.yml"]);
+	});
+
+	it("reports a folder it may not read as such, not as missing", async () => {
+		const locked = join(folder, "locked");
+		await mkdir(join(locked, "inner"), { recursive: true });
+		await chmod(locked, 0o000);
+		try {
+			const error = await failure(
+				writeYamlFile(join(locked, "inner", "cv.yml"), source()),
+			);
+			expect(error).toBeInstanceOf(CvInputError);
+			expect(error.message).toMatch(/EACCES/);
+			expect(error.message).not.toMatch(/does not exist/);
+		} finally {
+			await chmod(locked, 0o700);
+		}
+	});
+
+	it("takes the extension in any case", async () => {
+		const path = join(folder, "CV.YML");
+		expect((await writeYamlFile(path, source())).changed).toBe(true);
 	});
 
 	it("writes through a link to the file it points to", async () => {
