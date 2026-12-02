@@ -16,7 +16,12 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readAgents } from "@exporter/agents";
-import { contract, operationsByName, type StartedBy } from "@exporter/contract";
+import {
+	type CvItem,
+	contract,
+	operationsByName,
+	type StartedBy,
+} from "@exporter/contract";
 import {
 	createSubmission,
 	finishAttempt,
@@ -333,6 +338,121 @@ describe.skipIf(!TEST_DATABASE_URL)("submitting operations (Postgres)", () => {
 				call(router().submissions.requestApproval, { id: 999 }, mcp),
 			);
 			expect(error.code).toBe("NOT_FOUND");
+		});
+	});
+
+	describe("a CV Claude changed (S67: approval gates sending, not attaching)", () => {
+		/** Yuri's CV picks Go; Claude adds Rust and attaches it. */
+		async function attachedClaudeCv() {
+			const r = router();
+			const [go, rust] = (
+				await call(
+					r.cv.setItems,
+					{
+						items: [
+							{ kind: "skill", title: "Go", weight: 9 },
+							{ kind: "skill", title: "Rust", weight: 8 },
+						],
+					},
+					page,
+				)
+			).items as [CvItem, CvItem];
+			const cv = await call(
+				r.cv.createVersion,
+				{ name: "Main", itemIds: [go.id] },
+				page,
+			);
+			await call(
+				r.cv.setPicks,
+				{ id: cv.id, add: [{ item: rust.id }], reason: "asks for Rust" },
+				mcp,
+			);
+			const id = await submission();
+			const attached = await call(
+				r.submissions.attachCv,
+				{ id, versionId: cv.id },
+				mcp,
+			);
+			return { id, cv, rust, attached };
+		}
+
+		test("attaches it with Claude's picks in, and refuses sending until Yuri reviews it", async () => {
+			const { id, cv, attached } = await attachedClaudeCv();
+			expect(attached.cvText).toContain("Rust");
+			expect(attached.canSubmit.allowed).toBe(false);
+			expect(attached.canSubmit.reason).toContain(`#cv/${cv.id}`);
+			expect(attached.canSubmit.reason).toMatch(/not approved/);
+
+			const r = router();
+			const asked = await failure(
+				call(r.submissions.requestApproval, { id }, mcp),
+			);
+			expect(asked.code).toBe("PRECONDITION_FAILED");
+			expect(asked.message).toContain(`CV "Main"`);
+			expect(asked.message).toContain(`#cv/${cv.id}`);
+			expect(await stateOf(id)).toBe("not_started");
+			for (const operation of ["preview", "submit"] as const) {
+				const error = await failure(
+					call(
+						r.submissions[operation],
+						{ id, fingerprint: await fingerprintOf(id) },
+						page,
+					),
+				);
+				expect(error.code).toBe("PRECONDITION_FAILED");
+				expect(error.data).toMatchObject({ reason: "cv_not_ready" });
+			}
+			expect(await listAttempts(db, id)).toEqual([]);
+			expect(starter.started).toEqual([]);
+			// The copy-and-paste page is not sending.
+			const { text } = await call(r.submissions.text, { id }, page);
+			expect(text).toContain("Rust");
+
+			// Accepting keeps the CV as attached: nothing to attach again.
+			clock = new Date(clock.getTime() + 60_000);
+			await call(r.cv.review, { id: cv.id, all: "accept" }, page);
+			const answer = await call(r.submissions.requestApproval, { id }, mcp);
+			expect(answer.submission.canSubmit).toEqual({
+				allowed: true,
+				reason: null,
+			});
+		});
+
+		test("a review after attaching makes the snapshot stale: sending is refused until it is attached again", async () => {
+			const { id, cv, rust } = await attachedClaudeCv();
+			clock = new Date(clock.getTime() + 60_000);
+			const r = router();
+			await call(
+				r.cv.review,
+				{ id: cv.id, decisions: [{ item: rust.id, decision: "reject" }] },
+				page,
+			);
+			const shown = (await call(r.submissions.get, { id }, page)).canSubmit;
+			expect(shown.allowed).toBe(false);
+			expect(shown.reason).toMatch(/changed after it was attached/);
+			expect(shown.reason).toMatch(/attach it again/);
+			const asked = await failure(
+				call(r.submissions.requestApproval, { id }, mcp),
+			);
+			expect(asked.message).toMatch(/attach it again/);
+			const error = await failure(
+				call(
+					r.submissions.submit,
+					{ id, fingerprint: await fingerprintOf(id) },
+					page,
+				),
+			);
+			expect(error.data).toMatchObject({ reason: "cv_not_ready" });
+
+			const again = await call(
+				r.submissions.attachCv,
+				{ id, versionId: cv.id },
+				page,
+			);
+			expect(again.cvText).not.toContain("Rust");
+			expect(again.canSubmit).toEqual({ allowed: true, reason: null });
+			await call(r.submissions.requestApproval, { id }, mcp);
+			expect(await stateOf(id)).toBe("awaiting_approval");
 		});
 	});
 

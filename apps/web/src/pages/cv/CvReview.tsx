@@ -25,7 +25,8 @@ export function ApprovalNotice() {
 					? `${counts.join(", ")}.`
 					: "It changed the order, the template or the sections."}{" "}
 				<span className="muted">
-					It cannot be attached to a submission until you approve it.
+					It can be attached to a submission, but the submission is not sent
+					until you approve it.
 				</span>
 			</div>
 			<button

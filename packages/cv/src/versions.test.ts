@@ -718,6 +718,25 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 			]);
 		});
 
+		it("moves updatedAt only when a reject changes the CV, not for an accept (S67)", async () => {
+			const { w, cv } = await proposal();
+			const before = (await getVersion(state.db, cv.id))?.updatedAt;
+			const accepted = await reviewVersion(
+				state.db,
+				cv.id,
+				{ decisions: [{ item: w.java.id, decision: "accept" }] },
+				LATER,
+			);
+			expect(accepted?.updatedAt).toEqual(before);
+			const rejected = await reviewVersion(
+				state.db,
+				cv.id,
+				{ decisions: [{ item: w.a1.id, decision: "reject" }] },
+				LATER,
+			);
+			expect(rejected?.updatedAt).toEqual(LATER);
+		});
+
 		it("refuses an item with nothing to review, and a missing CV is null", async () => {
 			const { w, cv } = await proposal();
 			await expect(

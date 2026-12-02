@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { toCv } from "./cv.ts";
 import {
-	CvConflictError,
 	deleteItem,
 	type ItemInput,
 	type LibraryItem,
@@ -72,41 +71,46 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 		};
 	}
 
-	it("is refused while the CV needs approval or has a mark, and written otherwise", async () => {
+	it("is taken while the CV needs approval, as Claude's proposal: added picks in, removed picks out (S67)", async () => {
 		const w = await world();
+		const [extra] = await mk([{ kind: "skill", title: "Rust", weight: 8 }]);
 		await setPicks(
 			state.db,
 			w.cv.id,
-			{ remove: [w.go.id], reason: "x" },
+			{
+				remove: [w.job.id],
+				add: [{ item: (extra as LibraryItem).id }],
+				reason: "x",
+			},
 			LATER,
 			"claude",
 		);
-		await expect(snapshotVersion(state.db, w.cv.id, LATER)).rejects.toThrow(
-			CvConflictError,
+		const taken = await snapshotVersion(state.db, w.cv.id, LATEST);
+		expect(taken?.number).toBe(1);
+		const snapshot = await getSnapshotById(
+			state.db,
+			taken?.revisionId as number,
 		);
-		await expect(snapshotVersion(state.db, w.cv.id, LATER)).rejects.toThrow(
-			/has not approved/,
-		);
-		expect(await snapshotId(state.db, w.cv.id, 1)).toBeNull();
+		const titles = snapshot?.items.map((item) => item.title ?? item.text);
+		expect(titles).toContain("Rust");
+		// The removed experience and its bullet are left out.
+		expect(titles).not.toContain("Lead - Acme");
+		expect(titles).not.toContain("Cut the build to 6 minutes");
+		// The marks and the approval stay, for Yuri's review.
+		expect(await getVersion(state.db, w.cv.id)).toMatchObject({
+			needsApproval: true,
+			pending: 3,
+		});
+		expect(
+			await versionOfRevision(state.db, taken?.revisionId as number),
+		).toMatchObject({
+			versionId: w.cv.id,
+			needsApproval: true,
+			pending: 3,
+			frozenAt: LATEST,
+			updatedAt: LATER,
+		});
 		expect(await snapshotVersion(state.db, 999, LATER)).toBeNull();
-
-		// Needs approval without a mark (a template change of Claude's).
-		const other = await createVersion(
-			state.db,
-			{ name: "Other", itemIds: [w.go.id] },
-			NOW,
-			"yuri",
-		);
-		await updateVersion(
-			state.db,
-			other.id,
-			{ template: "classic" },
-			LATER,
-			"claude",
-		);
-		await expect(snapshotVersion(state.db, other.id, LATER)).rejects.toThrow(
-			CvConflictError,
-		);
 	});
 
 	it("copies the template, the section settings and one row per rendered item, numbered 1, 2", async () => {

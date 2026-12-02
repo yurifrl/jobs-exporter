@@ -1,6 +1,6 @@
 # Submission manager, eighth version (SM8): the CV as a library and forks
 
-Status: design, written 2026-11-23, agreed by Yuri the same day from a mock ("much better, print it, ship it"), built, merged and migrated the same day. It replaces most of SM7 (`docs/designs/submission-manager-sm7.md`). Decisions S57 to S61 in `.agents/plans/SUBMISSION-MANAGER.md`.
+Status: design, written 2026-11-23, agreed by Yuri the same day from a mock ("much better, print it, ship it"), built, merged and migrated the same day. It replaces most of SM7 (`docs/designs/submission-manager-sm7.md`). Decisions S57 to S61 in `.agents/plans/SUBMISSION-MANAGER.md`; S67 (2026-12-01) changes S61's approval from attaching to sending.
 
 ## Why
 
@@ -14,7 +14,7 @@ SM7 gave every CV its own copy of each text, with edits on top of the library's 
 - **Fork** makes a new CV with the same picks. (S58)
 - **A template** renders a CV's picked items. There are two: `site` and `classic`. A CV remembers its template. The editor does not use a template's look. (S59)
 - **What was sent.** Attaching a CV to a submission stores a snapshot: a copy of the texts at that moment. Later edits of an item do not change it. (S60)
-- **Claude.** Claude may add items, make a new version of an item, fork a CV and change a CV's picks. It may not change the text of an existing item. A CV Claude changed must be approved by Yuri before it can be attached; the picks Claude added or removed are marked until then. (S61)
+- **Claude.** Claude may add items, make a new version of an item, fork a CV and change a CV's picks. It may not change the text of an existing item. A CV Claude changed can be attached, but a submission it is attached to is not sent until Yuri approves the CV; the picks Claude added or removed are marked until then. (S61, changed by S67)
 
 Removed from SM7: a CV's own copy and edits of a text, revisions and history of a CV, comparing, restoring, "Update from pool", merging, the archived setting (per CV and in the library), "bring in the rest of the pool", the review base, entry keys.
 
@@ -66,13 +66,15 @@ A test migrates a database built at 0023 with every case above and checks the pi
 - By `yuri` it applies at once. A pick Claude had added and Yuri removes, or the reverse, simply ends up as Yuri left it, with the mark cleared.
 - By `claude`: an added pick is stored with `pending = added`; a removed pick stays, with `pending = removed`; both carry `reason`. Adding back a pending-removed pick, or removing a pending-added one, clears it. Any change by `claude` to a CV (picks, order, template, section settings) sets `needs_approval`.
 
-**Review** (`cv.review`, `attendedOnly`, Yuri only): `{ id, decisions?: [{ item, decision: "accept" | "reject" }], all?: "accept" }`. Accept keeps an added pick and deletes a removed one; reject does the reverse. `all: "accept"` settles every mark. When no mark is left the call clears `needs_approval`; `all: "accept"` clears it even with none (the approval of an order or template change).
+**Review** (`cv.review`, `attendedOnly`, Yuri only): `{ id, decisions?: [{ item, decision: "accept" | "reject" }], all?: "accept" }`. Accept keeps an added pick and deletes a removed one; reject does the reverse. `all: "accept"` settles every mark. When no mark is left the call clears `needs_approval`; `all: "accept"` clears it even with none (the approval of an order or template change). Only a reject changes the CV as it renders, so only a reject moves the CV's `updated_at` (S67).
 
-**Rendering.** A CV's content for a template is its picked items in order, as the CV would be if every mark were accepted: picks Claude added are in, picks Claude removed are out. So the preview shows Claude's proposal; it cannot be attached until approved. Bullets render under their picked parent. Skills lighter than `skills_min_weight` are left out. Highlights are never rendered.
+**Rendering.** A CV's content for a template is its picked items in order, as the CV would be if every mark were accepted: picks Claude added are in, picks Claude removed are out. So the preview shows Claude's proposal, and attaching it before Yuri's review snapshots that proposal (S67). Bullets render under their picked parent. Skills lighter than `skills_min_weight` are left out. Highlights are never rendered.
 
 **Fork** (`cv.createVersion { name, fromVersionId?, itemIds?, submissionId?, brief? }`): with `fromVersionId`, copies the picks (pending marks included), the template and the section settings, and records `from_version_id`. Without it and without `itemIds`, an empty CV. By `claude` the new CV has `needs_approval`.
 
-**Attach** (`submissions.attachCv`): refused when the CV has `needs_approval` or any pending pick. Otherwise it writes a snapshot (a `cv_revisions` row, frozen, with the template and section settings, and a `cv_revision_items` row per rendered item with its text and slug) and points the submission at it. `cv.html` and `cv.text` take either a CV or a snapshot.
+**Attach** (`submissions.attachCv`): never refused for a CV that needs approval (S67). It writes a snapshot of the CV as it renders (a `cv_revisions` row, frozen, with the template and section settings, and a `cv_revision_items` row per rendered item with its text and slug) and points the submission at it. `cv.html` and `cv.text` take either a CV or a snapshot.
+
+**Sending** (S67). The approval gates sending, not attaching. A submission cannot be sent through the app (`canSubmit`, `submissions.requestApproval`, `submissions.preview`, `submissions.submit`) while the CV behind its snapshot has `needs_approval` or a pending pick (the message names the CV and its page, `#cv/<id>`), or while the snapshot is older than the CV's `updated_at` (the message says to attach the CV again). A reject in a review moves `updated_at`, an accept does not; any other change to the CV's picks, order, name or settings moves it too, so those also ask for the CV to be attached again before sending. No column records reviews, so no migration. The copy-and-paste page is not sending and is not gated.
 
 **YAML.** One format, as today, with ids. `cv.importYaml { text, target, name?, versionId?, fileName? }`:
 - `newVersion`: every entry of the file is found in the library (by `id`, else by content, else by title for an entry with no description) or created there, and a new CV picks them all in the file's order.

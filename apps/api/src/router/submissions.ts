@@ -18,7 +18,6 @@ import {
 	type SubmissionSummary,
 } from "@exporter/contract";
 import {
-	CvConflictError,
 	renderText as renderCvText,
 	snapshotVersion,
 	toCv,
@@ -220,8 +219,29 @@ export function submissionsRouter({
 		if (notPublic(row.formUrl)) {
 			return "The form link is not a public address (an IP address, localhost or a name with no dot), so the app does not open it. Use the copy-and-paste page (Copy all).";
 		}
+		const cv = await whyNotSendCv(row);
+		if (cv !== null) return cv;
 		if (row.applyAction === "submitted") return "It is already submitted.";
 		if (await hasRunningAttempt(db, row.id)) return "An attempt is running.";
+		return null;
+	}
+
+	/**
+	 * Why the attached CV cannot be sent, or null (S67): attaching is free, but
+	 * a CV Claude changed is sent only once Yuri reviewed it, and only as he
+	 * left it. A snapshot taken before the CV last changed is not what he
+	 * reviewed. The copy-and-paste page is not sending and is not gated.
+	 */
+	async function whyNotSendCv(row: StoredSubmission): Promise<string | null> {
+		if (row.cvRevisionId === null) return null;
+		const cv = await versionOfRevision(db, row.cvRevisionId);
+		if (cv === null) return null;
+		if (cv.needsApproval || cv.pending > 0) {
+			return `Claude changed CV "${cv.name}" and Yuri has not approved it: he reviews it on the CV page (#cv/${cv.versionId}) before it can be sent.`;
+		}
+		if (cv.updatedAt > cv.frozenAt) {
+			return `CV "${cv.name}" changed after it was attached (#cv/${cv.versionId}): attach it again (Update snapshot) before it can be sent.`;
+		}
 		return null;
 	}
 
@@ -351,6 +371,13 @@ export function submissionsRouter({
 			throw new ORPCError("PRECONDITION_FAILED", {
 				message: `Refused "${name}": the form link is not a public address, so the app does not open it`,
 				data: { reason: "not_public" },
+			});
+		}
+		const cv = await whyNotSendCv(stored);
+		if (cv !== null) {
+			throw new ORPCError("PRECONDITION_FAILED", {
+				message: `Refused "${name}": ${cv}`,
+				data: { reason: "cv_not_ready" },
 			});
 		}
 		const created = await createAttempt(db, {
@@ -595,15 +622,9 @@ export function submissionsRouter({
 					throw notFound("submission", input.id);
 				}
 				// A snapshot keeps what Yuri attached, whatever happens to the items.
-				// Refused while Claude's changes wait for Yuri's approval.
-				const snapshot = await snapshotVersion(tx, versionId, now()).catch(
-					(error: unknown) => {
-						if (error instanceof CvConflictError) {
-							throw new ORPCError("CONFLICT", { message: error.message });
-						}
-						throw error;
-					},
-				);
+				// A CV that waits for his approval is attached as it renders today;
+				// the approval gates sending (S67, `whyNotSendCv`).
+				const snapshot = await snapshotVersion(tx, versionId, now());
 				if (!snapshot) throw notFound("CV", versionId);
 				await updateSubmission(
 					tx,

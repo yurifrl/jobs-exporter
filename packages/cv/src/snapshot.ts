@@ -3,10 +3,11 @@
 // deletion of an item or of the CV does not change it. See "Attach" in
 // docs/designs/submission-manager-sm8.md.
 
-import { and, eq, max } from "drizzle-orm";
+import { and, count, eq, isNotNull, max } from "drizzle-orm";
 import { type CvSource, type CvSourceItem, inCvOrder } from "./cv.ts";
-import { CvConflictError, type Db } from "./library.ts";
+import type { Db } from "./library.ts";
 import {
+	cvPicks,
 	cvRevisionItems,
 	cvRevisions,
 	cvVersions,
@@ -19,10 +20,11 @@ import {
 } from "./versions.ts";
 
 /**
- * Takes a snapshot of a CV, as it would be if every mark were accepted, and
- * returns it with the CV as it was taken. Refused (`CvConflictError`) while the
- * CV needs Yuri's approval or has a mark waiting. Returns null when the CV is
- * missing.
+ * Takes a snapshot of a CV as it renders today, as it would be if every mark
+ * were accepted (picks Claude added are in, picks it removed are out), and
+ * returns it with the CV as it was taken. A CV that needs Yuri's approval is
+ * not refused: the approval gates sending, not attaching (S67). Returns null
+ * when the CV is missing.
  */
 export async function snapshotVersion(
 	db: Db,
@@ -43,11 +45,6 @@ export async function snapshotVersion(
 		if (!row) return null;
 		const version = await getVersion(tx, versionId);
 		if (!version) return null;
-		if (version.needsApproval || version.pending > 0) {
-			throw new CvConflictError(
-				`Claude changed CV "${version.name}" and Yuri has not approved it: he reviews it on the CV page (#cv/${versionId}) before it can be attached.`,
-			);
-		}
 		const [last] = await tx
 			.select({ number: max(cvRevisions.number) })
 			.from(cvRevisions)
@@ -70,9 +67,12 @@ export async function snapshotVersion(
 			.returning({ id: cvRevisions.id });
 		if (!revision) throw new Error("The snapshot was not stored.");
 
-		// Parents first: a bullet follows its experience or project.
+		// Parents first: a bullet follows its experience or project. A pick
+		// Claude removed is left out, and so is a bullet whose parent is.
 		const copies = new Map<number, number>();
 		for (const item of version.items) {
+			if (item.pending === "removed") continue;
+			if (item.parentId !== null && !copies.has(item.parentId)) continue;
 			const [copy] = await tx
 				.insert(cvRevisionItems)
 				.values({
@@ -230,15 +230,40 @@ export async function getSnapshot(
 	};
 }
 
-/** The CV a snapshot was taken of, or null when it is deleted or the snapshot is missing. */
+/**
+ * The CV a snapshot was taken of, or null when it is deleted or the snapshot
+ * is missing. With what sending checks (S67): whether the CV still waits for
+ * Yuri's review (`needsApproval`, `pending` marks), when the snapshot was
+ * taken and when the CV last changed.
+ */
 export async function versionOfRevision(
 	db: Db,
 	revisionId: number,
-): Promise<{ versionId: number; name: string } | null> {
+): Promise<{
+	versionId: number;
+	name: string;
+	needsApproval: boolean;
+	pending: number;
+	frozenAt: Date;
+	updatedAt: Date;
+} | null> {
 	const [found] = await db
-		.select({ versionId: cvVersions.id, name: cvVersions.name })
+		.select({
+			versionId: cvVersions.id,
+			name: cvVersions.name,
+			needsApproval: cvVersions.needsApproval,
+			frozenAt: cvRevisions.frozenAt,
+			updatedAt: cvVersions.updatedAt,
+		})
 		.from(cvRevisions)
 		.innerJoin(cvVersions, eq(cvVersions.id, cvRevisions.versionId))
 		.where(eq(cvRevisions.id, revisionId));
-	return found ?? null;
+	if (!found) return null;
+	const [marks] = await db
+		.select({ pending: count() })
+		.from(cvPicks)
+		.where(
+			and(eq(cvPicks.versionId, found.versionId), isNotNull(cvPicks.pending)),
+		);
+	return { ...found, pending: marks?.pending ?? 0 };
 }
