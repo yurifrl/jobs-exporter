@@ -73,7 +73,9 @@ ul { list-style: none; }
 .row { display: flex; justify-content: space-between; align-items: baseline; gap: 1em; }
 .row .left { text-align: left; }
 .row .right { text-align: right; white-space: nowrap; }
-.entry { margin-bottom: 0.7em; break-inside: avoid; }
+.entry { margin-bottom: 0.7em; }
+.entry .row, .entry .context { break-after: avoid; }
+.bullets li { break-inside: avoid; }
 .strong { font-weight: 700; }
 .em { font-style: italic; }
 .context { margin-top: 0.15em; }
