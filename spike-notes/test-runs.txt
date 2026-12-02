@@ -1,0 +1,11 @@
+ RUN  v5.1.0 /Users/yuri/Workdir/Yuri/exporter/.worktrees/st0-json-render/packages/blocks
+ Test Files  3 passed (3)
+      Tests  18 passed (18)
+   Start at  18:58:10
+   Duration  167ms (import 72%, tests 15%, transform 8%, worker 4%)
+--- bun
+bun test v1.4.4 (38afee6c8)
+ 18 pass
+ 0 fail
+ 53 expect() calls
+Ran 18 tests across 3 files. [40.00ms]

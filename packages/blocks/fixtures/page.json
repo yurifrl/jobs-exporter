@@ -1,0 +1,64 @@
+{
+	"root": "page",
+	"elements": {
+		"page": {
+			"type": "page",
+			"props": { "ref": "topic:slo-error-budgets", "title": "SLOs and error budgets" },
+			"children": ["sum-slo", "chk-budget-9995", "deck-promql"]
+		},
+		"sum-slo": {
+			"type": "summary",
+			"props": {
+				"id": "sum-slo",
+				"topic": "slo-error-budgets",
+				"why": { "kind": "demand", "label": "in 9 of 11 postings", "ref": "topic:slo-error-budgets/demand" },
+				"lines": [
+					"An SLO is a target for the share of good events over a window.",
+					"The error budget is what is left: 1 minus the SLO, times the window.",
+					"Burn-rate alerts page when the budget is spent faster than planned."
+				]
+			},
+			"children": []
+		},
+		"chk-budget-9995": {
+			"type": "check",
+			"props": {
+				"id": "chk-budget-9995",
+				"topic": "slo-error-budgets",
+				"why": { "kind": "interview", "label": "C6 SRE interview in 3 days", "ref": "submission:12/stage:40" },
+				"kind": "numeric",
+				"prompt": "The SLO is 99.95% over 30 days. Minutes of downtime allowed?",
+				"answer": { "value": 21.6, "tolerance": 0.1, "unit": "min" },
+				"explain": "43,200 min x 0.0005 = 21.6"
+			},
+			"children": [],
+			"on": {
+				"answer": { "action": "recordAnswer", "params": { "check": "chk-budget-9995", "value": { "$state": "/answers/chk-budget-9995" } } }
+			}
+		},
+		"deck-promql": {
+			"type": "deck",
+			"props": {
+				"id": "deck-promql",
+				"topic": "promql",
+				"why": { "kind": "source", "label": "Prometheus docs, functions", "ref": "source:src-prom-functions" },
+				"cards": [
+					{
+						"id": "c-rate-irate",
+						"front": "When do you use rate() and when irate()?",
+						"back": "rate() averages over the window and suits alerts; irate() uses the last two samples and suits zoomed graphs.",
+						"source": "src-prom-functions"
+					},
+					{
+						"id": "c-histogram-quantile",
+						"front": "What does histogram_quantile() need as input?",
+						"back": "The per-bucket rate of a histogram's _bucket series, grouped by le.",
+						"source": "src-prom-functions"
+					}
+				]
+			},
+			"children": [],
+			"on": { "queue": { "action": "queueCards", "params": { "deck": "deck-promql" } } }
+		}
+	}
+}
