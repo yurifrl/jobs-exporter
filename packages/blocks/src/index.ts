@@ -1,4 +1,4 @@
-export { catalog, type SendParams } from "./catalog.ts";
+export { actionMessage, catalog, type SendParams } from "./catalog.ts";
 export {
 	type CheckError,
 	type CheckResult,

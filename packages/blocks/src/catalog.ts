@@ -139,3 +139,11 @@ export const catalog = defineCatalog(documentSchema, {
 });
 
 export type SendParams = z.infer<typeof sendParams>;
+
+/**
+ * The chat message a `send` action becomes: the wording the A2UI chat used,
+ * kept so the model's instructions and a user's history read the same.
+ */
+export function actionMessage(params: SendParams): string {
+	return `UI action "${params.name}": ${JSON.stringify(params.context ?? {})}`;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { catalog } from "./catalog.ts";
+import { actionMessage, catalog } from "./catalog.ts";
 import { check } from "./check.ts";
 import { exampleDocument } from "./rules.ts";
 
@@ -184,5 +184,16 @@ describe("check", () => {
 	test("refuses what is not a document at all", () => {
 		expect(errorsOf('root = Text("hi")').length).toBeGreaterThan(0);
 		expect(errorsOf(null).length).toBeGreaterThan(0);
+	});
+});
+
+describe("actionMessage", () => {
+	test("is the chat message a send action becomes", () => {
+		expect(actionMessage({ name: "open_posting", context: { id: 7 } })).toBe(
+			'UI action "open_posting": {"id":7}',
+		);
+		expect(actionMessage({ name: "show_more" })).toBe(
+			'UI action "show_more": {}',
+		);
 	});
 });

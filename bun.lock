@@ -19,11 +19,10 @@
       "name": "@exporter/api",
       "version": "0.0.0",
       "dependencies": {
-        "@a2ui/agent": "0.1.0",
-        "@a2ui/web_core": "0.15.0",
         "@ai-sdk/anthropic": "4.0.105",
         "@exporter/agents": "workspace:*",
         "@exporter/apply": "workspace:*",
+        "@exporter/blocks": "workspace:*",
         "@exporter/classify": "workspace:*",
         "@exporter/companies": "workspace:*",
         "@exporter/contract": "workspace:*",
@@ -380,8 +379,6 @@
     "zod": "4.6.7",
   },
   "packages": {
-    "@a2ui/agent": ["@a2ui/agent@0.1.0", "", { "dependencies": { "@a2ui/web_core": "^0.15.0", "antlr4ng": "3.0.16" } }, "sha512-qpqMN+uQU+vA8JEjtIJsGT6qJJ0FZCnOKSRB6HBhleqnlsasjAiNIMSJfwX/lANv13cnEF10CgMiQGDLSyjnLQ=="],
-
     "@a2ui/markdown-it": ["@a2ui/markdown-it@0.2.2", "", { "dependencies": { "dompurify": "3.4.11", "markdown-it": "^14.2.0" }, "peerDependencies": { "@a2ui/web_core": "^0.14.0" } }, "sha512-oj58ybxIPwnRzN2NpvgxrOOwDlZuBKoEtW5U6wRs6SOq1dDjk/zAAkRtb0U52WPSu01gHJOFSGEkuE+Xe09dcQ=="],
 
     "@a2ui/react": ["@a2ui/react@0.15.0", "", { "dependencies": { "@a2ui/markdown-it": "^0.2.2", "@a2ui/web_core": "^0.15.0", "clsx": "^2.1.1", "markdown-it": "^14.2.0", "zod": "^3.25.76" }, "peerDependencies": { "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0" } }, "sha512-SkbdIMoRgtYNGh+nSEvK8YHDSAgS8LVFggDMCYdDqrUAWMLb2PS1unYOL8lfkXjskYK/+VoD7sa6X+I2F+F62w=="],
@@ -843,8 +840,6 @@
     "ansi-regex": ["ansi-regex@5.0.1", "", {}, "sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ=="],
 
     "ansi-styles": ["ansi-styles@4.3.0", "", { "dependencies": { "color-convert": "^2.0.1" } }, "sha512-zbB9rCJAT1rbjiVDb2hqKFHNYLxgtk8NURxZ3IZwD3F6NtxbXZQCnnSi1Lkx+IDohdPlFp222wVALIheZJQSEg=="],
-
-    "antlr4ng": ["antlr4ng@3.0.16", "", {}, "sha512-DQuJkC7kX3xunfF4K2KsWTSvoxxslv+FQp/WHQZTJSsH2Ec3QfFmrxC3Nky2ok9yglXn6nHM4zUaVDxcN5f6kA=="],
 
     "argparse": ["argparse@2.0.1", "", {}, "sha512-8+9WqebbFzpX9OR+Wa6O29asIogeRMzcGtAINdpMHHyAg10f05aSFVBbcEqGf/PXw1EjAZ+q2/bEBg3DvurK3Q=="],
 
