@@ -10,9 +10,15 @@
  * The page returned is always the input itself, never the library's parsed
  * `data`, which has fields stripped.
  */
-import { validateSpec, type Spec } from "@json-render/core";
+import { type Spec, validateSpec } from "@json-render/core";
 import { z } from "zod";
-import { catalog, checkProps, deckProps, pageProps, summaryProps } from "./catalog.ts";
+import {
+	catalog,
+	checkProps,
+	deckProps,
+	pageProps,
+	summaryProps,
+} from "./catalog.ts";
 
 const actionNames = catalog.actionNames as [string, ...string[]];
 
@@ -27,15 +33,37 @@ const binding = z.strictObject({
 	action: z.enum(actionNames),
 	params: z.record(z.string(), paramValue).optional(),
 });
-const onField = z.record(z.string(), z.union([binding, z.array(binding).min(1)])).optional();
+const onField = z
+	.record(z.string(), z.union([binding, z.array(binding).min(1)]))
+	.optional();
 
 const leaf = z.array(z.string()).max(0, "a block has no children");
 
 export const elementSchema = z.discriminatedUnion("type", [
-	z.strictObject({ type: z.literal("page"), props: pageProps, children: z.array(z.string()).min(1), on: onField }),
-	z.strictObject({ type: z.literal("summary"), props: summaryProps, children: leaf, on: onField }),
-	z.strictObject({ type: z.literal("check"), props: checkProps, children: leaf, on: onField }),
-	z.strictObject({ type: z.literal("deck"), props: deckProps, children: leaf, on: onField }),
+	z.strictObject({
+		type: z.literal("page"),
+		props: pageProps,
+		children: z.array(z.string()).min(1),
+		on: onField,
+	}),
+	z.strictObject({
+		type: z.literal("summary"),
+		props: summaryProps,
+		children: leaf,
+		on: onField,
+	}),
+	z.strictObject({
+		type: z.literal("check"),
+		props: checkProps,
+		children: leaf,
+		on: onField,
+	}),
+	z.strictObject({
+		type: z.literal("deck"),
+		props: deckProps,
+		children: leaf,
+		on: onField,
+	}),
 ]);
 
 export const storedPageSchema = z.strictObject({
@@ -46,8 +74,14 @@ export const storedPageSchema = z.strictObject({
 export type PageElement = z.infer<typeof elementSchema>;
 export type StoredPage = z.infer<typeof storedPageSchema>;
 
-export type CheckError = { layer: "library" | "structure" | "strict" | "rule"; path: string; message: string };
-export type CheckResult = { ok: true; page: StoredPage } | { ok: false; errors: CheckError[] };
+export type CheckError = {
+	layer: "library" | "structure" | "strict" | "rule";
+	path: string;
+	message: string;
+};
+export type CheckResult =
+	| { ok: true; page: StoredPage }
+	| { ok: false; errors: CheckError[] };
 
 function pathOf(path: readonly PropertyKey[]): string {
 	return `/${path.map(String).join("/")}`;
@@ -59,14 +93,22 @@ export function checkPage(input: unknown): CheckResult {
 	const library = catalog.validate(input);
 	if (!library.success && library.error) {
 		for (const issue of library.error.issues) {
-			errors.push({ layer: "library", path: pathOf(issue.path), message: issue.message });
+			errors.push({
+				layer: "library",
+				path: pathOf(issue.path),
+				message: issue.message,
+			});
 		}
 	}
 
 	const strict = storedPageSchema.safeParse(input);
 	if (!strict.success) {
 		for (const issue of strict.error.issues) {
-			errors.push({ layer: "strict", path: pathOf(issue.path), message: issue.message });
+			errors.push({
+				layer: "strict",
+				path: pathOf(issue.path),
+				message: issue.message,
+			});
 		}
 		return { ok: false, errors };
 	}
@@ -83,17 +125,29 @@ export function checkPage(input: unknown): CheckResult {
 
 	const root = page.elements[page.root];
 	if (root !== undefined && root.type !== "page") {
-		errors.push({ layer: "rule", path: `/elements/${page.root}`, message: "the root must be a page" });
+		errors.push({
+			layer: "rule",
+			path: `/elements/${page.root}`,
+			message: "the root must be a page",
+		});
 	}
 	for (const [key, element] of Object.entries(page.elements)) {
 		if (element.type === "page") {
 			if (key !== page.root) {
-				errors.push({ layer: "rule", path: `/elements/${key}`, message: "only the root may be a page" });
+				errors.push({
+					layer: "rule",
+					path: `/elements/${key}`,
+					message: "only the root may be a page",
+				});
 			}
 			continue;
 		}
 		if (element.props.id !== key) {
-			errors.push({ layer: "rule", path: `/elements/${key}/props/id`, message: `id must equal the element key "${key}"` });
+			errors.push({
+				layer: "rule",
+				path: `/elements/${key}/props/id`,
+				message: `id must equal the element key "${key}"`,
+			});
 		}
 	}
 

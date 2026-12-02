@@ -14,8 +14,16 @@ import { checkPage } from "./check.ts";
 
 const official = defineCatalog(reactSchema, {
 	components: {
-		Button: { props: z.object({ label: z.string() }), slots: [], description: "A button" },
-		Text: { props: z.object({ text: z.string() }), slots: [], description: "Text" },
+		Button: {
+			props: z.object({ label: z.string() }),
+			slots: [],
+			description: "A button",
+		},
+		Text: {
+			props: z.object({ text: z.string() }),
+			slots: [],
+			description: "Text",
+		},
 	},
 	actions: {},
 });
@@ -27,8 +35,18 @@ const spec = {
 			type: "Button",
 			props: { label: "Click me" },
 			children: [],
-			on: { press: { action: "setState", params: { statePath: "/count", value: 1 } } },
-			watch: { "/count": { action: "setState", params: { statePath: "/seen", value: true } } },
+			on: {
+				press: {
+					action: "setState",
+					params: { statePath: "/count", value: 1 },
+				},
+			},
+			watch: {
+				"/count": {
+					action: "setState",
+					params: { statePath: "/seen", value: true },
+				},
+			},
 			visible: { $state: "/show" },
 			repeat: { statePath: "/items" },
 		},
@@ -58,7 +76,13 @@ describe("issue 222 on @json-render 0.23.2", () => {
 
 	test("a one-component catalog does check props, and strips unknown props", () => {
 		const one = defineCatalog(reactSchema, {
-			components: { Button: { props: z.object({ label: z.string() }), slots: [], description: "A button" } },
+			components: {
+				Button: {
+					props: z.object({ label: z.string() }),
+					slots: [],
+					description: "A button",
+				},
+			},
 			actions: {},
 		});
 		const bad = structuredClone(spec);
@@ -69,7 +93,8 @@ describe("issue 222 on @json-render 0.23.2", () => {
 		// biome-ignore lint/suspicious/noExplicitAny: extra on purpose
 		(extra.elements.main.props as any).colour = "red";
 		// biome-ignore lint/suspicious/noExplicitAny: inspecting library output
-		expect((one.validate(extra).data as any).elements.main.props.colour).toBeUndefined();
+		const data = one.validate(extra).data as any;
+		expect(data.elements.main.props.colour).toBeUndefined();
 	});
 
 	test("our check refuses what the library drops instead of losing it", () => {

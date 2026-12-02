@@ -1,46 +1,34 @@
 {
-  "type": "object",
-  "properties": {
-    "root": {
-      "type": "string"
-    },
-    "elements": {
-      "type": "object",
-      "additionalProperties": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "enum": [
-              "page",
-              "summary",
-              "check",
-              "deck"
-            ]
-          },
-          "props": {
-            "type": "object",
-            "additionalProperties": {}
-          },
-          "children": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "on": {}
-        },
-        "required": [
-          "type",
-          "props",
-          "children"
-        ],
-        "additionalProperties": false
-      }
-    }
-  },
-  "required": [
-    "root",
-    "elements"
-  ],
-  "additionalProperties": false
+	"type": "object",
+	"properties": {
+		"root": {
+			"type": "string"
+		},
+		"elements": {
+			"type": "object",
+			"additionalProperties": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"enum": ["page", "summary", "check", "deck"]
+					},
+					"props": {
+						"type": "object",
+						"additionalProperties": {}
+					},
+					"children": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"on": {}
+				},
+				"required": ["type", "props", "children"],
+				"additionalProperties": false
+			}
+		}
+	},
+	"required": ["root", "elements"],
+	"additionalProperties": false
 }

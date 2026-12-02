@@ -1,23 +1,24 @@
 {
-  "name": "@exporter/blocks",
-  "version": "0.0.0",
-  "private": true,
-  "type": "module",
-  "exports": {
-    ".": "./src/index.ts"
-  },
-  "scripts": {
-    "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run && bun test ./src"
-  },
-  "devDependencies": {
-    "@json-render/react": "0.23.2",
-    "@types/node": "catalog:",
-    "typescript": "catalog:",
-    "vitest": "catalog:"
-  },
-  "dependencies": {
-    "@json-render/core": "0.23.2",
-    "zod": "catalog:"
-  }
+	"name": "@exporter/blocks",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./fixtures/page.json": "./fixtures/page.json"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit -p .",
+		"test": "vitest run && bun test ./src"
+	},
+	"devDependencies": {
+		"@json-render/react": "0.23.2",
+		"@types/node": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
+	},
+	"dependencies": {
+		"@json-render/core": "0.23.2",
+		"zod": "catalog:"
+	}
 }

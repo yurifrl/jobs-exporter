@@ -1,0 +1,5 @@
+after (vite build, apps/web, 2026-12-02):
+dist/assets/index-*.css     44.29 kB | gzip:   9.49 kB
+dist/assets/index-*.js   1,391.86 kB | gzip: 394.67 kB
+baseline: css 40.65 / 8.65 gz, js 1,318.22 / 371.40 gz
+delta: js +73.64 kB raw, +23.27 kB gzip; css +3.64 kB raw, +0.84 kB gzip

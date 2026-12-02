@@ -1,823 +1,701 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "type": "object",
-  "properties": {
-    "root": {
-      "type": "string",
-      "minLength": 1
-    },
-    "elements": {
-      "type": "object",
-      "propertyNames": {
-        "type": "string"
-      },
-      "additionalProperties": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "page"
-              },
-              "props": {
-                "type": "object",
-                "properties": {
-                  "ref": {
-                    "type": "string",
-                    "pattern": "^topic:[a-z0-9-]+$"
-                  },
-                  "title": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                },
-                "required": [
-                  "ref",
-                  "title"
-                ],
-                "additionalProperties": false
-              },
-              "children": {
-                "minItems": 1,
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "on": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "action": {
-                          "type": "string",
-                          "enum": [
-                            "recordAnswer",
-                            "queueCards"
-                          ]
-                        },
-                        "params": {
-                          "type": "object",
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "additionalProperties": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
-                              },
-                              {
-                                "type": "null"
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "$state": {
-                                    "type": "string",
-                                    "format": "starts_with",
-                                    "pattern": "^\\/.*"
-                                  }
-                                },
-                                "required": [
-                                  "$state"
-                                ],
-                                "additionalProperties": false
-                              }
-                            ]
-                          }
-                        }
-                      },
-                      "required": [
-                        "action"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "minItems": 1,
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "action": {
-                            "type": "string",
-                            "enum": [
-                              "recordAnswer",
-                              "queueCards"
-                            ]
-                          },
-                          "params": {
-                            "type": "object",
-                            "propertyNames": {
-                              "type": "string"
-                            },
-                            "additionalProperties": {
-                              "anyOf": [
-                                {
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "boolean"
-                                },
-                                {
-                                  "type": "null"
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "$state": {
-                                      "type": "string",
-                                      "format": "starts_with",
-                                      "pattern": "^\\/.*"
-                                    }
-                                  },
-                                  "required": [
-                                    "$state"
-                                  ],
-                                  "additionalProperties": false
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        "required": [
-                          "action"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  ]
-                }
-              }
-            },
-            "required": [
-              "type",
-              "props",
-              "children"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "summary"
-              },
-              "props": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^[a-z0-9][a-z0-9-]*$"
-                  },
-                  "topic": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "why": {
-                    "type": "object",
-                    "properties": {
-                      "kind": {
-                        "type": "string",
-                        "enum": [
-                          "demand",
-                          "source",
-                          "weakness",
-                          "interview"
-                        ]
-                      },
-                      "label": {
-                        "type": "string",
-                        "minLength": 1
-                      },
-                      "ref": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    },
-                    "required": [
-                      "kind",
-                      "label",
-                      "ref"
-                    ],
-                    "additionalProperties": false
-                  },
-                  "lines": {
-                    "minItems": 1,
-                    "maxItems": 3,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  }
-                },
-                "required": [
-                  "id",
-                  "topic",
-                  "why",
-                  "lines"
-                ],
-                "additionalProperties": false
-              },
-              "children": {
-                "maxItems": 0,
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "on": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "action": {
-                          "type": "string",
-                          "enum": [
-                            "recordAnswer",
-                            "queueCards"
-                          ]
-                        },
-                        "params": {
-                          "type": "object",
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "additionalProperties": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
-                              },
-                              {
-                                "type": "null"
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "$state": {
-                                    "type": "string",
-                                    "format": "starts_with",
-                                    "pattern": "^\\/.*"
-                                  }
-                                },
-                                "required": [
-                                  "$state"
-                                ],
-                                "additionalProperties": false
-                              }
-                            ]
-                          }
-                        }
-                      },
-                      "required": [
-                        "action"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "minItems": 1,
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "action": {
-                            "type": "string",
-                            "enum": [
-                              "recordAnswer",
-                              "queueCards"
-                            ]
-                          },
-                          "params": {
-                            "type": "object",
-                            "propertyNames": {
-                              "type": "string"
-                            },
-                            "additionalProperties": {
-                              "anyOf": [
-                                {
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "boolean"
-                                },
-                                {
-                                  "type": "null"
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "$state": {
-                                      "type": "string",
-                                      "format": "starts_with",
-                                      "pattern": "^\\/.*"
-                                    }
-                                  },
-                                  "required": [
-                                    "$state"
-                                  ],
-                                  "additionalProperties": false
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        "required": [
-                          "action"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  ]
-                }
-              }
-            },
-            "required": [
-              "type",
-              "props",
-              "children"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "check"
-              },
-              "props": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^[a-z0-9][a-z0-9-]*$"
-                  },
-                  "topic": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "why": {
-                    "type": "object",
-                    "properties": {
-                      "kind": {
-                        "type": "string",
-                        "enum": [
-                          "demand",
-                          "source",
-                          "weakness",
-                          "interview"
-                        ]
-                      },
-                      "label": {
-                        "type": "string",
-                        "minLength": 1
-                      },
-                      "ref": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    },
-                    "required": [
-                      "kind",
-                      "label",
-                      "ref"
-                    ],
-                    "additionalProperties": false
-                  },
-                  "kind": {
-                    "type": "string",
-                    "const": "numeric"
-                  },
-                  "prompt": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "answer": {
-                    "type": "object",
-                    "properties": {
-                      "value": {
-                        "type": "number"
-                      },
-                      "tolerance": {
-                        "type": "number",
-                        "minimum": 0
-                      },
-                      "unit": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    },
-                    "required": [
-                      "value",
-                      "tolerance"
-                    ],
-                    "additionalProperties": false
-                  },
-                  "explain": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                },
-                "required": [
-                  "id",
-                  "topic",
-                  "why",
-                  "kind",
-                  "prompt",
-                  "answer",
-                  "explain"
-                ],
-                "additionalProperties": false
-              },
-              "children": {
-                "maxItems": 0,
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "on": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "action": {
-                          "type": "string",
-                          "enum": [
-                            "recordAnswer",
-                            "queueCards"
-                          ]
-                        },
-                        "params": {
-                          "type": "object",
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "additionalProperties": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
-                              },
-                              {
-                                "type": "null"
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "$state": {
-                                    "type": "string",
-                                    "format": "starts_with",
-                                    "pattern": "^\\/.*"
-                                  }
-                                },
-                                "required": [
-                                  "$state"
-                                ],
-                                "additionalProperties": false
-                              }
-                            ]
-                          }
-                        }
-                      },
-                      "required": [
-                        "action"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "minItems": 1,
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "action": {
-                            "type": "string",
-                            "enum": [
-                              "recordAnswer",
-                              "queueCards"
-                            ]
-                          },
-                          "params": {
-                            "type": "object",
-                            "propertyNames": {
-                              "type": "string"
-                            },
-                            "additionalProperties": {
-                              "anyOf": [
-                                {
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "boolean"
-                                },
-                                {
-                                  "type": "null"
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "$state": {
-                                      "type": "string",
-                                      "format": "starts_with",
-                                      "pattern": "^\\/.*"
-                                    }
-                                  },
-                                  "required": [
-                                    "$state"
-                                  ],
-                                  "additionalProperties": false
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        "required": [
-                          "action"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  ]
-                }
-              }
-            },
-            "required": [
-              "type",
-              "props",
-              "children"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "deck"
-              },
-              "props": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^[a-z0-9][a-z0-9-]*$"
-                  },
-                  "topic": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "why": {
-                    "type": "object",
-                    "properties": {
-                      "kind": {
-                        "type": "string",
-                        "enum": [
-                          "demand",
-                          "source",
-                          "weakness",
-                          "interview"
-                        ]
-                      },
-                      "label": {
-                        "type": "string",
-                        "minLength": 1
-                      },
-                      "ref": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    },
-                    "required": [
-                      "kind",
-                      "label",
-                      "ref"
-                    ],
-                    "additionalProperties": false
-                  },
-                  "cards": {
-                    "minItems": 1,
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "pattern": "^[a-z0-9][a-z0-9-]*$"
-                        },
-                        "front": {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        "back": {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        "source": {
-                          "type": "string",
-                          "minLength": 1
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "front",
-                        "back"
-                      ],
-                      "additionalProperties": false
-                    }
-                  }
-                },
-                "required": [
-                  "id",
-                  "topic",
-                  "why",
-                  "cards"
-                ],
-                "additionalProperties": false
-              },
-              "children": {
-                "maxItems": 0,
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "on": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "action": {
-                          "type": "string",
-                          "enum": [
-                            "recordAnswer",
-                            "queueCards"
-                          ]
-                        },
-                        "params": {
-                          "type": "object",
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "additionalProperties": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "number"
-                              },
-                              {
-                                "type": "boolean"
-                              },
-                              {
-                                "type": "null"
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "$state": {
-                                    "type": "string",
-                                    "format": "starts_with",
-                                    "pattern": "^\\/.*"
-                                  }
-                                },
-                                "required": [
-                                  "$state"
-                                ],
-                                "additionalProperties": false
-                              }
-                            ]
-                          }
-                        }
-                      },
-                      "required": [
-                        "action"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "minItems": 1,
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "action": {
-                            "type": "string",
-                            "enum": [
-                              "recordAnswer",
-                              "queueCards"
-                            ]
-                          },
-                          "params": {
-                            "type": "object",
-                            "propertyNames": {
-                              "type": "string"
-                            },
-                            "additionalProperties": {
-                              "anyOf": [
-                                {
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "number"
-                                },
-                                {
-                                  "type": "boolean"
-                                },
-                                {
-                                  "type": "null"
-                                },
-                                {
-                                  "type": "object",
-                                  "properties": {
-                                    "$state": {
-                                      "type": "string",
-                                      "format": "starts_with",
-                                      "pattern": "^\\/.*"
-                                    }
-                                  },
-                                  "required": [
-                                    "$state"
-                                  ],
-                                  "additionalProperties": false
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        "required": [
-                          "action"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  ]
-                }
-              }
-            },
-            "required": [
-              "type",
-              "props",
-              "children"
-            ],
-            "additionalProperties": false
-          }
-        ]
-      }
-    }
-  },
-  "required": [
-    "root",
-    "elements"
-  ],
-  "additionalProperties": false
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"type": "object",
+	"properties": {
+		"root": {
+			"type": "string",
+			"minLength": 1
+		},
+		"elements": {
+			"type": "object",
+			"propertyNames": {
+				"type": "string"
+			},
+			"additionalProperties": {
+				"oneOf": [
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"const": "page"
+							},
+							"props": {
+								"type": "object",
+								"properties": {
+									"ref": {
+										"type": "string",
+										"pattern": "^topic:[a-z0-9-]+$"
+									},
+									"title": {
+										"type": "string",
+										"minLength": 1
+									}
+								},
+								"required": ["ref", "title"],
+								"additionalProperties": false
+							},
+							"children": {
+								"minItems": 1,
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"on": {
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"action": {
+													"type": "string",
+													"enum": ["recordAnswer", "queueCards"]
+												},
+												"params": {
+													"type": "object",
+													"propertyNames": {
+														"type": "string"
+													},
+													"additionalProperties": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "number"
+															},
+															{
+																"type": "boolean"
+															},
+															{
+																"type": "null"
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"$state": {
+																		"type": "string",
+																		"format": "starts_with",
+																		"pattern": "^\\/.*"
+																	}
+																},
+																"required": ["$state"],
+																"additionalProperties": false
+															}
+														]
+													}
+												}
+											},
+											"required": ["action"],
+											"additionalProperties": false
+										},
+										{
+											"minItems": 1,
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"action": {
+														"type": "string",
+														"enum": ["recordAnswer", "queueCards"]
+													},
+													"params": {
+														"type": "object",
+														"propertyNames": {
+															"type": "string"
+														},
+														"additionalProperties": {
+															"anyOf": [
+																{
+																	"type": "string"
+																},
+																{
+																	"type": "number"
+																},
+																{
+																	"type": "boolean"
+																},
+																{
+																	"type": "null"
+																},
+																{
+																	"type": "object",
+																	"properties": {
+																		"$state": {
+																			"type": "string",
+																			"format": "starts_with",
+																			"pattern": "^\\/.*"
+																		}
+																	},
+																	"required": ["$state"],
+																	"additionalProperties": false
+																}
+															]
+														}
+													}
+												},
+												"required": ["action"],
+												"additionalProperties": false
+											}
+										}
+									]
+								}
+							}
+						},
+						"required": ["type", "props", "children"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"const": "summary"
+							},
+							"props": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"pattern": "^[a-z0-9][a-z0-9-]*$"
+									},
+									"topic": {
+										"type": "string",
+										"minLength": 1
+									},
+									"why": {
+										"type": "object",
+										"properties": {
+											"kind": {
+												"type": "string",
+												"enum": ["demand", "source", "weakness", "interview"]
+											},
+											"label": {
+												"type": "string",
+												"minLength": 1
+											},
+											"ref": {
+												"type": "string",
+												"minLength": 1
+											}
+										},
+										"required": ["kind", "label", "ref"],
+										"additionalProperties": false
+									},
+									"lines": {
+										"minItems": 1,
+										"maxItems": 3,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1
+										}
+									}
+								},
+								"required": ["id", "topic", "why", "lines"],
+								"additionalProperties": false
+							},
+							"children": {
+								"maxItems": 0,
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"on": {
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"action": {
+													"type": "string",
+													"enum": ["recordAnswer", "queueCards"]
+												},
+												"params": {
+													"type": "object",
+													"propertyNames": {
+														"type": "string"
+													},
+													"additionalProperties": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "number"
+															},
+															{
+																"type": "boolean"
+															},
+															{
+																"type": "null"
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"$state": {
+																		"type": "string",
+																		"format": "starts_with",
+																		"pattern": "^\\/.*"
+																	}
+																},
+																"required": ["$state"],
+																"additionalProperties": false
+															}
+														]
+													}
+												}
+											},
+											"required": ["action"],
+											"additionalProperties": false
+										},
+										{
+											"minItems": 1,
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"action": {
+														"type": "string",
+														"enum": ["recordAnswer", "queueCards"]
+													},
+													"params": {
+														"type": "object",
+														"propertyNames": {
+															"type": "string"
+														},
+														"additionalProperties": {
+															"anyOf": [
+																{
+																	"type": "string"
+																},
+																{
+																	"type": "number"
+																},
+																{
+																	"type": "boolean"
+																},
+																{
+																	"type": "null"
+																},
+																{
+																	"type": "object",
+																	"properties": {
+																		"$state": {
+																			"type": "string",
+																			"format": "starts_with",
+																			"pattern": "^\\/.*"
+																		}
+																	},
+																	"required": ["$state"],
+																	"additionalProperties": false
+																}
+															]
+														}
+													}
+												},
+												"required": ["action"],
+												"additionalProperties": false
+											}
+										}
+									]
+								}
+							}
+						},
+						"required": ["type", "props", "children"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"const": "check"
+							},
+							"props": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"pattern": "^[a-z0-9][a-z0-9-]*$"
+									},
+									"topic": {
+										"type": "string",
+										"minLength": 1
+									},
+									"why": {
+										"type": "object",
+										"properties": {
+											"kind": {
+												"type": "string",
+												"enum": ["demand", "source", "weakness", "interview"]
+											},
+											"label": {
+												"type": "string",
+												"minLength": 1
+											},
+											"ref": {
+												"type": "string",
+												"minLength": 1
+											}
+										},
+										"required": ["kind", "label", "ref"],
+										"additionalProperties": false
+									},
+									"kind": {
+										"type": "string",
+										"const": "numeric"
+									},
+									"prompt": {
+										"type": "string",
+										"minLength": 1
+									},
+									"answer": {
+										"type": "object",
+										"properties": {
+											"value": {
+												"type": "number"
+											},
+											"tolerance": {
+												"type": "number",
+												"minimum": 0
+											},
+											"unit": {
+												"type": "string",
+												"minLength": 1
+											}
+										},
+										"required": ["value", "tolerance"],
+										"additionalProperties": false
+									},
+									"explain": {
+										"type": "string",
+										"minLength": 1
+									}
+								},
+								"required": [
+									"id",
+									"topic",
+									"why",
+									"kind",
+									"prompt",
+									"answer",
+									"explain"
+								],
+								"additionalProperties": false
+							},
+							"children": {
+								"maxItems": 0,
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"on": {
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"action": {
+													"type": "string",
+													"enum": ["recordAnswer", "queueCards"]
+												},
+												"params": {
+													"type": "object",
+													"propertyNames": {
+														"type": "string"
+													},
+													"additionalProperties": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "number"
+															},
+															{
+																"type": "boolean"
+															},
+															{
+																"type": "null"
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"$state": {
+																		"type": "string",
+																		"format": "starts_with",
+																		"pattern": "^\\/.*"
+																	}
+																},
+																"required": ["$state"],
+																"additionalProperties": false
+															}
+														]
+													}
+												}
+											},
+											"required": ["action"],
+											"additionalProperties": false
+										},
+										{
+											"minItems": 1,
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"action": {
+														"type": "string",
+														"enum": ["recordAnswer", "queueCards"]
+													},
+													"params": {
+														"type": "object",
+														"propertyNames": {
+															"type": "string"
+														},
+														"additionalProperties": {
+															"anyOf": [
+																{
+																	"type": "string"
+																},
+																{
+																	"type": "number"
+																},
+																{
+																	"type": "boolean"
+																},
+																{
+																	"type": "null"
+																},
+																{
+																	"type": "object",
+																	"properties": {
+																		"$state": {
+																			"type": "string",
+																			"format": "starts_with",
+																			"pattern": "^\\/.*"
+																		}
+																	},
+																	"required": ["$state"],
+																	"additionalProperties": false
+																}
+															]
+														}
+													}
+												},
+												"required": ["action"],
+												"additionalProperties": false
+											}
+										}
+									]
+								}
+							}
+						},
+						"required": ["type", "props", "children"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"const": "deck"
+							},
+							"props": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string",
+										"pattern": "^[a-z0-9][a-z0-9-]*$"
+									},
+									"topic": {
+										"type": "string",
+										"minLength": 1
+									},
+									"why": {
+										"type": "object",
+										"properties": {
+											"kind": {
+												"type": "string",
+												"enum": ["demand", "source", "weakness", "interview"]
+											},
+											"label": {
+												"type": "string",
+												"minLength": 1
+											},
+											"ref": {
+												"type": "string",
+												"minLength": 1
+											}
+										},
+										"required": ["kind", "label", "ref"],
+										"additionalProperties": false
+									},
+									"cards": {
+										"minItems": 1,
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string",
+													"pattern": "^[a-z0-9][a-z0-9-]*$"
+												},
+												"front": {
+													"type": "string",
+													"minLength": 1
+												},
+												"back": {
+													"type": "string",
+													"minLength": 1
+												},
+												"source": {
+													"type": "string",
+													"minLength": 1
+												}
+											},
+											"required": ["id", "front", "back"],
+											"additionalProperties": false
+										}
+									}
+								},
+								"required": ["id", "topic", "why", "cards"],
+								"additionalProperties": false
+							},
+							"children": {
+								"maxItems": 0,
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"on": {
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"action": {
+													"type": "string",
+													"enum": ["recordAnswer", "queueCards"]
+												},
+												"params": {
+													"type": "object",
+													"propertyNames": {
+														"type": "string"
+													},
+													"additionalProperties": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "number"
+															},
+															{
+																"type": "boolean"
+															},
+															{
+																"type": "null"
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"$state": {
+																		"type": "string",
+																		"format": "starts_with",
+																		"pattern": "^\\/.*"
+																	}
+																},
+																"required": ["$state"],
+																"additionalProperties": false
+															}
+														]
+													}
+												}
+											},
+											"required": ["action"],
+											"additionalProperties": false
+										},
+										{
+											"minItems": 1,
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"action": {
+														"type": "string",
+														"enum": ["recordAnswer", "queueCards"]
+													},
+													"params": {
+														"type": "object",
+														"propertyNames": {
+															"type": "string"
+														},
+														"additionalProperties": {
+															"anyOf": [
+																{
+																	"type": "string"
+																},
+																{
+																	"type": "number"
+																},
+																{
+																	"type": "boolean"
+																},
+																{
+																	"type": "null"
+																},
+																{
+																	"type": "object",
+																	"properties": {
+																		"$state": {
+																			"type": "string",
+																			"format": "starts_with",
+																			"pattern": "^\\/.*"
+																		}
+																	},
+																	"required": ["$state"],
+																	"additionalProperties": false
+																}
+															]
+														}
+													}
+												},
+												"required": ["action"],
+												"additionalProperties": false
+											}
+										}
+									]
+								}
+							}
+						},
+						"required": ["type", "props", "children"],
+						"additionalProperties": false
+					}
+				]
+			}
+		}
+	},
+	"required": ["root", "elements"],
+	"additionalProperties": false
 }

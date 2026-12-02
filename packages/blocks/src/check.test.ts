@@ -10,7 +10,9 @@ const load = (): any => JSON.parse(readFileSync(fixture, "utf8"));
 
 function errorsOf(input: unknown): string[] {
 	const result = checkPage(input);
-	return result.ok ? [] : result.errors.map((e) => `${e.layer} ${e.path} ${e.message}`);
+	return result.ok
+		? []
+		: result.errors.map((e) => `${e.layer} ${e.path} ${e.message}`);
 }
 
 describe("checkPage", () => {
@@ -30,8 +32,12 @@ describe("checkPage", () => {
 		page.elements["sum-slo"].type = "video";
 		expect(catalog.validate(page).success).toBe(false);
 		const errors = errorsOf(page);
-		expect(errors.some((e) => e.startsWith("library /elements/sum-slo/type"))).toBe(true);
-		expect(errors.some((e) => e.startsWith("strict /elements/sum-slo/type"))).toBe(true);
+		expect(
+			errors.some((e) => e.startsWith("library /elements/sum-slo/type")),
+		).toBe(true);
+		expect(
+			errors.some((e) => e.startsWith("strict /elements/sum-slo/type")),
+		).toBe(true);
 	});
 
 	test("refuses a wrong field type, which the library lets through", () => {
@@ -58,7 +64,10 @@ describe("checkPage", () => {
 		const library = catalog.validate(page);
 		expect(library.success).toBe(true);
 		// biome-ignore lint/suspicious/noExplicitAny: inspecting library output
-		expect((library.data as any).elements["deck-promql"].props.cards[0].hint).toBe("think windows");
+		const data = library.data as any;
+		expect(data.elements["deck-promql"].props.cards[0].hint).toBe(
+			"think windows",
+		);
 		expect(errorsOf(page)).toEqual([
 			'strict /elements/deck-promql/props/cards/0 Unrecognized key: "hint"',
 		]);
@@ -83,7 +92,9 @@ describe("checkPage", () => {
 	test("refuses an action not in the catalog and a block id that differs from its key", () => {
 		const page = load();
 		page.elements["deck-promql"].on.queue.action = "submitApplication";
-		expect(errorsOf(page)[0]).toMatch(/^strict \/elements\/deck-promql\/on\/queue/);
+		expect(errorsOf(page)[0]).toMatch(
+			/^strict \/elements\/deck-promql\/on\/queue/,
+		);
 		const other = load();
 		other.elements["sum-slo"].props.id = "sum-other";
 		expect(errorsOf(other)).toEqual([
@@ -94,7 +105,11 @@ describe("checkPage", () => {
 	test("refuses a dangling child and a non-page root (structure)", () => {
 		const page = load();
 		page.elements.page.children.push("missing-block");
-		expect(errorsOf(page).some((e) => e.startsWith("structure /elements/page missing_child"))).toBe(true);
+		expect(
+			errorsOf(page).some((e) =>
+				e.startsWith("structure /elements/page missing_child"),
+			),
+		).toBe(true);
 	});
 
 	test("numeric checker", () => {

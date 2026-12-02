@@ -5,7 +5,12 @@
  * edit is applied to a copy and the result goes through `checkPage` again.
  */
 import { readFile, writeFile } from "node:fs/promises";
-import { applySpecPatch, deepMergeSpec, type JsonPatch, type Spec } from "@json-render/core";
+import {
+	applySpecPatch,
+	deepMergeSpec,
+	type JsonPatch,
+	type Spec,
+} from "@json-render/core";
 import { type CheckResult, checkPage, type StoredPage } from "./check.ts";
 
 export async function savePage(file: string, page: StoredPage): Promise<void> {
@@ -22,12 +27,18 @@ export function patchPage(page: StoredPage, ops: JsonPatch[]): CheckResult {
 	try {
 		for (const op of ops) applySpecPatch(copy, op);
 	} catch (error) {
-		return { ok: false, errors: [{ layer: "rule", path: "/", message: String(error) }] };
+		return {
+			ok: false,
+			errors: [{ layer: "rule", path: "/", message: String(error) }],
+		};
 	}
 	return checkPage(copy);
 }
 
 /** Apply an RFC 7396 merge patch (null deletes, arrays replace), then check. */
-export function mergePage(page: StoredPage, patch: Record<string, unknown>): CheckResult {
+export function mergePage(
+	page: StoredPage,
+	patch: Record<string, unknown>,
+): CheckResult {
 	return checkPage(deepMergeSpec(structuredClone(page), patch));
 }

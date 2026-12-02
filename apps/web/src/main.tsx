@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
+import { StudyPage } from "./spike/StudyPage.tsx";
 import "./styles.css";
 
 const root = document.getElementById("root");
@@ -9,6 +10,6 @@ if (root === null) {
 }
 createRoot(root).render(
 	<StrictMode>
-		<App />
+		{window.location.hash === "#spike" ? <StudyPage /> : <App />}
 	</StrictMode>,
 );

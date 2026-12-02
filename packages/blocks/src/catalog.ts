@@ -41,7 +41,7 @@ export const pageSchema = defineSchema(
 		defaultRules: [
 			'The root element is one "page"; its "children" list every block of the page in reading order.',
 			'Blocks are leaves: every block has "children": [] and its element key equals its props.id.',
-			'Every block carries id, topic and why. why.kind is one of demand, source, weakness, interview; why.ref points at the evidence by real ID.',
+			"Every block carries id, topic and why. why.kind is one of demand, source, weakness, interview; why.ref points at the evidence by real ID.",
 			'The "on" field goes on the element, never inside "props".',
 		],
 	},
@@ -95,7 +95,8 @@ export const catalog = defineCatalog(pageSchema, {
 		page: {
 			props: pageProps,
 			slots: ["default"],
-			description: "The page: one per document, the root. Its children are the blocks.",
+			description:
+				"The page: one per document, the root. Its children are the blocks.",
 		},
 		summary: {
 			props: summaryProps,

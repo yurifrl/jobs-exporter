@@ -1,0 +1,223 @@
+/* ST0 spike: block styles borrowed from .agents/plans/study-mocks/mocks.css,
+   on the app's tokens from styles.css. Tokens the app lacks get a local
+   fallback here. */
+.sb-page {
+	--hair: color-mix(in srgb, var(--border) 60%, transparent);
+	--faint: color-mix(in srgb, var(--muted) 70%, var(--bg));
+	--good-soft: color-mix(in srgb, var(--good) 14%, var(--panel));
+	--bad-soft: color-mix(in srgb, var(--bad) 14%, var(--panel));
+	--shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.04);
+	max-width: 760px;
+	margin: 0 auto;
+	padding: clamp(20px, 5vw, 48px) clamp(16px, 4vw, 40px) 64px;
+	container-type: inline-size;
+}
+.sb-eyebrow {
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: 12px;
+	color: var(--muted);
+}
+.sb-page h1 {
+	font-size: clamp(26px, 20px + 2vw, 36px);
+	letter-spacing: -0.02em;
+	margin: 6px 0 24px;
+}
+.sb-block {
+	padding: clamp(20px, 4cqi, 32px) 0;
+	border-top: 1px solid var(--border);
+}
+.sb-head {
+	display: flex;
+	align-items: center;
+	gap: 8px 12px;
+	flex-wrap: wrap;
+	margin-bottom: 14px;
+}
+.sb-type {
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: 11.5px;
+	color: var(--muted);
+}
+.why {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	font-size: 12.5px;
+	color: var(--muted);
+	line-height: 1.3;
+	padding: 3px 10px 3px 8px;
+	border-radius: 999px;
+	border: 1px solid var(--border);
+	background: var(--panel);
+	max-width: 100%;
+}
+.why::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--accent);
+	flex: none;
+}
+.why.source::before {
+	background: var(--faint);
+}
+.why.weakness::before {
+	background: var(--warn);
+}
+.why.interview::before {
+	background: var(--bad);
+}
+.badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+	font-weight: 600;
+	padding: 3px 10px;
+	border-radius: 999px;
+	white-space: nowrap;
+}
+.badge.pass {
+	color: var(--good);
+	background: var(--good-soft);
+}
+.badge.fail {
+	color: var(--bad);
+	background: var(--bad-soft);
+}
+.badge.pass::before {
+	content: "\2713";
+}
+.badge.fail::before {
+	content: "\2715";
+}
+.summary-lines {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	font-size: clamp(16.5px, 0.95rem + 0.5vw, 19px);
+	line-height: 1.55;
+}
+.summary-lines li {
+	padding-left: 22px;
+	position: relative;
+}
+.summary-lines li + li {
+	margin-top: 10px;
+}
+.summary-lines li::before {
+	content: "";
+	position: absolute;
+	left: 2px;
+	top: 0.62em;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	border: 2px solid var(--accent);
+}
+.sb-q {
+	font-size: clamp(17px, 15px + 0.6cqi, 20px);
+	font-weight: 560;
+	margin: 0 0 14px;
+}
+.sb-numeric {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 12px;
+	font-size: clamp(20px, 18px + 1cqi, 24px);
+}
+.sb-val {
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: inherit;
+	padding: 8px 14px;
+	border-radius: 12px;
+	border: 2px solid var(--border);
+	background: var(--panel);
+	color: var(--text);
+	width: min(160px, 100%);
+}
+.sb-val.pass {
+	border-color: var(--good);
+}
+.sb-val.fail {
+	border-color: var(--bad);
+}
+.sb-unit {
+	color: var(--muted);
+	font-size: 16px;
+}
+.sb-numeric button,
+.sb-queue {
+	min-height: 44px;
+	padding: 0 18px;
+	font-size: 15px;
+}
+/* the verdict and the explanation keep their space, so answering moves nothing */
+.sb-verdict {
+	min-width: 110px;
+}
+.sb-explain {
+	margin-top: 16px;
+	padding: 14px 16px;
+	border-radius: 12px;
+	background: var(--code-bg);
+	font-size: 15px;
+}
+.sb-block:not(.answered) .sb-explain {
+	visibility: hidden;
+}
+.sb-cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+	gap: 14px;
+}
+.sb-card {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	text-align: left;
+	min-height: 190px;
+	padding: 22px;
+	border-radius: 18px;
+	border: 1px solid var(--border);
+	background: var(--panel);
+	box-shadow: var(--shadow);
+	cursor: pointer;
+}
+.sb-card .q {
+	font-size: 18px;
+	line-height: 1.35;
+	font-weight: 560;
+}
+.sb-card .a {
+	padding-top: 14px;
+	border-top: 1px solid var(--hair);
+	font-size: 15.5px;
+	line-height: 1.55;
+	position: relative;
+}
+.sb-card:not(.flipped) .a {
+	visibility: hidden;
+}
+.sb-card:not(.flipped) .a::before {
+	content: "Click the card to show the answer";
+	visibility: visible;
+	position: absolute;
+	inset: -1px 0 0;
+	display: grid;
+	place-items: center;
+	border-top: 1px dashed var(--border);
+	color: var(--faint);
+	font-size: 14px;
+}
+.sb-card .src {
+	margin-top: auto;
+	font-family: ui-monospace, "SF Mono", Menlo, monospace;
+	font-size: 11.5px;
+	color: var(--muted);
+}
+.sb-queue {
+	margin-top: 16px;
+}
