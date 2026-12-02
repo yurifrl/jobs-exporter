@@ -1,9 +1,9 @@
 # Image tags, rewritten by .github/workflows/deploy.yml with yq. Keep this
 # block at the top level with these three keys.
 imageTags:
-  api: sha-15cd7c6
-  worker: sha-15cd7c6
-  firecrawl: fc-450a5af3349e
+  api: sha-b35a4bf
+  worker: sha-b35a4bf
+  firecrawl: fc-450a5af3349e-multiarch
 images:
   api: ghcr.io/yurifrl/exporter-api
   worker: ghcr.io/yurifrl/exporter-worker
