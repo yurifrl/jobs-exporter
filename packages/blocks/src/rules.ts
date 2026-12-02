@@ -297,8 +297,9 @@ export const PAGE_REFUSALS: Record<string, string> = {
 	unknown_topic: "a card for a topic study.setDemand has not created",
 	duplicate_card: "a card front the topic's live cards already have",
 	card_cap: "the 21st new card by an AI caller today",
-	submission_unknown:
-		"a demand or interview for a submission that does not exist",
+	submission_unknown: "a demand for a submission that does not exist",
+	stage_unknown:
+		"an interview's stageId that is not a stage of that submission",
 	linkedin_refused: "a LinkedIn source URL",
 	tier_not_allowed:
 		"a forum host (reddit, glassdoor, blind) with a tier other than anecdotal",
