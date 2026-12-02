@@ -11,12 +11,16 @@ import {
 	expect,
 	test,
 } from "bun:test";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { CvItem, StartedBy } from "@exporter/contract";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { call, ORPCError } from "@orpc/server";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { createApp } from "../app.ts";
+import { chatTools } from "../chat.ts";
 import { allowedHosts } from "../origin.ts";
 import {
 	createTestDatabase,
@@ -24,7 +28,7 @@ import {
 	type TestDatabase,
 } from "../test-db.ts";
 import { testDeps } from "../test-deps.ts";
-import { createRouter, type RouterDeps } from "./index.ts";
+import { createRouter, listImplemented, type RouterDeps } from "./index.ts";
 
 if (!TEST_DATABASE_URL) {
 	process.stderr.write(
@@ -1017,5 +1021,69 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			);
 			expect(page.needsApproval).toBe(false);
 		});
+
+		test("cv.exportToFile saves the path on the CV, writes the file, and a fork does not take the path", async () => {
+			const { go } = await seed();
+			const cv = await makeVersion("Site", [go.id]);
+			const folder = await mkdtemp(join(tmpdir(), "api-cv-file-"));
+			try {
+				const path = join(folder, "cv.yml");
+				expect(
+					await call(router().cv.exportToFile, { id: cv.id, path }, cli),
+				).toEqual({ path, changed: true });
+				expect(await readFile(path, "utf8")).toContain("Go");
+				const saved = await call(router().cv.getVersion, { id: cv.id }, cli);
+				expect(saved.exportPath).toBe(path);
+				expect(
+					await call(router().cv.exportToFile, { id: cv.id }, as("page")),
+				).toEqual({ path, changed: false });
+				const fork = await call(
+					router().cv.createVersion,
+					{ name: "For a job", fromVersionId: cv.id },
+					cli,
+				);
+				expect(fork.exportPath).toBeNull();
+				const none = await failure(
+					call(router().cv.exportToFile, { id: fork.id }, cli),
+				);
+				expect(none.code).toBe("BAD_REQUEST");
+				const relative = await failure(
+					call(router().cv.exportToFile, { id: cv.id, path: "cv.yml" }, cli),
+				);
+				expect(relative.code).toBe("BAD_REQUEST");
+			} finally {
+				await rm(folder, { recursive: true, force: true });
+			}
+		});
+	});
+});
+
+describe("cv.exportToFile (no database)", () => {
+	test("is refused for chat, MCP and an agent before anything runs, and is not offered to them", async () => {
+		const folder = await mkdtemp(join(tmpdir(), "api-cv-file-"));
+		try {
+			const path = join(folder, "cv.yml");
+			// The database is unreachable: a refusal that came from the handler
+			// would be another error.
+			const router = createRouter(testDeps(pong));
+			for (const startedBy of ["chat", "mcp", "agent"] as const) {
+				const error = await failure(
+					call(router.cv.exportToFile, { id: 1, path }, as(startedBy)),
+				);
+				expect(error.code, startedBy).toBe("FORBIDDEN");
+				expect(error.data, startedBy).toMatchObject({
+					reason: "attended_only",
+				});
+			}
+			expect(await readdir(folder)).toEqual([]);
+			expect(Object.keys(chatTools(listImplemented(router)))).not.toContain(
+				"cv_exportToFile",
+			);
+			expect(Object.keys(chatTools(listImplemented(router)))).toContain(
+				"cv_exportYaml",
+			);
+		} finally {
+			await rm(folder, { recursive: true, force: true });
+		}
 	});
 });

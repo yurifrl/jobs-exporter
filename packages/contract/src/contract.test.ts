@@ -111,6 +111,7 @@ describe("the contract", () => {
 			"cv.setPicks",
 			"cv.review",
 			"cv.exportYaml",
+			"cv.exportToFile",
 			"cv.importYaml",
 			"cv.html",
 			"cv.text",
@@ -779,6 +780,7 @@ describe("cv", () => {
 			["setPicks", "POST /cv/versions/{id}/picks"],
 			["review", "POST /cv/versions/{id}/review"],
 			["exportYaml", "GET /cv/versions/{id}/yaml"],
+			["exportToFile", "POST /cv/versions/{id}/file"],
 			["importYaml", "POST /cv/yaml"],
 			["html", "GET /cv/html"],
 			["text", "GET /cv/text"],
@@ -786,7 +788,7 @@ describe("cv", () => {
 		expect(route("deleteItem")).toBe("DELETE /cv/items/{id}");
 	});
 
-	it("reads are GET and read, the rest write, and every one is open to MCP and the chat except the review, which only a person may call", () => {
+	it("reads are GET and read, the rest write, and every one is open to MCP and the chat except the review and the export to a file, which only a person may call", () => {
 		const reads = [
 			"listItems",
 			"listTags",
@@ -804,7 +806,7 @@ describe("cv", () => {
 			expect(procedure["~orpc"].route.method === "GET", name).toBe(
 				reads.includes(name),
 			);
-			if (name === "review") {
+			if (name === "review" || name === "exportToFile") {
 				expect(procedure["~orpc"].meta.attendedOnly, name).toBe(true);
 			} else {
 				expect(procedure["~orpc"].meta.attendedOnly, name).toBeUndefined();
@@ -976,6 +978,23 @@ describe("cv", () => {
 		expect(
 			cv("exportYaml").safeParse({ id: 1, withIds: "maybe" }).success,
 		).toBe(false);
+	});
+
+	it("exportToFile takes a CV ID and an optional path, null to clear it", () => {
+		const file = zodShape(contract.cv.exportToFile["~orpc"].inputSchema);
+		expect(file.parse({ id: "3" })).toEqual({ id: 3 });
+		expect(file.parse({ id: 3, path: " /tmp/cv.yml " })).toEqual({
+			id: 3,
+			path: "/tmp/cv.yml",
+		});
+		expect(file.parse({ id: 3, path: null })).toEqual({ id: 3, path: null });
+		expect(file.safeParse({ id: 3, path: "  " }).success).toBe(false);
+		expect(file.safeParse({ path: "/tmp/cv.yml" }).success).toBe(false);
+		const output = zodShape(contract.cv.exportToFile["~orpc"].outputSchema);
+		expect(output.parse({ path: "/tmp/cv.yml", changed: true })).toEqual({
+			path: "/tmp/cv.yml",
+			changed: true,
+		});
 	});
 
 	it("review takes decisions or all, one of them, and only a person may call it", () => {

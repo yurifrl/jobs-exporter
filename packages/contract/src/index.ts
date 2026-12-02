@@ -33,6 +33,8 @@ import {
 	CvCreateVersionInput,
 	CvDuplicateItemInput,
 	CvDuplicateItemOutput,
+	CvExportToFileInput,
+	CvExportToFileOutput,
 	CvExportYamlInput,
 	CvHtmlInput,
 	CvImportInput,
@@ -963,6 +965,16 @@ export const contract = {
 			})
 			.input(CvExportYamlInput)
 			.output(CvText),
+		exportToFile: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "POST",
+				path: "/cv/versions/{id}/file",
+				summary:
+					"Write a CV as YAML (the site's format, without ids) to a file on the machine the API runs on. path (absolute, ending in .yml or .yaml, in a folder that exists) is saved on the CV and written; left out, the saved path is written; null clears the saved path. An existing file must be a CV file and is written onto, keeping the formatting of what did not change; changed is false when the file already said the same. Page and CLI only: an AI cannot write a file on this machine",
+			})
+			.input(CvExportToFileInput)
+			.output(CvExportToFileOutput),
 		importYaml: write
 			.route({
 				method: "POST",

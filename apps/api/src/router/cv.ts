@@ -14,6 +14,7 @@ import {
 	deleteItem,
 	deleteVersion,
 	duplicateLibraryItem,
+	exportToFile,
 	exportYaml,
 	getSnapshot,
 	getSnapshotById,
@@ -102,6 +103,7 @@ export function toVersion(version: StoredVersion): CvVersion {
 		skillsMinWeight: version.skillsMinWeight,
 		projectsTitle: version.projectsTitle,
 		experienceTitle: version.experienceTitle,
+		exportPath: version.exportPath,
 		createdAt: version.createdAt.toISOString(),
 		updatedAt: version.updatedAt.toISOString(),
 		items: version.items,
@@ -326,6 +328,12 @@ export function cvRouter({ db, now }: CvDeps) {
 				withIds: input.withIds === "yes",
 			}),
 		})),
+
+		// Writes a file on this machine, at a path from the request: the page and
+		// the CLI only (the operation is `attendedOnly`).
+		exportToFile: os.cv.exportToFile.handler(({ input }) =>
+			mapped(() => exportToFile(db, input.id, { path: input.path })),
+		),
 
 		importYaml: os.cv.importYaml.handler(({ input, context }) =>
 			mapped(async () => {
