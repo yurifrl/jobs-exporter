@@ -126,6 +126,7 @@ button.cvx-pill.active {
 .cvx-dialog input[type="text"],
 .cvx-dialog textarea,
 .cvx-pvtools select,
+.cvx-pvtools input[type="text"],
 .cvx-subbar-form input[type="text"] {
 	font: inherit;
 	font-size: 14px;
@@ -989,6 +990,15 @@ button.cvx-add {
 
 .cvx-readonly {
 	margin: 8px 0 0;
+}
+
+.cvx-filetools {
+	margin-top: 10px;
+}
+.cvx-filetools .cvx-error,
+.cvx-written {
+	flex-basis: 100%;
+	margin: 0;
 }
 
 .cvx-mini {

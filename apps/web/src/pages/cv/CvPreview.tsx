@@ -156,6 +156,7 @@ export function CvPreview() {
 						Choose “Save as PDF” in the print dialog.
 					</p>
 				)}
+				<CvExportFile />
 				<p className="muted small cvx-readonly">
 					Read only. Edit the items in Edit.
 				</p>
@@ -174,6 +175,90 @@ export function CvPreview() {
 				)}
 			</div>
 		</>
+	);
+}
+
+/**
+ * "Export to file": the CV's YAML written straight to a file on this machine,
+ * at a path saved on the CV (`cv.exportToFile`). An existing file keeps its
+ * formatting. Always the site's format: the ids toggle does not apply.
+ */
+function CvExportFile() {
+	const { cv, run } = useCv();
+	const saved = cv.exportPath;
+	const [editing, setEditing] = useState(false);
+	const [draft, setDraft] = useState("");
+	const [written, setWritten] = useState<string | null>(null);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another CV starts afresh
+	useEffect(() => {
+		setEditing(false);
+		setDraft("");
+		setWritten(null);
+	}, [cv.id]);
+
+	const exportTo = async (path?: string) => {
+		setWritten(null);
+		const done = await run("file", () =>
+			client.cv.exportToFile({ id: cv.id, path }),
+		);
+		if (!done.ok || done.value.path === null) return;
+		setEditing(false);
+		setWritten(
+			done.value.changed
+				? `Written to ${done.value.path}`
+				: `No changes: ${done.value.path} is already up to date`,
+		);
+	};
+
+	return (
+		<div className="cvx-pvtools cvx-filetools">
+			{saved === null || editing ? (
+				<>
+					<input
+						type="text"
+						className="cvx-grow"
+						aria-label="Path of the YAML file to export to"
+						placeholder="/absolute/path/to/cv.yml"
+						value={draft}
+						spellCheck={false}
+						onChange={(event) => setDraft(event.target.value)}
+					/>
+					<button
+						type="button"
+						disabled={draft.trim() === ""}
+						onClick={() => void exportTo(draft.trim())}
+					>
+						Save and export
+					</button>
+					{saved !== null && (
+						<button type="button" onClick={() => setEditing(false)}>
+							Cancel
+						</button>
+					)}
+				</>
+			) : (
+				<>
+					<button type="button" onClick={() => void exportTo()}>
+						Export to file
+					</button>
+					<span className="muted small cvx-grow">{saved}</span>
+					<button
+						type="button"
+						className="cvx-small"
+						onClick={() => {
+							setDraft(saved);
+							setWritten(null);
+							setEditing(true);
+						}}
+					>
+						Change
+					</button>
+				</>
+			)}
+			<CvError where="file" />
+			{written !== null && <p className="muted small cvx-written">{written}</p>}
+		</div>
 	);
 }
 
