@@ -9,6 +9,7 @@ import {
 	catalog,
 	check,
 	type Document,
+	type Element,
 	type SendParams,
 } from "@exporter/blocks";
 import {
@@ -28,6 +29,29 @@ function cellText(value: Cell): string {
 	return String(value);
 }
 
+/** What a press sends, shown as the button's tooltip: the person sees more than the label. */
+function sends(params: SendParams): string {
+	const context = params.context ? ` ${JSON.stringify(params.context)}` : "";
+	return `sends: ${params.name}${context}`;
+}
+
+/**
+ * The document with each Button's `sends` text added to its props (a
+ * component is not told which element it draws, nor its action's params).
+ */
+function withSends(document: Document): Document {
+	const elements = { ...document.elements };
+	for (const [key, element] of Object.entries(elements)) {
+		if (element.type === "Button") {
+			elements[key] = {
+				...element,
+				props: { ...element.props, sends: sends(element.on.press.params) },
+			} as Element;
+		}
+	}
+	return { ...document, elements };
+}
+
 /** A table row's action runs the catalog's `send` action, as a button's `on.press` does. */
 function RowAction({ action }: { action: SendParams & { label: string } }) {
 	const { execute } = useActions();
@@ -35,6 +59,7 @@ function RowAction({ action }: { action: SendParams & { label: string } }) {
 	return (
 		<button
 			type="button"
+			title={sends(params)}
 			onClick={() => void execute({ action: "send", params })}
 		>
 			{label}
@@ -133,6 +158,7 @@ const components: Components<typeof catalog> = {
 			className={
 				props.variant === "secondary" ? "ui-button" : "ui-button primary"
 			}
+			title={(props as { sends?: string }).sends}
 			onClick={() => emit("press")}
 		>
 			{props.label}
@@ -141,12 +167,40 @@ const components: Components<typeof catalog> = {
 	Divider: () => <hr className="ui-divider" />,
 };
 
-/** The tool output as a checked document, or the errors that stop it being drawn. */
+const checked = new WeakMap<object, ReturnType<typeof documentOf>>();
+
+/**
+ * The tool output as a checked document, or the errors that stop it being
+ * drawn. It runs while the chat renders, so it never throws, and a past
+ * output is checked once, not on every streamed token.
+ */
 export function documentOf(
 	output: unknown,
 ): { document: Document } | { errors: CheckError[] } {
-	const result = check(output);
-	return result.ok ? { document: result.document } : { errors: result.errors };
+	const known =
+		typeof output === "object" && output !== null
+			? checked.get(output)
+			: undefined;
+	if (known) return known;
+	let drawn: ReturnType<typeof documentOf>;
+	try {
+		const result = check(output);
+		drawn = result.ok
+			? { document: result.document }
+			: { errors: result.errors };
+	} catch {
+		drawn = {
+			errors: [
+				{
+					layer: "rule",
+					path: "/",
+					message: "the document could not be checked",
+				},
+			],
+		};
+	}
+	if (typeof output === "object" && output !== null) checked.set(output, drawn);
+	return drawn;
 }
 
 /** One drawn document. `onAction` gets every `send` action its buttons and rows fire. */
@@ -157,6 +211,7 @@ export function Blocks({
 	document: Document;
 	onAction: (params: SendParams) => void;
 }) {
+	const spec = useMemo(() => withSends(document), [document]);
 	const handler = useRef(onAction);
 	handler.current = onAction;
 	const { registry, handlers } = useMemo(
@@ -182,7 +237,7 @@ export function Blocks({
 	return (
 		<div className="ui-answer">
 			<JSONUIProvider registry={registry} handlers={actionHandlers}>
-				<Renderer spec={document} registry={registry} />
+				<Renderer spec={spec} registry={registry} />
 			</JSONUIProvider>
 		</div>
 	);

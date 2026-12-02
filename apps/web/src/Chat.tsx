@@ -1,5 +1,5 @@
 import { useChat } from "@ai-sdk/react";
-import { actionMessage } from "@exporter/blocks";
+import { actionMessage, type SendParams } from "@exporter/blocks";
 import { DefaultChatTransport, getToolName, isToolUIPart } from "ai";
 import { type FormEvent, useEffect, useState } from "react";
 import { Blocks, documentOf } from "./Blocks.tsx";
@@ -41,6 +41,26 @@ function useChatOff(): string | null {
 		};
 	}, []);
 	return off;
+}
+
+/**
+ * What a drawn button or row does: it sends its action as the person's next
+ * message, unless a reply is still arriving, when it sends nothing.
+ */
+export function actionHandler({
+	busy,
+	clearError,
+	send,
+}: {
+	busy: boolean;
+	clearError: () => void;
+	send: (text: string) => void;
+}) {
+	return (params: SendParams) => {
+		if (busy) return;
+		clearError();
+		send(actionMessage(params));
+	};
 }
 
 export function Chat() {
@@ -119,12 +139,11 @@ export function Chat() {
 									<Blocks
 										key={key}
 										document={drawn.document}
-										onAction={(params) => {
-											if (!busy) {
-												clearError();
-												void sendMessage({ text: actionMessage(params) });
-											}
-										}}
+										onAction={actionHandler({
+											busy,
+											clearError,
+											send: (text) => void sendMessage({ text }),
+										})}
 									/>
 								);
 							}
