@@ -232,6 +232,8 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"skills_min_weight",
 		"projects_title",
 		"experience_title",
+		// A path on Yuri's disk, where "Export to file" writes the CV.
+		"export_path",
 		"created_at",
 		"updated_at",
 	],
