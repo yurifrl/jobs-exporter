@@ -96,7 +96,10 @@ function pointer(path: readonly PropertyKey[]): string {
  * overflow the stack). Own keys only: `children: ["toString"]` is a missing
  * child, not the object prototype's method.
  */
-function walk(document: Document): CheckError[] {
+export function walk(document: {
+	root: string;
+	elements: Record<string, { children?: string[] }>;
+}): CheckError[] {
 	const { root, elements } = document;
 	const errors: CheckError[] = [];
 	const problem = (path: string, message: string) =>
@@ -118,7 +121,7 @@ function walk(document: Document): CheckError[] {
 			continue;
 		}
 		reached.add(key);
-		const element = elements[key] as Element;
+		const element = elements[key] as { children?: string[] };
 		if (!element.children || element.children.length === 0) continue;
 		if (depth >= limits.depth) {
 			if (!tooDeep) {
