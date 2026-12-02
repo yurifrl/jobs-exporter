@@ -16,14 +16,24 @@ import {
 } from "drizzle-orm";
 import { dayBounds } from "./day.ts";
 import type { Db } from "./db.ts";
-import { emptyCard } from "./fsrs.ts";
+import {
+	emptyCard,
+	fromCard,
+	fromLog,
+	GRADE_OF,
+	type RatingName,
+	scheduler,
+	toCard,
+} from "./fsrs.ts";
 import { type CardRow, rewriteDecks } from "./pages.ts";
 import { StudyNotFound, StudyRefusal } from "./refusal.ts";
 import {
 	AI_CALLERS,
 	type StartedBy,
+	studyAttempts,
 	studyCards,
 	studyFlags,
+	studyReviews,
 	studySources,
 	studyTopics,
 } from "./tables.ts";
@@ -304,5 +314,130 @@ export async function deleteCard(
 			note: `card ${id} deleted`,
 		});
 		await tx.delete(studyCards).where(eq(studyCards.id, id));
+	});
+}
+
+export type GradeInput = {
+	id: number;
+	rating: RatingName;
+	session?: string;
+	durationMs?: number;
+};
+
+export type ReviewRow = typeof studyReviews.$inferSelect;
+
+/**
+ * Grades a card with FSRS: the card takes `f.next(card, now, rating)` and the
+ * review log is stored. A repeated grade in the same session returns what was
+ * stored and records nothing new.
+ */
+export async function grade(
+	db: Db,
+	input: GradeInput,
+	options: { startedBy: StartedBy; now: Date },
+): Promise<{ card: CardWithTopic; review: ReviewRow }> {
+	return db.transaction(async (tx) => {
+		const [card] = await tx
+			.select()
+			.from(studyCards)
+			.where(eq(studyCards.id, input.id))
+			.for("update");
+		if (!card) throw new StudyNotFound(`No card with ID ${input.id}`);
+		if (input.session !== undefined) {
+			const [done] = await tx
+				.select()
+				.from(studyReviews)
+				.where(
+					and(
+						eq(studyReviews.sessionId, input.session),
+						eq(studyReviews.cardId, card.id),
+					),
+				);
+			if (done) {
+				const [withTopic] = await withTopics(tx, [card]);
+				return { card: withTopic as CardWithTopic, review: done };
+			}
+		}
+		if (card.retiredAt) {
+			throw new StudyRefusal("card_retired", [
+				problem(
+					"card_retired",
+					"/id",
+					`card ${card.id} is retired${card.replacedBy ? `; it was replaced by ${card.replacedBy}` : ""}`,
+				),
+			]);
+		}
+		const next = scheduler.next(
+			toCard(card),
+			options.now,
+			GRADE_OF[input.rating],
+		);
+		const [updated] = await tx
+			.update(studyCards)
+			.set(fromCard(next.card))
+			.where(eq(studyCards.id, card.id))
+			.returning();
+		const [review] = await tx
+			.insert(studyReviews)
+			.values({
+				cardId: card.id,
+				...fromLog(next.log),
+				sessionId: input.session ?? null,
+				durationMs: input.durationMs ?? null,
+				startedBy: options.startedBy,
+			})
+			.returning();
+		const [withTopic] = await withTopics(tx, [updated as CardRow]);
+		return { card: withTopic as CardWithTopic, review: review as ReviewRow };
+	});
+}
+
+/**
+ * Deletes the reviews and attempts of a topic (or of all), and puts its cards
+ * back to new. Returns how many of each it touched.
+ */
+export async function resetProgress(
+	db: Db,
+	options: { topic?: string; now: Date },
+): Promise<{ cards: number; reviews: number; attempts: number }> {
+	return db.transaction(async (tx) => {
+		let topicId: number | undefined;
+		if (options.topic !== undefined) {
+			const [topic] = await tx
+				.select()
+				.from(studyTopics)
+				.where(eq(studyTopics.slug, options.topic));
+			if (!topic) throw new StudyNotFound(`No study topic "${options.topic}"`);
+			topicId = topic.id;
+		}
+		const ofTopic =
+			topicId === undefined ? undefined : eq(studyCards.topicId, topicId);
+		const cardIds = (
+			await tx.select({ id: studyCards.id }).from(studyCards).where(ofTopic)
+		).map((c) => c.id);
+		const reviews = cardIds.length
+			? await tx
+					.delete(studyReviews)
+					.where(inArray(studyReviews.cardId, cardIds))
+					.returning({ id: studyReviews.id })
+			: [];
+		const attempts = await tx
+			.delete(studyAttempts)
+			.where(
+				topicId === undefined ? undefined : eq(studyAttempts.topicId, topicId),
+			)
+			.returning({ id: studyAttempts.id });
+		const cards = cardIds.length
+			? await tx
+					.update(studyCards)
+					.set(emptyCard(options.now))
+					.where(inArray(studyCards.id, cardIds))
+					.returning({ id: studyCards.id })
+			: [];
+		return {
+			cards: cards.length,
+			reviews: reviews.length,
+			attempts: attempts.length,
+		};
 	});
 }
