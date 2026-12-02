@@ -832,3 +832,22 @@ The plan's by-hand browser checks are listed in slice 3.
 - explain aloud (ST7);
 - the topic-map scatter;
 - YouTube IFrame API watch tracking.
+
+## Built differently
+
+Slices 1 and 2 were built on the `study-st2` branch. Where the build left the design, it took the smallest sound choice, listed here.
+
+1. **`Tracker` has a second method, `countActive()`.** The M of "N of M" counts every submission that is not rejected or withdrawn, which `submissions(ids)` cannot give. The router implements it with one query on `submissions` and their newest stage. A submission with no stage row counts as `saved`.
+2. **`study.listTopics` and `study.home` return `TopicSummary`, not `TopicView`.** `TopicView` (from `setDemand`, and `StudyPage.topic`) is the topic row plus `pageVersion`. `TopicSummary` adds the statistics: `demandCount`, `inPlay` (N), `activeCount` (M), `mastery`, `score`, `demandShare`, `gap`, `urgency`, card counts and `nearestInterview`. The demand term is `demandShare` because `demand` already names the list of entries.
+3. **`study.flag` takes one object** `{ cardId?, topic?, block?, note? }` with a check that it names a card or a block, never both. A union of two objects has no `type: object` in its JSON Schema, and MCP and the CLI need one.
+4. **Codes the design did not list:** `invalid_url` (a source URL that is not http or https), `duplicate_item` also for a URL or a topic slug listed twice in one batch, `stage_unknown` (`setInterview` with a stage of another submission; an unknown submission is a 404), `patch_invalid` (a patch path outside `/elements/`, or more than 50 ops), and the reasons `demand_refused` and `interview_refused`. All are in `PAGE_REFUSALS`, which `pageWritingRules()` prints. `bad_answer` carries the `Invalid` code (`not_a_number`, `bad_choice`, `not_a_permutation`, `wrong_kind`) as its one problem.
+5. **A `source:<id>` ref** to a source that does not exist is `ref_unresolved`; to one that exists but is not in the page's `Sources` block it is `source_not_on_page`. Never both.
+6. **Structure and data problems come in one refusal.** The data gates run whenever the strict shape holds, even when a page rule (a clip's range, say) failed. A page write runs in one transaction behind an advisory lock, so the version check and the page cap see each other.
+7. **`retireCard` with `replacedBy` adds the new card's source to the `Sources` block** when it is not listed, so the server-made version still passes the gates (`source_not_on_page`). A replacement already in the deck just removes the old card.
+8. **The daily caps count all AI callers together:** rows with `created_by` in `AI_CALLERS` and `created_at` today, as "Caps" says. The gate table's "that caller kind" was read as the same count.
+9. **Checks answered right more than 7 days ago** form a third group in a session, after the wrong and the untried ones. The design names only the first two groups but skips only checks answered right in the last 7 days.
+10. **A session item's `why`** is its block's chip, plus the interview's chip when the topic is in the interview's demand and the block's own chip is not one. A card's chips are those of the first deck that lists it; a due card in no deck has none.
+11. **The CLI:** the list inputs (`sources`, `topics`, `cards`, `ops`), the page `document` and the `answer` are JSON flags (`flag: "json"`), as `cv.setItems` does.
+12. **`ts-fsrs` 5.4.2** matched the design: `Card` and `ReviewLog` have exactly the fields of the tables (`elapsed_days` and `last_elapsed_days` are marked deprecated), `generatorParameters({ enable_fuzz: false })`, `get_retrievability(card, now, false)`, `repeat(card, now)` indexed by `Rating`. Nothing differed. Cards introduced today are counted as cards whose first review falls today, not from `ReviewLog.state`.
+13. **Order items** are compared after trim and lower case for `duplicate_items`, as choice options are. `lnkd.in` is treated as LinkedIn too.
+14. **`migrate.test.ts`** lists the nine new tables and checks the two foreign keys of `0031_study_keys.sql`.
