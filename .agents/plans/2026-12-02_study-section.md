@@ -59,7 +59,7 @@ Status: approved by Yuri on 2026-12-02 to build from, starting with ST0. Nothing
 
 ## Amendments from the ST2 design (2026-12-02)
 
-The design `docs/designs/study-st2.md` found places where the plan could not be built as written. These replace the matching lines above; all are proposed, adopted for building, and open to Yuri's objection.
+The design `docs/designs/study-st2.md` found places where the plan could not be built as written. These replace the matching lines above; Yuri agreed to them on 2026-12-02 ("sounds good, implement").
 
 | | Amendment |
 |---|---|
