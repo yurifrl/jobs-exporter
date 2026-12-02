@@ -187,6 +187,133 @@ describe("check", () => {
 	});
 });
 
+/** A Stack element over the given child keys. */
+function stack(...children: string[]): Json {
+	return { type: "Stack", props: {}, children };
+}
+const divider: Json = { type: "Divider", props: {} };
+
+/** A chain `e0 > e1 > ... > e{depth}` whose last element is a Divider; depth counts the levels below the root. */
+function chain(depth: number): Json {
+	const elements: Record<string, Json> = {};
+	for (let i = 0; i < depth; i++) elements[`e${i}`] = stack(`e${i + 1}`);
+	elements[`e${depth}`] = divider;
+	return { root: "e0", elements };
+}
+
+describe("check: the document is a tree", () => {
+	test("refuses a two-element cycle", () => {
+		const doc = {
+			root: "a",
+			elements: { a: stack("b"), b: stack("a") },
+		};
+		expect(errorsOf(doc).length).toBeGreaterThan(0);
+	});
+
+	test("refuses an element that is its own child", () => {
+		const doc = { root: "a", elements: { a: stack("a") } };
+		expect(errorsOf(doc).length).toBeGreaterThan(0);
+	});
+
+	test("refuses the root listed as a child", () => {
+		const doc = {
+			root: "a",
+			elements: { a: stack("b"), b: stack("a", "c"), c: divider },
+		};
+		expect(errorsOf(doc).length).toBeGreaterThan(0);
+	});
+
+	test("refuses a child under two parents", () => {
+		const doc = {
+			root: "a",
+			elements: {
+				a: stack("b", "c"),
+				b: stack("d"),
+				c: stack("d"),
+				d: divider,
+			},
+		};
+		expect(errorsOf(doc).some((e) => e.includes("d"))).toBe(true);
+	});
+
+	test("refuses a child listed twice under one parent", () => {
+		const doc = { root: "a", elements: { a: stack("b", "b"), b: divider } };
+		expect(errorsOf(doc).length).toBeGreaterThan(0);
+	});
+
+	test("refuses 31 stacks that each list the next one twice (exponential drawing)", () => {
+		const elements: Record<string, Json> = {};
+		for (let i = 0; i < 31; i++)
+			elements[`e${i}`] = stack(`e${i + 1}`, `e${i + 1}`);
+		elements.e31 = divider;
+		expect(errorsOf({ root: "e0", elements }).length).toBeGreaterThan(0);
+	});
+
+	test("accepts a chain 12 levels deep and refuses one 13 deep", () => {
+		expect(errorsOf(chain(12))).toEqual([]);
+		const errors = errorsOf(chain(13));
+		expect(errors.some((e) => e.includes("deep"))).toBe(true);
+	});
+
+	test.each(["toString", "__proto__", "constructor"])(
+		"treats the child key %s as a missing child",
+		(key) => {
+			const doc = { root: "a", elements: { a: stack(key) } };
+			expect(errorsOf(doc).some((e) => e.includes("missing_child"))).toBe(true);
+		},
+	);
+});
+
+describe("check: size limits and crash safety", () => {
+	test("a 20,000-deep chain comes back as errors, not a throw", () => {
+		const result = check(chain(20000));
+		expect(result.ok).toBe(false);
+	});
+
+	test("refuses more than 200 elements", () => {
+		const elements: Record<string, Json> = {
+			r: stack(...Array.from({ length: 201 }, (_, i) => `d${i}`)),
+		};
+		for (let i = 0; i < 201; i++) elements[`d${i}`] = divider;
+		expect(errorsOf({ root: "r", elements }).length).toBeGreaterThan(0);
+		const ok: Record<string, Json> = {
+			r: stack(...Array.from({ length: 199 }, (_, i) => `d${i}`)),
+		};
+		for (let i = 0; i < 199; i++) ok[`d${i}`] = divider;
+		expect(errorsOf({ root: "r", elements: ok })).toEqual([]);
+	});
+
+	test("refuses a table of 201 rows", () => {
+		const doc = answer();
+		doc.elements.roles.props.rows = Array.from({ length: 201 }, () => ({
+			cells: ["a", "b"],
+		}));
+		expect(errorsOf(doc).some((e) => e.includes("rows"))).toBe(true);
+	});
+
+	test("refuses 21 columns, 101 list items and a 2,001-character text", () => {
+		const wide = answer();
+		wide.elements.roles.props = {
+			columns: Array.from({ length: 21 }, () => "c"),
+			rows: [],
+		};
+		expect(errorsOf(wide).some((e) => e.includes("columns"))).toBe(true);
+		const long = answer();
+		long.elements.title.props.text = "x".repeat(2001);
+		expect(errorsOf(long).length).toBeGreaterThan(0);
+		const list = {
+			root: "l",
+			elements: {
+				l: {
+					type: "List",
+					props: { items: Array.from({ length: 101 }, () => "i") },
+				},
+			},
+		};
+		expect(errorsOf(list).some((e) => e.includes("items"))).toBe(true);
+	});
+});
+
 describe("actionMessage", () => {
 	test("is the chat message a send action becomes", () => {
 		expect(actionMessage({ name: "open_posting", context: { id: 7 } })).toBe(

@@ -39,13 +39,39 @@ export const documentSchema = defineSchema((s) => ({
 	}),
 }));
 
-const text = z.string().min(1);
-const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+/**
+ * The limits of a document (also printed in the writing rules, from these
+ * schemas): the drawing is bounded by them, and a model that writes more is
+ * told so by the check.
+ */
+export const limits = {
+	elements: 200,
+	depth: 12,
+	children: 200,
+	rows: 200,
+	columns: 20,
+	items: 100,
+	text: 2000,
+	heading: 200,
+	label: 100,
+	name: 64,
+} as const;
+
+const text = z.string().min(1).max(limits.text);
+const heading = z.string().min(1).max(limits.heading);
+const label = z.string().min(1).max(limits.label);
+const scalar = z.union([
+	z.string().max(limits.text),
+	z.number(),
+	z.boolean(),
+	z.null(),
+]);
 
 /** What a pressed button or a row's action sends back to the chat. */
 export const sendParams = z.strictObject({
 	name: z
 		.string()
+		.max(limits.name)
 		.regex(/^[a-z][a-z0-9_]*$/, "a snake_case name, such as open_posting"),
 	context: z.record(z.string(), scalar).optional(),
 });
@@ -53,9 +79,9 @@ export const sendParams = z.strictObject({
 export const stackProps = z.strictObject({
 	direction: z.enum(["column", "row"]).optional(),
 });
-export const cardProps = z.strictObject({ title: text.optional() });
+export const cardProps = z.strictObject({ title: label.optional() });
 export const headingProps = z.strictObject({
-	text,
+	text: heading,
 	level: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
 });
 export const textProps = z.strictObject({
@@ -63,20 +89,22 @@ export const textProps = z.strictObject({
 	variant: z.enum(["body", "caption"]).optional(),
 });
 export const listProps = z.strictObject({
-	items: z.array(text).min(1),
+	items: z.array(text).min(1).max(limits.items),
 	ordered: z.boolean().optional(),
 });
 export const tableProps = z.strictObject({
-	columns: z.array(text).min(1),
-	rows: z.array(
-		z.strictObject({
-			cells: z.array(scalar),
-			action: z.strictObject({ label: text, ...sendParams.shape }).optional(),
-		}),
-	),
+	columns: z.array(label).min(1).max(limits.columns),
+	rows: z
+		.array(
+			z.strictObject({
+				cells: z.array(scalar).max(limits.columns),
+				action: z.strictObject({ label, ...sendParams.shape }).optional(),
+			}),
+		)
+		.max(limits.rows),
 });
 export const buttonProps = z.strictObject({
-	label: text,
+	label,
 	variant: z.enum(["primary", "secondary"]).optional(),
 });
 export const dividerProps = z.strictObject({});
