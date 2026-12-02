@@ -79,7 +79,7 @@ firecrawl:
   # Chromium keeps its sandbox, which needs user namespaces; RuntimeDefault
   # blocks them. Requires the Talos machine config `machine.seccompProfiles`
   # entry `firecrawl.json`, with the content of
-  # deploy/docker/firecrawl-local/seccomp.json, on the amd64 nodes (done in
+  # deploy/docker/firecrawl-local/seccomp.json, on every worker node (done in
   # home-systems/nostos, not here). Talos writes it under
   # /var/lib/kubelet/seccomp/profiles/.
   seccompProfile:

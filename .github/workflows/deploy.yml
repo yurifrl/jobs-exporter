@@ -44,7 +44,7 @@ jobs:
           echo "tag=sha-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
           # The firecrawl image is tagged by the content of its directory, so
           # it is rebuilt only when that content has no image yet.
-          echo "fc_tag=fc-$(git rev-parse --short=12 HEAD:deploy/docker/firecrawl-local)" >> "$GITHUB_OUTPUT"
+          echo "fc_tag=fc-$(git rev-parse --short=12 HEAD:deploy/docker/firecrawl-local)-multiarch" >> "$GITHUB_OUTPUT"
       - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
@@ -99,28 +99,33 @@ jobs:
           provenance: false
           sbom: false
 
+  # Built natively on each architecture (no QEMU: the Rust compile is heavy),
+  # each pushed as <tag>-<arch>, then joined into one multi-arch tag.
   firecrawl:
-    name: Build exporter-firecrawl
+    name: Build exporter-firecrawl (${{ matrix.arch }})
     needs: changes
     if: needs.changes.outputs.firecrawl == 'true'
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
       IMAGE: ${{ github.repository_owner }}/exporter-firecrawl
       TAG: ${{ needs.changes.outputs.fc_tag }}
     steps:
       - uses: actions/checkout@v7
-
-      # build.sh compiles the Rust crate in a rust:1-bookworm run container
-      # (same Debian release as the Dockerfile, so the glibc matches) and the
-      # Dockerfile only copies bin/bin/firecrawl-local. Do the same here; the
-      # runner is amd64, which is the only platform this image targets.
+      # build.sh compiles the Rust crate in a rust:1-bookworm container (same
+      # Debian release as the Dockerfile, so glibc matches); the Dockerfile
+      # only copies bin/bin/firecrawl-local. Same here, per architecture.
       - name: Cache the compiled binary
         id: bin
         uses: actions/cache@v6
         with:
           path: deploy/docker/firecrawl-local/bin
-          key: firecrawl-local-${{ env.FIRECRAWL_LOCAL_VERSION }}-bookworm-amd64
+          key: firecrawl-local-${{ env.FIRECRAWL_LOCAL_VERSION }}-bookworm-${{ matrix.arch }}
       - name: Compile firecrawl-local
         if: steps.bin.outputs.cache-hit != 'true'
         run: |
@@ -128,7 +133,6 @@ jobs:
           docker run --rm -v "$PWD/deploy/docker/firecrawl-local/bin:/out" rust:1-bookworm \
             cargo install firecrawl-local --version "$FIRECRAWL_LOCAL_VERSION" --locked --root /out
       - run: test -x deploy/docker/firecrawl-local/bin/bin/firecrawl-local
-
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:
@@ -138,22 +142,40 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: deploy/docker/firecrawl-local
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE }}:${{ env.TAG }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE }}:${{ env.TAG }}-${{ matrix.arch }}
           labels: |
             org.opencontainers.image.source=https://github.com/yurifrl/jobs-exporter
-          cache-from: type=gha,scope=exporter-firecrawl
-          cache-to: type=gha,mode=max,scope=exporter-firecrawl
+          cache-from: type=gha,scope=exporter-firecrawl-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=exporter-firecrawl-${{ matrix.arch }}
           provenance: false
           sbom: false
 
+  firecrawl-manifest:
+    name: Join exporter-firecrawl architectures
+    needs: [changes, firecrawl]
+    runs-on: ubuntu-latest
+    env:
+      REF: ${{ github.repository_owner }}/exporter-firecrawl:${{ needs.changes.outputs.fc_tag }}
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          docker buildx imagetools create -t "${REGISTRY}/${REF}" \
+            "${REGISTRY}/${REF}-amd64" "${REGISTRY}/${REF}-arm64"
+          docker buildx imagetools inspect "${REGISTRY}/${REF}"
+
   pin:
     name: Pin tags (Argo CD rolls from this)
-    needs: [changes, images, firecrawl]
+    needs: [changes, images, firecrawl, firecrawl-manifest]
     # firecrawl may be skipped; images must have succeeded.
-    if: ${{ !cancelled() && needs.images.result == 'success' && needs.firecrawl.result != 'failure' }}
+    if: ${{ !cancelled() && needs.images.result == 'success' && needs.firecrawl.result != 'failure' && needs.firecrawl-manifest.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

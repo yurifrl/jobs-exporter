@@ -13,8 +13,6 @@ spec:
     metadata:
       labels: {app: exporter-firecrawl}
     spec:
-      nodeSelector:
-        kubernetes.io/arch: amd64
       # The kubelet writes these into /etc/hosts; entrypoint.sh adds them too.
       hostAliases:
         - ip: "0.0.0.0"
