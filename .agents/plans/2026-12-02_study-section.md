@@ -57,6 +57,21 @@ Status: approved by Yuri on 2026-12-02 to build from, starting with ST0. Nothing
 | L15 | Explain aloud: speech is turned into text in the browser by a local Whisper model, never sent to a speech service, and scored against the block's rubric by the app's model. It is built last and needs `ANTHROPIC_API_KEY`. | proposed |
 | L16 | Study operations are open to MCP and chat except deleting a page or a card and resetting progress, which are `attendedOnly`. Nothing in this section sends anything outside the app, so there is no approval step. | proposed |
 
+## Amendments from the ST2 design (2026-12-02)
+
+The design `docs/designs/study-st2.md` found places where the plan could not be built as written. These replace the matching lines above; all are proposed, adopted for building, and open to Yuri's objection.
+
+| | Amendment |
+|---|---|
+| L21 | **Interview dates live on the study side.** The tracker refuses a stage date in the future and the calendar is off, so "the nearest interview" had no data. A table `study_interviews` (one upcoming interview per submission) and the operation `study.setInterview` hold it; the skill fills it from the calendar when that is on. The kind of round (ST6) goes on the same row. |
+| L22 | **The agent sends no chip text.** `why` is `{ kind, ref }`; the app writes "in 7 of 11 postings" or "mastery 45%" from the data the reference resolves to, so the numbers are always true. |
+| L23 | **Cards are created with `study.addCards`; a deck block holds only card IDs.** A card is never edited: a change is a new card and `study.retireCard` with `replacedBy`. This sharpens L8. |
+| L24 | **A "run" is a calendar day per AI caller.** At most 20 new cards (refused in `study.addCards`) and 3 new pages (refused in `study.putPage`) per day; the page and the CLI are not capped. |
+| L25 | **The `sources` block carries no `topic` or `why`**; it is the citations themselves. |
+| L26 | **Mastery is computed when read**, from cards and attempts, not stored on `study_topics`. |
+| L27 | **No `contract → blocks` edge** (changes L7): the contract types the document loosely and the handler runs the check. The new edges are `study → blocks` and `apps/api → study`. |
+| L28 | **A session leaves room for the interview topic:** due cards take at most 60% of the time when there is other material. Choice checks have exactly one right answer. The topic map is the ranked list at every width in ST2; the scatter comes later. |
+
 ## Part 1: the tech
 
 ### json-render (L1, L6)
