@@ -6,7 +6,7 @@
  * repeat and streaming patches, which the check refuses.
  */
 import { z } from "zod";
-import { catalog } from "./catalog.ts";
+import { catalog, limits } from "./catalog.ts";
 import type { Document } from "./check.ts";
 
 /** A worked example, shown to the model; a test checks it passes `check`. */
@@ -49,7 +49,33 @@ type JsonSchema = {
 	properties?: Record<string, JsonSchema>;
 	required?: string[];
 	additionalProperties?: JsonSchema | boolean;
+	minLength?: number;
+	maxLength?: number;
+	minItems?: number;
+	maxItems?: number;
+	pattern?: string;
 };
+
+/** "1 to 20", "up to 20" or "at least 2" for a pair of limits; empty when there are none. */
+function range(min: number | undefined, max: number | undefined): string {
+	if (min !== undefined && max !== undefined) return `${min} to ${max}`;
+	if (max !== undefined) return `up to ${max}`;
+	if (min !== undefined && min > 0) return `at least ${min}`;
+	return "";
+}
+
+/** A string's limits in words. The one pattern we use is named; any other is printed. */
+function stringNote(schema: JsonSchema): string {
+	const notes: string[] = [];
+	if (schema.pattern === "^[a-z][a-z0-9_]*$") {
+		notes.push("lower-case snake_case such as open_posting");
+	} else if (schema.pattern) {
+		notes.push(`matching ${schema.pattern}`);
+	}
+	const length = range(schema.minLength, schema.maxLength);
+	if (length) notes.push(`${length} characters`);
+	return notes.length > 0 ? ` (${notes.join(", ")})` : "";
+}
 
 /** A JSON Schema as a short TypeScript-like type. */
 function typeOf(schema: JsonSchema): string {
@@ -59,7 +85,9 @@ function typeOf(schema: JsonSchema): string {
 	if (schema.type === "array" && schema.items) {
 		const { items } = schema;
 		const union = items.anyOf || items.enum || Array.isArray(items.type);
-		return union ? `(${typeOf(items)})[]` : `${typeOf(items)}[]`;
+		const count = range(schema.minItems, schema.maxItems);
+		const note = count ? ` (${count} items)` : "";
+		return `${union ? `(${typeOf(items)})` : typeOf(items)}[]${note}`;
 	}
 	if (schema.type === "object") {
 		if (schema.properties) return fieldsOf(schema);
@@ -69,6 +97,7 @@ function typeOf(schema: JsonSchema): string {
 		return "{}";
 	}
 	if (Array.isArray(schema.type)) return schema.type.join(" | ");
+	if (schema.type === "string") return `string${stringNote(schema)}`;
 	return schema.type ?? "unknown";
 }
 
@@ -100,7 +129,7 @@ function reference(): string {
 export function writingRules(): string {
 	return `A document is JSON of the form { "root": "<key>", "elements": { "<key>": element, ... } }. The elements are a flat map: each key names one element, and a container lists its children's keys in order in "children". "root" is the key of the top element, usually a Stack.
 
-An element is { "type": "<component>", "props": {...}, "children": ["<key>", ...] }. A leaf leaves "children" out; a container has at least one child. Only a Button has "on", next to "props", never inside it. Every element must be reachable from the root, and every child key must exist.
+An element is { "type": "<component>", "props": {...}, "children": ["<key>", ...] }. A leaf leaves "children" out; a container has at least one child. Only a Button has "on", next to "props", never inside it. The elements form a tree: every element must be reachable from the root, every child key must exist, and every element appears exactly once, as the root or as the child of one container (never listed twice, never under two parents, never an ancestor of itself). The tree is at most ${limits.depth} levels deep (the root is level 0) and has at most ${limits.elements} elements; a container has at most ${limits.children} children.
 
 Write only the components and fields below, with values of the stated types: no other fields, no state, no "$state" or other expressions, no "visible", "repeat" or "watch". A field marked ? may be left out.
 
