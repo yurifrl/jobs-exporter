@@ -167,6 +167,11 @@ export const cvVersions = pgTable(
 		experienceTitle: text("experience_title")
 			.notNull()
 			.default("Professional Experience"),
+		/**
+		 * Where "Export to file" writes this CV's YAML (`cv.exportToFile`): an
+		 * absolute path on the API's machine. Not copied by a fork.
+		 */
+		exportPath: text("export_path"),
 		createdAt: at("created_at").notNull().defaultNow(),
 		updatedAt: at("updated_at").notNull().defaultNow(),
 	},

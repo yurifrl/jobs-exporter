@@ -197,6 +197,13 @@
       "when": 1796066181074,
       "tag": "0027_cover_letter",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796174948854,
+      "tag": "0028_cv_export_path",
+      "breakpoints": true
     }
   ]
 }
