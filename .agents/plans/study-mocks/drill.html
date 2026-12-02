@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study · Incident drill (mock)</title>
+<link rel="stylesheet" href="mocks.css">
+</head>
+<body>
+<header class="topbar">
+	<a class="brand" href="index.html">exporter<span>/</span>Study</a>
+	<nav>
+		<a href="home.html">Home</a>
+		<a href="topic.html">Topics</a>
+		<a href="company.html">C6 Bank</a>
+		<a href="drill.html" aria-current="page">Drills</a>
+		<a href="exercises.html">Exercises</a>
+		<a href="catalog.html">Catalog</a>
+	</nav>
+	<span class="mockflag">Design mock · static data</span>
+</header>
+
+<main class="page">
+	<header class="page-head" style="margin-bottom:28px">
+		<div class="eyebrow">Incident drill · 3 decisions · about 6 minutes</div>
+		<h1>Checkout is slow</h1>
+		<div class="row wrap" style="margin-top:14px;gap:8px">
+			<span class="why">incident response: <b>in 9 of 11</b> postings</span>
+			<span class="why interview">C6 SRE interview in 3 days</span>
+			<span class="why source">rubric: Site Reliability Engineering, ch. 14</span>
+		</div>
+	</header>
+
+	<div class="alert-strip">
+		<span class="sev">PAGE</span>
+		<div>
+			<h2>CheckoutLatencySLOBurn · burn rate 14&times; over 1h</h2>
+			<p>SLO: 99% of checkout requests under 400 ms over 30 days. p99 latency on <code>POST /checkout</code> is 910 ms.</p>
+		</div>
+		<span class="small muted num">fired 14:04</span>
+	</div>
+
+	<div class="panels">
+		<div class="panel">
+			<div class="ph"><span>p99 latency</span><span>threshold 400 ms</span></div>
+			<div class="pv">910 <small>ms</small></div>
+			<svg viewBox="0 0 300 64" preserveAspectRatio="none">
+				<line class="thr" x1="0" y1="40" x2="300" y2="40"/>
+				<line class="deploy" x1="210" y1="0" x2="210" y2="64"/>
+				<path class="area" d="M210 64L218 40L225 20L235 12L250 10L265 9L280 11L300 9V64Z"/>
+				<polyline class="ln bad" points="0,53 20,52 40,54 60,53 80,52 100,53 120,54 140,52 160,53 180,52 200,53 210,52 218,40 225,20 235,12 250,10 265,9 280,11 300,9"/>
+			</svg>
+			<div class="axis-t"><span>13:30</span><span style="color:var(--warn)">deploy 13:58</span><span>14:10</span></div>
+		</div>
+		<div class="panel">
+			<div class="ph"><span>5xx ratio</span><span>budget 1%</span></div>
+			<div class="pv">1.8 <small>%</small></div>
+			<svg viewBox="0 0 300 64" preserveAspectRatio="none">
+				<line class="thr" x1="0" y1="44" x2="300" y2="44"/>
+				<line class="deploy" x1="210" y1="0" x2="210" y2="64"/>
+				<polyline class="ln bad" points="0,60 30,60 60,59 90,60 120,60 150,59 180,60 210,60 220,52 230,38 245,30 260,28 280,29 300,28"/>
+			</svg>
+			<div class="axis-t"><span>13:30</span><span>timeouts at the edge</span><span>14:10</span></div>
+		</div>
+		<div class="panel">
+			<div class="ph"><span>DB pool in use</span><span>max 100</span></div>
+			<div class="pv">100 <small>/ 100</small></div>
+			<svg viewBox="0 0 300 64" preserveAspectRatio="none">
+				<line class="thr" x1="0" y1="4" x2="300" y2="4"/>
+				<line class="deploy" x1="210" y1="0" x2="210" y2="64"/>
+				<polyline class="ln" points="0,40 30,41 60,39 90,40 120,42 150,40 180,41 210,40 216,24 222,8 230,4 300,4"/>
+			</svg>
+			<div class="axis-t"><span>13:30</span><span>saturated since 14:00</span><span>14:10</span></div>
+		</div>
+	</div>
+
+	<div class="term logs"><span class="dim">13:58:41</span> deploy  checkout v2.41.0 rollout complete (3/3 pods)
+<span class="dim">14:00:07</span> <span class="red">WARN </span> checkout-7d9f8c6b5-2xkqp  db pool: waited 1840ms for a connection (in use 100/100)
+<span class="dim">14:02:11</span> <span class="red">ERROR</span> checkout-7d9f8c6b5-qq4lr  cart: context deadline exceeded after 2000ms in GetItemPrice (sku=88213)
+<span class="dim">14:02:12</span> <span class="red">ERROR</span> checkout-7d9f8c6b5-qq4lr  cart: context deadline exceeded after 2000ms in GetItemPrice (sku=10477)</div>
+
+	<div class="drill-layout" data-drill>
+		<div>
+			<!-- step 1 -->
+			<section class="drill-step decision" data-check>
+				<div class="eyebrow">Decision 1 of 3 · 14:05</div>
+				<h2 style="margin-top:6px">The page just fired. What do you do first?</h2>
+				<div class="choices">
+					<button class="choice" data-key="a" data-short="dug into traces"><span class="k">A</span><span>Open the slowest traces and look for the root cause</span><span class="mark"></span></button>
+					<button class="choice" data-correct data-key="b" data-short="declared, posted, checked changes" data-hits="declare changes"><span class="k">B</span><span>Acknowledge, declare an incident in #incidents, and check what changed in the last hour</span><span class="mark"></span></button>
+					<button class="choice" data-key="c" data-short="scaled to 6 replicas"><span class="k">C</span><span>Scale checkout from 3 to 6 replicas</span><span class="mark"></span></button>
+					<button class="choice" data-key="d" data-short="restarted Postgres"><span class="k">D</span><span>Restart the Postgres primary</span><span class="mark"></span></button>
+				</div>
+				<div class="consequence meh" data-for="a"><b>Nine minutes later</b> you find slow cart queries, but nobody else knows an incident is on, support is guessing, and at 14&times; the service spends about 2% of the month's budget every hour.</div>
+				<div class="consequence good" data-for="b"><b>Good.</b> People know, someone takes communications, and the deploy log is the first thing you open. It shows a rollout four minutes before latency rose.</div>
+				<div class="consequence bad" data-for="c"><b>Worse.</b> Six pods open more connections to a pool already at 100 of 100. Queueing grows and p99 climbs to 1.4 s.</div>
+				<div class="consequence bad" data-for="d"><b>Outage.</b> Failover takes about 40 seconds of failed writes, and when the database is back the pool fills up again: the cause was not the database.</div>
+				<div class="actions"><button class="btn primary" data-continue hidden>Next decision <kbd>&#9166;</kbd></button></div>
+			</section>
+
+			<!-- step 2 -->
+			<section class="drill-step decision" data-check hidden>
+				<div class="eyebrow">Decision 2 of 3 · 14:08</div>
+				<h2 style="margin-top:6px">checkout v2.41.0 finished rolling out at 13:58. Its changelog says "show live price per cart item". Now what?</h2>
+				<p class="context">The logs show <code>GetItemPrice</code> timing out once per cart item, and the pool is full.</p>
+				<div class="choices">
+					<button class="choice" data-correct data-key="a" data-short="rolled back to v2.40.3" data-hits="mitigate rollback"><span class="k">A</span><span>Roll back checkout to v2.40.3</span><span class="mark"></span></button>
+					<button class="choice" data-key="b" data-short="hotfix forward"><span class="k">B</span><span>Write a hotfix for v2.41.0 and ship it forward</span><span class="mark"></span></button>
+					<button class="choice" data-key="c" data-short="raised the pool to 300"><span class="k">C</span><span>Raise the connection pool from 100 to 300</span><span class="mark"></span></button>
+					<button class="choice" data-key="d" data-short="waited"><span class="k">D</span><span>Wait ten minutes to see if it settles</span><span class="mark"></span></button>
+				</div>
+				<div class="consequence good" data-for="a"><b>Recovering.</b> The rollback finishes at 14:11 and the pool drains within a minute. You mitigated first; the N+1 query can be fixed calmly tomorrow.</div>
+				<div class="consequence meh" data-for="b"><b>Slow.</b> Review and CI take 25 minutes, users keep failing, and an untested change goes out under pressure.</div>
+				<div class="consequence bad" data-for="c"><b>The bottleneck moves.</b> Postgres CPU hits 100% under three times the connections and every service sharing the database slows down.</div>
+				<div class="consequence bad" data-for="d"><b>It does not settle.</b> The cause is a code path, not load. Ten more minutes at 14&times; burns another third of a percent of the budget.</div>
+				<div class="actions"><button class="btn primary" data-continue hidden>Next decision <kbd>&#9166;</kbd></button></div>
+			</section>
+
+			<!-- step 3 -->
+			<section class="drill-step decision" data-check hidden>
+				<div class="eyebrow">Decision 3 of 3 · 14:12</div>
+				<h2 style="margin-top:6px">p99 is back to 190 ms. The 5-minute burn rate is normal; the 1-hour one is still above the threshold.</h2>
+				<div class="choices">
+					<button class="choice" data-correct data-key="a" data-short="update posted, watched, postmortem" data-hits="update"><span class="k">A</span><span>Post an update, keep the incident open until the 1-hour burn rate drops, then open a postmortem</span><span class="mark"></span></button>
+					<button class="choice" data-key="b" data-short="closed right away"><span class="k">B</span><span>Close the incident: it is fixed</span><span class="mark"></span></button>
+					<button class="choice" data-key="c" data-short="redeployed v2.41.0"><span class="k">C</span><span>Redeploy v2.41.0 with more replicas to test the theory</span><span class="mark"></span></button>
+					<button class="choice" data-key="d" data-short="paged the DB team"><span class="k">D</span><span>Page the database team to look into Postgres</span><span class="mark"></span></button>
+				</div>
+				<div class="consequence good" data-for="a"><b>Clean close.</b> Stakeholders know it is mitigated and still watched; the postmortem has an owner and the timeline is already in the channel.</div>
+				<div class="consequence meh" data-for="b"><b>Premature.</b> Nothing is broken now, but nobody confirmed recovery against the SLI and the follow-up has no owner.</div>
+				<div class="consequence bad" data-for="c"><b>Second incident.</b> Testing a theory in production re-creates the outage.</div>
+				<div class="consequence meh" data-for="d"><b>Wasted page.</b> The database was a victim of the pool, not the cause; someone is woken for nothing.</div>
+				<div class="actions"><button class="btn primary" data-continue hidden>See the debrief <kbd>&#9166;</kbd></button></div>
+			</section>
+
+			<!-- debrief -->
+			<section class="debrief" hidden>
+				<div class="eyebrow">Debrief</div>
+				<div class="row" style="align-items:baseline;gap:18px;margin-top:4px">
+					<div class="score"><span data-score>0</span><small> of 4</small></div>
+					<p class="muted">scored against the incident rubric</p>
+				</div>
+				<ul class="rubric" style="grid-template-columns:1fr">
+					<li data-rule="mitigate" data-yes="You rolled back before chasing the root cause." data-no="You looked for the cause while users were failing."><span><b style="font-weight:600">Mitigate before you diagnose</b><br><span class="r small muted"></span></span></li>
+					<li data-rule="declare update" data-yes="You declared it and kept people updated to the end." data-no="You need both: declare at the start and post an update before closing."><span><b style="font-weight:600">Communicate</b><br><span class="r small muted"></span></span></li>
+					<li data-rule="changes" data-yes="You opened the deploy log first." data-no="The 13:58 deploy was the strongest clue and went unchecked."><span><b style="font-weight:600">Check recent changes</b><br><span class="r small muted"></span></span></li>
+					<li data-rule="rollback" data-yes="Rollback was the fastest safe fix." data-no="A rollback to v2.40.3 was available and quicker."><span><b style="font-weight:600">Roll back</b><br><span class="r small muted"></span></span></li>
+				</ul>
+				<div style="margin-top:28px">
+					<h3>Added to your deck</h3>
+					<ul class="sources" style="margin-top:8px">
+						<li>At a 14.4&times; burn rate, what share of a 30-day error budget goes in one hour? <span>SLOs</span></li>
+						<li>Why can scaling a service up make an incident worse when its database pool is saturated? <span>Incident response</span></li>
+					</ul>
+				</div>
+				<div class="actions"><a class="btn primary" href="home.html">Back to Study <kbd>&#9166;</kbd></a><a class="btn ghost" href="drill.html">Run it again</a></div>
+			</section>
+		</div>
+
+		<aside>
+			<div class="eyebrow" style="margin-bottom:14px">Your timeline</div>
+			<ul class="timeline-log">
+				<li><div class="t">14:05</div><div class="v muted">decision 1</div></li>
+				<li><div class="t">14:08</div><div class="v muted">decision 2</div></li>
+				<li><div class="t">14:12</div><div class="v muted">decision 3</div></li>
+			</ul>
+		</aside>
+	</div>
+</main>
+<script src="mocks.js"></script>
+<script>
+document.addEventListener("keydown", (e) => {
+	const k = "abcd".indexOf(e.key.toLowerCase());
+	const step = [...document.querySelectorAll(".drill-step")].find((x) => !x.hidden);
+	if (k >= 0 && step && !step.classList.contains("answered")) return step.querySelectorAll(".choice")[k].click();
+	if (e.key !== "Enter") return;
+	const b = [...document.querySelectorAll("[data-continue]")].find((x) => !x.hidden && !x.closest("[hidden]"));
+	b?.click();
+});
+</script>
+</body>
+</html>

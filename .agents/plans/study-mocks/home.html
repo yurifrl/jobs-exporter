@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study · Home (mock)</title>
+<link rel="stylesheet" href="mocks.css">
+</head>
+<body>
+<header class="topbar">
+	<a class="brand" href="index.html">exporter<span>/</span>Study</a>
+	<nav>
+		<a href="home.html" aria-current="page">Home</a>
+		<a href="topic.html">Topics</a>
+		<a href="company.html">C6 Bank</a>
+		<a href="drill.html">Drills</a>
+		<a href="exercises.html">Exercises</a>
+		<a href="catalog.html">Catalog</a>
+	</nav>
+	<span class="mockflag">Design mock · static data</span>
+</header>
+
+<main class="page">
+	<section class="home-hero">
+		<p class="greet">Wednesday, 2 December</p>
+		<h1>Twelve minutes on what matters most.</h1>
+		<div>
+			<span class="countdown">C6 Bank SRE, technical interview in 3 days: <a href="company.html">4 topics left</a></span>
+		</div>
+
+		<div class="start-row">
+			<a class="btn primary big" href="session.html" data-autofocus><span data-start-label>Start 12 minutes</span><kbd>&#9166;</kbd></a>
+			<div class="seg" role="group" aria-label="Session length">
+				<button data-min="5" aria-pressed="false" data-contains="<b>5 cards due</b> and <b>1 check</b> on SLOs">5 min</button>
+				<button data-min="12" aria-pressed="true" data-contains="<b>9 cards due</b>, <b>1 four-minute clip</b>, <b>2 exercises</b> on PromQL">12 min</button>
+				<button data-min="30" aria-pressed="false" data-contains="<b>14 cards due</b>, <b>2 clips</b>, <b>3 exercises</b> and <b>1 incident drill</b>">30 min</button>
+			</div>
+		</div>
+		<p class="contains" data-contains><b>9 cards due</b>, <b>1 four-minute clip</b>, <b>2 exercises</b> on PromQL</p>
+		<p class="hint-line">Picked for the C6 Bank interview first, then by demand across your 11 postings.</p>
+	</section>
+
+	<div class="home-grid">
+		<section>
+			<div class="section-title">
+				<h2>Readiness by application</h2>
+				<span class="muted">weakest topic under each</span>
+			</div>
+			<ul class="ready-list">
+				<li>
+					<div class="role">C6 Bank · Site Reliability Engineer<small>weakest: PromQL · interview Sat 5 Dec</small></div>
+					<div class="bar"><i style="width:64%"></i></div><div class="pct">64%</div>
+				</li>
+				<li>
+					<div class="role">C6 Bank · Platform Engineering (GCP)<small>weakest: GKE networking and VPC-native clusters</small></div>
+					<div class="bar"><i style="width:52%"></i></div><div class="pct">52%</div>
+				</li>
+				<li>
+					<div class="role">C6 Bank · Observability &amp; Runtime Engineering<small>weakest: PromQL</small></div>
+					<div class="bar"><i style="width:58%"></i></div><div class="pct">58%</div>
+				</li>
+				<li class="more"><a href="company.html">4 more C6 Bank roles, 49% to 71%</a></li>
+				<li>
+					<div class="role">Supabase · Software Engineer, AI Tooling Infrastructure<small>weakest: Postgres internals</small></div>
+					<div class="bar warn"><i style="width:41%"></i></div><div class="pct">41%</div>
+				</li>
+				<li>
+					<div class="role">vCluster Labs · Staff Network Engineer (AI Infrastructure)<small>weakest: eBPF datapath</small></div>
+					<div class="bar warn"><i style="width:38%"></i></div><div class="pct">38%</div>
+				</li>
+				<li>
+					<div class="role">Ciklum · Principal Platform Engineer<small>weakest: platform system design</small></div>
+					<div class="bar"><i style="width:60%"></i></div><div class="pct">60%</div>
+				</li>
+				<li>
+					<div class="role">Latino Legends · Senior Site Reliability Engineer<small>weakest: SLO alerting</small></div>
+					<div class="bar good"><i style="width:73%"></i></div><div class="pct">73%</div>
+				</li>
+			</ul>
+		</section>
+
+		<section>
+			<div class="section-title">
+				<h2>Topic map</h2>
+				<span class="muted">demand against mastery</span>
+			</div>
+			<svg class="map" viewBox="0 0 520 400" role="img" aria-label="Topics plotted by demand in postings against mastery">
+				<rect class="quad" x="50" y="14" width="225" height="173" rx="8"/>
+				<text class="quadlbl" x="62" y="34">STUDY THESE</text>
+				<line class="axis" x1="50" y1="360" x2="500" y2="360"/>
+				<line class="axis" x1="50" y1="14" x2="50" y2="360"/>
+				<line class="axis" x1="275" y1="14" x2="275" y2="360" stroke-dasharray="3 4"/>
+				<line class="axis" x1="50" y1="187" x2="500" y2="187" stroke-dasharray="3 4"/>
+				<text class="axlbl" x="275" y="384" text-anchor="middle">your mastery &#8594;</text>
+				<text class="axlbl" x="20" y="187" text-anchor="middle" transform="rotate(-90 20 187)">in how many of your postings &#8594;</text>
+				<text class="axlbl" x="50" y="384">0</text>
+				<text class="axlbl" x="500" y="384" text-anchor="end">100%</text>
+				<!-- y = 360 - demand/11*346 ; x = 50 + mastery*450 -->
+				<circle class="hot" cx="252" cy="88" r="7"/><text class="lbl" x="240" y="92" text-anchor="end">Kubernetes networking</text>
+				<circle class="hot" cx="163" cy="139" r="7"/><text class="lbl" x="176" y="143">PromQL</text>
+				<circle class="hot" cx="185" cy="170" r="7"/><text class="lbl" x="172" y="174" text-anchor="end">GCP · GKE, IAM</text>
+				<circle cx="365" cy="139" r="6"/><text class="lbl" x="378" y="143">SLOs &amp; error budgets</text>
+				<circle cx="410" cy="107" r="6"/><text class="lbl" x="397" y="111" text-anchor="end">Incident response</text>
+				<circle cx="455" cy="44" r="6"/><text class="lbl dim" x="455" y="66" text-anchor="middle">Terraform</text>
+				<circle cx="327" cy="170" r="6"/><text class="lbl" x="340" y="174">Platform system design</text>
+				<circle cx="320" cy="44" r="6"/><text class="lbl" x="333" y="48">Behavioural stories</text>
+				<circle cx="275" cy="265" r="6"/><text class="lbl dim" x="288" y="269">Postgres internals</text>
+				<circle cx="117" cy="233" r="6"/><text class="lbl dim" x="130" y="237">GPU scheduling for AI</text>
+				<circle cx="140" cy="296" r="6"/><text class="lbl dim" x="153" y="300">eBPF datapath</text>
+			</svg>
+		</section>
+	</div>
+
+	<section style="margin-top:56px">
+		<div class="section-title">
+			<h2>Last 14 days</h2>
+			<span class="muted">minutes studied</span>
+		</div>
+		<div class="days" aria-label="Minutes studied each day">
+			<div><i style="height:30%"></i><span>12</span></div>
+			<div><i style="height:30%"></i><span>12</span></div>
+			<div><i class="zero"></i><span>0</span></div>
+			<div><i style="height:12%"></i><span>5</span></div>
+			<div><i style="height:75%"></i><span>30</span></div>
+			<div><i style="height:30%"></i><span>12</span></div>
+			<div><i class="zero"></i><span>0</span></div>
+			<div><i class="zero"></i><span>0</span></div>
+			<div><i style="height:30%"></i><span>12</span></div>
+			<div><i style="height:42%"></i><span>17</span></div>
+			<div><i style="height:12%"></i><span>5</span></div>
+			<div><i style="height:75%"></i><span>30</span></div>
+			<div><i style="height:30%"></i><span>12</span></div>
+			<div class="today"><i class="zero"></i><span>today</span></div>
+		</div>
+	</section>
+</main>
+<script src="mocks.js"></script>
+<script>document.addEventListener("keydown",e=>{if(e.key==="Enter"&&document.activeElement===document.body)location.href="session.html"});</script>
+</body>
+</html>
