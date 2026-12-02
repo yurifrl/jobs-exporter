@@ -553,7 +553,6 @@ describe("writing onto an existing file", () => {
 			const id = items.length + 1;
 			items.push({
 				id,
-				slug: `${fields.kind}-${id}`,
 				parentId: null,
 				title: null,
 				text: null,
@@ -562,6 +561,7 @@ describe("writing onto an existing file", () => {
 				weight: null,
 				pending: null,
 				...fields,
+				slug: fields.slug ?? `${fields.kind}-${id}`,
 			});
 			return id;
 		};
@@ -586,12 +586,13 @@ describe("writing onto an existing file", () => {
 		for (const job of file.experiences) {
 			const parentId = add({
 				kind: "experience",
+				slug: job.id,
 				title: job.title,
 				period: job.period,
 				text: job.context,
 			});
 			for (const bullet of job.bullets) {
-				add({ kind: "bullet", parentId, text: bullet.text });
+				add({ kind: "bullet", parentId, text: bullet.text, slug: bullet.id });
 			}
 		}
 		return {
@@ -603,11 +604,22 @@ describe("writing onto an existing file", () => {
 		};
 	}
 
-	/** The site file with `change` made to what it holds, written onto itself. */
-	const onto = (change: (file: ParsedCv) => void, file = SITE_YAML) => {
+	/**
+	 * The site file with `change` made to what it holds, written onto itself.
+	 * Every case also checks that the write settles: the same content written
+	 * onto the result gives the result back.
+	 */
+	const onto = (
+		change: (file: ParsedCv) => void,
+		file = SITE_YAML,
+		options: { withIds?: boolean } = {},
+	) => {
 		const parsed = parseCvYaml(file);
 		change(parsed);
-		return exportYaml(sourceOf(parsed), { onto: file });
+		const source = sourceOf(parsed);
+		const written = exportYaml(source, { ...options, onto: file });
+		expect(exportYaml(source, { ...options, onto: written })).toBe(written);
+		return written;
 	};
 
 	it("gives the file back byte for byte when nothing changed", () => {
@@ -769,24 +781,81 @@ previous:`,
 		);
 	});
 
-	it("writes a bullet that was a mapping as the text it now is", () => {
+	it("removes the first top-level key without leaving a blank line behind", () => {
+		const file = "# c\n\nlocation: L\n\ntitle: T\n";
+		const written = onto((parsed) => {
+			parsed.header = parsed.header.filter((line) => line.line !== "location");
+		}, file);
+		expect(written).toBe("# c\n\ntitle: T\n");
+	});
+
+	it("with ids, keeps the nodes of bullets written as mappings", () => {
 		const file = `previous:
   title: Experience
   items:
-    - title: Dev - Acme
+    - id: dev-acme
+      title: Dev - Acme
       contents:
-        - text: Did a thing
-          note: Say more
-        - Plain
+        - id: did-thing
+          text: "Did a thing"
+        - id: plain
+          text: Plain
 `;
-		expect(onto(() => {}, file)).toBe(`previous:
-  title: Experience
+		expect(onto(() => {}, file, { withIds: true })).toBe(file);
+		const written = onto(
+			(parsed) => {
+				const bullet = parsed.experiences[0]?.bullets[1];
+				if (bullet) bullet.text = "Plainer";
+			},
+			file,
+			{ withIds: true },
+		);
+		expect(written).toBe(file.replace("text: Plain\n", "text: Plainer\n"));
+	});
+
+	it("refuses a file whose formatting the export cannot keep, and says so", () => {
+		const refused = {
+			"an unindented list": `proficiencies:
+  title: Skills
+  min_weight: 1
   items:
-    - title: Dev - Acme
-      contents:
-        - Did a thing
-        - Plain
-`);
+  - title: Go
+    weight: 9
+`,
+			"CRLF line ends": "title: T\r\nlocation: L\r\n",
+			"folded text": "content: >\n  One\n  line.\n",
+			"no final newline": "title: T",
+		};
+		for (const [what, file] of Object.entries(refused)) {
+			const source = sourceOf(parseCvYaml(file));
+			expect(() => exportYaml(source, { onto: file }), what).toThrow(
+				/formatting cannot be kept/,
+			);
+			expect(() => exportYaml(source, { onto: file }), what).toThrow(YamlError);
+		}
+	});
+
+	it("refuses, without ids, a file that holds what only the export with ids writes", () => {
+		const base = "title: T\n";
+		const withIds = {
+			"an ids key": `${base}ids:\n  title: role-t\n`,
+			"a tags key": `${base}tags:\n  title:\n    - x\n`,
+			summaries: `${base}summaries:\n  - content: Two.\n`,
+			highlights: `${base}highlights:\n  - title: Win\n`,
+			"an id on an entry": `${base}proficiencies:\n  title: Skills\n  min_weight: 1\n  items:\n    - id: go\n      title: Go\n      weight: 9\n`,
+			"a note on an entry": `${base}projects:\n  title: Projects\n  items:\n    - title: Quill\n      note: Later\n`,
+			"a bullet written as a mapping": `${base}previous:\n  title: Experience\n  items:\n    - title: Dev\n      contents:\n        - text: Did a thing\n`,
+		};
+		for (const [what, file] of Object.entries(withIds)) {
+			const source = sourceOf(parseCvYaml(file));
+			expect(() => exportYaml(source, { onto: file }), what).toThrow(
+				/holds ids/,
+			);
+			// With ids the same file is written onto.
+			expect(() =>
+				exportYaml(source, { onto: file, withIds: true }),
+			).not.toThrow();
+		}
 	});
 
 	it("refuses to write onto a file that is not a CV file", () => {

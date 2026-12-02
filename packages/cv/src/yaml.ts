@@ -398,8 +398,8 @@ export function exportYaml(
 	options: ExportOptions = {},
 ): string {
 	const out = fileOf(source, options);
-	if (options.onto === undefined) return stringify(out, { lineWidth: 0 });
-	return writeOnto(options.onto, out);
+	if (options.onto === undefined) return stringify(out, WRITE_OPTIONS);
+	return writeOnto(options.onto, out, options.withIds === true);
 }
 
 export type ExportOptions = {
@@ -575,9 +575,16 @@ function fileOf(source: YamlSource, options: ExportOptions) {
 // value did not change is left as it is, and only what changed is written
 // anew.
 
+/** How the export writes text; also what an existing file is checked against. */
+const WRITE_OPTIONS = { lineWidth: 0 } as const;
+
 /**
- * The file `existing` with the content `out`. Throws `YamlError` when
- * `existing` is not a CV file, so a caller never overwrites another file.
+ * The file `existing` with the content `out`. Throws `YamlError`, and so
+ * leaves the file alone, when `existing` is not a CV file, when its
+ * formatting is one the library cannot write back (so even an unchanged
+ * export would rewrite it), and, without ids, when it holds what only the
+ * export with ids writes (it would be lost). So a file is either written with
+ * only its content changed, or not at all.
  *
  * - A mapping keeps its keys in place; a key no longer in `out` is removed,
  *   a new one goes after the key before it in `out`.
@@ -588,14 +595,53 @@ function fileOf(source: YamlSource, options: ExportOptions) {
  *   neighbour's.
  * - A text that changed keeps its quotes where they can still write it.
  */
-function writeOnto(existing: string, out: Record<string, unknown>): string {
+function writeOnto(
+	existing: string,
+	out: Record<string, unknown>,
+	withIds: boolean,
+): string {
 	parseCvYaml(existing);
 	const doc = parseDocument(existing);
 	if (doc.errors.length > 0 || !isMap(doc.contents)) {
 		throw new YamlError("The existing file is not a CV file.");
 	}
+	if (doc.toString(WRITE_OPTIONS) !== existing) {
+		throw new YamlError(
+			"The file's formatting cannot be kept by the export (for example a list not indented under its key, folded text, Windows line ends or no newline at the end), so it was left alone. Reformat it once, or export to a new file.",
+		);
+	}
+	if (!withIds) {
+		const found = idsIn(doc.toJS() as Raw);
+		if (found !== null) {
+			throw new YamlError(
+				`The file holds ids (${found}), which this export, without ids, would strip, so it was left alone.`,
+			);
+		}
+	}
 	mergeMap(doc, doc.contents, out, []);
-	return doc.toString({ lineWidth: 0 });
+	return doc.toString(WRITE_OPTIONS);
+}
+
+/** What in a file only the export with ids writes: the first such part, or null. */
+function idsIn(root: Raw): string | null {
+	for (const key of ["ids", "tags", "summaries", "highlights"]) {
+		if (root[key] !== undefined && root[key] !== null) return `\`${key}\``;
+	}
+	for (const section of ["proficiencies", "projects", "previous"]) {
+		const value = root[section];
+		const items = isObject(value) ? value.items : undefined;
+		for (const item of Array.isArray(items) ? items : []) {
+			if (!isObject(item)) continue;
+			for (const key of ["id", "tags", "note"]) {
+				if (item[key] !== undefined) return `\`${key}\` in ${section}`;
+			}
+			const bullets = Array.isArray(item.contents) ? item.contents : [];
+			if (bullets.some(isObject)) {
+				return `a bullet written as a mapping in ${section}`;
+			}
+		}
+	}
+	return null;
 }
 
 const keyOf = (pair: Pair): unknown =>
@@ -640,6 +686,10 @@ function mergeMap(
 	like: readonly YAMLMap[],
 ) {
 	const keys = Object.keys(value);
+	// The space before the first key belongs to the place, not the key (the
+	// blank line after a comment at the top): the new first key takes it.
+	const first = map.items[0]?.key;
+	const firstSpace = isScalar(first) ? first.spaceBefore : undefined;
 	map.items = map.items.filter((pair) => keys.includes(String(keyOf(pair))));
 	keys.forEach((key, index) => {
 		const pair = map.items.find((item) => keyOf(item) === key);
@@ -664,6 +714,8 @@ function mergeMap(
 		}
 		map.items.splice(at, 0, added);
 	});
+	const now = map.items[0]?.key;
+	if (isScalar(now) && now !== first) now.spaceBefore = firstSpace;
 }
 
 /** What an element of a list is matched by: its text, or the `id`, `title` or `text` of a mapping. */
