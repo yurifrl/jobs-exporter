@@ -962,7 +962,7 @@ export const exampleShellCheck: Extract<CheckProps, { kind: "shell" }> = {
 	answer: { accept: ["checkout-7d9f8c6b5-9tmwz"] },
 	solution: [
 		"kubectl get pods -n checkout",
-		"kubectl describe pods -n checkout | grep -B8 OOMKilled",
+		"kubectl describe pods -n checkout | grep -B9 OOMKilled",
 	],
 	explain:
 		"Exit code 137 is 128 + SIGKILL (9), which the kernel's OOM killer sends when a container passes its memory limit.",

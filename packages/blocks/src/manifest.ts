@@ -173,7 +173,8 @@ export function parseManifest(text: string): ManifestParse {
 			);
 		}
 		const root = doc.contents as Node | null;
-		if (root === null) continue; // empty document, or only comments
+		// An empty document (or only comments) reads as a null scalar.
+		if (root === null || (isScalar(root) && root.value === null)) continue;
 		const refused = inspect(root, 1, lineOf);
 		if (refused) return fail(refused.reason, refused.message, refused.line);
 		docs.push({
