@@ -1,7 +1,8 @@
 // Loads the study fixtures (packages/study/src/fixtures.ts) into a running
 // API, for the by-hand checks of the study pages on a throwaway database:
-// five sources, the two topics, 12 cards and the k8s-networking page, in the
-// order the writing rules give. It runs the `jobs` CLI against the given
+// six sources, three topics, the drill's dataset, 14 cards, the
+// k8s-networking page with its diagram, and the incident-response page with
+// its drill (ST4), in the order the writing rules give. It runs the `jobs` CLI against the given
 // API (started by `cli`) and never touches a database itself.
 //
 //   bun scripts/study-seed.ts --api http://127.0.0.1:4411
@@ -17,9 +18,15 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
+	FIXTURE_DATASET,
+	FIXTURE_DRILL_SOURCE,
+	FIXTURE_DRILL_TOPIC,
 	FIXTURE_SOURCES,
 	FIXTURE_TOPICS,
 	fixtureCards,
+	fixtureDiagram,
+	fixtureDrillCards,
+	fixtureDrillPage,
 	fixturePage,
 } from "../packages/study/src/fixtures.ts";
 
@@ -112,17 +119,17 @@ type Card = { id: number; topic: string };
 
 export async function seed(args: SeedArgs, call: Call = cli(args.api)) {
 	const { sources } = (await call(["study", "putSources"], {
-		sources: FIXTURE_SOURCES,
+		sources: [...FIXTURE_SOURCES, FIXTURE_DRILL_SOURCE],
 	})) as { sources: Source[] };
-	const idOf = (index: number) => {
-		const title = FIXTURE_SOURCES[index]?.title;
+	const idOf = (title: string | undefined) => {
 		const found = sources.find((s) => s.title === title);
 		if (!found) throw new Error(`source not created: ${title}`);
 		return found.id;
 	};
-	const primaryK8s = idOf(0);
-	const primarySql = idOf(1);
-	const video = idOf(2);
+	const primaryK8s = idOf(FIXTURE_SOURCES[0]?.title);
+	const primarySql = idOf(FIXTURE_SOURCES[1]?.title);
+	const video = idOf(FIXTURE_SOURCES[2]?.title);
+	const drillSource = idOf(FIXTURE_DRILL_SOURCE.title);
 
 	let submissionId: number | null = null;
 	if (args.interview) {
@@ -138,7 +145,7 @@ export async function seed(args: SeedArgs, call: Call = cli(args.api)) {
 	}
 
 	await call(["study", "setDemand"], {
-		topics: FIXTURE_TOPICS.map((topic) => ({
+		topics: [...FIXTURE_TOPICS, FIXTURE_DRILL_TOPIC].map((topic) => ({
 			slug: topic.slug,
 			title: topic.title,
 			demand:
@@ -157,22 +164,48 @@ export async function seed(args: SeedArgs, call: Call = cli(args.api)) {
 		});
 	}
 
-	const { cards } = (await call(["study", "addCards"], {
-		cards: fixtureCards({ k8s: primaryK8s, sql: primarySql }),
-	})) as { cards: Card[] };
-	const k8sCards = cards
-		.filter((c) => c.topic === "k8s-networking")
-		.map((c) => c.id);
+	const { dataset } = (await call(["study", "putDataset"], {
+		...FIXTURE_DATASET,
+	})) as { dataset: { id: number } };
 
+	const { cards } = (await call(["study", "addCards"], {
+		cards: [
+			...fixtureCards({ k8s: primaryK8s, sql: primarySql }),
+			...fixtureDrillCards(drillSource),
+		],
+	})) as { cards: Card[] };
+	const cardsOf = (topic: string) =>
+		cards.filter((c) => c.topic === topic).map((c) => c.id);
+
+	// The k8s-networking page with the diagram before its sources.
+	const document = fixturePage({
+		primary: primaryK8s,
+		video,
+		cards: cardsOf("k8s-networking"),
+	});
+	document.elements["pod-to-pod"] = fixtureDiagram(primaryK8s);
+	const root = document.elements[document.root];
+	if (root?.type === "Page") root.children?.splice(-1, 0, "pod-to-pod");
 	const page = (await call(["study", "putPage"], {
 		topic: "k8s-networking",
-		document: fixturePage({ primary: primaryK8s, video, cards: k8sCards }),
+		document,
+	})) as { version: number };
+
+	const drillPage = (await call(["study", "putPage"], {
+		topic: FIXTURE_DRILL_TOPIC.slug,
+		document: fixtureDrillPage({
+			source: drillSource,
+			dataset: dataset.id,
+			cards: cardsOf(FIXTURE_DRILL_TOPIC.slug),
+		}),
 	})) as { version: number };
 
 	return {
 		sources: sources.length,
 		cards: cards.length,
 		pageVersion: page.version,
+		drillPageVersion: drillPage.version,
+		datasetId: dataset.id,
 		submissionId,
 	};
 }
@@ -186,7 +219,7 @@ if (import.meta.main) {
 	try {
 		const done = await seed(args);
 		console.log(
-			`study-seed: ${done.sources} sources, ${done.cards} cards, k8s-networking page version ${done.pageVersion}${
+			`study-seed: ${done.sources} sources, ${done.cards} cards, dataset ${done.datasetId}, k8s-networking page version ${done.pageVersion}, incident-response page version ${done.drillPageVersion}${
 				done.submissionId === null
 					? ""
 					: `, submission ${done.submissionId} with an interview in 3 days`

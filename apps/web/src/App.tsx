@@ -15,6 +15,7 @@ import { Runs } from "./pages/Runs.tsx";
 import { Sources } from "./pages/Sources.tsx";
 import { SubmissionDetail } from "./pages/SubmissionDetail.tsx";
 import { Submissions } from "./pages/Submissions.tsx";
+import { StudyDrill } from "./pages/study/StudyDrill.tsx";
 import { StudyHome } from "./pages/study/StudyHome.tsx";
 import { StudySession } from "./pages/study/StudySession.tsx";
 import { StudyTopic } from "./pages/study/StudyTopic.tsx";
@@ -117,6 +118,14 @@ export function App() {
 				{route.view === "study" &&
 					(route.part === "topic" && route.sub !== null ? (
 						<StudyTopic key={route.sub} slug={route.sub} />
+					) : route.part === "drill" &&
+						route.sub !== null &&
+						route.params.get("block") ? (
+						<StudyDrill
+							key={`${route.sub}:${route.params.get("block")}`}
+							slug={route.sub}
+							block={route.params.get("block") ?? ""}
+						/>
 					) : (
 						<StudyHome />
 					))}

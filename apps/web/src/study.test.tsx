@@ -1,18 +1,31 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
 	type Answer,
+	bestPath,
 	checkPage,
+	type DrillAnswer,
+	type DrillVerdict,
+	exampleDataset,
+	exampleDrill,
+	gradeDrill,
 	type PageDocument,
 	shuffledOrder,
 	type Verdict,
 } from "@exporter/blocks";
-import type { CardView, SourceView } from "@exporter/contract";
+import type { CardView, SourceView, StudyPage } from "@exporter/contract";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 // The fixture page the API tests and the seed script use (data only).
 import {
 	FIXTURE_SOURCES,
+	fixtureDiagram,
+	fixtureDrillPage,
 	fixturePage,
 } from "../../../packages/study/src/fixtures.ts";
+import {
+	type DrillProgress,
+	SESSION_KEY,
+	type StoredSession,
+} from "./pages/study/session.ts";
 import { parseHash } from "./route.ts";
 
 // The page is drawn in a fake DOM, registered before React is loaded. The
@@ -76,11 +89,16 @@ const page = fixturePage({ primary: 1, video: 3, cards: CARD_IDS });
 
 async function draw(
 	answer: (block: string, given: Answer) => Promise<Verdict | null>,
+	options: {
+		document?: PageDocument;
+		topic?: string;
+		lastAttempts?: StudyPage["lastAttempts"];
+	} = {},
 ) {
 	const { act } = await import("react");
 	const { createRoot } = await import("react-dom/client");
 	const { StudyBlocks } = await import("./pages/study/StudyBlocks.tsx");
-	const checked = checkPage(page);
+	const checked = checkPage(options.document ?? page);
 	if (!checked.ok) throw new Error("the fixture page does not pass");
 	const document_: PageDocument = checked.document;
 	const host = document.createElement("div");
@@ -91,7 +109,7 @@ async function draw(
 			<StudyBlocks
 				document={document_}
 				data={{
-					topic: "k8s-networking",
+					topic: options.topic ?? "k8s-networking",
 					cards: Object.fromEntries(
 						CARD_IDS.map((id) => [String(id), card(id)]),
 					),
@@ -103,8 +121,9 @@ async function draw(
 						},
 					},
 					changed: [],
-					lastAttempts: {},
+					lastAttempts: options.lastAttempts ?? {},
 					videoIds: { "kube-proxy": "0Omvgd7Hg1I" },
+					datasets: {},
 					now: NOW,
 					answer,
 				}}
@@ -279,5 +298,383 @@ describe("the study routes", () => {
 			part: "12",
 			sub: "apply",
 		});
+	});
+});
+
+// ST4: drills and diagrams --------------------------------------------------
+
+const DRILL = exampleDrill;
+
+/** A drill run in the fake DOM, holding its progress as the drill screen does. */
+async function drawDrill(
+	options: {
+		progress?: DrillProgress;
+		submit?: (
+			choices: number[],
+			durationMs: number,
+		) => Promise<DrillVerdict | null>;
+	} = {},
+) {
+	const { act, useState } = await import("react");
+	const { createRoot } = await import("react-dom/client");
+	const { DrillRun } = await import("./pages/study/drill.tsx");
+	const submit =
+		options.submit ??
+		mock(async (choices: number[]) => {
+			const verdict = gradeDrill(DRILL, { kind: "drill", choices });
+			return "invalid" in verdict ? null : verdict;
+		});
+	const saved: DrillProgress[] = [];
+	// biome-ignore lint/correctness/noComponentHookFactories: the harness closes over this test's options and DrillRun, loaded after the fake DOM
+	function Harness() {
+		const [progress, setProgress] = useState<DrillProgress>(
+			options.progress ?? { choices: [], step: 0, startedAt: Date.now() },
+		);
+		return (
+			<DrillRun
+				topic="incident-response"
+				blockKey="checkout"
+				props={DRILL}
+				dataset={exampleDataset}
+				cards={[
+					{
+						id: 7,
+						front: "At a 14.4x burn rate, what share goes in one hour?",
+					},
+					{ id: 8, front: "What comes before the root cause?", inDeck: true },
+				]}
+				why={[]}
+				mode="screen"
+				progress={progress}
+				onProgress={(next) => {
+					saved.push(next);
+					setProgress(next);
+				}}
+				submit={submit}
+			/>
+		);
+	}
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	await act(async () => {
+		root.render(<Harness />);
+	});
+	const click = async (element: Element | null | undefined) => {
+		if (!element) throw new Error("nothing to click");
+		await act(async () => {
+			element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+	};
+	const choices = () => [...host.querySelectorAll(".st-drill-step .st-choice")];
+	const button = (text: string) =>
+		[...host.querySelectorAll("button")].find((b) =>
+			b.textContent?.startsWith(text),
+		);
+	/** Picks option `i`, then presses Next decision or See the debrief. */
+	const move = async (i: number) => {
+		await click(choices()[i]);
+		await click(button("Next decision") ?? button("See the debrief"));
+	};
+	return { host, click, choices, button, move, submit, saved };
+}
+
+describe("the drill", () => {
+	test("draws its alert, three panels and the log", async () => {
+		const { host } = await drawDrill();
+		expect(host.querySelector(".st-alert-strip")?.textContent).toContain(
+			"CheckoutLatencySLOBurn",
+		);
+		const panels = host.querySelectorAll(".st-panel");
+		expect(panels).toHaveLength(3);
+		for (const panel of panels) {
+			expect(panel.querySelector("svg path.st-ln")?.getAttribute("d")).toMatch(
+				/^M0 /,
+			);
+		}
+		// The p99 panel has its SLO line and the 13:58 deploy marker, and is past it at 14:05.
+		expect(panels[0]?.querySelector(".st-thr")).not.toBeNull();
+		expect(panels[0]?.querySelectorAll(".st-marker")).toHaveLength(1);
+		expect(panels[0]?.querySelector(".st-pv")?.classList.contains("bad")).toBe(
+			true,
+		);
+		expect(host.querySelectorAll(".st-logs > div")).toHaveLength(4);
+	});
+
+	test("a consequence shows only after a choice, in a cell laid out before it", async () => {
+		const { host, choices, click, button } = await drawDrill();
+		const cells = host.querySelectorAll(".st-consequence");
+		expect(cells).toHaveLength(3);
+		expect(host.querySelectorAll(".st-consequence.shown")).toHaveLength(0);
+		expect(button("Next decision")?.hidden).toBe(true);
+		await click(choices()[1]);
+		const shown = host.querySelectorAll(".st-consequence.shown");
+		expect(shown).toHaveLength(1);
+		expect(shown[0]?.textContent).toContain("Partly right");
+		expect(shown[0]?.textContent).toContain("Ten minutes later");
+		expect(choices()[1]?.classList.contains("meh")).toBe(true);
+		expect(button("Next decision")?.hidden).toBe(false);
+		// One move per decision.
+		await click(choices()[0]);
+		expect(host.querySelectorAll(".st-consequence.shown")).toHaveLength(1);
+	});
+
+	test("a meh first move walks the branch and the debrief names the missed rule", async () => {
+		const { host, move, submit } = await drawDrill();
+		await move(1);
+		expect(
+			host.querySelector(".st-drill-step .st-eyebrow")?.textContent,
+		).toContain("Decision 2");
+		expect(host.querySelector(".st-drill-q")?.textContent).toContain(
+			"p99 is 1.4 s",
+		);
+		await move(0);
+		await move(0);
+		expect(submit).toHaveBeenCalledTimes(1);
+		expect((submit as ReturnType<typeof mock>).mock.calls[0]?.[0]).toEqual([
+			1, 0, 0,
+		]);
+		const debrief = host.querySelector(".st-debrief");
+		expect(debrief?.querySelector(".st-score")?.textContent).toBe("3 of 4");
+		const missed = debrief?.querySelector(".st-rubric li.miss");
+		expect(missed?.textContent).toContain("Check recent changes");
+		expect(missed?.textContent).toContain("You never checked what changed");
+		expect(debrief?.querySelectorAll(".st-rubric li.hit")).toHaveLength(3);
+		const timeline = [...host.querySelectorAll(".st-timeline li")].map(
+			(li) => li.textContent,
+		);
+		expect(timeline).toEqual([
+			"14:05dug into traces",
+			"14:10rolled back to v2.40.3",
+			"14:16declared, updated, watched",
+		]);
+	});
+
+	test("the best run scores 4 of 4, lists the cards and sends { kind: drill, choices } once", async () => {
+		const answer = mock(
+			async (
+				block: string,
+				given: DrillAnswer,
+			): Promise<DrillVerdict | null> => {
+				const verdict = gradeDrill(DRILL, given);
+				expect(block).toBe("checkout");
+				return "invalid" in verdict ? null : verdict;
+			},
+		);
+		const { host, move } = await drawDrill({
+			submit: (choices) => answer("checkout", { kind: "drill", choices }),
+		});
+		for (const i of bestPath(DRILL)) await move(i);
+		expect(answer.mock.calls).toEqual([
+			["checkout", { kind: "drill", choices: [0, 0, 0] }],
+		]);
+		expect(host.querySelector(".st-score")?.textContent).toBe("4 of 4");
+		const cards = [...host.querySelectorAll(".st-drill-cards li")].map(
+			(li) => li.textContent,
+		);
+		expect(cards).toEqual([
+			"At a 14.4x burn rate, what share goes in one hour?",
+			"What comes before the root cause?already in your deck",
+		]);
+		expect(host.querySelector(".st-best summary")?.textContent).toBe(
+			"What a strong answer looks like",
+		);
+	});
+
+	test("a bad first move adds the extra step", async () => {
+		const { host, move } = await drawDrill();
+		await move(2);
+		expect(
+			host.querySelector(".st-drill-step .st-eyebrow")?.textContent,
+		).toContain("14:08");
+		expect(host.querySelector(".st-drill-q")?.textContent).toContain(
+			"failing outright",
+		);
+		await move(0);
+		await move(0);
+		await move(0);
+		expect(host.querySelector(".st-score")?.textContent).toBe("3 of 4");
+	});
+
+	test("resumes at the stored decision with the moves made so far", async () => {
+		const { host, saved } = await drawDrill({
+			progress: { choices: [2, 0], step: 1, startedAt: Date.now() },
+		});
+		// The second decision, answered: its consequence shows and Next waits.
+		expect(host.querySelector(".st-drill-q")?.textContent).toContain(
+			"failing outright",
+		);
+		expect(host.querySelector(".st-consequence.shown")?.textContent).toContain(
+			"The primary is back at 14:09",
+		);
+		const timeline = [...host.querySelectorAll(".st-timeline li")].map(
+			(li) => li.textContent,
+		);
+		expect(timeline).toEqual([
+			"14:05restarted Postgres",
+			"14:08waited for recovery",
+		]);
+		expect(saved).toHaveLength(0);
+	});
+});
+
+describe("the session player with a drill", () => {
+	test("a stored session resumes the drill at its step, and the keys pick a move", async () => {
+		const { act } = await import("react");
+		const { createRoot } = await import("react-dom/client");
+		const { StudySession } = await import("./pages/study/StudySession.tsx");
+		const stored: StoredSession = {
+			id: "8a5c3f9e-2b7d-4c1e-9f6a-0d2b4c6e8f10",
+			minutes: 12,
+			startedAt: new Date().toISOString(),
+			items: [
+				{
+					kind: "drill",
+					topic: "incident-response",
+					pageVersion: 1,
+					block: "checkout",
+					props: DRILL,
+					dataset: exampleDataset,
+					cards: [],
+					source: null,
+					why: [],
+					last: null,
+				},
+			],
+			index: 0,
+			results: [null],
+			topics: [],
+			moreDue: 0,
+			pending: [],
+			drill: { choices: [0], step: 1, startedAt: Date.now() },
+		};
+		localStorage.setItem(SESSION_KEY, JSON.stringify(stored));
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		await act(async () => {
+			root.render(<StudySession minutes={12} />);
+		});
+		expect(
+			host.querySelector(".st-drill-step .st-eyebrow")?.textContent,
+		).toContain("Decision 2");
+		expect(host.querySelector(".st-drill-q")?.textContent).toContain(
+			"p99 is 1.4 s",
+		);
+		await act(async () => {
+			document.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+		});
+		expect(host.querySelector(".st-consequence.shown")?.textContent).toContain(
+			"The rollback finishes at 14:12",
+		);
+		const kept = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "{}");
+		expect(kept.drill.choices).toEqual([0, 0]);
+		await act(async () => {
+			root.unmount();
+		});
+		localStorage.removeItem(SESSION_KEY);
+	});
+});
+
+describe("the drill on a topic page", () => {
+	const drillPage = fixtureDrillPage({
+		source: 1,
+		dataset: 4,
+		cards: [11, 12],
+	});
+
+	test("shows the alert, its size and a link to run it", async () => {
+		const { block } = await draw(echo(), {
+			document: drillPage,
+			topic: "incident-response",
+		});
+		const drill = block("checkout");
+		expect(drill.querySelector(".st-alert-strip")?.textContent).toContain(
+			"CheckoutLatencySLOBurn",
+		);
+		expect(drill.textContent).toContain("3 to 4 decisions · rubric of 4");
+		expect(drill.textContent).toContain("Not run yet.");
+		const link = drill.querySelector("a.st-btn") as HTMLAnchorElement;
+		expect(link.getAttribute("href")).toBe(
+			"#study/drill/incident-response?block=checkout",
+		);
+		expect(link.textContent).toBe("Start the drill");
+	});
+
+	test("shows the last run's score", async () => {
+		const { block } = await draw(echo(), {
+			document: drillPage,
+			topic: "incident-response",
+			lastAttempts: {
+				checkout: {
+					correct: false,
+					at: NOW.toISOString(),
+					score: { score: 3, max: 4 },
+				},
+			},
+		});
+		expect(block("checkout").textContent).toContain("Last run 3 of 4");
+	});
+});
+
+describe("the diagram", () => {
+	const withDiagram: PageDocument = structuredClone(page);
+	withDiagram.elements["pod-to-pod"] = fixtureDiagram(1);
+	const root = withDiagram.elements[withDiagram.root];
+	if (root?.type === "Page") root.children?.splice(-1, 0, "pod-to-pod");
+	const diagram = fixtureDiagram(1);
+	if (diagram.type !== "Diagram") throw new Error("no diagram");
+	const props = diagram.props;
+
+	test("draws every node and edge in both orientations", async () => {
+		const { block } = await draw(echo(), { document: withDiagram });
+		const svgs = block("pod-to-pod").querySelectorAll("svg.st-diagram-svg");
+		expect([...svgs].map((s) => s.getAttribute("data-orientation"))).toEqual([
+			"landscape",
+			"portrait",
+		]);
+		expect(svgs[0]?.getAttribute("viewBox")).toMatch(/^0 0 720 /);
+		expect(svgs[1]?.getAttribute("viewBox")).toMatch(/^0 0 360 /);
+		for (const svg of svgs) {
+			const nodes = [...svg.querySelectorAll(".st-node")].map((n) =>
+				n.getAttribute("data-node"),
+			);
+			expect(nodes.sort()).toEqual(props.nodes.map((n) => n.key).sort());
+			const edges = [...svg.querySelectorAll(".st-wire")].map((w) =>
+				w.getAttribute("data-edge"),
+			);
+			expect(edges.sort()).toEqual(
+				props.edges.map((e) => `${e.from}>${e.to}`).sort(),
+			);
+			expect(svg.querySelectorAll(".st-wire.alt")).toHaveLength(1);
+			expect(svg.querySelectorAll(".st-step")).toHaveLength(3);
+			expect(svg.querySelectorAll(".st-zone")).toHaveLength(2);
+			expect(svg.querySelectorAll(".st-node.emphasis")).toHaveLength(1);
+		}
+		expect(
+			block("pod-to-pod").querySelectorAll(".st-diagram-steps li"),
+		).toHaveLength(3);
+	});
+
+	test("a visually hidden list names every edge", async () => {
+		const { block } = await draw(echo(), { document: withDiagram });
+		const list = block("pod-to-pod").querySelector("ul.st-sr");
+		const items = [...(list?.querySelectorAll("li") ?? [])].map(
+			(li) => li.textContent,
+		);
+		expect(items).toHaveLength(props.edges.length);
+		expect(items[0]).toBe("Pod A → veth pair, step 1");
+		expect(items).toContain(
+			"veth pair → Node eth0, labelled overlay, the overlay shortcut",
+		);
+	});
+});
+
+describe("the drill route", () => {
+	test("#study/drill/<slug>?block=<key>", () => {
+		const route = parseHash("#study/drill/incident-response?block=checkout");
+		expect(route.part).toBe("drill");
+		expect(route.sub).toBe("incident-response");
+		expect(route.params.get("block")).toBe("checkout");
 	});
 });

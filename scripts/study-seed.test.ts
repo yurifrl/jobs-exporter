@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { checkPage, type PageDocument } from "../packages/blocks/src/index.ts";
 import { parseArgs, seed } from "./study-seed.ts";
 
 describe("parseArgs", () => {
@@ -35,6 +36,7 @@ describe("parseArgs", () => {
 describe("seed", () => {
 	it("calls the API in the order of the writing rules", async () => {
 		const calls: string[] = [];
+		const pages: { topic: string; document: PageDocument }[] = [];
 		let nextId = 1;
 		const call = async (
 			command: [string, string],
@@ -55,7 +57,14 @@ describe("seed", () => {
 					cards: list("cards").map((c) => ({ id: nextId++, topic: c.topic })),
 				};
 			if (command[1] === "create") return { id: 42 };
-			if (command[1] === "putPage") return { version: 1 };
+			if (command[1] === "putDataset") {
+				expect(flags.name).toBe("checkout-latency");
+				return { dataset: { id: 9 } };
+			}
+			if (command[1] === "putPage") {
+				pages.push(flags as { topic: string; document: PageDocument });
+				return { version: 1 };
+			}
 			return {};
 		};
 		const done = await seed({ api: "http://x", interview: true }, call);
@@ -65,14 +74,27 @@ describe("seed", () => {
 			"submissions addStage",
 			"study setDemand",
 			"study setInterview",
+			"study putDataset",
 			"study addCards",
+			"study putPage",
 			"study putPage",
 		]);
 		expect(done).toEqual({
-			sources: 5,
-			cards: 12,
+			sources: 6,
+			cards: 14,
 			pageVersion: 1,
+			drillPageVersion: 1,
+			datasetId: 9,
 			submissionId: 42,
 		});
+		// Both pages pass the page check: the diagram on k8s-networking, the drill on its dataset.
+		expect(pages.map((p) => p.topic)).toEqual([
+			"k8s-networking",
+			"incident-response",
+		]);
+		for (const p of pages) expect(checkPage(p.document).ok).toBe(true);
+		expect(pages[0]?.document.elements["pod-to-pod"]?.type).toBe("Diagram");
+		const drill = pages[1]?.document.elements.checkout;
+		expect(drill?.type === "Drill" && drill.props.dataset).toBe(9);
 	});
 });

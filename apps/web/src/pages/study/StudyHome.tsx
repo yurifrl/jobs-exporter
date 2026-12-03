@@ -109,7 +109,7 @@ function HomeBody({ home }: { home: Home }) {
 		loadSession(localStorage, now),
 	);
 	const preview = home.previews[String(minutes) as "5" | "12" | "30"];
-	const items = preview.cards + preview.clips + preview.checks;
+	const items = preview.cards + preview.clips + preview.checks + preview.drills;
 
 	function choose(value: number) {
 		setMinutes(value);
@@ -334,6 +334,7 @@ function Contents({ preview }: { preview: Home["previews"]["12"] }) {
 		preview.cards > 0 ? plural(preview.cards, "card") : null,
 		preview.clips > 0 ? plural(preview.clips, "clip") : null,
 		preview.checks > 0 ? plural(preview.checks, "check") : null,
+		preview.drills > 0 ? plural(preview.drills, "drill") : null,
 	].filter((p): p is string => p !== null);
 	return (
 		<>

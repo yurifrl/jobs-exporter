@@ -4,7 +4,14 @@
 // and answer is sent at once with the session ID, and a reload resumes at
 // the same item.
 
-import type { CheckProps, ClipProps, Verdict } from "@exporter/blocks";
+import type {
+	CheckProps,
+	ClipProps,
+	DrillProps,
+	DrillVerdict,
+	SeriesDataset,
+	Verdict,
+} from "@exporter/blocks";
 import type { StudyHome } from "@exporter/contract";
 import {
 	type ReactNode,
@@ -16,6 +23,7 @@ import {
 import { client, describeError } from "../../client.ts";
 import { ErrorNote, useLoad } from "../../components/ui.tsx";
 import { navigate } from "../../route.ts";
+import { DrillRun } from "./drill.tsx";
 import { CardItem, CheckItem, ClipItem, type ItemHandle } from "./items.tsx";
 import {
 	advance,
@@ -34,6 +42,7 @@ import {
 	type StoredSession,
 	saveSession,
 	sessionMinutes,
+	setDrill,
 	startSession,
 } from "./session.ts";
 import "./study.css";
@@ -170,10 +179,13 @@ function Player({
 	const latest = useRef(state);
 	latest.current = state;
 
-	// A new item: back to asking, and its clock starts.
+	// A new item: back to asking, and its clock starts. A drill reports its
+	// own phase (it may resume at an answered step), from its own effect,
+	// which runs before this one.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: runs per item
 	useEffect(() => {
-		setPhase("ask");
+		if (latest.current.items[latest.current.index]?.kind !== "drill")
+			setPhase("ask");
 		setBusy(false);
 		setError(null);
 		shownAt.current = Date.now();
@@ -375,6 +387,52 @@ function Player({
 					}
 				/>
 			)}
+			{item.kind === "drill" && (
+				<DrillRun
+					key={key}
+					ref={handle}
+					topic={item.topic}
+					blockKey={item.block}
+					props={item.props as DrillProps}
+					dataset={item.dataset as SeriesDataset}
+					cards={item.cards}
+					why={item.why}
+					mode="session"
+					progress={
+						state.drill ?? {
+							choices: [],
+							step: 0,
+							startedAt: shownAt.current,
+						}
+					}
+					onProgress={(progress) => update(setDrill(latest.current, progress))}
+					onPhase={setPhase}
+					submit={async (choices, durationMs) => {
+						const result = await client.study.answer({
+							topic: item.topic,
+							block: item.block,
+							answer: { kind: "drill", choices },
+							version: item.pageVersion,
+							session: state.id,
+							durationMs,
+						});
+						return result.verdict as DrillVerdict | null;
+					}}
+					onDone={(verdict) =>
+						finish({
+							kind: "drill",
+							score: verdict.score,
+							max: verdict.max,
+							choices: latest.current.drill?.choices ?? [],
+							durationMs: Math.min(
+								1_800_000,
+								Date.now() -
+									(latest.current.drill?.startedAt ?? shownAt.current),
+							),
+						})
+					}
+				/>
+			)}
 			{item.kind === "clip" && (
 				<ClipItem
 					key={key}
@@ -415,6 +473,9 @@ function EndScreen({
 	}, [state.pending.length]);
 
 	const done = state.results.filter((r) => r !== null).length;
+	const drills = state.results.filter(
+		(r): r is Extract<ItemResult, { kind: "drill" }> => r?.kind === "drill",
+	);
 	const minutes = sessionMinutes(state);
 	const after = (slug: string) =>
 		home.data?.topics.find((t) => t.slug === slug)?.mastery ?? null;
@@ -442,6 +503,12 @@ function EndScreen({
 					? "."
 					: `, ${moved} ${moved === 1 ? "topic" : "topics"} moved.`}
 			</h2>
+			{drills.length > 0 && (
+				<p className="st-lead st-end-drills">
+					{drills.length === 1 ? "1 drill" : `${drills.length} drills`}, scored{" "}
+					{drills.map((d) => `${d.score} of ${d.max}`).join(", ")}.
+				</p>
+			)}
 			<div className="st-end-topics">
 				{home.failure && (
 					<ErrorNote

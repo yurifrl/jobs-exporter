@@ -19,6 +19,9 @@ import {
 } from "@json-render/react";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { ExternalLink } from "../../components/ui.tsx";
+import { hashOf } from "../../route.ts";
+import { DiagramBlock } from "./diagram.tsx";
+import { DrillLauncher } from "./drill.tsx";
 import {
 	CheckItem,
 	ClipItem,
@@ -29,7 +32,13 @@ import {
 
 export type PageData = Pick<
 	StudyPage,
-	"cards" | "sources" | "why" | "changed" | "lastAttempts" | "videoIds"
+	| "cards"
+	| "sources"
+	| "why"
+	| "changed"
+	| "lastAttempts"
+	| "videoIds"
+	| "datasets"
 > & {
 	topic: string;
 	now: Date;
@@ -107,6 +116,8 @@ function usesOf(document: PageDocument, page: PageData): Map<number, string[]> {
 			add(element.props.source, `check ${checks}`);
 		}
 		if (element.type === "Clip") add(element.props.source, "clip");
+		if (element.type === "Drill") add(element.props.source, "drill");
+		if (element.type === "Diagram") add(element.props.source, "diagram");
 		if (element.type === "Deck") {
 			for (const id of element.props.cards) {
 				const card = page.cards[String(id)];
@@ -212,23 +223,37 @@ const components: Components<typeof pageCatalog> = {
 			</Block>
 		);
 	},
-	// ST4's web slice draws these; until then the topic page names them.
-	Drill: ({ props }) => (
-		<Block blockKey={keyOf(props)} label="drill">
-			<h3>{props.title}</h3>
-			<p className="st-muted">
-				This drill opens in a later version of the page.
-			</p>
-		</Block>
-	),
-	Diagram: ({ props }) => (
-		<Block blockKey={keyOf(props)} label="diagram">
-			<h3>{props.title}</h3>
-			<p className="st-muted">
-				This diagram is drawn in a later version of the page.
-			</p>
-		</Block>
-	),
+	Drill: ({ props }) => {
+		const page = usePage();
+		const key = keyOf(props);
+		const last = page.lastAttempts[key];
+		return (
+			<Block blockKey={key} label="drill">
+				<h3>
+					{props.title}
+					<WhyChips chips={chipsOf(page, key)} />
+				</h3>
+				<DrillLauncher
+					props={props}
+					href={hashOf(`study/drill/${page.topic}`, { block: key })}
+					last={last?.score ? { ...last.score, at: String(last.at) } : null}
+				/>
+			</Block>
+		);
+	},
+	Diagram: ({ props }) => {
+		const page = usePage();
+		const key = keyOf(props);
+		return (
+			<Block blockKey={key} label="diagram">
+				<h3>
+					{props.title}
+					<WhyChips chips={chipsOf(page, key)} />
+				</h3>
+				<DiagramBlock props={props} />
+			</Block>
+		);
+	},
 	Sources: ({ props }) => {
 		const page = usePage();
 		const key = keyOf(props);

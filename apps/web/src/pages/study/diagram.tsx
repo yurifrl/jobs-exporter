@@ -1,0 +1,215 @@
+// A flow diagram (ST4): both orientations computed by `layoutDiagram` from
+// the one set of props, drawn as two inline SVGs; CSS shows the portrait one
+// when the block's own column is narrower than 640 px. Each SVG keeps its
+// viewBox's aspect ratio, so nothing moves after the first paint. A visually
+// hidden list of the edges says the same for a screen reader.
+
+import {
+	type DiagramLayout,
+	type DiagramProps,
+	layoutDiagram,
+	type Orientation,
+} from "@exporter/blocks";
+import { useId, useMemo } from "react";
+
+/** One edge as a sentence: "Pod A → veth pair, step 1". */
+export function edgeText(
+	props: DiagramProps,
+	edge: DiagramProps["edges"][number],
+): string {
+	const label = (key: string) =>
+		props.nodes.find((n) => n.key === key)?.label ?? key;
+	const parts = [
+		edge.label ? `labelled ${edge.label}` : null,
+		edge.step !== undefined ? `step ${edge.step}` : null,
+		edge.style === "alt" ? (props.legend?.alt ?? "the alternative path") : null,
+		edge.back ? "returns" : null,
+	].filter((p): p is string => p !== null);
+	return `${label(edge.from)} → ${label(edge.to)}${parts.length ? `, ${parts.join(", ")}` : ""}`;
+}
+
+/** An estimate of an 11 px label's width, for the box behind a wire's label. */
+function labelWidth(text: string): number {
+	return Math.ceil(text.length * 6.4 + 10);
+}
+
+function Svg({
+	layout,
+	orientation,
+	title,
+}: {
+	layout: DiagramLayout;
+	orientation: Orientation;
+	title: string;
+}) {
+	const id = useId().replace(/:/g, "");
+	const main = `${id}-main`;
+	const alt = `${id}-alt`;
+	return (
+		<svg
+			className={`st-diagram-svg ${orientation}`}
+			viewBox={`0 0 ${layout.width} ${layout.height}`}
+			style={{ aspectRatio: `${layout.width} / ${layout.height}` }}
+			role="img"
+			aria-label={title}
+			data-orientation={orientation}
+		>
+			<defs>
+				{[
+					[main, "st-arrow"],
+					[alt, "st-arrow alt"],
+				].map(([key, cls]) => (
+					<marker
+						key={key}
+						id={key}
+						viewBox="0 0 10 10"
+						refX="9"
+						refY="5"
+						markerWidth="7"
+						markerHeight="7"
+						orient="auto-start-reverse"
+					>
+						<path d="M0 0L10 5L0 10z" className={cls} />
+					</marker>
+				))}
+			</defs>
+			{layout.zones.map((zone) => (
+				<g key={zone.key} className="st-zone">
+					<rect x={zone.x} y={zone.y} width={zone.w} height={zone.h} rx="12" />
+					<text x={zone.x + 12} y={zone.y + 15}>
+						{zone.label}
+					</text>
+				</g>
+			))}
+			{layout.boxes.map((box) => {
+				const textHeight = 18 * box.label.length + 15 * box.note.length;
+				const top = box.y + (box.h - textHeight) / 2;
+				const cx = box.x + box.w / 2;
+				return (
+					<g
+						key={box.key}
+						className={box.emphasis ? "st-node emphasis" : "st-node"}
+						data-node={box.key}
+					>
+						<rect x={box.x} y={box.y} width={box.w} height={box.h} rx="9" />
+						{box.label.map((line, i) => (
+							<text
+								// biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines in order
+								key={`l${i}`}
+								className="st-t"
+								x={cx}
+								y={top + 18 * i + 13.5}
+								textAnchor="middle"
+							>
+								{line}
+							</text>
+						))}
+						{box.note.map((line, i) => (
+							<text
+								// biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines in order
+								key={`n${i}`}
+								className="st-s"
+								x={cx}
+								y={top + 18 * box.label.length + 15 * i + 11.5}
+								textAnchor="middle"
+							>
+								{line}
+							</text>
+						))}
+					</g>
+				);
+			})}
+			{layout.wires.map((wire) => (
+				<path
+					key={`${wire.from}>${wire.to}`}
+					className={wire.style === "alt" ? "st-wire alt" : "st-wire"}
+					data-edge={`${wire.from}>${wire.to}`}
+					d={wire.points
+						.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x} ${y}`)
+						.join("")}
+					markerEnd={`url(#${wire.style === "alt" ? alt : main})`}
+				/>
+			))}
+			{layout.wires.map((wire) =>
+				wire.label ? (
+					<g key={`${wire.from}>${wire.to}:label`} className="st-wire-label">
+						<rect
+							x={wire.label.x - labelWidth(wire.label.text) / 2}
+							y={wire.label.y - 9}
+							width={labelWidth(wire.label.text)}
+							height="18"
+							rx="5"
+						/>
+						<text x={wire.label.x} y={wire.label.y + 4} textAnchor="middle">
+							{wire.label.text}
+						</text>
+					</g>
+				) : null,
+			)}
+			{layout.wires.map((wire) =>
+				wire.step ? (
+					<g key={`${wire.from}>${wire.to}:step`} className="st-step">
+						<circle cx={wire.step.x} cy={wire.step.y} r="10" />
+						<text x={wire.step.x} y={wire.step.y + 4} textAnchor="middle">
+							{wire.step.n}
+						</text>
+					</g>
+				) : null,
+			)}
+		</svg>
+	);
+}
+
+/** The diagram: both SVGs, the legend, the numbered steps and the hidden edge list. */
+export function DiagramBlock({ props }: { props: DiagramProps }) {
+	const layouts = useMemo(
+		() => ({
+			landscape: layoutDiagram(props, "landscape"),
+			portrait: layoutDiagram(props, "portrait"),
+		}),
+		[props],
+	);
+	const hasAlt = props.edges.some((e) => e.style === "alt");
+	return (
+		<>
+			<div className="st-diagram">
+				<Svg
+					layout={layouts.landscape}
+					orientation="landscape"
+					title={props.title}
+				/>
+				<Svg
+					layout={layouts.portrait}
+					orientation="portrait"
+					title={props.title}
+				/>
+				{props.legend && (
+					<div className="st-legend">
+						<span>
+							<i />
+							{props.legend.main}
+						</span>
+						{hasAlt && props.legend.alt && (
+							<span>
+								<i className="alt" />
+								{props.legend.alt}
+							</span>
+						)}
+					</div>
+				)}
+			</div>
+			{props.steps && (
+				<ol className="st-diagram-steps">
+					{props.steps.map((step) => (
+						<li key={step}>{step}</li>
+					))}
+				</ol>
+			)}
+			<ul className="st-sr st-diagram-edges">
+				{props.edges.map((edge) => (
+					<li key={`${edge.from}>${edge.to}`}>{edgeText(props, edge)}</li>
+				))}
+			</ul>
+		</>
+	);
+}

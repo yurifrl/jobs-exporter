@@ -1589,6 +1589,712 @@
 	min-height: 28px;
 }
 
+/* ---------- drills (ST4): mocks.css 738–821 with the st- prefix ---------- */
+.st-root {
+	--term-bg: #17171a;
+	--term-text: #dedee2;
+}
+@media (prefers-color-scheme: dark) {
+	.st-root {
+		--term-bg: #0e0e10;
+	}
+}
+.st-drill-head {
+	margin-bottom: clamp(20px, 4vw, 28px);
+}
+.st-root .st-drill-head h1 {
+	margin-top: 8px;
+}
+/* In the session a drill takes the wide column of drill.html. */
+.st-item.st-drill {
+	max-width: 1120px;
+}
+.st-item.st-drill > .st-drill-scene {
+	margin-top: 22px;
+}
+.st-alert-strip {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	gap: 18px;
+	align-items: center;
+	padding: 18px 22px;
+	border-radius: var(--radius);
+	background: var(--bad-soft);
+	border: 1px solid color-mix(in srgb, var(--bad) 30%, transparent);
+}
+.st-sev {
+	font-weight: 700;
+	color: var(--bad);
+	font-size: 13px;
+	letter-spacing: 0.06em;
+}
+.st-alert-name {
+	font-size: clamp(16.5px, 0.95rem + 0.4vw, 19px);
+	font-weight: 620;
+	letter-spacing: -0.012em;
+	line-height: 1.3;
+	overflow-wrap: anywhere;
+}
+.st-alert-summary {
+	color: var(--muted);
+	font-size: 14px;
+	margin-top: 2px;
+}
+.st-alert-strip.compact {
+	padding: 12px 16px;
+	gap: 12px;
+}
+.st-alert-strip.compact .st-alert-name {
+	font-size: 15.5px;
+}
+@container (max-width: 600px) {
+	.st-alert-strip {
+		grid-template-columns: auto minmax(0, 1fr);
+		gap: 6px 12px;
+		padding: 14px 16px;
+	}
+	.st-alert-strip > div {
+		grid-column: 1 / -1;
+		grid-row: 2;
+	}
+	.st-alert-strip > .st-small {
+		justify-self: end;
+	}
+}
+.st-panels {
+	display: grid;
+	grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+	gap: 16px;
+	margin-top: 18px;
+}
+.st-panel {
+	background: var(--panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	padding: 16px 18px 12px;
+	min-width: 0;
+}
+.st-ph {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 13px;
+	color: var(--muted);
+}
+.st-ph span:last-child {
+	text-align: right;
+}
+.st-pv {
+	font-size: 24px;
+	font-weight: 620;
+	margin-top: 2px;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.01em;
+	white-space: nowrap;
+}
+.st-pv.bad {
+	color: var(--bad);
+}
+.st-pv-unit {
+	font-size: 13px;
+	font-weight: 450;
+	color: var(--muted);
+}
+.st-panel svg {
+	width: 100%;
+	height: 64px;
+	display: block;
+	margin-top: 6px;
+	overflow: visible;
+}
+.st-ln {
+	fill: none;
+	stroke: var(--accent);
+	stroke-width: 1.8;
+	vector-effect: non-scaling-stroke;
+	stroke-linejoin: round;
+}
+.st-ln.bad {
+	stroke: var(--bad);
+}
+.st-thr {
+	stroke: var(--faint);
+	stroke-dasharray: 3 3;
+	vector-effect: non-scaling-stroke;
+}
+.st-marker {
+	stroke: var(--warn);
+	stroke-width: 1.2;
+	vector-effect: non-scaling-stroke;
+}
+.st-axis-t {
+	display: flex;
+	justify-content: space-between;
+	gap: 6px;
+	font-size: 12px;
+	color: var(--faint);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	min-width: 0;
+}
+.st-axis-marker {
+	color: var(--warn);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	min-width: 0;
+}
+/* One column of short rows under this width: label and value on the left, the sparkline beside them. */
+@container (max-width: 639px) {
+	.st-panels {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 10px;
+		margin-top: 14px;
+	}
+	.st-panel {
+		display: grid;
+		grid-template-columns: 6.6em minmax(0, 1fr);
+		column-gap: 14px;
+		align-items: end;
+		grid-template-areas: "ph ph" "pv svg" ". axis";
+		padding: 12px 14px 10px;
+	}
+	.st-ph {
+		grid-area: ph;
+	}
+	.st-pv {
+		grid-area: pv;
+		font-size: 22px;
+		line-height: 1.1;
+		padding-bottom: 4px;
+	}
+	.st-panel svg {
+		grid-area: svg;
+		height: 44px;
+		margin-top: 8px;
+	}
+	.st-axis-t {
+		grid-area: axis;
+		margin-top: 2px;
+	}
+}
+.st-term {
+	background: var(--term-bg);
+	color: var(--term-text);
+	border-radius: 12px;
+	padding: 14px 18px;
+	font-family: var(--mono);
+	font-size: 13px;
+	line-height: 1.7;
+	white-space: pre;
+	overflow-x: auto;
+	overscroll-behavior-x: contain;
+}
+.st-term > div {
+	width: max-content;
+}
+.st-term .st-dim {
+	color: #8e8e97;
+}
+.st-term .st-red {
+	color: #ff7b6e;
+}
+.st-logs {
+	margin-top: 16px;
+}
+@container (max-width: 520px) {
+	.st-term {
+		font-size: 12px;
+		padding: 12px 14px;
+	}
+}
+
+.st-drill-layout {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 24px;
+	margin-top: clamp(24px, 4vw, 32px);
+	align-items: start;
+}
+.st-drill-aside .st-eyebrow {
+	margin-bottom: 14px;
+}
+.st-timeline {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+.st-tl {
+	position: relative;
+	padding: 0 0 18px 22px;
+	font-size: 14px;
+	min-width: 0;
+}
+.st-tl::before {
+	content: "";
+	position: absolute;
+	left: 4px;
+	top: 7px;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--border);
+}
+.st-tl::after {
+	content: "";
+	position: absolute;
+	left: 7.5px;
+	top: 18px;
+	bottom: 0;
+	width: 1px;
+	background: var(--hair);
+}
+.st-tl:last-child::after {
+	display: none;
+}
+.st-tl.now::before {
+	background: var(--panel);
+	box-shadow: inset 0 0 0 2px var(--accent);
+}
+.st-tl.good::before {
+	background: var(--good);
+}
+.st-tl.meh::before {
+	background: var(--warn);
+}
+.st-tl.bad::before {
+	background: var(--bad);
+}
+.st-timeline .st-t {
+	font-family: var(--mono);
+	font-size: 12px;
+	color: var(--faint);
+}
+.st-timeline .st-v {
+	overflow-wrap: anywhere;
+}
+@container (min-width: 860px) {
+	.st-drill-layout {
+		grid-template-columns: minmax(0, 1fr) clamp(240px, 28cqi, 320px);
+		gap: 32px;
+	}
+	.st-drill-aside {
+		position: sticky;
+		top: 24px;
+	}
+}
+/* Narrow: the timeline is a strip above the decision, so progress stays in view. */
+@container (max-width: 859px) {
+	.st-drill-aside {
+		order: -1;
+		padding: 12px 14px;
+		border-radius: 12px;
+		background: var(--panel);
+		border: 1px solid var(--border);
+	}
+	.st-drill-aside .st-eyebrow {
+		margin-bottom: 8px;
+	}
+	.st-timeline {
+		display: grid;
+		grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+		gap: 10px;
+	}
+	.st-tl {
+		padding: 18px 0 0;
+		font-size: 13px;
+		line-height: 1.35;
+	}
+	.st-tl::before {
+		left: 0;
+		top: 2px;
+	}
+	.st-tl::after {
+		left: 14px;
+		right: -6px;
+		top: 5.5px;
+		bottom: auto;
+		width: auto;
+		height: 1px;
+	}
+	.st-timeline .st-t {
+		font-size: 12px;
+	}
+	/* Two lines are kept for a move's short text, so choosing one moves nothing. */
+	.st-timeline .st-v {
+		min-height: 2.7em;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+	}
+}
+.st-drill-step,
+.st-debrief {
+	scroll-margin-top: 16px;
+}
+.st-drill-step .st-eyebrow {
+	font-variant-numeric: tabular-nums;
+}
+.st-root .st-drill-q {
+	font-size: clamp(19px, 1rem + 0.9vw, 24px);
+	letter-spacing: -0.018em;
+	margin-top: 6px;
+}
+.st-drill-context {
+	margin-top: 8px;
+	color: var(--muted);
+	font-size: 16px;
+	max-width: 64ch;
+}
+.st-drill-step .st-choices {
+	margin-top: 20px;
+}
+.st-choice.meh {
+	border-color: var(--warn);
+	background: var(--warn-soft);
+}
+.st-choice.meh .st-mark::before {
+	content: "~";
+	color: var(--warn);
+}
+.answered .st-choice.meh {
+	opacity: 1;
+}
+/* All consequences share one cell, so the step is as tall before the answer as after it. */
+.st-consequences {
+	display: grid;
+	margin-top: 18px;
+	position: relative;
+}
+.st-consequence {
+	grid-area: 1 / 1;
+	visibility: hidden;
+	border-radius: 12px;
+	padding: 16px 18px;
+	font-size: 15.5px;
+	line-height: 1.6;
+	overflow-wrap: anywhere;
+}
+.st-consequence.shown {
+	visibility: visible;
+}
+.st-drill-step:not(.answered) .st-consequences::after {
+	content: "Pick one to see what happens";
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	border: 1px dashed var(--border);
+	border-radius: 12px;
+	color: var(--faint);
+	font-size: 13.5px;
+}
+.st-consequence.good {
+	background: var(--good-soft);
+}
+.st-consequence.meh {
+	background: var(--warn-soft);
+}
+.st-consequence.bad {
+	background: var(--bad-soft);
+}
+.st-grade {
+	font-weight: 650;
+}
+.st-grade.good {
+	color: var(--good);
+}
+.st-grade.meh {
+	color: var(--warn);
+}
+.st-grade.bad {
+	color: var(--bad);
+}
+.st-grade::after {
+	content: ".";
+}
+.st-drill-dock {
+	margin-top: 20px;
+}
+.st-score {
+	font-size: clamp(44px, 2rem + 3vw, 54px);
+	font-weight: 650;
+	letter-spacing: -0.03em;
+	line-height: 1.1;
+}
+.st-score-max {
+	font-size: 20px;
+	color: var(--muted);
+	font-weight: 450;
+	letter-spacing: 0;
+}
+.st-debrief-score {
+	align-items: baseline;
+	gap: 18px;
+	margin-top: 4px;
+	flex-wrap: wrap;
+}
+.st-debrief .st-mismatch {
+	margin-top: 8px;
+	font-size: 13.5px;
+	color: var(--warn);
+}
+.st-rubric {
+	list-style: none;
+	padding: 0;
+	margin: 18px 0 0;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 10px;
+}
+.st-rule {
+	display: grid;
+	grid-template-columns: 22px minmax(0, 1fr);
+	gap: 10px;
+	padding: 12px 14px;
+	border-radius: 11px;
+	border: 1px solid var(--border);
+	font-size: 14.5px;
+	background: var(--panel);
+}
+.st-rule-label {
+	font-weight: 600;
+}
+.st-rule::before {
+	content: "";
+	width: 18px;
+	height: 18px;
+	box-sizing: border-box;
+	border-radius: 50%;
+	border: 1.5px solid var(--border);
+	margin-top: 2px;
+}
+.st-rule.hit {
+	border-color: color-mix(in srgb, var(--good) 45%, var(--border));
+}
+.st-rule.hit::before {
+	content: "\2713";
+	background: var(--good);
+	border-color: var(--good);
+	color: var(--panel);
+	font-size: 12px;
+	font-weight: 800;
+	display: grid;
+	place-items: center;
+}
+.st-rule.miss::before {
+	content: "\2715";
+	border-color: var(--bad);
+	color: var(--bad);
+	font-size: 11px;
+	font-weight: 800;
+	display: grid;
+	place-items: center;
+}
+.st-best {
+	margin-top: 22px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--panel);
+}
+.st-best > summary {
+	cursor: pointer;
+	font-weight: 560;
+	padding: 12px 16px;
+	min-height: var(--tap);
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+}
+.st-best > ol {
+	margin: 0;
+	padding: 0 16px 14px 36px;
+	display: grid;
+	gap: 8px;
+	font-size: 15px;
+}
+.st-best .st-t {
+	font-family: var(--mono);
+	font-size: 12px;
+	color: var(--faint);
+	margin-right: 10px;
+}
+.st-drill-cards {
+	margin-top: 28px;
+}
+.st-drill-cards .st-sources {
+	margin-top: 8px;
+}
+.st-debrief-actions .st-btn {
+	flex: 0 1 auto;
+}
+@media (max-width: 640px) {
+	/* the drill's next step is pinned at the bottom of the screen while you read */
+	.st-drill-dock {
+		position: sticky;
+		bottom: 0;
+		z-index: 2;
+		margin: 14px 0 0;
+		padding: 18px 0 var(--dock-pad);
+		pointer-events: none;
+	}
+	.st-drill-dock:has(.st-btn:not([hidden])) {
+		background: linear-gradient(to bottom, transparent, var(--bg) 18px);
+	}
+	.st-drill-dock > .st-slot {
+		pointer-events: auto;
+		flex: 1;
+	}
+	.st-drill-dock .st-btn {
+		min-height: 50px;
+		font-size: 16px;
+		width: 100%;
+	}
+	.st-drill-dock .st-spacer,
+	.st-drill-dock .st-keyhint {
+		display: none;
+	}
+	.st-debrief-actions .st-btn {
+		flex: 1 1 auto;
+		min-height: 50px;
+	}
+}
+.st-end-drills {
+	margin-top: 10px;
+}
+
+/* the drill on a topic page */
+.st-launcher-meta {
+	margin-top: 10px;
+}
+.st-launcher-row {
+	margin-top: 12px;
+	flex-wrap: wrap;
+	font-size: 15px;
+}
+
+/* ---------- diagrams (ST4): mocks.css 671–692 ---------- */
+.st-diagram {
+	background: var(--panel);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	padding: clamp(14px, 3cqi, 22px) clamp(10px, 2.5cqi, 18px) 14px;
+}
+.st-diagram-svg {
+	width: 100%;
+	height: auto;
+	display: block;
+}
+.st-diagram-svg text {
+	font-family: system-ui, -apple-system, sans-serif;
+}
+.st-zone rect {
+	fill: none;
+	stroke: var(--border);
+	stroke-dasharray: 4 4;
+}
+.st-wire-label rect {
+	fill: var(--panel);
+	stroke: var(--hair);
+}
+.st-node rect {
+	fill: var(--bg);
+	stroke: var(--border);
+	stroke-width: 1.2;
+}
+.st-node.emphasis rect {
+	fill: var(--accent-soft);
+	stroke: var(--accent);
+	stroke-width: 1.6;
+}
+.st-zone text {
+	fill: var(--muted);
+	font-size: 11px;
+	letter-spacing: 0.06em;
+}
+.st-diagram-svg .st-t {
+	fill: var(--text);
+	font-size: 13px;
+	font-weight: 560;
+}
+.st-diagram-svg .st-s {
+	fill: var(--muted);
+	font-size: 11px;
+}
+.st-wire {
+	stroke: var(--accent);
+	stroke-width: 1.8;
+	fill: none;
+	stroke-linejoin: round;
+}
+.st-wire.alt {
+	stroke: var(--warn);
+	stroke-dasharray: 5 4;
+}
+.st-arrow {
+	fill: var(--accent);
+}
+.st-arrow.alt {
+	fill: var(--warn);
+}
+.st-wire-label text {
+	fill: var(--muted);
+	font-size: 11px;
+}
+.st-step circle {
+	fill: var(--accent);
+}
+.st-step text {
+	fill: var(--accent-ink);
+	font-size: 11px;
+	font-weight: 700;
+}
+/* The same diagram drawn top to bottom for a narrow column, so its labels stay full size. */
+.st-diagram-svg.portrait {
+	display: none;
+	max-width: 420px;
+	margin-inline: auto;
+}
+@container (max-width: 639px) {
+	.st-diagram-svg.landscape {
+		display: none;
+	}
+	.st-diagram-svg.portrait {
+		display: block;
+	}
+	/* the portrait drawing takes the column's full width, so its 13 px labels stay at 12 px or more */
+	.st-diagram {
+		padding-inline: 0;
+	}
+}
+.st-legend {
+	display: flex;
+	gap: 6px 22px;
+	font-size: 13px;
+	color: var(--muted);
+	margin-top: 10px;
+	padding: 0 6px;
+	flex-wrap: wrap;
+}
+.st-legend i {
+	display: inline-block;
+	width: 18px;
+	height: 0;
+	border-top: 2px solid var(--accent);
+	vertical-align: 4px;
+	margin-right: 7px;
+}
+.st-legend i.alt {
+	border-top: 2px dashed var(--warn);
+}
+.st-diagram-steps {
+	margin: 14px 0 0;
+	padding-left: 22px;
+	font-size: 14.5px;
+	color: var(--muted);
+	line-height: 1.7;
+}
+
 /* ---------- motion: short, and none at all when asked ---------- */
 @media (prefers-reduced-motion: reduce) {
 	.st-root {

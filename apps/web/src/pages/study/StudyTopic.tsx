@@ -107,6 +107,7 @@ function TopicBody({ page }: { page: StudyPage }) {
 						changed: page.version > 1 ? page.changed : [],
 						lastAttempts: page.lastAttempts,
 						videoIds: page.videoIds,
+						datasets: page.datasets,
 						now,
 						answer,
 					}}
