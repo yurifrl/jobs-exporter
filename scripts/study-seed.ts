@@ -3,9 +3,11 @@
 // six sources (a 2025 FOSDEM talk and an InfoQ talk among them), three
 // topics, the drill's dataset, 14 cards, the k8s-networking page with its
 // FOSDEM clip, a playlist of each mode, an InfoQ reading and its diagram,
-// and the incident-response page with its drill (ST4), in the order the
-// writing rules give. It runs the `jobs` CLI against the given
-// API (started by `cli`) and never touches a database itself.
+// the incident-response page with its drill (ST4), and the sql-indexes page
+// with a sql, a manifest and a shell exercise on the incidents table and the
+// bastion datasets (ST5), in the order the writing rules give. It runs the
+// `jobs` CLI against the given API (started by `cli`) and never touches a
+// database itself.
 //
 //   bun scripts/study-seed.ts --api http://127.0.0.1:4411
 //   bun scripts/study-seed.ts --api http://127.0.0.1:4411 --interview
@@ -23,12 +25,15 @@ import {
 	FIXTURE_DATASET,
 	FIXTURE_DRILL_SOURCE,
 	FIXTURE_DRILL_TOPIC,
+	FIXTURE_SHELL_DATASET,
 	FIXTURE_SOURCES,
+	FIXTURE_SQL_DATASET,
 	FIXTURE_TOPICS,
 	fixtureCards,
 	fixtureDiagram,
 	fixtureDrillCards,
 	fixtureDrillPage,
+	fixtureExercisePage,
 	fixturePage,
 	fixturePlaylists,
 	fixtureReading,
@@ -172,6 +177,13 @@ export async function seed(args: SeedArgs, call: Call = cli(args.api)) {
 	const { dataset } = (await call(["study", "putDataset"], {
 		...FIXTURE_DATASET,
 	})) as { dataset: { id: number } };
+	// ST5: the incidents table and the bastion of the exercises.
+	const { dataset: sql } = (await call(["study", "putDataset"], {
+		...FIXTURE_SQL_DATASET,
+	})) as { dataset: { id: number } };
+	const { dataset: shell } = (await call(["study", "putDataset"], {
+		...FIXTURE_SHELL_DATASET,
+	})) as { dataset: { id: number } };
 
 	const { cards } = (await call(["study", "addCards"], {
 		cards: [
@@ -225,11 +237,22 @@ export async function seed(args: SeedArgs, call: Call = cli(args.api)) {
 		}),
 	})) as { version: number };
 
+	// ST5: the sql, manifest and shell exercises, on sql-indexes.
+	const exercisePage = (await call(["study", "putPage"], {
+		topic: "sql-indexes",
+		document: fixtureExercisePage({
+			primary: primarySql,
+			sql: sql.id,
+			shell: shell.id,
+		}),
+	})) as { version: number };
+
 	return {
 		sources: sources.length,
 		cards: cards.length,
 		pageVersion: page.version,
 		drillPageVersion: drillPage.version,
+		exercisePageVersion: exercisePage.version,
 		datasetId: dataset.id,
 		submissionId,
 	};
@@ -244,7 +267,7 @@ if (import.meta.main) {
 	try {
 		const done = await seed(args);
 		console.log(
-			`study-seed: ${done.sources} sources, ${done.cards} cards, dataset ${done.datasetId}, k8s-networking page version ${done.pageVersion}, incident-response page version ${done.drillPageVersion}${
+			`study-seed: ${done.sources} sources, ${done.cards} cards, dataset ${done.datasetId}, k8s-networking page version ${done.pageVersion}, incident-response page version ${done.drillPageVersion}, sql-indexes exercises version ${done.exercisePageVersion}${
 				done.submissionId === null
 					? ""
 					: `, submission ${done.submissionId} with an interview in 3 days`
