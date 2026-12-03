@@ -741,9 +741,11 @@ async function drawDrill(
 			choices: number[],
 			durationMs: number,
 		) => Promise<DrillVerdict | null>;
+		/** Inside <StrictMode>, as the dev server runs it. */
+		strict?: boolean;
 	} = {},
 ) {
-	const { act, useState } = await import("react");
+	const { act, useState, StrictMode } = await import("react");
 	const { createRoot } = await import("react-dom/client");
 	const { DrillRun } = await import("./pages/study/drill.tsx");
 	const submit =
@@ -786,7 +788,15 @@ async function drawDrill(
 	document.body.append(host);
 	const root = createRoot(host);
 	await act(async () => {
-		root.render(<Harness />);
+		root.render(
+			options.strict ? (
+				<StrictMode>
+					<Harness />
+				</StrictMode>
+			) : (
+				<Harness />
+			),
+		);
 	});
 	const click = async (element: Element | null | undefined) => {
 		if (!element) throw new Error("nothing to click");
@@ -1371,5 +1381,85 @@ describe("a session drill's clock", () => {
 			Date.now = realNow;
 			localStorage.removeItem(SESSION_KEY);
 		}
+	});
+});
+
+describe("under StrictMode (the dev server)", () => {
+	async function strictVideo(autoStart: boolean) {
+		const { act, StrictMode } = await import("react");
+		const { createRoot } = await import("react-dom/client");
+		const { FosdemVideo } = await import("./pages/study/video.tsx");
+		const events: string[] = [];
+		const proto = HTMLMediaElement.prototype;
+		const saved = { play: proto.play, load: proto.load, pause: proto.pause };
+		proto.play = async function (this: HTMLMediaElement) {
+			const sources = [...this.querySelectorAll("source")];
+			events.push(
+				`play ${sources.every((x) => x.getAttribute("src")) ? "with" : "without"} sources`,
+			);
+		};
+		proto.load = () => {
+			events.push("load");
+		};
+		proto.pause = () => {};
+		const refused = mock(() => {});
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		try {
+			await act(async () => {
+				root.render(
+					<StrictMode>
+						<FosdemVideo
+							video={fosdem()}
+							clip={{
+								title: "t",
+								room: "ud2120",
+								speakers: "s",
+								start: 10,
+								end: 70,
+							}}
+							autoStart={autoStart}
+							onRefused={refused}
+						/>
+					</StrictMode>,
+				);
+			});
+		} finally {
+			Object.assign(proto, saved);
+		}
+		return { host, events, refused, root, act };
+	}
+
+	test("the video keeps its sources", async () => {
+		const { host, root, act } = await strictVideo(false);
+		const srcs = [...host.querySelectorAll("source")].map((x) =>
+			x.getAttribute("src"),
+		);
+		expect(srcs).toEqual([
+			`${fosdem().webm}#t=10,70`,
+			`${fosdem().mp4}#t=10,70`,
+		]);
+		await act(async () => root.unmount());
+	});
+
+	test("autoStart plays with the sources in place and is not refused", async () => {
+		const { events, refused, root, act } = await strictVideo(true);
+		expect(events.at(-1)).toBe("play with sources");
+		expect(refused).not.toHaveBeenCalled();
+		await act(async () => root.unmount());
+	});
+
+	test("a drill resumed at its debrief sends its run once", async () => {
+		const submit = mock(async (choices: number[]) => {
+			const verdict = gradeDrill(DRILL, { kind: "drill", choices });
+			return "invalid" in verdict ? null : verdict;
+		});
+		await drawDrill({
+			strict: true,
+			submit,
+			progress: { choices: [0, 0, 0], step: 3, startedAt: Date.now() },
+		});
+		expect(submit).toHaveBeenCalledTimes(1);
 	});
 });

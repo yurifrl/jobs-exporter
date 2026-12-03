@@ -171,6 +171,7 @@ function Player({
 	onRefused,
 }: Props & { video: ClipVideo }) {
 	const element = useRef<HTMLVideoElement>(null);
+	const firstSource = useRef<HTMLSourceElement>(null);
 	const lastSource = useRef<HTMLSourceElement>(null);
 	const trackElement = useRef<HTMLTrackElement>(null);
 	const [phase, setPhase] = useState<Phase>("idle");
@@ -190,6 +191,8 @@ function Player({
 	async function play(): Promise<boolean> {
 		const v = element.current;
 		if (v === null || phase === "failed") return false;
+		// Already playing (a second call, as StrictMode's effects make): nothing to do.
+		if (started.current && !v.paused) return true;
 		const t = v.currentTime;
 		if (!started.current || t < start - 1 || t >= end - END_SLACK)
 			v.currentTime = start;
@@ -261,25 +264,33 @@ function Player({
 		return () => source?.removeEventListener("error", fail);
 	}, []);
 
-	// Unmounting stops the download: the sources go and the element reloads empty.
+	// The sources are set here and removed on unmount, which stops the
+	// download (the element reloads empty). Setting them in the effect, not
+	// in the markup, keeps them under StrictMode, which runs this cleanup once
+	// on mount and then the setup again. "Play all" plays once they are set; a
+	// play cut short by the cleanup is not a refusal.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: per file, with the span's fragment
 	useEffect(() => {
 		const v = element.current;
+		const webm = firstSource.current;
+		const mp4 = lastSource.current;
+		if (v === null || webm === null || mp4 === null) return;
+		webm.setAttribute("src", `${video.webm}${fragment}`);
+		mp4.setAttribute("src", `${video.mp4}${fragment}`);
+		v.load();
+		let live = true;
+		if (autoStart)
+			void play().then((ok) => {
+				if (!ok && live) onRefused?.();
+			});
 		return () => {
-			if (v === null) return;
+			live = false;
 			v.pause();
-			for (const source of v.querySelectorAll("source"))
-				source.removeAttribute("src");
+			webm.removeAttribute("src");
+			mp4.removeAttribute("src");
 			v.load();
 		};
-	}, []);
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: plays once, on mount
-	useEffect(() => {
-		if (!autoStart) return;
-		void play().then((ok) => {
-			if (!ok) onRefused?.();
-		});
-	}, []);
+	}, [video.webm, video.mp4, fragment]);
 
 	function onPlay() {
 		const v = element.current;
@@ -337,12 +348,9 @@ function Player({
 					onSeeking={onSeeking}
 					onError={() => setPhase("failed")}
 				>
-					<source src={`${video.webm}${fragment}`} type={WEBM_TYPE} />
-					<source
-						ref={lastSource}
-						src={`${video.mp4}${fragment}`}
-						type={MP4_TYPE}
-					/>
+					{/* The src of each is set by the effect above. */}
+					<source ref={firstSource} type={WEBM_TYPE} />
+					<source ref={lastSource} type={MP4_TYPE} />
 					{track !== null && (
 						<track
 							ref={trackElement}

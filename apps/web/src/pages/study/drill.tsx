@@ -418,9 +418,13 @@ export function DrillRun(p: DrillRunProps) {
 	}
 
 	// A run resumed at its debrief before it was recorded: send it now (the
-	// server records a session's answer to a block once).
+	// server records a session's answer to a block once). The ref keeps it to
+	// one request when StrictMode runs this effect twice.
+	const resent = useRef(false);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: once, on mount
 	useEffect(() => {
+		if (resent.current) return;
+		resent.current = true;
 		if (view.debrief && progress.sent !== true) void send();
 	}, []);
 
