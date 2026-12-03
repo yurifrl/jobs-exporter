@@ -1661,3 +1661,24 @@ describe("web leftovers", () => {
 		expect(errors.filter((e) => e.includes("same key"))).toEqual([]);
 	});
 });
+
+describe("headings and prompts", () => {
+	test("a short hyphenated token stays on one line; a long one may still break", async () => {
+		const { renderToStaticMarkup } = await import("react-dom/server");
+		const { keepTokens } = await import("./pages/study/items.tsx");
+		const html = renderToStaticMarkup(
+			<h3>
+				{keepTokens(
+					"dc-1 stopped at 14:02 and dc-2 a minute later; kube-controller-manager-leader-election lost us-east-1.",
+				)}
+			</h3>,
+		);
+		expect(html).toContain('<span class="st-nobr">dc-1</span>');
+		expect(html).toContain('<span class="st-nobr">dc-2</span>');
+		expect(html).toContain('<span class="st-nobr">us-east-1.</span>');
+		expect(html).toContain(" kube-controller-manager-leader-election ");
+		expect(html.replace(/<[^>]+>/g, "")).toBe(
+			"dc-1 stopped at 14:02 and dc-2 a minute later; kube-controller-manager-leader-election lost us-east-1.",
+		);
+	});
+});

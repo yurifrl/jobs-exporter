@@ -61,6 +61,11 @@
 	letter-spacing: -0.012em;
 	line-height: 1.25;
 	text-wrap: balance;
+	/* a long string with no space still wraps; a short hyphenated token is kept whole by keepTokens (items.tsx) */
+	overflow-wrap: break-word;
+}
+.st-nobr {
+	white-space: nowrap;
 }
 .st-root h1 {
 	font-size: clamp(26px, 1.2rem + 1.6vw, 30px);
@@ -853,7 +858,7 @@
 	line-height: 1.35;
 	letter-spacing: -0.015em;
 	font-weight: 560;
-	overflow-wrap: anywhere;
+	overflow-wrap: break-word;
 }
 .st-card-face .st-a {
 	margin-top: clamp(18px, 3cqi, 26px);
@@ -1480,6 +1485,7 @@
 .st-check-q {
 	font-size: clamp(16px, 15px + 0.3cqi, 17px);
 	font-weight: 560;
+	overflow-wrap: break-word;
 }
 .st-check .st-item-kind {
 	margin-bottom: 6px;

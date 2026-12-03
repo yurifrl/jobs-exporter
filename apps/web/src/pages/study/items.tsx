@@ -53,6 +53,28 @@ const CHIP_CLASS: Record<Chip["kind"], string> = {
 };
 
 /** The why chips, with the text the API wrote. */
+/** The longest hyphenated token kept on one line ("dc-2", "us-east-1."). */
+const KEEP_MAX = 12;
+
+/**
+ * A prompt's text with each short hyphenated token in a no-wrap span, so a
+ * heading never breaks "dc-2" into "dc-" and "2" (browsers may break after
+ * any hyphen). Longer tokens still break at their hyphens, and CSS
+ * (`overflow-wrap: break-word`) breaks a long string that has none.
+ */
+export function keepTokens(text: string): ReactNode[] {
+	return text.split(/(\s+)/).map((part, i) =>
+		part.length <= KEEP_MAX && /\w-\w/.test(part) ? (
+			// biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text, in order
+			<span key={i} className="st-nobr">
+				{part}
+			</span>
+		) : (
+			part
+		),
+	);
+}
+
 export function WhyChips({ chips }: { chips: readonly Chip[] }) {
 	if (chips.length === 0) return null;
 	return (
@@ -283,7 +305,7 @@ export function CardItem({
 				onPointerUp={up}
 				onPointerCancel={up}
 			>
-				<div className="st-q">{card.front}</div>
+				<div className="st-q">{keepTokens(card.front)}</div>
 				<div className="st-a" aria-hidden={!flipped}>
 					{card.back}
 				</div>
@@ -636,7 +658,7 @@ export function CheckItem(p: CheckItemProps) {
 				/>
 			</div>
 			<Prompt className={session ? undefined : "st-check-q"}>
-				{p.props.prompt}
+				{keepTokens(p.props.prompt)}
 			</Prompt>
 			{session && <WhyChips chips={p.why} />}
 			{p.props.kind === "choice" && (
