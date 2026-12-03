@@ -153,6 +153,10 @@ An incident scenario Yuri plays through: an alert fires, panels show the data, a
 
 **Cards.** At most 5 in `cards`: facts the drill teaches, from the primary source, added with `study_addCards` first, of the page's topic. A card only the drill lists reaches Yuri's reviews after he finishes the drill once. Good: "At a 14.4x burn rate, what share of a 30-day budget goes in one hour?"
 
+- List in a drill's `cards` only cards that are in no `Deck` on the page: cards made for this drill. A card that is also in a Deck counts as a deck card: it is offered as a new card whether or not Yuri has finished the drill, so listing it in the drill holds nothing back, and the debrief only says "already in your deck".
+
+**Sources.** A drill names one `source`, the one its scenario follows. Its rubric rules may also rest on other primary sources listed on the page (a principle from another SRE chapter, say); say which in the rule's text ("Roll back first (SRE Workbook, ch. 9)").
+
 **Bad:**
 
 - every option leading to the same consequence;
