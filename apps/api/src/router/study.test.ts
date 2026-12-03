@@ -209,7 +209,9 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		});
 		const read = await call(r.study.getPage, { topic: "k8s-networking" }, mcp);
 		expect(read.why.dns?.text).toBe("C6 Bank SRE interview in 3 days");
-		expect(read.videoIds).toEqual({ "kube-proxy": "0Omvgd7Hg1I" });
+		expect(read.videos["kube-proxy"]?.webm).toBe(
+			"https://video.fosdem.org/2025/ud2120/fosdem-2025-4146-discovering-the-magic-behind-opentelemetry-instrumentation.av1.webm",
+		);
 		expect(
 			await call(r.study.setInterview, { submissionId, at: null }, mcp),
 		).toEqual({ interview: null });
@@ -407,6 +409,58 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		expect(read.document).toEqual(broken);
 	});
 
+	test("study.transcript through the router: the injected HTTP, the window, and no_subtitles as NOT_FOUND", async () => {
+		const requests: string[] = [];
+		const vtt =
+			"WEBVTT\n\n00:01.000 --> 00:03.000\nhello\n\n00:10.000 --> 00:12.000\nworld\n";
+		const r = createRouter(
+			deps({
+				fosdemHttp: async (input, init) => {
+					requests.push(`${init?.method} ${String(input)}`);
+					if (String(input).includes("missing"))
+						return new Response("", { status: 404 });
+					return init?.method === "HEAD"
+						? new Response(null, {
+								status: 302,
+								headers: { location: "https://mirror.example/x" },
+							})
+						: new Response(vtt, { status: 200 });
+				},
+			}),
+		);
+		const url =
+			"https://video.fosdem.org/2025/ud2120/fosdem-2025-1-talk.av1.webm";
+		const out = await call(r.study.transcript, { url, from: 5, to: 20 }, mcp);
+		expect(out).toMatchObject({
+			talk: {
+				year: 2025,
+				room: "ud2120",
+				slug: "fosdem-2025-1-talk",
+				talkUrl:
+					"https://archive.fosdem.org/2025/schedule/event/fosdem-2025-1-talk",
+			},
+			media: { webm: true, mp4: true },
+			cues: [{ start: 10, end: 12, text: "world" }],
+			truncated: false,
+			nextFrom: null,
+			total: { cues: 2, seconds: 12 },
+		});
+		expect(requests).toEqual([
+			"GET https://video.fosdem.org/2025/ud2120/fosdem-2025-1-talk.vtt",
+			"HEAD https://video.fosdem.org/2025/ud2120/fosdem-2025-1-talk.av1.webm",
+			"HEAD https://video.fosdem.org/2025/ud2120/fosdem-2025-1-talk.mp4",
+		]);
+		const missing = await failure(
+			call(
+				r.study.transcript,
+				{ url: "https://video.fosdem.org/2025/ud2120/missing.vtt" },
+				mcp,
+			),
+		);
+		expect(missing.code).toBe("NOT_FOUND");
+		expect(missing.data?.reason).toBe("no_subtitles");
+	});
+
 	test("home with an empty database: zero counts and no interview", async () => {
 		const view = await call(router().study.home, {}, mcp);
 		expect(view.counts).toEqual({ topics: 0, pages: 0, cards: 0, due: 0 });
@@ -417,6 +471,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 			clips: 0,
 			checks: 0,
 			drills: 0,
+			readings: 0,
 			minutes: 0,
 		});
 		expect(view.minutesByDay).toHaveLength(14);
@@ -772,6 +827,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 				"study_putSources",
 				"study_putDataset",
 				"study_listDatasets",
+				"study_transcript",
 				"study_setDemand",
 				"study_setInterview",
 				"study_listCards",

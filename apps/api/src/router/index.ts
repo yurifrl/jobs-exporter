@@ -6,6 +6,7 @@ import {
 } from "@exporter/contract";
 import type { Http } from "@exporter/forms";
 import type { Run } from "@exporter/mail";
+import type { FetchLike } from "@exporter/sources";
 import type { AnyContractRouter } from "@orpc/contract";
 import { type AnyProcedure, isProcedure } from "@orpc/server";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -113,6 +114,12 @@ export type RouterDeps = {
 	 * is made.
 	 */
 	forms?: { settings: FormSettings; http: Http };
+	/**
+	 * The HTTP `study.transcript` uses, only ever through `fosdemFetch`
+	 * (video.fosdem.org: GET of a `.vtt`, HEAD of a video). Without it no
+	 * request is made and the operation answers transcript_failed.
+	 */
+	fosdemHttp?: FetchLike;
 };
 
 /**
@@ -204,7 +211,16 @@ export function createRouter(deps: RouterDeps) {
 			startAgentRun: deps.startAgentRun,
 			cancelAgentRun: deps.cancelAgentRun,
 		}),
-		study: studyRouter({ db, now, timeZone: settings.timeZone }),
+		study: studyRouter({
+			db,
+			now,
+			timeZone: settings.timeZone,
+			fosdemHttp:
+				deps.fosdemHttp ??
+				(async () => {
+					throw new Error("no HTTP is configured for FOSDEM");
+				}),
+		}),
 		pages: pagesRouter({ forms: formsDeps }),
 	});
 }

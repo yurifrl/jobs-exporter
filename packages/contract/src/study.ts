@@ -307,6 +307,21 @@ export const StudyProblem = z.object({
 });
 export type StudyProblem = z.infer<typeof StudyProblem>;
 
+/**
+ * A clip's FOSDEM video, derived by the app from the talk page and the
+ * room: play `webm` (AV1) first and `mp4` (H.264) as the fallback; `vtt` is
+ * the subtitle file (read it through study.transcript); attribution links
+ * `talkUrl` ("FOSDEM <year> · <speakers> · CC BY 2.0 BE").
+ */
+export const ClipVideo = z.object({
+	year: z.number().int(),
+	talkUrl: z.string(),
+	webm: z.string(),
+	mp4: z.string(),
+	vtt: z.string(),
+});
+export type ClipVideo = z.infer<typeof ClipVideo>;
+
 export const Chip = z.object({
 	kind: z.enum(WHY_KINDS),
 	/** Written by the app from the data, e.g. "in 7 of 11 of your postings". */
@@ -335,14 +350,20 @@ export const StudyPage = z.object({
 			score: z
 				.object({ score: z.number().int(), max: z.number().int() })
 				.optional(),
+			/** A clip's or plain item's latest tick. */
+			watched: z.boolean().optional(),
 		}),
 	),
 	/** The datasets the page's drills use, by ID. */
 	datasets: z.record(z.string(), DatasetView),
 	/** Block keys added or changed since the previous version. */
 	changed: z.array(z.string()),
-	/** Each clip's YouTube video ID by block key; null when its source is not a video address. */
-	videoIds: z.record(z.string(), z.string().nullable()),
+	/**
+	 * Each clip's FOSDEM video, by attempt key: the block key for a Clip,
+	 * `<block>#clip` for a stops playlist's clip, `<block>#<item>` for a
+	 * per-clip or plain item; null when its source is not a FOSDEM talk page.
+	 */
+	videos: z.record(z.string(), ClipVideo.nullable()),
 	/**
 	 * Why the stored page no longer passes its checks; empty when it does.
 	 * A page with problems comes without cards, chips or attempts, and is
@@ -487,6 +508,12 @@ const NextDue = z.object({
 /** A block's props as stored (see study.catalog), typed loosely. */
 const BlockProps = z.record(z.string(), z.unknown());
 
+/** The part of a playlist a session offers: the whole stops clip, or one item. */
+const PlaylistPart = z.discriminatedUnion("mode", [
+	z.object({ mode: z.literal("stops") }),
+	z.object({ mode: z.enum(["per-clip", "plain"]), item: z.string() }),
+]);
+
 export const SessionItem = z.discriminatedUnion("kind", [
 	z.object({
 		kind: z.literal("card"),
@@ -511,9 +538,36 @@ export const SessionItem = z.discriminatedUnion("kind", [
 		pageVersion: z.number().int(),
 		block: z.string(),
 		props: BlockProps,
-		videoId: z.string().nullable(),
+		/** Null when its source is not a FOSDEM talk page. */
+		video: ClipVideo.nullable(),
 		source: SourceView.nullable(),
 		why: z.array(Chip),
+	}),
+	z.object({
+		kind: z.literal("playlist"),
+		topic: z.string(),
+		pageVersion: z.number().int(),
+		block: z.string(),
+		props: BlockProps,
+		part: PlaylistPart,
+		/** The part's clip video, by attempt key (`<block>#clip` for stops, `<block>#<item>`). */
+		videos: z.record(z.string(), ClipVideo.nullable()),
+		/** The sources the part's clip and checks cite. */
+		sources: z.array(SourceView),
+		why: z.array(Chip),
+		/** Stop keys (stops) or item keys (per-clip, plain) already done. */
+		done: z.array(z.string()),
+	}),
+	z.object({
+		kind: z.literal("reading"),
+		topic: z.string(),
+		pageVersion: z.number().int(),
+		block: z.string(),
+		props: BlockProps,
+		source: SourceView.nullable(),
+		why: z.array(Chip),
+		/** Check keys already answered. */
+		done: z.array(z.string()),
 	}),
 	z.object({
 		kind: z.literal("drill"),
@@ -634,12 +688,16 @@ export const StudyVerdict = z.discriminatedUnion("kind", [
 export const StudyAnswerInput = z.object({
 	topic: StudySlug,
 	block: BlockKey,
-	/** A part of the block; no block built so far has parts, so leave it out. */
+	/**
+	 * The part of the block the answer is for: a stops playlist's stop key, a
+	 * per-clip playlist's check key, a plain playlist's item key (with a clip
+	 * answer), or a reading's check key. Left out for a Check, Clip or Drill.
+	 */
 	item: ItemKey.optional(),
 	answer: StudyAnswer.meta({
 		flag: "json",
 		description:
-			'The answer, as JSON: { "kind": "choice", "choice": 1 }, { "kind": "numeric", "text": "14.4" }, { "kind": "order", "order": [2, 0, 1] }, { "kind": "clip", "watched": true } or { "kind": "drill", "choices": [0, 0, 0] }',
+			'The answer, as JSON: { "kind": "choice", "choice": 1 }, { "kind": "numeric", "text": "14.4" }, { "kind": "order", "order": [2, 0, 1] } (a check, a stop, a per-clip or reading check), { "kind": "clip", "watched": true } (a clip or a plain playlist item) or { "kind": "drill", "choices": [0, 0, 0] }',
 	}),
 	/** The page version the answer was given on; left out: the current one. */
 	version: z.number().int().min(1).optional(),
@@ -702,10 +760,11 @@ export const StudyFlagsOutput = z.object({ flags: z.array(FlagView) });
 
 const Preview = z.object({
 	cards: z.number().int(),
-	/** Video items. */
+	/** Video items: clips and playlist parts. */
 	clips: z.number().int(),
 	checks: z.number().int(),
 	drills: z.number().int(),
+	readings: z.number().int(),
 	minutes: z.number(),
 });
 
@@ -781,3 +840,41 @@ export const PagesReadOutput = z.object({
 	length: z.number().int().nonnegative(),
 });
 export type PagesReadOutput = z.infer<typeof PagesReadOutput>;
+
+/** study.transcript: a FOSDEM talk's subtitles as cues, in a window (L34). */
+export const StudyTranscriptInput = z.object({
+	/**
+	 * A talk's file on video.fosdem.org, copied from its talk page:
+	 * https://video.fosdem.org/<year>/<room>/<slug>.av1.webm, .mp4 or .vtt
+	 * (2025 or later).
+	 */
+	url: z.string().max(400),
+	/** Whole seconds; only cues overlapping [from, to) come back. Left out: the whole talk. */
+	from: z.number().int().min(0).max(86_400).optional(),
+	to: z.number().int().min(1).max(86_400).optional(),
+});
+export type StudyTranscriptInput = z.input<typeof StudyTranscriptInput>;
+
+export const StudyTranscriptOutput = z.object({
+	talk: z.object({
+		year: z.number().int(),
+		/** Copy it into the clip's room. */
+		room: z.string(),
+		slug: z.string(),
+		/** The talk page: the source to put with study.putSources (curated). */
+		talkUrl: z.string(),
+	}),
+	/** Whether video.fosdem.org has each video file (a HEAD each); write no clip when both are false. */
+	media: z.object({ webm: z.boolean(), mp4: z.boolean() }),
+	/** Seconds rounded to 0.1. Machine-made subtitles: they choose a span, they are not quoted as fact. */
+	cues: z.array(
+		z.object({ start: z.number(), end: z.number(), text: z.string() }),
+	),
+	from: z.number(),
+	to: z.number(),
+	/** True when the answer was cut at 1,500 cues or 60,000 characters; call again from nextFrom. */
+	truncated: z.boolean(),
+	nextFrom: z.number().nullable(),
+	total: z.object({ cues: z.number().int(), seconds: z.number() }),
+});
+export type StudyTranscriptOutput = z.infer<typeof StudyTranscriptOutput>;

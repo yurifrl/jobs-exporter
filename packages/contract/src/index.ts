@@ -174,6 +174,8 @@ import {
 	StudySourcesOutput,
 	StudyTopicInput,
 	StudyTopicsOutput,
+	StudyTranscriptInput,
+	StudyTranscriptOutput,
 } from "./study.ts";
 
 export * from "./coverLetter.ts";
@@ -1242,7 +1244,7 @@ export const contract = {
 				method: "GET",
 				path: "/study/catalog",
 				summary:
-					"How to write a study page: the page shape, the blocks (Summary, Sources, Deck, Check, Clip, Drill, Diagram) and their fields, the why.ref grammar, the order of calls (study.putSources, study.setDemand, study.putDataset for a drill, study.addCards, study.putPage), every refusal code and examples; with the JSON Schema of a stored page and of a drill's dataset. Read it before writing a page",
+					"How to write a study page: the page shape, the blocks (Summary, Sources, Deck, Check, Clip, Playlist, Reading, Drill, Diagram) and their fields, the why.ref grammar, the order of calls (study.putSources, study.setDemand, study.putDataset for a drill, study.addCards, study.putPage), every refusal code and examples; with the JSON Schema of a stored page and of a drill's dataset. Read it before writing a page",
 			})
 			.input(NoInput)
 			.output(StudyCatalogOutput),
@@ -1260,7 +1262,7 @@ export const contract = {
 				method: "POST",
 				path: "/study/sources",
 				summary:
-					"Add or update up to 50 study sources by URL (normalized: lower-case host, no fragment, no utm_*, no trailing slash), all or nothing; returns them with their IDs. LinkedIn is refused; reddit, glassdoor and blind can only be anecdotal; a source that live cards use keeps its tier",
+					"Add or update up to 50 study sources by URL (normalized: lower-case host, no fragment, no utm_*, no trailing slash), all or nothing; returns them with their IDs. LinkedIn is refused; reddit, glassdoor and blind can only be anecdotal; a FOSDEM talk page (fosdem.org is stored as archive.fosdem.org) or an InfoQ presentation is curated at most; a source that live cards or a stored page need keeps its tier",
 			})
 			.input(StudyPutSourcesInput)
 			.output(StudySourcesOutput),
@@ -1282,6 +1284,15 @@ export const contract = {
 			})
 			.input(StudyListDatasetsInput)
 			.output(StudyListDatasetsOutput),
+		transcript: read
+			.route({
+				method: "POST",
+				path: "/study/transcript",
+				summary:
+					"Read a FOSDEM talk's subtitles (2025 or later) to cut a clip: give the talk's .av1.webm, .mp4 or .vtt address on video.fosdem.org as its talk page links it, and optionally a window from and to in whole seconds. Returns the talk (year, room to copy into the clip, slug, talkUrl to put in study.putSources as curated), whether the video files exist (write no clip when both are false), and the cues overlapping the window (seconds to 0.1), cut at 1,500 cues or 60,000 characters (truncated, nextFrom). The subtitles are machine-made: they choose the span and are never quoted as fact. POST because it calls out (one talk at a time; cached for 30 minutes). NOT_FOUND no_subtitles when the talk has no subtitle file (no clip from it), BAD_REQUEST transcript_refused for any other address or a year before 2025, BAD_GATEWAY transcript_failed when FOSDEM does not answer as expected",
+			})
+			.input(StudyTranscriptInput)
+			.output(StudyTranscriptOutput),
 		setDemand: write
 			.route({
 				method: "POST",

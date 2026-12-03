@@ -22,15 +22,21 @@ import {
 	type TopicSummary as TopicSummaryView,
 	type TopicView,
 } from "@exporter/contract";
+import { type FetchLike, fosdemFetch } from "@exporter/sources";
 import {
 	addCards,
 	addFlag,
 	answer as answerBlock,
 	type CardWithTopic,
+	type Cue,
 	type DatasetWithUse,
 	deleteCard,
 	deletePage,
 	type FlagWithTopic,
+	FOSDEM_SUBTITLES_FROM,
+	fosdemMedia,
+	fosdemMediaUrl,
+	fosdemTalkUrl,
 	getPage,
 	grade,
 	home,
@@ -42,6 +48,7 @@ import {
 	loadSnapshot,
 	minutesByDay,
 	nextSession,
+	parseVtt,
 	patchPage,
 	progress,
 	putDataset,
@@ -65,6 +72,7 @@ import {
 	type Tracker,
 	topicSummaries,
 	VersionConflict,
+	windowCues,
 } from "@exporter/study";
 import { submissionStages, submissions } from "@exporter/submissions";
 import { ORPCError } from "@orpc/server";
@@ -77,7 +85,143 @@ export type StudyDeps = {
 	db: PostgresJsDatabase;
 	now: () => Date;
 	timeZone: string;
+	/** The HTTP `study.transcript` goes through, always via `fosdemFetch`; injected by tests. */
+	fosdemHttp: FetchLike;
 };
+
+/** How long `study.transcript` keeps a talk's cues, and how many talks. */
+export const TRANSCRIPT_CACHE_MS = 30 * 60_000;
+export const TRANSCRIPT_CACHE_TALKS = 16;
+
+type CachedTalk = {
+	at: number;
+	cues: Cue[];
+	media: { webm: boolean; mp4: boolean };
+};
+
+function transcriptError(
+	code: "BAD_REQUEST" | "NOT_FOUND" | "BAD_GATEWAY",
+	reason: "transcript_refused" | "no_subtitles" | "transcript_failed",
+	message: string,
+): ORPCError<string, { reason: string }> {
+	return new ORPCError(code, { message, data: { reason } });
+}
+
+/**
+ * `study.transcript` (L34): a FOSDEM talk's subtitles, read through
+ * `fosdemFetch` (GET of the `.vtt`, a HEAD on each video file, never a
+ * download), parsed, kept in a small cache, and cut to a window.
+ */
+export function transcriptReader(
+	http: FetchLike,
+	clock: () => number = Date.now,
+) {
+	const cache = new Map<string, CachedTalk>();
+	async function load(talk: {
+		year: number;
+		room: string;
+		slug: string;
+	}): Promise<CachedTalk> {
+		const key = `${talk.year}/${talk.room}/${talk.slug}`;
+		const hit = cache.get(key);
+		if (hit && clock() - hit.at < TRANSCRIPT_CACHE_MS) return hit;
+		const media = fosdemMedia(talk, talk.room);
+		let vtt: Awaited<ReturnType<typeof fosdemFetch>>;
+		try {
+			vtt = await fosdemFetch(media.vtt, { method: "GET" }, { fetch: http });
+		} catch (error) {
+			throw transcriptError(
+				"BAD_GATEWAY",
+				"transcript_failed",
+				`FOSDEM's subtitle file could not be read: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+		if (vtt.status === 404)
+			throw transcriptError(
+				"NOT_FOUND",
+				"no_subtitles",
+				`FOSDEM has no subtitles at ${media.vtt} (a wrong room or slug, or no subtitles): no clip from this talk`,
+			);
+		if (vtt.status !== 200 || vtt.body === null)
+			throw transcriptError(
+				"BAD_GATEWAY",
+				"transcript_failed",
+				`FOSDEM answered ${vtt.status}${vtt.location ? ` (a redirect to ${vtt.location}, not followed)` : ""} for ${media.vtt}`,
+			);
+		const cues = parseVtt(vtt.body);
+		if (cues === null || cues.length === 0)
+			throw transcriptError(
+				"BAD_GATEWAY",
+				"transcript_failed",
+				`${media.vtt} is not a WebVTT file with cues`,
+			);
+		// video.fosdem.org redirects a video to a mirror: a redirect with a
+		// Location means the file is there (V3).
+		const exists = async (url: string) => {
+			try {
+				const r = await fosdemFetch(url, { method: "HEAD" }, { fetch: http });
+				return (
+					r.status === 200 ||
+					(r.status >= 300 && r.status < 400 && r.location !== null)
+				);
+			} catch {
+				return false;
+			}
+		};
+		const loaded: CachedTalk = {
+			at: clock(),
+			cues,
+			media: { webm: await exists(media.webm), mp4: await exists(media.mp4) },
+		};
+		cache.delete(key);
+		cache.set(key, loaded);
+		while (cache.size > TRANSCRIPT_CACHE_TALKS) {
+			const oldest = cache.keys().next().value;
+			if (oldest === undefined) break;
+			cache.delete(oldest);
+		}
+		return loaded;
+	}
+	return async (input: { url: string; from?: number; to?: number }) => {
+		const talk = fosdemMediaUrl(input.url);
+		if (!talk || talk.year < FOSDEM_SUBTITLES_FROM)
+			throw transcriptError(
+				"BAD_REQUEST",
+				"transcript_refused",
+				talk
+					? `FOSDEM publishes subtitles from ${FOSDEM_SUBTITLES_FROM} on; ${talk.year} has none`
+					: `"${input.url}" is not a FOSDEM talk file https://video.fosdem.org/<year>/<room>/<slug>.av1.webm, .mp4 or .vtt`,
+			);
+		const from = input.from ?? 0;
+		const to = input.to ?? 86_400;
+		if (from >= to)
+			throw transcriptError(
+				"BAD_REQUEST",
+				"transcript_refused",
+				`from (${from}) must be before to (${to})`,
+			);
+		const { cues, media } = await load(talk);
+		const window = windowCues(cues, from, to);
+		return {
+			talk: {
+				year: talk.year,
+				room: talk.room,
+				slug: talk.slug,
+				talkUrl: fosdemTalkUrl(talk),
+			},
+			media,
+			cues: window.cues,
+			from,
+			to,
+			truncated: window.truncated,
+			nextFrom: window.nextFrom,
+			total: {
+				cues: cues.length,
+				seconds: cues.reduce((m, c) => Math.max(m, c.end), 0),
+			},
+		};
+	};
+}
 
 /** The tracker as the study package sees it, on this database. */
 export function trackerOn(db: PostgresJsDatabase): Tracker {
@@ -232,6 +376,7 @@ function toStudyPage(page: StoredPage, currentVersion: number): StudyPage {
 					correct: a.correct,
 					at: a.at.toISOString(),
 					...(a.score ? { score: a.score } : {}),
+					...(a.watched === undefined ? {} : { watched: a.watched }),
 				},
 			]),
 		),
@@ -242,7 +387,7 @@ function toStudyPage(page: StoredPage, currentVersion: number): StudyPage {
 			]),
 		),
 		changed: page.changed,
-		videoIds: page.videoIds,
+		videos: page.videos,
 		problems: page.problems,
 	};
 }
@@ -368,7 +513,8 @@ function toSession(session: Session): StudySession {
 			pageVersion: item.pageVersion,
 			block: item.block,
 			props: item.props as Record<string, unknown>,
-			source: item.source ? toSourceView(item.source) : null,
+			source:
+				"source" in item && item.source ? toSourceView(item.source) : null,
 			why: item.why,
 		};
 		if (item.kind === "drill") {
@@ -382,9 +528,22 @@ function toSession(session: Session): StudySession {
 					: null,
 			};
 		}
+		if (item.kind === "playlist") {
+			const { source: _none, ...rest } = common;
+			return {
+				kind: "playlist",
+				...rest,
+				part: item.part,
+				videos: item.videos,
+				sources: item.sources.map(toSourceView),
+				done: item.done,
+			};
+		}
+		if (item.kind === "reading")
+			return { kind: "reading", ...common, done: item.done };
 		return item.kind === "check"
 			? { kind: "check", ...common, lastCorrect: item.lastCorrect }
-			: { kind: "clip", ...common, videoId: item.videoId };
+			: { kind: "clip", ...common, video: item.video };
 	});
 	return {
 		minutes: session.minutes,
@@ -412,8 +571,9 @@ function toFlagView(flag: FlagWithTopic): FlagView {
 	};
 }
 
-export function studyRouter({ db, now, timeZone }: StudyDeps) {
+export function studyRouter({ db, now, timeZone, fosdemHttp }: StudyDeps) {
 	const tracker = trackerOn(db);
+	const readTranscript = transcriptReader(fosdemHttp);
 	const snapshot = () => loadSnapshot(db, tracker, { now: now(), timeZone });
 
 	async function pageVersions(
@@ -477,6 +637,10 @@ export function studyRouter({ db, now, timeZone }: StudyDeps) {
 					}),
 				),
 			})),
+		),
+
+		transcript: os.study.transcript.handler(({ input }) =>
+			readTranscript(input),
 		),
 
 		listDatasets: os.study.listDatasets.handler(async ({ input }) => ({
