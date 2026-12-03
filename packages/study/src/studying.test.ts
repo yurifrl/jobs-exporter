@@ -560,6 +560,7 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 			cards: 0,
 			clips: 0,
 			checks: 0,
+			drills: 0,
 			minutes: 0,
 		});
 		expect(view.minutesByDay).toHaveLength(14);

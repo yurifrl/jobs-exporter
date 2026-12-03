@@ -1,8 +1,15 @@
 // Fixtures for tests and the seed script: two topics, sources of each tier
 // (a YouTube video among them), 12 cards, and a page with a summary, a deck,
-// a check of each kind and a clip. Data only: the caller creates them in the
+// a check of each kind and a clip; and (ST4) a drill topic with its source,
+// dataset, two cards and page, and a diagram. Data only: the caller creates them in the
 // order of calls the writing rules give (sources, topics, cards, page).
-import type { PageDocument } from "@exporter/blocks";
+import {
+	exampleDataset,
+	exampleDrill,
+	examplePage,
+	type PageDocument,
+	type PageElement,
+} from "@exporter/blocks";
 import type { CardInput } from "./cards.ts";
 import type { SourceInput } from "./sources.ts";
 
@@ -207,6 +214,106 @@ export function fixturePage(ids: {
 				},
 			},
 			sources: { type: "Sources", props: { items: [ids.primary, ids.video] } },
+		},
+	};
+}
+
+// ST4: an incident drill on its own topic, its dataset and cards, and a
+// diagram for the k8s-networking page.
+
+export const FIXTURE_DRILL_TOPIC = {
+	slug: "incident-response",
+	title: "Incident response",
+} as const;
+
+/** The drill's primary source. */
+export const FIXTURE_DRILL_SOURCE: Omit<SourceInput, "readAt"> = {
+	url: "https://sre.google/sre-book/managing-incidents/",
+	title: "Site Reliability Engineering, ch. 14: Managing Incidents",
+	tier: "primary",
+};
+
+/** A dataset of three series, two markers and four log lines: `exampleDataset`. */
+export const FIXTURE_DATASET = {
+	name: "checkout-latency",
+	title: "Checkout latency around the v2.41.0 deploy",
+	kind: "series",
+	data: exampleDataset,
+} as const;
+
+/** The drill's two cards. */
+export function fixtureDrillCards(source: number): CardInput[] {
+	return [
+		{
+			topic: FIXTURE_DRILL_TOPIC.slug,
+			front:
+				"At a 14.4x burn rate, what share of a 30-day error budget goes in one hour?",
+			back: "2%: 14.4 × 1 hour / 720 hours.",
+			source,
+		},
+		{
+			topic: FIXTURE_DRILL_TOPIC.slug,
+			front: "During an incident, what comes before finding the root cause?",
+			back: "Mitigation: stop the impact first (roll back, drain, fail over), then diagnose.",
+			source,
+		},
+	];
+}
+
+/** The incident-response page: a summary, the three-decision drill and its sources. */
+export function fixtureDrillPage(ids: {
+	source: number;
+	dataset: number;
+	cards: number[];
+}): PageDocument {
+	const topic = FIXTURE_DRILL_TOPIC.slug;
+	const why = { kind: "source" as const, ref: `source:${ids.source}` };
+	return {
+		root: "page",
+		elements: {
+			page: {
+				type: "Page",
+				props: { topic, title: FIXTURE_DRILL_TOPIC.title },
+				children: ["summary", "checkout", "sources"],
+			},
+			summary: {
+				type: "Summary",
+				props: {
+					topic,
+					why,
+					lines: [
+						"Mitigate first: roll back the change before you look for the root cause.",
+						"Declare the incident and keep people updated.",
+					],
+				},
+			},
+			checkout: {
+				type: "Drill",
+				props: {
+					...exampleDrill,
+					topic,
+					why,
+					source: ids.source,
+					dataset: ids.dataset,
+					cards: ids.cards,
+				},
+			},
+			sources: { type: "Sources", props: { items: [ids.source] } },
+		},
+	};
+}
+
+/** A Diagram block for the k8s-networking page, with zones: `examplePage`'s, on this source. */
+export function fixtureDiagram(primary: number): PageElement {
+	const diagram = examplePage.elements["pod-to-pod"];
+	if (diagram?.type !== "Diagram")
+		throw new Error("examplePage has no diagram");
+	return {
+		type: "Diagram",
+		props: {
+			...structuredClone(diagram.props),
+			why: { kind: "source", ref: `source:${primary}` },
+			source: primary,
 		},
 	};
 }

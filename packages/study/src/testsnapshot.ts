@@ -1,6 +1,11 @@
 // Test helper: literal snapshots for the pure functions (score, session,
 // home, progress). Used by tests only.
-import type { PageDocument } from "@exporter/blocks";
+import {
+	exampleDataset,
+	exampleDrill,
+	type PageDocument,
+} from "@exporter/blocks";
+import type { DatasetRow } from "./datasets.ts";
 import type { InterviewRow } from "./demand.ts";
 import { emptyCard } from "./fsrs.ts";
 import type { CardRow } from "./pages.ts";
@@ -73,7 +78,21 @@ export function dueCard(
 export type BlockSpec =
 	| { deck: number[] }
 	| { check: "choice" | "numeric" | "order"; key?: string }
-	| { clip: number; key?: string };
+	| { clip: number; key?: string }
+	/** `exampleDrill` on dataset 1 (three decisions on its best run, four on its longest), with these cards. */
+	| { drill: number[]; key?: string };
+
+/** The dataset of every drill in a literal snapshot. */
+export const DATASET: DatasetRow = {
+	id: 1,
+	name: "checkout-latency",
+	title: "Checkout latency",
+	kind: "series",
+	data: exampleDataset,
+	createdBy: "cli",
+	createdAt: NOW,
+	updatedAt: NOW,
+};
 
 /** A page of these blocks (and a Sources block), keys made from their kind. */
 export function pageOf(slug: string, specs: BlockSpec[]): PageDocument {
@@ -96,6 +115,19 @@ export function pageOf(slug: string, specs: BlockSpec[]): PageDocument {
 						: spec.check === "numeric"
 							? { ...base, kind: "numeric", answer: { value: 1, tolerance: 0 } }
 							: { ...base, kind: "order", items: ["x", "y", "z"] },
+			};
+			children.push(key);
+		} else if ("drill" in spec) {
+			const key = spec.key ?? `drill-${i}`;
+			elements[key] = {
+				type: "Drill",
+				props: {
+					...exampleDrill,
+					...common,
+					source: 1,
+					dataset: DATASET.id,
+					cards: spec.drill,
+				},
 			};
 			children.push(key);
 		} else {
@@ -138,6 +170,8 @@ export function topicOf(
 	} = {},
 ): SnapshotTopic {
 	const id = nextTopicId++;
+	const document = options.page ? pageOf(slug, options.page) : null;
+	const latest = new Map(Object.entries(options.latest ?? {}));
 	return {
 		row: {
 			id,
@@ -151,13 +185,16 @@ export function topicOf(
 			createdAt: NOW,
 			updatedAt: NOW,
 		},
-		page: options.page
-			? { id, version: 1, document: pageOf(slug, options.page) }
-			: null,
+		page: document ? { id, version: 1, document } : null,
 		pageProblems: [],
 		cards: options.cards?.(id) ?? [],
-		latest: new Map(Object.entries(options.latest ?? {})),
+		latest,
 		watched: new Set(options.watched ?? []),
+		drillsDone: new Set(
+			Object.entries(document?.elements ?? {})
+				.filter(([key, e]) => e.type === "Drill" && latest.get(key)?.score)
+				.map(([key]) => key),
+		),
 		mastery: options.mastery ?? null,
 		lastStudiedAt: null,
 	};
@@ -205,5 +242,6 @@ export function snapshotOf(options: {
 			[1, PRIMARY],
 			[2, VIDEO],
 		]),
+		datasets: new Map([[DATASET.id, DATASET]]),
 	};
 }

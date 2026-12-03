@@ -1,12 +1,19 @@
 import { describe, expect, test } from "vitest";
 import { home } from "./home.ts";
 import { scoreTopics } from "./score.ts";
-import { itemMinutes, nextSession, type SessionItem } from "./session.ts";
+import {
+	drillDue,
+	itemMinutes,
+	nextSession,
+	type SessionItem,
+} from "./session.ts";
+import type { BlockResult } from "./snapshot.ts";
 import type { Stage } from "./tables.ts";
 import {
 	daysFromNow,
 	dueCard,
 	interview,
+	NOW,
 	newCard,
 	snapshotOf,
 	submission,
@@ -19,8 +26,8 @@ const topicOfItem = (item: SessionItem) =>
 const shape = (item: SessionItem) =>
 	item.kind === "card"
 		? `card:${item.card.topic}`
-		: item.kind === "clip"
-			? `clip:${item.topic}`
+		: item.kind === "clip" || item.kind === "drill"
+			? `${item.kind}:${item.topic}`
 			: `${item.props.kind}:${item.topic}`;
 
 /**
@@ -334,5 +341,122 @@ describe("nextSession: limits", () => {
 			["untried", null],
 			["right-long-ago", true],
 		]);
+	});
+});
+
+describe("drills in sessions (ST4)", () => {
+	/** A topic with a drill (cards 901 and 902), a clip of each minute count given, and a check. */
+	const withDrill = (
+		latest: Record<string, BlockResult> = {},
+		clips: number[] = [3, 3, 3],
+	) =>
+		topicOf("incident-response", {
+			page: [
+				{ drill: [901, 902], key: "checkout" },
+				...clips.map((clip, i) => ({ clip, key: `clip-${i}` })),
+				{ check: "choice", key: "check" },
+			],
+			cards: (id) => [newCard(id, 901), newCard(id, 902)],
+			latest,
+		});
+	const run = (
+		score: number,
+		daysAgo: number,
+	): Record<string, BlockResult> => ({
+		checkout: {
+			correct: score === 4,
+			at: daysFromNow(-daysAgo),
+			score: { score, max: 4 },
+		},
+	});
+	const kinds = (minutes: number, topic = withDrill()) =>
+		nextSession(minutes, snapshotOf({ topics: [topic] })).items.map(
+			(i) => i.kind,
+		);
+	const count = (items: string[], kind: string) =>
+		items.filter((k) => k === kind).length;
+
+	test("a drill is planned at 1 + 1.5 minutes per decision of its longest run", () => {
+		const [item] = nextSession(12, snapshotOf({ topics: [withDrill()] })).items;
+		expect(item?.kind).toBe("drill");
+		// exampleDrill: three decisions on its best run, four after the bad restart.
+		if (item) expect(itemMinutes(item)).toBe(7);
+		expect(drillDue(null, NOW)).toBe(true);
+	});
+
+	test("5 minutes: no drill and no video; 12: at most one of each; 30: one drill and two videos", () => {
+		const five = kinds(5);
+		expect(count(five, "drill")).toBe(0);
+		expect(count(five, "clip")).toBe(0);
+		const twelve = kinds(12);
+		expect(count(twelve, "drill")).toBe(1);
+		expect(count(twelve, "clip")).toBeLessThanOrEqual(1);
+		const two = topicOf("second-drill", {
+			page: [{ drill: [], key: "other" }, { clip: 3 }],
+		});
+		const thirty = nextSession(
+			30,
+			snapshotOf({ topics: [withDrill(), two] }),
+		).items.map((i) => i.kind);
+		expect(count(thirty, "drill")).toBe(1);
+		expect(count(thirty, "clip")).toBe(2);
+	});
+
+	test("cadence: offered with no run; a 2 of 4 run comes back after 2 days, a 4 of 4 run after 30", () => {
+		const offered = (latest: Record<string, BlockResult>) =>
+			count(kinds(12, withDrill(latest)), "drill") === 1;
+		expect(offered({})).toBe(true);
+		expect(offered(run(2, 1))).toBe(false);
+		expect(offered(run(2, 3))).toBe(true);
+		expect(offered(run(4, 10))).toBe(false);
+		expect(offered(run(4, 31))).toBe(true);
+	});
+
+	test("order within a topic: new cards, the drill, clips, then checks", () => {
+		const topic = topicOf("ordered", {
+			page: [
+				{ check: "choice", key: "check" },
+				{ clip: 3, key: "clip" },
+				{ drill: [], key: "drill" },
+				{ deck: [801] },
+			],
+			cards: (id) => [newCard(id, 801)],
+		});
+		expect(kinds(30, topic)).toEqual(["card", "drill", "clip", "check"]);
+	});
+
+	test("a card only the drill lists waits for a finished run; a card also in a deck does not", () => {
+		const cardsOf = (latest: Record<string, BlockResult>, deck: number[]) =>
+			nextSession(
+				12,
+				snapshotOf({
+					topics: [
+						topicOf("incident-response", {
+							page: [
+								...(deck.length ? [{ deck }] : []),
+								{ drill: [901, 902], key: "checkout" },
+							],
+							cards: (id) => [newCard(id, 901), newCard(id, 902)],
+							latest,
+						}),
+					],
+				}),
+			).items.flatMap((i) => (i.kind === "card" ? [i.card.id] : []));
+		expect(cardsOf({}, [])).toEqual([]);
+		expect(cardsOf(run(2, 0), [])).toEqual([901, 902]);
+		expect(cardsOf({}, [902])).toEqual([902]);
+		expect(cardsOf(run(4, 0), [902])).toEqual([902, 901]);
+	});
+
+	test("the same snapshot gives the same items", () => {
+		const snapshot = snapshotOf({ topics: [withDrill(run(3, 5))] });
+		expect(nextSession(30, snapshot)).toEqual(nextSession(30, snapshot));
+	});
+
+	test("home previews count drills", () => {
+		const view = home(snapshotOf({ topics: [withDrill()] }), []);
+		expect(view.previews[5].drills).toBe(0);
+		expect(view.previews[12].drills).toBe(1);
+		expect(view.previews[30].drills).toBe(1);
 	});
 });

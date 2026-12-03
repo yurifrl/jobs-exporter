@@ -1,7 +1,7 @@
-// Study sources: the citations a page, check, clip or card stands on.
+// Study sources: the citations a page, check, clip, drill, diagram or card stands on.
 // `putSources` upserts by normalized URL, refuses LinkedIn, holds forum hosts
 // to the anecdotal tier, and will not change the tier of a source that live
-// cards use, or that a stored page's check or clip needs. See "Data" under "3. The gates" in docs/designs/study-st2.md.
+// cards use, or that a stored page's check, clip, drill or diagram needs. See "Data" under "3. The gates" in docs/designs/study-st2.md.
 import { type PageProblem, problem } from "@exporter/blocks";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
@@ -236,7 +236,9 @@ export async function putSources(
 					.flatMap((page) => orderedBlocks(page.document))
 					.find(
 						([, block]) =>
-							(block.type === "Check" &&
+							((block.type === "Check" ||
+								block.type === "Drill" ||
+								block.type === "Diagram") &&
 								block.props.source === row.id &&
 								tier !== "primary") ||
 							(block.type === "Clip" &&
@@ -249,7 +251,7 @@ export async function putSources(
 						problem(
 							"source_in_use",
 							`/sources/${i}/tier`,
-							`source ${row.id} backs the ${block.type.toLowerCase()} "${key}" on a stored page, which needs ${block.type === "Check" ? "a primary source" : "a source that is not anecdotal"}; it cannot become ${tier}`,
+							`source ${row.id} backs the ${block.type.toLowerCase()} "${key}" on a stored page, which needs ${block.type === "Clip" ? "a source that is not anecdotal" : "a primary source"}; it cannot become ${tier}`,
 						),
 					);
 				}

@@ -56,14 +56,18 @@ export function citedSources(document: unknown): Set<number> {
 	return new Set();
 }
 
-/** Every card ID the page's decks list. */
-export function deckCards(document: unknown): number[] {
-	return deckCardsOf(orderedBlocks(document));
+/** Every card ID the page lists: its decks' and its drills'. */
+export function pageCards(document: unknown): number[] {
+	return pageCardsOf(orderedBlocks(document));
 }
 
-export function deckCardsOf(blocks: [string, Block][]): number[] {
+export function pageCardsOf(blocks: [string, Block][]): number[] {
 	return blocks.flatMap(([, block]) =>
-		block.type === "Deck" ? block.props.cards : [],
+		block.type === "Deck"
+			? block.props.cards
+			: block.type === "Drill"
+				? (block.props.cards ?? [])
+				: [],
 	);
 }
 

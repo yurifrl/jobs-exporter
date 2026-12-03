@@ -21,8 +21,10 @@ export const HISTORY_DAYS = 14;
 
 export type Preview = {
 	cards: number;
+	/** Video items: clips (playlist parts, later). */
 	clips: number;
 	checks: number;
+	drills: number;
 	minutes: number;
 };
 
@@ -174,6 +176,7 @@ export function home(
 					cards: count("card"),
 					clips: count("clip"),
 					checks: count("check"),
+					drills: count("drill"),
 					minutes: session.plannedMinutes,
 				},
 			];

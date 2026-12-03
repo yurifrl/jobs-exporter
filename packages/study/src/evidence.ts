@@ -41,7 +41,12 @@ function namedIds(blocks: [string, Block][]) {
 	const submissions: number[] = [];
 	for (const [, block] of blocks) {
 		if (block.type === "Sources") sources.push(...block.props.items);
-		if (block.type === "Check" || block.type === "Clip")
+		if (
+			block.type === "Check" ||
+			block.type === "Clip" ||
+			block.type === "Drill" ||
+			block.type === "Diagram"
+		)
 			sources.push(block.props.source);
 		if (block.type === "Sources") continue;
 		const ref = parseRef(block.props.why.ref);

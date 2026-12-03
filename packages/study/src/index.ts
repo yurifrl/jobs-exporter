@@ -12,15 +12,26 @@ export {
 	retireCard,
 } from "./cards.ts";
 export {
+	type DatasetWithUse,
+	listDatasets,
+	putDataset,
+} from "./datasets.ts";
+export {
 	type InterviewRow,
 	setDemand,
 	setInterview,
 	type TopicRow,
 } from "./demand.ts";
 export {
+	FIXTURE_DATASET,
+	FIXTURE_DRILL_SOURCE,
+	FIXTURE_DRILL_TOPIC,
 	FIXTURE_SOURCES,
 	FIXTURE_TOPICS,
 	fixtureCards,
+	fixtureDiagram,
+	fixtureDrillCards,
+	fixtureDrillPage,
 	fixturePage,
 } from "./fixtures.ts";
 export { addFlag, type FlagWithTopic, listFlags } from "./flags.ts";
@@ -52,6 +63,7 @@ export {
 	STARTED_BY,
 	studyAttempts,
 	studyCards,
+	studyDatasets,
 	studyFlags,
 	studyInterviews,
 	studyPageRevisions,

@@ -4,6 +4,7 @@
 // docs/designs/study-st2.md.
 import {
 	applyPagePatch,
+	attemptKey,
 	checkPage,
 	type PageDocument,
 	type PageProblem,
@@ -12,8 +13,14 @@ import {
 	parseRef,
 	problem,
 	type RefusalCode,
+	type SeriesDataset,
 } from "@exporter/blocks";
 import { and, count, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import {
+	type DatasetWithUse,
+	datasetsByIds,
+	datasetsWithUse,
+} from "./datasets.ts";
 import { dayBounds } from "./day.ts";
 import type { Db } from "./db.ts";
 import { type TopicRow, topicBySlug } from "./demand.ts";
@@ -27,10 +34,10 @@ import {
 import { latestAttempts, topicMastery } from "./mastery.ts";
 import {
 	changedBlocks,
-	deckCards,
-	deckCardsOf,
 	documentProblems,
 	orderedBlocks,
+	pageCards,
+	pageCardsOf,
 	sameJson,
 	shapedBlocks,
 } from "./page-document.ts";
@@ -83,7 +90,7 @@ export async function gatePage(
 		);
 	}
 
-	const cardIds = deckCardsOf(blocks);
+	const cardIds = pageCardsOf(blocks);
 	const cards = cardIds.length
 		? await db
 				.select()
@@ -91,6 +98,10 @@ export async function gatePage(
 				.where(inArray(studyCards.id, [...new Set(cardIds)]))
 		: [];
 	const cardById = new Map(cards.map((c) => [c.id, c]));
+	const datasets = await datasetsByIds(
+		db,
+		blocks.flatMap(([, b]) => (b.type === "Drill" ? [b.props.dataset] : [])),
+	);
 	const evidence = await loadEvidence(db, tracker, {
 		topic: options.topic,
 		document,
@@ -129,68 +140,100 @@ export async function gatePage(
 				`"${block.props.why.ref}" ${unresolvedReason(ref.kind, evidence)}`,
 			);
 		}
-		if (block.type === "Check" || block.type === "Clip") {
+		if (
+			block.type === "Check" ||
+			block.type === "Clip" ||
+			block.type === "Drill" ||
+			block.type === "Diagram"
+		) {
 			const id = block.props.source;
 			const source = evidence.sources.get(id);
 			if (!source) {
 				add("source_unknown", `${at}/source`, `no study source with ID ${id}`);
-				continue;
-			}
-			if (!onPage(id))
-				add(
-					"source_not_on_page",
-					`${at}/source`,
-					`source ${id} is not listed in the Sources block`,
-				);
-			if (block.type === "Check" && source.tier !== "primary") {
-				add(
-					"source_tier",
-					`${at}/source`,
-					`a check's source must be primary; source ${id} is ${source.tier}`,
-				);
-			}
-			if (block.type === "Clip") {
-				if (source.tier === "anecdotal") {
+			} else {
+				if (!onPage(id))
+					add(
+						"source_not_on_page",
+						`${at}/source`,
+						`source ${id} is not listed in the Sources block`,
+					);
+				if (block.type !== "Clip" && source.tier !== "primary") {
 					add(
 						"source_tier",
 						`${at}/source`,
-						`a clip's source cannot be anecdotal; source ${id} is`,
+						`a ${block.type.toLowerCase()}'s source must be primary; source ${id} is ${source.tier}`,
 					);
 				}
-				if (youtubeVideoId(source.url) === null) {
-					add(
-						"clip_not_youtube",
-						`${at}/source`,
-						`source ${id} is not a YouTube video address (${source.url})`,
-					);
+				if (block.type === "Clip") {
+					if (source.tier === "anecdotal") {
+						add(
+							"source_tier",
+							`${at}/source`,
+							`a clip's source cannot be anecdotal; source ${id} is`,
+						);
+					}
+					if (youtubeVideoId(source.url) === null) {
+						add(
+							"clip_not_youtube",
+							`${at}/source`,
+							`source ${id} is not a YouTube video address (${source.url})`,
+						);
+					}
 				}
 			}
 		}
-		if (block.type === "Deck") {
-			block.props.cards.forEach((id, i) => {
-				const card = cardById.get(id);
-				const path = `${at}/cards/${i}`;
-				if (!card) add("card_unknown", path, `no card with ID ${id}`);
-				else if (card.retiredAt)
+		const listed =
+			block.type === "Deck"
+				? block.props.cards
+				: block.type === "Drill"
+					? (block.props.cards ?? [])
+					: [];
+		listed.forEach((id, i) => {
+			const card = cardById.get(id);
+			const path = `${at}/cards/${i}`;
+			if (!card) add("card_unknown", path, `no card with ID ${id}`);
+			else if (card.retiredAt)
+				add(
+					"card_retired",
+					path,
+					`card ${id} is retired${card.replacedBy ? `; use ${card.replacedBy}` : ""}`,
+				);
+			else if (card.topicId !== options.topic.id)
+				add("card_topic_mismatch", path, `card ${id} belongs to another topic`);
+			else if (!onPage(card.sourceId)) {
+				add(
+					"source_not_on_page",
+					path,
+					`card ${id}'s source ${card.sourceId} is not listed in the Sources block`,
+				);
+			}
+		});
+		if (block.type === "Drill") {
+			const row = datasets.get(block.props.dataset);
+			if (!row) {
+				add(
+					"dataset_unknown",
+					`${at}/dataset`,
+					`no study dataset with ID ${block.props.dataset}; study.putDataset creates one`,
+				);
+			} else {
+				const data = row.data as SeriesDataset;
+				const keys = new Set(data.series.map((s) => s.key));
+				block.props.panels.forEach((panel, i) => {
+					if (!keys.has(panel.series))
+						add(
+							"series_unknown",
+							`${at}/panels/${i}/series`,
+							`dataset "${row.name}" has no series "${panel.series}"; it has ${[...keys].map((k) => `"${k}"`).join(", ")}`,
+						);
+				});
+				if (block.props.log && (data.logs ?? []).length === 0)
 					add(
-						"card_retired",
-						path,
-						`card ${id} is retired${card.replacedBy ? `; use ${card.replacedBy}` : ""}`,
+						"dataset_no_logs",
+						`${at}/log`,
+						`dataset "${row.name}" has no log lines to show`,
 					);
-				else if (card.topicId !== options.topic.id)
-					add(
-						"card_topic_mismatch",
-						path,
-						`card ${id} belongs to another topic`,
-					);
-				else if (!onPage(card.sourceId)) {
-					add(
-						"source_not_on_page",
-						path,
-						`card ${id}'s source ${card.sourceId} is not listed in the Sources block`,
-					);
-				}
-			});
+			}
 		}
 	}
 
@@ -475,7 +518,20 @@ export type StoredPage = {
 	cards: CardRow[];
 	sources: SourceRow[];
 	why: Record<string, Chip>;
-	lastAttempts: Record<string, { correct: boolean | null; at: Date }>;
+	/**
+	 * The newest answer to each block, by `attemptKey`; a drill's carries
+	 * its score.
+	 */
+	lastAttempts: Record<
+		string,
+		{
+			correct: boolean | null;
+			at: Date;
+			score?: { score: number; max: number };
+		}
+	>;
+	/** The datasets the page's drills use, by ID. */
+	datasets: Record<number, DatasetWithUse>;
 	/** Block keys added or changed since the previous version. */
 	changed: string[];
 	/** Each clip's YouTube video ID by block key; null when its source is not a video address. */
@@ -533,10 +589,11 @@ export async function getPage(
 			lastAttempts: {},
 			changed: [],
 			videoIds: {},
+			datasets: {},
 		};
 	}
 
-	const cardIds = deckCards(document);
+	const cardIds = pageCards(document);
 	const cards = cardIds.length
 		? await db
 				.select()
@@ -563,11 +620,18 @@ export async function getPage(
 	}
 	const lastAttempts: StoredPage["lastAttempts"] = {};
 	for (const attempt of await latestAttempts(db, [page.id])) {
-		lastAttempts[attempt.blockKey] = {
+		lastAttempts[attemptKey(attempt.blockKey, attempt.item)] = {
 			correct: attempt.correct,
 			at: attempt.answeredAt,
+			...(attempt.score ? { score: attempt.score } : {}),
 		};
 	}
+	const datasets = await datasetsWithUse(
+		db,
+		orderedBlocks(document).flatMap(([, b]) =>
+			b.type === "Drill" ? [b.props.dataset] : [],
+		),
+	);
 	return {
 		...common,
 		cards,
@@ -575,6 +639,7 @@ export async function getPage(
 		why,
 		lastAttempts,
 		videoIds,
+		datasets: Object.fromEntries(datasets),
 		changed: previous
 			? changedBlocks(previous.document, document)
 			: orderedBlocks(document).map(([key]) => key),
@@ -582,8 +647,9 @@ export async function getPage(
 }
 
 /**
- * Takes a card out of its topic's page, or puts `replacement` in its place,
- * as a server-made revision; a deck left empty goes. A replacement's source is
+ * Takes a card out of its topic's page (its decks and drills), or puts
+ * `replacement` in its place, as a server-made revision; a deck left empty
+ * goes, a drill stays. A replacement's source is
  * added to the Sources block when it is not listed. The new version passes
  * the same gates as any write: a problem it would add (a 41st source, say)
  * refuses the change as `retire_breaks_page`; problems the page already had
@@ -599,7 +665,7 @@ export async function rewriteDecks(
 ): Promise<string[]> {
 	await lockPages(tx);
 	const page = await pageOf(tx, card.topicId);
-	if (!page || !deckCards(page.document).includes(card.id)) return [];
+	if (!page || !pageCards(page.document).includes(card.id)) return [];
 	const document = structuredClone(page.document) as PageDocument;
 	const root = document.elements[document.root];
 	for (const [key, block] of shapedBlocks(document)) {
@@ -610,13 +676,17 @@ export async function rewriteDecks(
 		) {
 			block.props.items.push(replacement.sourceId);
 		}
-		if (block.type !== "Deck" || !block.props.cards.includes(card.id)) continue;
-		const cards = block.props.cards;
+		const cards =
+			block.type === "Deck" || block.type === "Drill"
+				? block.props.cards
+				: undefined;
+		if (!cards?.includes(card.id)) continue;
 		const at = cards.indexOf(card.id);
 		if (replacement && !cards.includes(replacement.id))
 			cards[at] = replacement.id;
 		else cards.splice(at, 1);
-		if (cards.length === 0 && root?.type === "Page") {
+		// An emptied deck leaves the page; a drill left with no cards stays.
+		if (block.type === "Deck" && cards.length === 0 && root?.type === "Page") {
 			delete document.elements[key];
 			root.children = root.children.filter((child) => child !== key);
 		}
