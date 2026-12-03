@@ -5,6 +5,7 @@ import {
 	type Answer,
 	gradeCheck,
 	problem,
+	type RefusalCode,
 	type Verdict,
 } from "@exporter/blocks";
 import { and, eq } from "drizzle-orm";
@@ -38,7 +39,7 @@ export type AnswerResult = {
 	recorded: boolean;
 };
 
-function badAnswer(code: string, message: string): StudyRefusal {
+function badAnswer(code: RefusalCode, message: string): StudyRefusal {
 	return new StudyRefusal("bad_answer", [problem(code, "/answer", message)]);
 }
 

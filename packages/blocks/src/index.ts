@@ -50,5 +50,6 @@ export {
 	examplePage,
 	PAGE_REFUSALS,
 	pageWritingRules,
+	type RefusalCode,
 	writingRules,
 } from "./rules.ts";

@@ -1,9 +1,7 @@
 // Flash cards (L8, L23): created by `addCards`, never edited, retired with an
 // optional replacement that takes their place in every deck. The daily cap
 // holds AI callers to 20 new cards (L24).
-import { type PageProblem, problem } from "@exporter/blocks";
-
-type RefusalCode = string;
+import { type PageProblem, problem, type RefusalCode } from "@exporter/blocks";
 
 import {
 	and,

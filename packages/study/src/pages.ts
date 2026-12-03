@@ -11,6 +11,7 @@ import {
 	pageShape,
 	parseRef,
 	problem,
+	type RefusalCode,
 } from "@exporter/blocks";
 import { and, count, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { dayBounds } from "./day.ts";
@@ -70,7 +71,7 @@ export async function gatePage(
 	},
 ): Promise<PageProblem[]> {
 	const problems: PageProblem[] = [];
-	const add = (code: string, path: string, message: string) =>
+	const add = (code: RefusalCode, path: string, message: string) =>
 		problems.push(problem(code, path, message));
 	const blocks = shapedBlocks(document);
 	const root = document.elements[document.root];

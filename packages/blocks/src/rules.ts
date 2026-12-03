@@ -252,8 +252,12 @@ export const examplePage: PageDocument = {
 	},
 };
 
-/** Every refusal a study write can answer, with one line each. */
-export const PAGE_REFUSALS: Record<string, string> = {
+/**
+ * Every refusal a study write can answer, with one line each. The one list:
+ * `problem()` takes only these codes, so a code thrown in `packages/blocks`
+ * or `packages/study` is always one `pageWritingRules()` prints.
+ */
+export const PAGE_REFUSALS = {
 	unknown_block: "an element type that is not one of the study blocks",
 	invalid_block:
 		"a field that breaks its block's schema (a why whose kind and ref do not match included)",
@@ -261,6 +265,7 @@ export const PAGE_REFUSALS: Record<string, string> = {
 	missing_child: "the page lists a key that is not an element",
 	orphaned_element: "an element the page does not list",
 	shared_element: "a block listed twice",
+	too_deep: "a tree nested deeper than the walk allows",
 	root_not_page: 'the root is not the element "page" of type Page',
 	nested_block: "a block with children, or a second Page",
 	too_many_blocks: `more than ${PAGE_BLOCKS_MAX} blocks`,
@@ -310,7 +315,16 @@ export const PAGE_REFUSALS: Record<string, string> = {
 	source_in_use:
 		"a tier change on a source that live cards use, or that a stored page's check (primary) or clip (not anecdotal) needs",
 	invalid_url: "a source URL that is not http or https",
-};
+	wrong_kind:
+		"an answer of another kind than its block (a choice to a numeric check, a check answer to a clip)",
+	bad_choice: "a choice index that is not one of the options",
+	not_a_number: "a numeric answer that is not a number in the check's unit",
+	not_a_permutation:
+		"an order answer that does not list every item exactly once",
+} as const satisfies Record<string, string>;
+
+/** A refusal code: a key of `PAGE_REFUSALS`. */
+export type RefusalCode = keyof typeof PAGE_REFUSALS;
 
 /** How to write a study page: its shape, the blocks, the order of calls, the refusals and an example. */
 export function pageWritingRules(): string {

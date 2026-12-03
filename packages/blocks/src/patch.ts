@@ -6,6 +6,7 @@
  * goes through `checkPage` and the study gates in full.
  */
 import { type PageProblem, problem } from "./page.ts";
+import type { RefusalCode } from "./rules.ts";
 
 export type PatchOp = {
 	op: "add" | "remove" | "replace" | "test";
@@ -61,7 +62,7 @@ export function applyPagePatch(
 	document: unknown,
 	ops: PatchOp[],
 ): { ok: true; document: unknown } | { ok: false; problems: PageProblem[] } {
-	const refuse = (code: string, path: string, message: string) => ({
+	const refuse = (code: RefusalCode, path: string, message: string) => ({
 		ok: false as const,
 		problems: [problem(code, path, message)],
 	});

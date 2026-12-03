@@ -22,6 +22,7 @@ import {
 	parseRef,
 	SOURCE_REF,
 } from "./refs.ts";
+import type { RefusalCode } from "./rules.ts";
 
 /** The most blocks a page holds. */
 export const PAGE_BLOCKS_MAX = 24;
@@ -217,9 +218,9 @@ function pointer(path: readonly PropertyKey[]): string {
 	return `/${path.map(String).join("/")}`;
 }
 
-/** A problem whose message starts with its code. */
+/** A problem whose message starts with its code, one of `PAGE_REFUSALS`. */
 export function problem(
-	code: string,
+	code: RefusalCode,
 	path: string,
 	message: string,
 ): PageProblem {
@@ -292,7 +293,7 @@ function firstRepeat<T>(values: readonly T[]): number {
 
 function pageRules(document: PageDocument): PageProblem[] {
 	const problems: PageProblem[] = [];
-	const add = (code: string, path: string, message: string) =>
+	const add = (code: RefusalCode, path: string, message: string) =>
 		problems.push(problem(code, path, message));
 	const root = document.elements[document.root];
 	if (document.root !== "page" || root?.type !== "Page") {
