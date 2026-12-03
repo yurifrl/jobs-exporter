@@ -216,7 +216,8 @@ export const StudyRetireCardOutput = z.object({
 
 // Datasets (ST4) ----------------------------------------------------------
 
-export const STUDY_DATASET_KINDS = ["series"] as const;
+/** `DATASET_KINDS` in `@exporter/blocks`: series (drills, ST4), sql and shell (exercise checks, ST5). */
+export const STUDY_DATASET_KINDS = ["series", "sql", "shell"] as const;
 
 const DatasetBase = {
 	id: Id,
@@ -226,11 +227,11 @@ const DatasetBase = {
 	createdBy: z.enum(STARTED_BY),
 	createdAt: Timestamp,
 	updatedAt: Timestamp,
-	/** The topic slugs whose current page has a drill on it. */
+	/** The topic slugs whose current page has a drill or an exercise check on it. */
 	usedBy: z.array(z.string()),
 };
 
-/** A drill's scenario data: the checked series dataset (see study.catalog's datasetSchema). */
+/** A drill's or an exercise check's data, as checked (see study.catalog's datasetSchemas). */
 export const DatasetView = z.object({
 	...DatasetBase,
 	data: z.record(z.string(), z.unknown()),
@@ -239,12 +240,18 @@ export type DatasetView = z.infer<typeof DatasetView>;
 
 export const DatasetSummary = z.object({
 	...DatasetBase,
-	/** The axis' number of points. */
-	points: z.number().int(),
-	/** The series keys. */
-	series: z.array(z.string()),
-	/** How many log lines it has. */
-	logs: z.number().int(),
+	/** A series dataset: the axis' number of points. */
+	points: z.number().int().optional(),
+	/** A series dataset: the series keys. */
+	series: z.array(z.string()).optional(),
+	/** A series dataset: how many log lines it has. */
+	logs: z.number().int().optional(),
+	/** A sql dataset: the table names. */
+	tables: z.array(z.string()).optional(),
+	/** A sql dataset: the rows across its tables. */
+	rows: z.number().int().optional(),
+	/** A shell dataset: how many commands its table answers. */
+	commands: z.number().int().optional(),
 });
 export type DatasetSummary = z.infer<typeof DatasetSummary>;
 
@@ -428,6 +435,8 @@ export const StudyCatalogOutput = z.object({
 	schema: z.record(z.string(), z.unknown()),
 	/** The JSON Schema of a series dataset's data (study.putDataset). */
 	datasetSchema: z.record(z.string(), z.unknown()),
+	/** The JSON Schema of each kind of dataset's data, by kind. */
+	datasetSchemas: z.record(z.string(), z.record(z.string(), z.unknown())),
 });
 
 // Studying (slice 2) ------------------------------------------------------
@@ -641,6 +650,14 @@ export const StudyAnswer = z.discriminatedUnion("kind", [
 		kind: z.literal("order"),
 		order: z.array(z.number().int()).max(8),
 	}),
+	z.object({ kind: z.literal("sql"), query: z.string().min(1).max(4000) }),
+	z.object({ kind: z.literal("manifest"), yaml: z.string().max(8000) }),
+	z.object({
+		kind: z.literal("shell"),
+		text: z.string().max(200),
+		/** The lines typed in the simulated terminal: recorded, not graded. */
+		commands: z.array(z.string().max(300)).max(50).optional(),
+	}),
 	z.object({ kind: z.literal("clip"), watched: z.boolean() }),
 	z.object({
 		kind: z.literal("drill"),
@@ -648,6 +665,9 @@ export const StudyAnswer = z.discriminatedUnion("kind", [
 		choices: z.array(z.number().int()).min(1).max(10),
 	}),
 ]);
+
+/** A value in a SQL result: canonical (numbers, booleans, ISO times as text). */
+const SqlCell = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
 export const StudyVerdict = z.discriminatedUnion("kind", [
 	z.object({
@@ -670,6 +690,54 @@ export const StudyVerdict = z.discriminatedUnion("kind", [
 		misplaced: z.array(
 			z.object({ position: z.number().int(), belongsAt: z.number().int() }),
 		),
+	}),
+	z.object({
+		kind: z.literal("sql"),
+		correct: z.boolean(),
+		columns: z.object({
+			ok: z.boolean(),
+			got: z.array(z.string()),
+			missing: z.array(z.string()),
+			extra: z.array(z.string()),
+		}),
+		/** Returned column names used more than once ("name them with AS"). */
+		duplicateColumns: z.array(z.string()),
+		rowCount: z.object({ got: z.number().int(), expected: z.number().int() }),
+		/** Per returned row, the first 50. */
+		marks: z.array(z.enum(["ok", "unexpected", "differs"])),
+		/** Expected values of differing cells, only in rows paired by the check's key. */
+		cells: z.array(
+			z.object({ row: z.number().int(), column: z.string(), expected: SqlCell }),
+		),
+		missing: z.number().int(),
+		orderWrong: z.boolean(),
+		/** A pitfall's hint, when Yuri's rows equal that pitfall's. */
+		hint: z.string().nullable(),
+		result: z.object({
+			columns: z.array(z.string()),
+			rows: z.array(z.array(SqlCell)),
+			truncated: z.boolean(),
+		}),
+	}),
+	z.object({
+		kind: z.literal("manifest"),
+		correct: z.boolean(),
+		results: z.array(
+			z.object({
+				key: z.string(),
+				pass: z.boolean(),
+				detail: z.string(),
+				line: z.number().int().optional(),
+			}),
+		),
+		passed: z.number().int(),
+		of: z.number().int(),
+	}),
+	z.object({
+		kind: z.literal("shell"),
+		correct: z.boolean(),
+		/** The answer as given, whitespace collapsed; never the accepted one. */
+		given: z.string(),
 	}),
 	z.object({
 		kind: z.literal("drill"),
@@ -697,7 +765,7 @@ export const StudyAnswerInput = z.object({
 	answer: StudyAnswer.meta({
 		flag: "json",
 		description:
-			'The answer, as JSON: { "kind": "choice", "choice": 1 }, { "kind": "numeric", "text": "14.4" }, { "kind": "order", "order": [2, 0, 1] } (a check, a stop, a per-clip or reading check), { "kind": "clip", "watched": true } (a clip or a plain playlist item) or { "kind": "drill", "choices": [0, 0, 0] }',
+			'The answer, as JSON: { "kind": "choice", "choice": 1 }, { "kind": "numeric", "text": "14.4" }, { "kind": "order", "order": [2, 0, 1] } (a check, a stop, a per-clip or reading check), { "kind": "sql", "query": "SELECT ..." }, { "kind": "manifest", "yaml": "..." }, { "kind": "shell", "text": "OOMKilled", "commands": ["kubectl get pods"] } (exercise checks), { "kind": "clip", "watched": true } (a clip or a plain playlist item) or { "kind": "drill", "choices": [0, 0, 0] }',
 	}),
 	/** The page version the answer was given on; left out: the current one. */
 	version: z.number().int().min(1).optional(),
@@ -714,6 +782,39 @@ export const StudyAnswerOutput = z.object({
 	attemptId: Id.nullable(),
 	/** False for an AI caller (chat, MCP, an agent): only the page and the CLI record answers. */
 	recorded: z.boolean(),
+});
+
+export const StudyRunExerciseInput = z.object({
+	topic: StudySlug,
+	/** A sql Check block's key. */
+	block: BlockKey,
+	/** The page version; left out: the current one. */
+	version: z.number().int().min(1).optional(),
+	query: z.string().min(1).max(4000),
+});
+export type StudyRunExerciseInput = z.input<typeof StudyRunExerciseInput>;
+
+export const StudyRunExerciseOutput = z.object({
+	/** Yuri's own rows, not compared; null when the query failed. */
+	result: z
+		.object({
+			columns: z.array(z.string()),
+			/** At most 50. */
+			rows: z.array(z.array(SqlCell)),
+			/** Rows the query returned, up to 1,000. */
+			rowCount: z.number().int(),
+			truncated: z.boolean(),
+		})
+		.nullable(),
+	error: z
+		.object({
+			code: z.enum(["query_failed", "query_timeout"]),
+			message: z.string(),
+			/** 1-based character position in the query. */
+			position: z.number().int().optional(),
+		})
+		.nullable(),
+	ms: z.number().int(),
 });
 
 export const FLAG_RESOLUTIONS = [
