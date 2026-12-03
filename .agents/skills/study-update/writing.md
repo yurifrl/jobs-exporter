@@ -93,7 +93,7 @@ Bad: items with no single right order ("Monitoring", "Logging", "Tracing").
 
 ## Refusals
 
-One refusal lists every problem (`data.problems`, each with `code`, `path`, `message`). Fix all of them, then resend; at most twice. The ones you will meet most:
+One refusal lists every problem (`structuredContent.problems`, each with `code`, `path`, `message`). Fix all of them, then resend; at most twice. The ones you will meet most:
 
 - `invalid_block`: a field outside the block's schema, or a `why` kind that does not match its ref.
 - `ref_unresolved`: the evidence is not there (no demand yet, mastery unknown, a source not on the page).
