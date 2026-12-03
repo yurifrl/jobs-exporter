@@ -183,14 +183,9 @@ An incident scenario Yuri plays through: an alert fires, panels show the data, a
 
 ## Refusals
 
-One refusal lists every problem (`problems` in the error data, each with `code`, `path`, `message`). Fix all of them, then resend; at most twice. The ones you will meet most:
+One refusal lists every problem (`problems` in the error data, each with `code`, `path`, `message`). Fix all of them, then resend; at most twice.
 
-- `invalid_block`: a field outside the block's schema, or a `why` kind that does not match its ref.
-- `ref_unresolved`: the evidence is not there (no demand yet, mastery unknown, a source not on the page).
-- `source_tier`: a card, check, drill or diagram source that is not `primary` (a FOSDEM talk or an InfoQ reading is never `primary`: `tier_not_allowed`).
-- `source_not_on_page`: add the source ID to the Sources block.
-- `reference_fails`: the check's own answer is not graded correct (a `correct` index out of range, a tolerance of 0 with a rounded value).
-- `duplicate_card`, `duplicate_options`, `tolerance_too_wide`, `clip_too_long`, `duplicate_key`.
-- `page_cap`, `card_cap`: stop for the day.
-- Drills: `drill_grade_mismatch` (a bad move that costs no rule, or good moves that miss one), `drill_best_not_full`, `drill_unreachable`, `dataset_unknown`, `series_unknown`; datasets: `series_length_mismatch`, `dataset_in_use`.
-- Diagrams: `diagram_crossings` (reorder the nodes), `diagram_orphan`, `diagram_steps`, `diagram_zone`.
+Every page refusal code and what it means is in `study_catalog`'s `rules`, in its "Refusals" list, which the app writes from its own code list. Read it there; it is not copied here, so it cannot go stale. Two that are easy to mix up:
+
+- `source_tier` is a **page** refusal: a block cites a source whose stored tier is too low for it (a card, check, drill or diagram needs `primary`; a clip, playlist clip or reading needs better than `anecdotal`).
+- `tier_not_allowed` is a **`study_putSources`** refusal: the tier you gave is not allowed for that address (`primary` for a FOSDEM talk or an InfoQ presentation, anything but `anecdotal` for a forum).

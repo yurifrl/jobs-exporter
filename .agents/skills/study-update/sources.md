@@ -11,7 +11,7 @@ Web search finds addresses. `pages_read` reads them (Firecrawl Local, through th
 | Tier | What | Used for | Never used for |
 |---|---|---|---|
 | `primary` | Official docs of the project or vendor, specifications and RFCs, the Google SRE books, a company's own engineering blog and open-source repos | Every fact on a card, every check's answer and explanation, summary lines | (none) |
-| `curated` | FOSDEM talk pages and InfoQ presentations (always `curated`, never `primary`: the app refuses `primary`, L35), other recorded conference talks, hands-on sites (SadServers, Killercoda, pgexercises, PromLabs training), well-known books and blogs by practitioners | Clips; the shape of an exercise (what to ask, which mistake is common) | A card's or check's source (the app refuses it) |
+| `curated` | FOSDEM talk pages and InfoQ presentations (always `curated`, never `primary`: the app refuses `primary`, L35), hands-on sites (SadServers, Killercoda, pgexercises, PromLabs training), well-known books and blogs by practitioners | Clips and playlists (FOSDEM talks of 2025 or later only), readings (InfoQ presentations only); the shape of an exercise (what to ask, which mistake is common) | A card's or check's source (the app refuses it) |
 | `anecdotal` | Reddit, GitHub interview-question lists, Glassdoor, Blind, forum threads | Choosing topics: "interviewers at X ask about Y" | Any fact. Shown as unverified. Never opened when the site blocks automated reading (a captcha, a login wall, a 403 from `pages_read`): leave it, do not retry another way |
 
 A talk by a project's own engineers is still `curated` on these two hosts: source the same claim from that project's docs or blog. Be honest with the tier. A blog post that restates the docs is `curated`, even when it is right; cite the docs instead. `reddit.com`, `glassdoor.*`, `teamblind.com` and `blind.com` can only be `anecdotal` (the app refuses another tier).
@@ -66,7 +66,7 @@ A clip is a span of a FOSDEM talk of 2025 or later. FOSDEM has much less Kuberne
 
 1. A track page, `https://archive.fosdem.org/<year>/schedule/track/<track>/`. It lists a devroom's events with title, speakers, room and slug, and no video links.
 2. The talk page, `https://archive.fosdem.org/<year>/schedule/event/<slug>/`. It has the abstract, the speakers, and the `.av1.webm`, `.mp4` and `.vtt` links.
-3. `study_transcript { url }` with the `.vtt` (or `.webm`) link from the talk page. It returns `talk { year, room, slug, talkUrl }`, `media { webm, mp4 }` and `cues`. Without `from` and `to` it returns the whole talk, cut at 1,500 cues or 60,000 characters (`truncated` and `nextFrom` say where to go on). Then a window (`from`, `to`, whole seconds) to check a span. Do not use the yearly schedule XML: it is too big.
+3. `study_transcript { url }` with the `.vtt` (or `.webm`) link from the talk page. It returns `talk { year, room, slug, talkUrl }`, `media { webm, mp4 }` and `cues`. Without `from` and `to` it returns the whole talk, cut at 1,500 cues or 60,000 characters (`truncated`; call again with `from: nextFrom`, whole seconds, and each cue comes back once). Then a window (`from`, `to`, whole seconds, `from` before `to`; otherwise `transcript_refused`) to check a span: a cue belongs to the window it starts in. Do not use the yearly schedule XML: it is too big.
 
 Devrooms (2025 track slugs, checked; **verify per year**, names and slugs change):
 
@@ -87,7 +87,7 @@ Devrooms (2025 track slugs, checked; **verify per year**, names and slugs change
 
 **Register the talk.** `study_putSources` with the talk page address (`https://archive.fosdem.org/<year>/schedule/event/<slug>`), the talk's own title and tier `curated` (`primary` is refused, L35). A `fosdem.org/<year>/schedule/event/<slug>/` address is stored as the archive address; a FOSDEM event address that does not parse is `invalid_url`.
 
-**Politeness (per run).** At most 3 track pages and 6 talk pages from FOSDEM through `pages_read`, and at most 6 `study_transcript` calls on distinct talks. One request at a time, at least 1 s apart. `page_status` and `no_subtitles` are not retried. Neither `archive.fosdem.org` nor `video.fosdem.org` has a `robots.txt` (checked 2026-12-03); if one appears and is stricter, it wins.
+**Politeness (per run, this skill's rule; the app does not count it).** At most 3 track pages and 6 talk pages from FOSDEM through `pages_read`, and at most 6 distinct talks read with `study_transcript`. Windowed calls on a talk already read in this run do not count toward the 6: the app answers them from its 30-minute cache. One request at a time, at least 1 s apart. `page_status` and `no_subtitles` are not retried. The app's own limit, which it enforces: at most 30 distinct talks fetched an hour, then `transcript_busy` (use talks already read, or stop and report). Neither `archive.fosdem.org` nor `video.fosdem.org` has a `robots.txt` (checked 2026-12-03); if one appears and is stricter, it wins.
 
 **Cutting the span.** Pick it from the cues: start a few seconds before the point begins, end when it is made. Six minutes or less (a `stops` clip up to 900 s, with a stop at least every 360 s). Write the takeaway from what is said, and fact-check it (SKILL.md step 5). If `media` shows both files missing, write no clip.
 
@@ -99,3 +99,4 @@ InfoQ publishes transcripts of its talks with no timestamps, so they are read, n
 - One talk at a time, **at least 3 s between any two InfoQ requests** (its crawl delay), at most 3 InfoQ talks per run.
 - Copy the passage verbatim from the `pages_read` text, under one topic heading (`section`). Check that it is an exact substring after collapsing whitespace, before sending.
 - `study_putSources` with tier `curated`. A reading never backs a card or a standalone check (L35).
+- **What a page may quote (the app's caps, `reading_source_overused`; they count passages only).** Per source: at most 2 readings on a page, at most 2,000 characters on a page, and at most 3,000 characters across every current page, other topics' pages included. A passage may be 1,200 characters, so two full-length passages from one talk (2,400) already break the 2,000 on a page. If another topic's page quotes 2,000 characters of the same talk, this page has 1,000 left. Prompts, explanations and the note are your own words and never quote the transcript beyond a few words.
