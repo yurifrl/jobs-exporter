@@ -74,6 +74,7 @@ export {
 	type PlaylistClip,
 	type PlaylistProps,
 	pageCatalog,
+	pageElementSchema,
 	pageShape,
 	problem,
 	READING_CHARS_MAX,

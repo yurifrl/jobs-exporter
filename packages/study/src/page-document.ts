@@ -7,6 +7,7 @@ import {
 	type PageDocument,
 	type PageElement,
 	type PageProblem,
+	pageElementSchema,
 } from "@exporter/blocks";
 
 export type Block = Exclude<PageElement, { type: "Page" }>;
@@ -44,6 +45,33 @@ export function shapedBlocks(doc: PageDocument): [key: string, block: Block][] {
 		const block = doc.elements[key];
 		return block && block.type !== "Page"
 			? [[key, block] as [string, Block]]
+			: [];
+	});
+}
+
+/**
+ * The blocks of a stored document that each have their own shape, in page
+ * order, whatever is wrong with the rest: one out-of-shape sibling, or a
+ * page rule that fails, does not hide them. For what must hold even on a
+ * broken page, such as a drill protecting its dataset.
+ */
+export function blocksEachShaped(
+	document: unknown,
+): [key: string, block: Block][] {
+	if (typeof document !== "object" || document === null) return [];
+	const { root, elements } = document as { root?: unknown; elements?: unknown };
+	if (typeof root !== "string" || typeof elements !== "object" || !elements)
+		return [];
+	const byKey = elements as Record<string, unknown>;
+	const page = byKey[root] as
+		| { type?: unknown; children?: unknown }
+		| undefined;
+	if (page?.type !== "Page" || !Array.isArray(page.children)) return [];
+	return page.children.flatMap((key) => {
+		if (typeof key !== "string") return [];
+		const parsed = pageElementSchema.safeParse(byKey[key]);
+		return parsed.success && parsed.data.type !== "Page"
+			? [[key, parsed.data] as [string, Block]]
 			: [];
 	});
 }

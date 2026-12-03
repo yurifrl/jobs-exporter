@@ -2,6 +2,7 @@
 // cards through retirement, drill answers, and a finished drill releasing
 // its cards into sessions. See slices 1 and 2 of docs/designs/study-st4.md.
 import { exampleDataset, exampleDrill } from "@exporter/blocks";
+import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { answer } from "./attempts.ts";
 import { addCards, retireCard } from "./cards.ts";
@@ -12,7 +13,7 @@ import { StudyRefusal } from "./refusal.ts";
 import { nextSession } from "./session.ts";
 import { loadSnapshot } from "./snapshot.ts";
 import { putSources } from "./sources.ts";
-import type { StartedBy } from "./tables.ts";
+import { type StartedBy, studyPages } from "./tables.ts";
 import {
 	databaseUrl,
 	fakeTracker,
@@ -201,6 +202,29 @@ describe.skipIf(!databaseUrl)(
 				).toContain("invalid_dataset");
 				const [row] = await listDatasets(state.db);
 				expect(row?.kind).toBe("series");
+			});
+
+			test("a stored page with one out-of-shape block still protects its drill's dataset", async () => {
+				await seed();
+				const stored = (
+					await state.db
+						.select({ id: studyPages.id, document: studyPages.document })
+						.from(studyPages)
+				).find((p) => "checkout" in (p.document as Json).elements);
+				const broken: Json = structuredClone(stored?.document);
+				broken.elements.summary.props.lines = "not a list";
+				await state.db
+					.update(studyPages)
+					.set({ document: broken })
+					.where(eq(studyPages.id, stored?.id as number));
+				expect(
+					await codes(
+						putDataset(state.db, { ...FIXTURE_DATASET, title: "Again" }, cli),
+						"dataset_refused",
+					),
+				).toEqual(["dataset_in_use"]);
+				const [row] = await listDatasets(state.db);
+				expect(row?.usedBy).toEqual([D]);
 			});
 
 			test("listDatasets gives usedBy: the topics whose current page's drill uses it", async () => {

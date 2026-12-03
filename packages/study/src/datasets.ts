@@ -5,14 +5,12 @@
 import {
 	checkDataset,
 	type DatasetKind,
-	type PageDocument,
 	type PageProblem,
-	pageShape,
 	problem,
 } from "@exporter/blocks";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
-import { shapedBlocks } from "./page-document.ts";
+import { blocksEachShaped } from "./page-document.ts";
 import { StudyRefusal } from "./refusal.ts";
 import {
 	type StartedBy,
@@ -42,11 +40,9 @@ async function datasetUses(db: Db): Promise<Map<number, string[]>> {
 	const uses = new Map<number, string[]>();
 	for (const page of pages) {
 		// A stored page that no longer passes its checks still protects the
-		// datasets its drills name, as long as its blocks have their shape.
-		const shaped = pageShape.safeParse(page.document).success
-			? shapedBlocks(page.document as PageDocument)
-			: [];
-		for (const [, block] of shaped) {
+		// datasets its drills name: each drill that has its own shape counts,
+		// whatever is wrong with its sibling blocks.
+		for (const [, block] of blocksEachShaped(page.document)) {
 			if (block.type !== "Drill") continue;
 			const slugs = uses.get(block.props.dataset) ?? [];
 			if (!slugs.includes(page.slug)) slugs.push(page.slug);
