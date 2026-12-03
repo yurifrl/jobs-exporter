@@ -122,27 +122,56 @@ export function longestRun(props: DrillProps): number {
 	);
 }
 
+/**
+ * The steps a run visits from steps[0]: one per choice, then the step the
+ * last choice leads to (not answered yet). `ended` once a choice names no
+ * next step, or one already on the run (as walkRuns reads it). A choice that
+ * is not an option of its step, or one past the end, stops the walk there
+ * and is named in `invalid`. `gradeDrill` and the web's drill screen both
+ * read a run through it, so they cannot drift apart.
+ */
+export function walkDrill(
+	props: DrillProps,
+	choices: readonly number[],
+): {
+	steps: DrillStep[];
+	ended: boolean;
+	invalid?: "bad_choice" | "drill_past_end";
+} {
+	const byKey = stepMap(props);
+	const steps: DrillStep[] = [];
+	let step: DrillStep | undefined = props.steps[0];
+	for (const choice of choices) {
+		if (!step) return { steps, ended: true, invalid: "drill_past_end" };
+		const option = Number.isInteger(choice) ? step.options[choice] : undefined;
+		if (!option)
+			return { steps: [...steps, step], ended: true, invalid: "bad_choice" };
+		steps.push(step);
+		const next = option.next === undefined ? undefined : byKey.get(option.next);
+		step = next && !steps.some((s) => s.key === next.key) ? next : undefined;
+	}
+	if (step) steps.push(step);
+	return { steps, ended: step === undefined };
+}
+
 /** Grades one run: its choices, one option index per step visited. */
 export function gradeDrill(
 	props: DrillProps,
 	answer: DrillAnswer,
 ): DrillVerdict | DrillInvalid {
 	if (answer.kind !== "drill") return { invalid: "wrong_kind" };
-	const steps = stepMap(props);
-	const run: Run = { choices: [], path: [], grades: [] };
-	let step = props.steps[0];
-	for (const choice of answer.choices) {
-		if (!step) return { invalid: "drill_past_end" };
-		const option = Number.isInteger(choice) ? step.options[choice] : undefined;
-		if (!option) return { invalid: "bad_choice" };
-		run.choices.push(choice);
-		run.path.push(step.key);
-		run.grades.push(option.grade);
-		const next = option.next === undefined ? undefined : steps.get(option.next);
-		// A step already visited ends the run, as in walkRuns.
-		step = next && !run.path.includes(next.key) ? next : undefined;
-	}
-	if (step) return { invalid: "drill_unfinished" };
+	const walk = walkDrill(props, answer.choices);
+	if (walk.invalid) return { invalid: walk.invalid };
+	if (!walk.ended) return { invalid: "drill_unfinished" };
+	const run: Run = {
+		choices: [...answer.choices],
+		path: walk.steps.map((s) => s.key),
+		grades: walk.steps.map(
+			(s, i) =>
+				(s.options[answer.choices[i] as number] as DrillStep["options"][number])
+					.grade,
+		),
+	};
 	const { rubric, score } = scoreHits(props, hitsOf(props, run));
 	const max = props.rubric.length;
 	return {

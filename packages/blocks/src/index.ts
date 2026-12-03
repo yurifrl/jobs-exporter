@@ -49,6 +49,7 @@ export {
 	drillPaths,
 	gradeDrill,
 	longestRun,
+	walkDrill,
 } from "./drill.ts";
 export {
 	attemptKey,

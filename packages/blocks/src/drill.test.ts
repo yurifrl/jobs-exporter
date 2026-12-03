@@ -6,6 +6,7 @@ import {
 	drillRules,
 	gradeDrill,
 	longestRun,
+	walkDrill,
 } from "./drill.ts";
 import type { DrillProps } from "./page.ts";
 import { exampleDrill } from "./rules.ts";
@@ -276,5 +277,40 @@ describe("drill rules", () => {
 		d.steps[1].key = "triage";
 		for (const p of drillRules(AT, d))
 			expect(p.message.startsWith(`${p.code}: `)).toBe(true);
+	});
+});
+
+describe("walkDrill", () => {
+	const keys = (choices: number[]) => {
+		const walk = walkDrill(exampleDrill, choices);
+		return { steps: walk.steps.map((s) => s.key), ended: walk.ended };
+	};
+
+	test("no choice yet: the first step, not ended", () => {
+		expect(keys([])).toEqual({
+			steps: [exampleDrill.steps[0]?.key],
+			ended: false,
+		});
+	});
+
+	test("a whole run: the steps gradeDrill's path names, ended", () => {
+		const best = bestPath(exampleDrill);
+		const verdict = gradeDrill(exampleDrill, { kind: "drill", choices: best });
+		if ("invalid" in verdict) throw new Error("the best run grades");
+		expect(keys(best)).toEqual({ steps: verdict.path, ended: true });
+	});
+
+	test("a run partway: the steps answered and the one it leads to", () => {
+		const best = bestPath(exampleDrill);
+		const walk = keys(best.slice(0, 1));
+		expect(walk.ended).toBe(false);
+		expect(walk.steps).toHaveLength(2);
+	});
+
+	test("a choice that is no option ends the walk where it is", () => {
+		expect(keys([99])).toEqual({
+			steps: [exampleDrill.steps[0]?.key],
+			ended: true,
+		});
 	});
 });
