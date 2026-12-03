@@ -22,3 +22,6 @@ coverage/
 fixtures/*
 !fixtures/README.md
 deploy/docker/firecrawl-local/bin/
+
+# go-task checksums of tasks with sources
+.task/
