@@ -24,6 +24,7 @@ import { client, describeError } from "../../client.ts";
 import { ErrorNote, useLoad } from "../../components/ui.tsx";
 import { navigate } from "../../route.ts";
 import { DrillRun } from "./drill.tsx";
+import { ExerciseItem, type HandsOn } from "./exercise.tsx";
 import { CardItem, CheckItem, ClipItem, type ItemHandle } from "./items.tsx";
 import { type PartAnswer, PlaylistPart } from "./playlist.tsx";
 import { ReadingItem } from "./reading.tsx";
@@ -33,6 +34,7 @@ import {
 	clearSession,
 	type ItemResult,
 	isDone,
+	isHandsOn,
 	keyAction,
 	keyItem,
 	loadSession,
@@ -44,6 +46,7 @@ import {
 	type StoredSession,
 	saveSession,
 	sessionMinutes,
+	setDraft,
 	setDrill,
 	setParts,
 	startSession,
@@ -316,6 +319,11 @@ function Player({
 		setPhase("answered");
 	}, []);
 	const saved = useRef<Verdict | null>(null);
+	/** An exercise may take long: its answer says up to 30 minutes. */
+	const onExerciseAnswered = useCallback(() => {
+		checkDuration.current = Math.min(MAX_ITEM_MS, Date.now() - shownAt.current);
+		setPhase("answered");
+	}, []);
 
 	// The keyboard: one handler on the player.
 	useEffect(() => {
@@ -416,7 +424,51 @@ function Player({
 					onGrade={(rating) => void grade(rating)}
 				/>
 			)}
-			{item.kind === "check" && (
+			{item.kind === "check" && isHandsOn(item) && (
+				<ExerciseItem
+					key={key}
+					ref={handle}
+					blockKey={item.block}
+					topic={item.topic}
+					props={item.props as HandsOn}
+					dataset={item.dataset?.data ?? null}
+					why={item.why}
+					mode="session"
+					draft={state.draft ?? null}
+					onDraft={(draft) => update(setDraft(latest.current, draft))}
+					submit={async (answer) => {
+						const result = await client.study.answer({
+							topic: item.topic,
+							block: item.block,
+							answer,
+							version: item.pageVersion,
+							session: state.id,
+							durationMs: Math.min(MAX_ITEM_MS, Date.now() - shownAt.current),
+						});
+						return result.verdict as Verdict | null;
+					}}
+					run={(query) =>
+						client.study.runExercise({
+							topic: item.topic,
+							block: item.block,
+							query,
+							version: item.pageVersion,
+						})
+					}
+					onAnswered={onExerciseAnswered}
+					onSaved={(verdict) => {
+						saved.current = verdict;
+					}}
+					onContinue={() =>
+						finish({
+							kind: "check",
+							correct: saved.current?.correct ?? false,
+							durationMs: checkDuration.current,
+						})
+					}
+				/>
+			)}
+			{item.kind === "check" && !isHandsOn(item) && (
 				<CheckItem
 					key={key}
 					ref={handle}
@@ -566,6 +618,9 @@ function EndScreen({
 			.length;
 	const parts = doneOf("playlist");
 	const readings = doneOf("reading");
+	const handsOn = state.items.filter(
+		(it, i) => isHandsOn(it) && state.results[i] !== null,
+	).length;
 	const minutes = sessionMinutes(state);
 	const after = (slug: string) =>
 		home.data?.topics.find((t) => t.slug === slug)?.mastery ?? null;
@@ -599,9 +654,12 @@ function EndScreen({
 					{drills.map((d) => `${d.score} of ${d.max}`).join(", ")}.
 				</p>
 			)}
-			{parts + readings > 0 && (
+			{parts + readings + handsOn > 0 && (
 				<p className="st-lead st-end-drills">
 					{[
+						handsOn > 0
+							? `${handsOn} hands-on ${handsOn === 1 ? "exercise" : "exercises"}`
+							: null,
 						parts > 0
 							? `${parts} ${parts === 1 ? "playlist part" : "playlist parts"}`
 							: null,
@@ -610,7 +668,8 @@ function EndScreen({
 							: null,
 					]
 						.filter(Boolean)
-						.join(" and ")}
+						.join(", ")
+						.replace(/, ([^,]*)$/, " and $1")}
 					.
 				</p>
 			)}

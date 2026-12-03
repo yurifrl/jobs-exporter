@@ -81,6 +81,16 @@ function TopicBody({ page }: { page: StudyPage }) {
 		},
 		[page.topic.slug, page.version],
 	);
+	const run = useCallback(
+		(block: string, query: string) =>
+			client.study.runExercise({
+				topic: page.topic.slug,
+				block,
+				query,
+				version: page.version,
+			}),
+		[page.topic.slug, page.version],
+	);
 	const changed = page.changed.length;
 	const blocks = checked.ok
 		? (checked.document.elements[checked.document.root]?.children?.length ?? 0)
@@ -113,6 +123,7 @@ function TopicBody({ page }: { page: StudyPage }) {
 						datasets: page.datasets,
 						now,
 						answer,
+						run,
 					}}
 				/>
 			) : (

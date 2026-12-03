@@ -2944,3 +2944,588 @@ button.st-pl-open {
 .st-tl[data-grade="bad"] .st-tl-mark {
 	color: var(--bad);
 }
+
+/* ---------- hands-on exercises (ST5): exercises.html with the st- prefix ---------- */
+/* The player gives an exercise the wide page, so the editor and its result sit side by side. */
+.st-item.st-exercise {
+	max-width: 1120px;
+}
+.st-ex-body {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 20px;
+	align-items: start;
+	margin-top: 22px;
+}
+.st-check .st-ex-body {
+	margin-top: 14px;
+}
+.st-ex-body > * {
+	min-width: 0;
+}
+@container (min-width: 860px) {
+	.st-ex-body {
+		grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+		gap: 28px;
+	}
+	.st-ex-body.shell {
+		grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+	}
+}
+.st-ex-label {
+	display: flex;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 2px 12px;
+	margin: 0 0 6px;
+	font-size: 12.5px;
+	color: var(--muted);
+}
+.st-ex-label-text {
+	font-size: 12.5px;
+	color: var(--muted);
+}
+.st-ex-actions:not(.st-dock) {
+	margin-top: 12px;
+	min-height: 0;
+	gap: 10px;
+}
+
+/* the editor: a plain monospace textarea of fixed height; it scrolls sideways itself */
+.st-code {
+	position: relative;
+}
+.st-editor {
+	display: block;
+	width: 100%;
+	box-sizing: border-box;
+	margin: 0;
+	font-family: var(--mono);
+	font-size: 13.5px;
+	line-height: 1.6;
+	tab-size: 2;
+	height: clamp(8lh, 40vh, 18lh);
+	padding: 12px 14px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--panel);
+	color: var(--text);
+	resize: none;
+	white-space: pre;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+.st-editor:focus {
+	outline: none;
+	border-color: var(--accent);
+	box-shadow: 0 0 0 1px var(--accent);
+}
+.st-code.with-gutter {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--panel);
+	overflow: hidden;
+}
+.st-code.with-gutter:focus-within {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 1px var(--accent);
+}
+.st-code.with-gutter .st-editor {
+	border: 0;
+	border-radius: 0;
+	padding-left: 10px;
+}
+.st-code.with-gutter .st-editor:focus {
+	box-shadow: none;
+}
+.st-gutter {
+	font-family: var(--mono);
+	font-size: 13.5px;
+	line-height: 1.6;
+	padding: 12px 0;
+	overflow: hidden;
+	color: var(--faint);
+	background: var(--code-bg);
+	text-align: right;
+	user-select: none;
+	/* as tall as the textarea beside it */
+	height: clamp(8lh, 40vh, 18lh);
+	box-sizing: border-box;
+}
+.st-code.with-gutter .st-gutter span {
+	display: block;
+	padding: 0 8px 0 10px;
+	min-width: 2ch;
+}
+.st-code.with-gutter .st-gutter .st-ln-bad {
+	color: var(--bad);
+	background: var(--bad-soft);
+	font-weight: 650;
+	box-shadow: inset 3px 0 0 var(--bad);
+}
+.st-code.with-gutter .st-gutter .st-ln-ok {
+	color: var(--good);
+	background: var(--good-soft);
+}
+/* 16 px on touch and on a phone, so iOS does not zoom into the field */
+@media (pointer: coarse), (max-width: 640px) {
+	.st-editor,
+	.st-gutter,
+	.st-shell-input input,
+	.st-answer {
+		font-size: 16px;
+	}
+}
+
+/* the dataset: compact tables that scroll inside their own box */
+.st-dataset {
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--code-bg);
+	margin-bottom: 16px;
+	font-size: 13.5px;
+}
+.st-dataset > summary {
+	cursor: pointer;
+	padding: 10px 14px;
+	min-height: var(--tap);
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	list-style-position: inside;
+}
+.st-dataset > summary > span:first-child {
+	font-weight: 560;
+}
+.st-dataset-body {
+	max-height: 17rem;
+	overflow: auto;
+	overscroll-behavior: contain;
+	padding: 0 14px 12px;
+}
+.st-dataset-table + .st-dataset-table {
+	margin-top: 12px;
+}
+.st-dataset-name {
+	margin: 4px 0;
+	font-size: 13px;
+}
+.st-dataset .st-btn.small {
+	margin-top: 4px;
+}
+
+/* result tables */
+.st-table-wrap {
+	max-width: 100%;
+	overflow-x: auto;
+	overscroll-behavior-x: contain;
+	-webkit-overflow-scrolling: touch;
+}
+.st-rows {
+	border-collapse: collapse;
+	min-width: 100%;
+	font-size: 13px;
+	font-family: var(--mono);
+	font-variant-numeric: tabular-nums;
+}
+.st-rows th {
+	text-align: left;
+	font-family: system-ui, -apple-system, sans-serif;
+	font-weight: 560;
+	color: var(--muted);
+	font-size: 12.5px;
+	padding: 6px 10px;
+	border-bottom: 1px solid var(--border);
+	white-space: nowrap;
+	vertical-align: bottom;
+}
+.st-rows .st-th-type {
+	display: block;
+	font-weight: 400;
+	font-size: 11px;
+	color: var(--faint);
+}
+.st-rows td {
+	padding: 6px 10px;
+	border-bottom: 1px solid var(--hair);
+	white-space: nowrap;
+}
+.st-rows .st-null {
+	color: var(--faint);
+	font-style: italic;
+}
+.st-rows tr.ok td:first-child {
+	box-shadow: inset 3px 0 0 var(--good);
+}
+.st-rows tr.unexpected td:first-child,
+.st-rows tr.differs td:first-child {
+	box-shadow: inset 3px 0 0 var(--bad);
+}
+.st-rows .st-mark-col {
+	font-family: system-ui, -apple-system, sans-serif;
+	font-size: 12px;
+	color: var(--muted);
+}
+.st-rows tr.ok .st-mark-col {
+	color: var(--good);
+	font-weight: 650;
+}
+.st-rows tr.unexpected .st-mark-col,
+.st-rows tr.differs .st-mark-col {
+	color: var(--bad);
+	font-weight: 560;
+}
+.st-rows td.cell-bad {
+	color: var(--bad);
+	font-weight: 650;
+	background: var(--bad-soft);
+}
+.st-rows td.cell-bad s {
+	color: var(--muted);
+	font-weight: 400;
+	margin-right: 6px;
+}
+
+/* the result area: a fixed box, so rows, an error or a verdict move nothing around it */
+.st-result {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	block-size: clamp(15rem, 46vh, 30rem);
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--panel);
+	overflow: hidden;
+}
+.st-result-head {
+	display: flex;
+	align-items: center;
+	min-height: 44px;
+	box-sizing: border-box;
+	padding: 4px 12px;
+	border-bottom: 1px solid var(--hair);
+}
+.st-result-body {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+	padding: 12px 14px;
+	font-size: 14.5px;
+}
+.st-result-empty {
+	height: 100%;
+	display: grid;
+	place-items: center;
+	text-align: center;
+	color: var(--faint);
+	font-size: 13.5px;
+	padding: 8px;
+	border: 1px dashed var(--border);
+	border-radius: 10px;
+	box-sizing: border-box;
+}
+.st-result-meta {
+	color: var(--muted);
+	font-size: 12.5px;
+	margin: 0 0 6px;
+}
+.st-table-wrap + .st-result-meta {
+	margin: 8px 0 0;
+}
+.st-seg.small {
+	padding: 2px;
+	border-radius: 9px;
+}
+.st-seg.small button {
+	font-size: 13px;
+	padding: 4px 12px;
+	min-height: 34px;
+	border-radius: 7px;
+}
+@media (pointer: coarse) {
+	.st-seg.small button {
+		min-height: var(--tap);
+	}
+}
+.st-ex-error {
+	background: var(--bad-soft);
+	border-radius: 10px;
+	padding: 10px 12px;
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+.st-caret {
+	margin: 8px 0 0;
+	font-family: var(--mono);
+	font-size: 13px;
+	line-height: 1.5;
+	white-space: pre;
+	overflow-x: auto;
+	overflow-wrap: normal;
+}
+.st-caret .st-caret-mark {
+	color: var(--bad);
+	font-weight: 700;
+}
+.st-ex-verdict-head {
+	font-weight: 640;
+	margin-bottom: 4px;
+}
+.st-ex-verdict.pass .st-ex-verdict-head {
+	color: var(--good);
+}
+.st-ex-verdict.fail .st-ex-verdict-head {
+	color: var(--bad);
+}
+.st-ex-verdict-head::before {
+	margin-right: 6px;
+}
+.st-ex-verdict.pass .st-ex-verdict-head::before {
+	content: "✓";
+}
+.st-ex-verdict.fail .st-ex-verdict-head::before {
+	content: "✕";
+}
+.st-ex-lines {
+	display: grid;
+	gap: 2px;
+	margin: 4px 0 10px;
+	padding-left: 18px;
+	font-size: 14px;
+}
+.st-ex-hint {
+	margin: 0 0 10px;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--warn-soft);
+	font-size: 14px;
+}
+.st-ex-explain {
+	margin-top: 12px;
+	font-size: 14.5px;
+}
+.st-ex-verdict > .st-btn {
+	margin-top: 12px;
+}
+.st-expected {
+	margin-top: 14px;
+}
+
+/* the manifest's assertions: every label from the start, a mark after Run tests */
+.st-tests {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	font-size: 14.5px;
+}
+.st-ex-tests .st-tests li {
+	display: grid;
+	grid-template-columns: 22px minmax(0, 1fr);
+	gap: 2px 8px;
+	padding: 9px 0;
+	border-bottom: 1px solid var(--hair);
+}
+.st-test-mark::before {
+	content: "○";
+	color: var(--faint);
+}
+.st-tests li.ok .st-test-mark::before {
+	content: "✓";
+	color: var(--good);
+	font-weight: 700;
+}
+.st-tests li.no .st-test-mark::before {
+	content: "✕";
+	color: var(--bad);
+	font-weight: 700;
+}
+.st-tests .st-test-detail {
+	grid-column: 2;
+	min-height: 1.45em;
+	color: var(--muted);
+	font-size: 13px;
+	font-family: var(--mono);
+	overflow-wrap: anywhere;
+}
+.st-tests li.no .st-test-detail {
+	color: var(--bad);
+}
+.st-ex-sent {
+	margin-top: 14px;
+	min-height: 5.5rem;
+	font-size: 14.5px;
+}
+
+/* the simulated terminal */
+.st-shell {
+	background: var(--term-bg);
+	color: var(--term-text);
+	border-radius: 12px;
+	font-family: var(--mono);
+	font-size: 13px;
+	line-height: 1.6;
+	overflow: hidden;
+}
+.st-shell:focus-within {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+.st-shell-log {
+	block-size: clamp(14rem, 45vh, 26rem);
+	overflow: auto;
+	overscroll-behavior: contain;
+	padding: 14px 16px 6px;
+	box-sizing: border-box;
+}
+.st-shell-log:focus-visible {
+	outline: none;
+	box-shadow: inset 0 0 0 2px var(--accent);
+}
+.st-shell-lines {
+	white-space: pre;
+	width: max-content;
+	min-width: 100%;
+}
+.st-shell-prompt {
+	color: #7aa2ff;
+}
+.st-shell-input {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: var(--tap);
+	padding: 4px 16px 6px;
+	border-top: 1px solid rgb(255 255 255 / 0.08);
+	cursor: text;
+}
+.st-shell-input .st-shell-prompt {
+	flex: none;
+}
+.st-shell-input input {
+	flex: 1;
+	min-width: 0;
+	min-height: 36px;
+	border: 0;
+	padding: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	caret-color: var(--term-text);
+	outline: none;
+}
+.st-shell-note {
+	margin-top: 8px;
+}
+.st-answer-line {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+.st-val.st-answer {
+	font-size: 16px;
+	padding: 9px 14px;
+	width: min(100%, 24rem);
+	min-height: var(--tap);
+	box-sizing: border-box;
+}
+.st-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 13px;
+	font-weight: 600;
+	padding: 3px 10px;
+	border-radius: 999px;
+	min-width: 7em;
+}
+.st-badge:not(.pass):not(.fail) {
+	visibility: hidden;
+}
+.st-badge.pass {
+	color: var(--good);
+	background: var(--good-soft);
+}
+.st-badge.fail {
+	color: var(--bad);
+	background: var(--bad-soft);
+}
+.st-badge.pass::before {
+	content: "✓";
+}
+.st-badge.fail::before {
+	content: "✕";
+}
+
+/* Phone: result tables stack their cells with labels; the terminal's line stays above the keyboard. */
+@container (max-width: 560px) {
+	.st-result .st-rows,
+	.st-result .st-rows tbody,
+	.st-result .st-rows tr {
+		display: block;
+		width: 100%;
+		min-width: 0;
+	}
+	.st-result .st-rows thead {
+		display: none;
+	}
+	.st-result .st-rows tr {
+		padding: 8px 0 8px 12px;
+		border-bottom: 1px solid var(--hair);
+		box-sizing: border-box;
+	}
+	.st-result .st-rows tr.ok {
+		box-shadow: inset 3px 0 0 var(--good);
+	}
+	.st-result .st-rows tr.unexpected,
+	.st-result .st-rows tr.differs {
+		box-shadow: inset 3px 0 0 var(--bad);
+	}
+	.st-result .st-rows tr td:first-child {
+		box-shadow: none;
+	}
+	.st-result .st-rows td {
+		display: inline-flex;
+		align-items: baseline;
+		gap: 6px;
+		border: 0;
+		padding: 2px 14px 2px 0;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		max-width: 100%;
+	}
+	.st-result .st-rows td.st-mark-col {
+		display: block;
+	}
+	.st-result .st-rows td.cell-bad {
+		padding-inline: 6px;
+		border-radius: 5px;
+	}
+	.st-result .st-rows td[data-label]::before {
+		content: attr(data-label);
+		font-family: system-ui, -apple-system, sans-serif;
+		font-size: 12px;
+		font-weight: 450;
+		color: var(--muted);
+	}
+	.st-shell {
+		font-size: 12.5px;
+	}
+	.st-shell-log {
+		padding: 12px 12px 6px;
+	}
+	.st-shell-input {
+		padding-inline: 12px;
+	}
+}
+@media (max-width: 640px) {
+	/* typing in the terminal: the dock steps out of the way of the line and the keyboard */
+	.st-item:has(.st-shell-input input:focus) > .st-dock {
+		position: static;
+		background: none;
+	}
+}

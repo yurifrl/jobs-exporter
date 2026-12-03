@@ -17,6 +17,7 @@ import {
 	SESSION_KEY,
 	saveSession,
 	sessionMinutes,
+	setDraft,
 	setDrill,
 	setParts,
 	startSession,
@@ -116,7 +117,7 @@ describe("the stored session", () => {
 		});
 	});
 
-	test("leaves out hands-on checks (sql, manifest, shell) until their screens exist", () => {
+	test("keeps hands-on checks (sql, manifest, shell) for the player to draw", () => {
 		const exercise = (block: string, kind: string) => ({
 			kind: "check" as const,
 			topic: "k8s-networking",
@@ -140,8 +141,30 @@ describe("the stored session", () => {
 			"s-1",
 			NOW,
 		);
-		expect(state.items).toHaveLength(session.items.length);
-		expect(state.results).toHaveLength(session.items.length);
+		expect(state.items).toHaveLength(session.items.length + 3);
+		expect(state.results).toHaveLength(session.items.length + 3);
+	});
+
+	test("the text typed in an exercise survives a reload, and moving on clears it", () => {
+		const storage = new MemoryStorage();
+		let state = startSession(session, "s-1", NOW);
+		state = setDraft(state, {
+			text: "SELECT service\nFROM incidents",
+			lines: ["kubectl get ns"],
+		});
+		saveSession(storage, state);
+		const resumed = loadSession(storage, NOW);
+		expect(resumed?.draft).toEqual({
+			text: "SELECT service\nFROM incidents",
+			lines: ["kubectl get ns"],
+		});
+		const moved = advance(
+			record(state, { kind: "grade", rating: "good", durationMs: 1 }),
+			NOW,
+		);
+		expect(moved.draft).toBeUndefined();
+		// A draft of the wrong shape is a broken session, not a crash.
+		expect(resume({ ...state, draft: { text: 4 } }, NOW)).toBeNull();
 	});
 
 	test("expires after 6 hours", () => {
@@ -499,5 +522,35 @@ describe("drills in the session (ST4)", () => {
 			type: "continue",
 		});
 		expect(keyAction(drill, "ask", "Escape")).toEqual({ type: "end" });
+	});
+});
+
+describe("hands-on exercises in the player (ST5)", () => {
+	const item = (kind: string): PlayerItem => ({
+		kind: "check",
+		topic: "sql-indexes",
+		pageVersion: 1,
+		block: "b",
+		props: { kind },
+		source: null,
+		why: [],
+		lastCorrect: null,
+	});
+
+	test("keyItem names each hands-on kind an exercise", () => {
+		for (const kind of ["sql", "manifest", "shell"])
+			expect(keyItem(item(kind))).toEqual({ kind: "exercise" });
+		expect(keyItem(item("choice"))).toEqual({ kind: "check", check: "choice" });
+	});
+
+	test("keyAction: Enter neither checks nor runs before the answer, then continues; F flags; Esc ends; letters and Space do nothing", () => {
+		const ex = { kind: "exercise" } as const;
+		expect(keyAction(ex, "ask", "Enter")).toBeNull();
+		expect(keyAction(ex, "answered", "Enter")).toEqual({ type: "continue" });
+		expect(keyAction(ex, "ask", "f")).toEqual({ type: "flag" });
+		expect(keyAction(ex, "ask", "Escape")).toEqual({ type: "end" });
+		expect(keyAction(ex, "ask", "a")).toBeNull();
+		expect(keyAction(ex, "ask", "1")).toBeNull();
+		expect(keyAction(ex, "ask", " ")).toBeNull();
 	});
 });
