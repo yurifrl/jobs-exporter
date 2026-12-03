@@ -212,6 +212,23 @@ const components: Components<typeof pageCatalog> = {
 			</Block>
 		);
 	},
+	// ST4's web slice draws these; until then the topic page names them.
+	Drill: ({ props }) => (
+		<Block blockKey={keyOf(props)} label="drill">
+			<h3>{props.title}</h3>
+			<p className="st-muted">
+				This drill opens in a later version of the page.
+			</p>
+		</Block>
+	),
+	Diagram: ({ props }) => (
+		<Block blockKey={keyOf(props)} label="diagram">
+			<h3>{props.title}</h3>
+			<p className="st-muted">
+				This diagram is drawn in a later version of the page.
+			</p>
+		</Block>
+	),
 	Sources: ({ props }) => {
 		const page = usePage();
 		const key = keyOf(props);

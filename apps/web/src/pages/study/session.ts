@@ -11,7 +11,18 @@ export const MINUTES_KEY = "exporter.study.minutes";
 export const RESUME_MS = 6 * 60 * 60 * 1000;
 export const LENGTHS = [5, 12, 30] as const;
 
-type ServerItem = StudySession["items"][number];
+/**
+ * A session item the player draws. Drills (ST4) come from the server but are
+ * drawn in ST4's web slice; until then the player leaves them out.
+ */
+type ServerItem = Exclude<StudySession["items"][number], { kind: "drill" }>;
+
+/** Whether the player draws this session item. */
+export function playable(
+	item: StudySession["items"][number],
+): item is ServerItem {
+	return item.kind !== "drill";
+}
 export type Rating = "again" | "hard" | "good" | "easy";
 export const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
 
@@ -74,9 +85,9 @@ export function startSession(
 		id,
 		minutes: session.minutes,
 		startedAt: now.toISOString(),
-		items: session.items,
+		items: session.items.filter(playable),
 		index: 0,
-		results: session.items.map(() => null),
+		results: session.items.filter(playable).map(() => null),
 		topics: session.topics,
 		moreDue: session.moreDue,
 		pending: [],
