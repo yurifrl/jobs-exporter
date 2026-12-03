@@ -15,8 +15,17 @@ import {
 	type DrillProps,
 	PAGE_BLOCKS_MAX,
 	type PageDocument,
+	PLAYLIST_SECONDS_MAX,
+	type PlaylistProps,
 	pageCatalog,
+	READINGS_PER_PAGE_MAX,
+	STOPS_CLIP_SECONDS_MAX,
 } from "./page.ts";
+import { STOPS_GAP_MAX, STOPS_GAP_MIN } from "./playlist.ts";
+
+/** Characters a page may quote from one reading source, and all pages together (L37). */
+export const READING_SOURCE_PAGE_CHARS = 2_000;
+export const READING_SOURCE_TOTAL_CHARS = 3_000;
 
 /** A worked example, shown to the model; a test checks it passes `check`. */
 export const exampleDocument: Document = {
@@ -173,8 +182,9 @@ export const examplePage: PageDocument = {
 				"dns-choice",
 				"mtu",
 				"packet-path",
-				"kube-proxy-clip",
+				"otel-clip",
 				"pod-to-pod",
+				"tracing-reading",
 				"sources",
 			],
 		},
@@ -239,17 +249,20 @@ export const examplePage: PageDocument = {
 				explain: "The rewrite happens on the sending node.",
 			},
 		},
-		"kube-proxy-clip": {
+		"otel-clip": {
 			type: "Clip",
 			props: {
 				topic: "k8s-networking",
 				why: { kind: "source", ref: "source:2" },
-				title: "How kube-proxy programs iptables",
+				title:
+					"How OpenTelemetry auto-instrumentation hooks into a running app",
 				source: 2,
-				start: 752,
-				end: 1002,
+				room: "ud2120",
+				speakers: "Israel Blancas, Jose Gomez-Selles",
+				start: 490,
+				end: 700,
 				takeaway:
-					"kube-proxy turns each Service into iptables rules that pick a backend at random.",
+					"The speaker shows how an agent adds instrumentation to libraries as they load, so traces appear without code changes.",
 			},
 		},
 		"pod-to-pod": {
@@ -294,7 +307,177 @@ export const examplePage: PageDocument = {
 				legend: { main: "the packet path", alt: "the overlay shortcut" },
 			},
 		},
-		sources: { type: "Sources", props: { items: [1, 2] } },
+		"tracing-reading": {
+			type: "Reading",
+			props: {
+				topic: "k8s-networking",
+				why: { kind: "source", ref: "source:3" },
+				title:
+					"From Dashboard Soup to Observability Lasagna: Building Better Layers",
+				source: 3,
+				speakers: "Martha Lambert",
+				event: "QCon London 2025",
+				section: "Backstory",
+				passage:
+					"Our story starts in early 2024. We'd just finished building an on-call product, so something that handles your alerts and pages you, wakes you up in the middle of the night when your software goes wrong. I'm going to use on-call as an example throughout this talk because I'm sure most of you know what it means to be paged.",
+				note: "Why a paging product needs its own observability first.",
+				checks: [
+					{
+						key: "product",
+						kind: "choice",
+						prompt:
+							"What had the team just finished building when the story starts?",
+						options: [
+							"An on-call product",
+							"A tracing backend",
+							"A dashboard library",
+						],
+						correct: 0,
+						explain:
+							"The passage says they had just built an on-call product that pages you.",
+					},
+				],
+			},
+		},
+		sources: { type: "Sources", props: { items: [1, 2, 3] } },
+	},
+};
+
+/**
+ * A worked playlist of each mode, shown to the model; a test checks each
+ * passes `checkPage` in place of the example page's clip. Source 1 is
+ * primary, source 2 a FOSDEM 2025 talk page (curated).
+ */
+export const examplePlaylists: Record<PlaylistProps["mode"], PlaylistProps> = {
+	stops: {
+		topic: "k8s-networking",
+		why: { kind: "source", ref: "source:2" },
+		title: "OpenTelemetry instrumentation, with stops",
+		mode: "stops",
+		clip: {
+			title: "Auto-instrumentation, end to end",
+			source: 2,
+			room: "ud2120",
+			speakers: "Israel Blancas, Jose Gomez-Selles",
+			start: 300,
+			end: 1000,
+			takeaway:
+				"How an agent adds spans to a running service without code changes.",
+		},
+		stops: [
+			{
+				key: "inject",
+				at: 600,
+				kind: "choice",
+				prompt: "When does a Java agent add its instrumentation?",
+				options: ["When classes load", "At compile time", "At deploy time"],
+				correct: 0,
+				source: 1,
+				explain: "A Java agent rewrites bytecode as classes are loaded.",
+			},
+			{
+				key: "export",
+				at: 900,
+				kind: "order",
+				prompt: "Put a span's path in order.",
+				items: [
+					"The library call is wrapped",
+					"A span is recorded",
+					"The exporter sends it",
+				],
+				source: 1,
+				explain: "Instrumentation records spans, and the exporter ships them.",
+			},
+		],
+	},
+	"per-clip": {
+		topic: "k8s-networking",
+		why: { kind: "source", ref: "source:2" },
+		title: "Instrumentation in two steps",
+		mode: "per-clip",
+		items: [
+			{
+				key: "zero-code",
+				clip: {
+					title: "Zero-code instrumentation",
+					source: 2,
+					room: "ud2120",
+					speakers: "Israel Blancas, Jose Gomez-Selles",
+					start: 490,
+					end: 700,
+					takeaway: "Why zero-code instrumentation is the starting point.",
+				},
+				checks: [
+					{
+						key: "zero-code-q",
+						kind: "choice",
+						prompt:
+							"What does zero-code instrumentation need from the app's code?",
+						options: ["No changes", "A span per function", "A rebuild"],
+						correct: 0,
+						source: 1,
+						explain:
+							"It works from outside the code, through an agent or a hook.",
+					},
+				],
+			},
+			{
+				key: "manual",
+				why: { kind: "demand", ref: "topic:k8s-networking/demand" },
+				clip: {
+					title: "When to add spans by hand",
+					source: 2,
+					room: "ud2120",
+					speakers: "Israel Blancas, Jose Gomez-Selles",
+					start: 700,
+					end: 1000,
+					takeaway:
+						"Manual spans cover the business logic an agent cannot see.",
+				},
+				checks: [
+					{
+						key: "manual-q",
+						kind: "numeric",
+						prompt: "How many spans does one wrapped operation record?",
+						answer: { value: 1, tolerance: 0 },
+						source: 1,
+						explain: "One span per operation.",
+					},
+				],
+			},
+		],
+	},
+	plain: {
+		topic: "k8s-networking",
+		why: { kind: "source", ref: "source:2" },
+		title: "Watch list: instrumentation",
+		mode: "plain",
+		items: [
+			{
+				key: "intro",
+				clip: {
+					title: "Why instrumentation matters",
+					source: 2,
+					room: "ud2120",
+					speakers: "Israel Blancas, Jose Gomez-Selles",
+					start: 23,
+					end: 200,
+					takeaway: "What the talk sets out to explain.",
+				},
+			},
+			{
+				key: "agents",
+				clip: {
+					title: "Agents and hooks",
+					source: 2,
+					room: "ud2120",
+					speakers: "Israel Blancas, Jose Gomez-Selles",
+					start: 490,
+					end: 700,
+					takeaway: "How agents hook into a runtime.",
+				},
+			},
+		],
 	},
 };
 
@@ -586,7 +769,7 @@ export const PAGE_REFUSALS = {
 	ref_topic_mismatch:
 		"a demand or mastery ref names another topic than its block",
 	clip_bad_range: "a clip whose end is not after its start",
-	clip_too_long: `a clip longer than ${CLIP_SECONDS_MAX} seconds`,
+	clip_too_long: `a clip longer than ${CLIP_SECONDS_MAX} seconds (${STOPS_CLIP_SECONDS_MAX} for the clip of a stops playlist)`,
 	duplicate_options: "two choice options that read the same",
 	duplicate_items: "two order items that read the same",
 	duplicate_item: "a source or card listed twice in one block",
@@ -598,10 +781,24 @@ export const PAGE_REFUSALS = {
 		"a why.ref with no evidence behind it: no live demand, a source not on the page, no weak mastery (known and below 70%), or a stage not of that submission",
 	source_unknown: "a source ID that is not a study source",
 	source_not_on_page:
-		"a source used by a check, clip, drill, diagram, card or ref that the Sources block does not list",
+		"a source used by a check, clip, playlist, reading, drill, diagram, card or ref that the Sources block does not list",
 	source_tier:
-		"a check, drill, diagram or card source that is not primary, or an anecdotal clip source",
-	clip_not_youtube: "a clip source that is not a YouTube video address",
+		"a check (a playlist's included), drill, diagram or card source that is not primary, or an anecdotal clip, playlist clip or reading source",
+	clip_not_fosdem:
+		"a clip source (of a Clip or a playlist clip) that is not a FOSDEM talk page https://archive.fosdem.org/<year>/schedule/event/<slug>",
+	clip_no_subtitles:
+		"a clip of a FOSDEM talk from before 2025, when FOSDEM started publishing subtitles",
+	stop_outside_clip:
+		"a playlist stop whose second is not strictly inside its clip",
+	stops_out_of_order:
+		"playlist stops whose seconds are not strictly increasing in list order",
+	stops_too_close: `two neighbouring playlist stops less than ${STOPS_GAP_MIN} seconds apart`,
+	stop_gap_too_long: `more than ${STOPS_GAP_MAX} seconds of a stops clip with no stop (from the start to the first stop, between stops, or from the last stop to the end)`,
+	playlist_too_long: `a playlist with more than ${PLAYLIST_SECONDS_MAX} seconds of video`,
+	reading_host:
+		"a reading source that is not a talk page on a reading host (https://www.infoq.com/presentations/<slug>)",
+	reading_source_overused: `more than 2 readings of one source on a page, or more than ${READING_SOURCE_PAGE_CHARS} characters quoted from one source on a page, or more than ${READING_SOURCE_TOTAL_CHARS} across all pages`,
+	too_many_readings: `more than ${READINGS_PER_PAGE_MAX} Reading blocks on a page`,
 	card_unknown: "a deck or drill card ID that does not exist",
 	card_retired: "a retired card in a deck or drill, or graded",
 	already_retired: "study.retireCard on a card that is already retired",
@@ -623,19 +820,20 @@ export const PAGE_REFUSALS = {
 		"an interview's stageId that is not a stage of that submission",
 	linkedin_refused: "a LinkedIn source URL",
 	tier_not_allowed:
-		"a forum host (reddit, glassdoor, blind) with a tier other than anecdotal",
+		"a forum host (reddit, glassdoor, blind) with a tier other than anecdotal, or a talk page (FOSDEM, InfoQ presentations) as primary: talk transcripts are curated",
 	source_in_use:
-		"a tier change on a source that live cards use, or that a stored page's check, drill or diagram (primary) or clip (not anecdotal) needs",
-	invalid_url: "a source URL that is not http or https",
+		"a tier change on a source that live cards use, or that a stored page's check, playlist check, drill or diagram (primary) or clip, playlist clip or reading (not anecdotal) needs",
+	invalid_url:
+		"a source URL that is not http or https, or a FOSDEM event address that is not https://archive.fosdem.org/<year>/schedule/event/<slug>",
 	wrong_kind:
-		"an answer of another kind than its block (a choice to a numeric check, a check answer to a clip, any answer to a diagram)",
+		"an answer of another kind than its block or part (a choice to a numeric check, a check answer to a clip or a plain playlist item, a clip answer to a stop, any answer to a diagram)",
 	bad_choice:
 		"a choice index that is not one of the options (of a check, or of a drill step)",
 	not_a_number: "a numeric answer that is not a number in the check's unit",
 	not_a_permutation:
 		"an order answer that does not list every item exactly once",
 	duplicate_key:
-		"two items with the same key in one block or dataset (drill steps or rubric rules, diagram nodes or zones, dataset series)",
+		"two items with the same key in one block or dataset (drill steps or rubric rules, diagram nodes or zones, playlist items, stops and checks, reading checks, dataset series)",
 	drill_next_unknown: "a drill option whose next names no step",
 	drill_cycle: "a drill step that can be reached again from itself",
 	drill_unreachable: "a drill step that no run from the first step reaches",
@@ -682,7 +880,7 @@ export const PAGE_REFUSALS = {
 	dataset_in_use:
 		"replacing a dataset that a stored page's drill uses; put it under a new name",
 	item_unknown:
-		"an answer's item that names nothing in the block, or an item sent to a block that has none",
+		"an answer's item that names nothing answerable in the block (a playlist's stop, check or plain item, a reading's check), an item missing where the block needs one, or an item sent to a block that has none",
 	drill_unfinished: "a drill run whose choices end before the drill does",
 	drill_past_end: "a drill run with choices left after the drill ended",
 } as const satisfies Record<string, string>;
@@ -699,6 +897,8 @@ export function pageWritingRules(): string {
 
 why says what evidence a block stands on; the app writes the chip text from it. Its ref, by kind: demand "topic:<slug>/demand" (the topic has live demand); source "source:<id>" (listed in this page's Sources); weakness "topic:<slug>/mastery" (mastery known and below 70%); interview "submission:<id>/stage:<id>". A demand or weakness ref names the block's own topic.
 
+Video comes from FOSDEM talks of 2025 or later only: find the talk page, read its subtitles with study.transcript (which returns the room, the archive talk page address and whether the video files exist), cut the span from the subtitles, and put the talk page in study.putSources as curated. A Reading quotes a passage verbatim from an InfoQ talk transcript (https://www.infoq.com/presentations/<slug>, curated). Neither a clip nor a reading may back a card or a standalone Check.
+
 Order of calls: study.putSources (get source IDs), then study.setDemand (creates the topic), then study.putDataset for a drill (get its ID), then study.addCards (get card IDs; a card's source is primary; a drill's cards too), then study.putPage. A card is never edited: add a new one and study.retireCard with replacedBy. To change part of a page, study.patchPage with JSON Patch ops on /elements/... and expectedVersion.
 
 ${reference(pageCatalog)}
@@ -713,5 +913,10 @@ A Drill needs its dataset first: study.putDataset { name, title, kind: "series",
 ${JSON.stringify(exampleDataset)}
 
 Example Drill props (source 3, dataset 1 and cards 21 and 22 created first):
-${JSON.stringify(exampleDrill)}`;
+${JSON.stringify(exampleDrill)}
+
+Example Playlist props, one per mode (source 1 primary, source 2 a FOSDEM 2025 talk page):
+${Object.values(examplePlaylists)
+	.map((p) => JSON.stringify(p))
+	.join("\n")}`;
 }

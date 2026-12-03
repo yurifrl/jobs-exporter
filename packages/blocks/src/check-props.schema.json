@@ -1,0 +1,362 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"oneOf": [
+		{
+			"type": "object",
+			"properties": {
+				"topic": {
+					"type": "string",
+					"minLength": 3,
+					"maxLength": 60,
+					"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+				},
+				"why": {
+					"oneOf": [
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "demand"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^topic:([a-z0-9]+(?:-[a-z0-9]+)*)\\/demand$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "source"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^source:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "weakness"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^topic:([a-z0-9]+(?:-[a-z0-9]+)*)\\/mastery$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "interview"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^submission:([1-9][0-9]{0,9})\\/stage:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						}
+					]
+				},
+				"prompt": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 500
+				},
+				"source": {
+					"type": "integer",
+					"exclusiveMinimum": 0,
+					"maximum": 9007199254740991
+				},
+				"explain": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 1000
+				},
+				"kind": {
+					"type": "string",
+					"const": "choice"
+				},
+				"options": {
+					"minItems": 2,
+					"maxItems": 6,
+					"type": "array",
+					"items": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 300
+					}
+				},
+				"correct": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 5
+				}
+			},
+			"required": [
+				"topic",
+				"why",
+				"prompt",
+				"source",
+				"explain",
+				"kind",
+				"options",
+				"correct"
+			],
+			"additionalProperties": false
+		},
+		{
+			"type": "object",
+			"properties": {
+				"topic": {
+					"type": "string",
+					"minLength": 3,
+					"maxLength": 60,
+					"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+				},
+				"why": {
+					"oneOf": [
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "demand"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^topic:([a-z0-9]+(?:-[a-z0-9]+)*)\\/demand$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "source"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^source:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "weakness"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^topic:([a-z0-9]+(?:-[a-z0-9]+)*)\\/mastery$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "interview"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^submission:([1-9][0-9]{0,9})\\/stage:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						}
+					]
+				},
+				"prompt": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 500
+				},
+				"source": {
+					"type": "integer",
+					"exclusiveMinimum": 0,
+					"maximum": 9007199254740991
+				},
+				"explain": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 1000
+				},
+				"kind": {
+					"type": "string",
+					"const": "numeric"
+				},
+				"answer": {
+					"type": "object",
+					"properties": {
+						"value": {
+							"type": "number"
+						},
+						"tolerance": {
+							"type": "number",
+							"minimum": 0
+						},
+						"unit": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 24
+						}
+					},
+					"required": ["value", "tolerance"],
+					"additionalProperties": false
+				}
+			},
+			"required": [
+				"topic",
+				"why",
+				"prompt",
+				"source",
+				"explain",
+				"kind",
+				"answer"
+			],
+			"additionalProperties": false
+		},
+		{
+			"type": "object",
+			"properties": {
+				"topic": {
+					"type": "string",
+					"minLength": 3,
+					"maxLength": 60,
+					"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+				},
+				"why": {
+					"oneOf": [
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "demand"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^topic:([a-z0-9]+(?:-[a-z0-9]+)*)\\/demand$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "source"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^source:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "weakness"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^topic:([a-z0-9]+(?:-[a-z0-9]+)*)\\/mastery$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "interview"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^submission:([1-9][0-9]{0,9})\\/stage:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						}
+					]
+				},
+				"prompt": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 500
+				},
+				"source": {
+					"type": "integer",
+					"exclusiveMinimum": 0,
+					"maximum": 9007199254740991
+				},
+				"explain": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 1000
+				},
+				"kind": {
+					"type": "string",
+					"const": "order"
+				},
+				"items": {
+					"minItems": 3,
+					"maxItems": 8,
+					"type": "array",
+					"items": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200
+					}
+				}
+			},
+			"required": [
+				"topic",
+				"why",
+				"prompt",
+				"source",
+				"explain",
+				"kind",
+				"items"
+			],
+			"additionalProperties": false
+		}
+	]
+}

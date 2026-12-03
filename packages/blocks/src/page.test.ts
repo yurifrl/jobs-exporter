@@ -129,15 +129,15 @@ describe("checkPage", () => {
 
 	test("clip_bad_range", () => {
 		const doc = page();
-		doc.elements["kube-proxy-clip"].props.end = 752;
+		doc.elements["otel-clip"].props.end = 490;
 		expect(codes(doc)).toEqual(["clip_bad_range"]);
 	});
 
 	test("clip_too_long: 361 seconds refused, 360 accepted", () => {
 		const doc = page();
-		doc.elements["kube-proxy-clip"].props.end = 752 + 360;
+		doc.elements["otel-clip"].props.end = 490 + 360;
 		expect(codes(doc)).toEqual([]);
-		doc.elements["kube-proxy-clip"].props.end = 752 + 361;
+		doc.elements["otel-clip"].props.end = 490 + 361;
 		expect(codes(doc)).toEqual(["clip_too_long"]);
 	});
 
@@ -196,7 +196,7 @@ describe("checkPage", () => {
 	test("collects every problem at once", () => {
 		const doc = page();
 		doc.elements.cards.props.topic = "other-topic";
-		doc.elements["kube-proxy-clip"].props.end = 1;
+		doc.elements["otel-clip"].props.end = 1;
 		expect(codes(doc).sort()).toEqual([
 			"block_topic_mismatch",
 			"clip_bad_range",

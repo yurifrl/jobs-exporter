@@ -4,7 +4,7 @@
  * agree. `referenceAnswer` is the answer a check's own data says is right;
  * the page check refuses a check whose reference answer fails (L10).
  */
-import type { CheckProps } from "./page.ts";
+import type { CheckContent } from "./page.ts";
 
 export type Answer =
 	| { kind: "choice"; choice: number }
@@ -56,7 +56,7 @@ export function parseNumber(text: string, unit?: string): number | null {
 }
 
 export function gradeCheck(
-	props: CheckProps,
+	props: CheckContent,
 	answer: Answer,
 ): Verdict | Invalid {
 	if (props.kind !== answer.kind) return { invalid: "wrong_kind" };
@@ -115,7 +115,7 @@ export function gradeCheck(
 }
 
 /** The answer the check's own data says is right. */
-export function referenceAnswer(props: CheckProps): Answer {
+export function referenceAnswer(props: CheckContent): Answer {
 	switch (props.kind) {
 		case "choice":
 			return { kind: "choice", choice: props.correct };
