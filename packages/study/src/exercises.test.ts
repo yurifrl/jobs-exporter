@@ -8,7 +8,6 @@ import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { answer, runExercise } from "./attempts.ts";
 import { listDatasets, putDataset } from "./datasets.ts";
-import { home } from "./home.ts";
 import {
 	EngineBusy,
 	type Engines,
@@ -21,6 +20,7 @@ import {
 	FIXTURE_SQL_DATASET,
 	fixtureExercisePage,
 } from "./fixtures.ts";
+import { home } from "./home.ts";
 import { deletePage, patchPage, putPage } from "./pages.ts";
 import { progress } from "./progress.ts";
 import { StudyRefusal } from "./refusal.ts";
