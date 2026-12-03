@@ -166,7 +166,7 @@ An incident scenario Yuri plays through: an alert fires, panels show the data, a
 
 ## Diagram (`Diagram` block)
 
-`title`, `source` (primary), `layout: "flow"`, `nodes`, `edges`, and optionally `zones`, `steps` and `legend`. The app lays it out itself, as columns on a wide screen and rows on a phone, so you only give the parts and their order.
+`title`, `source` (primary), `layout: "flow"`, `nodes`, `edges`, and optionally `zones`, `steps` and `legend`. The app lays it out itself, as columns where the page is wide enough to draw them at full size and as rows otherwise (always on a phone), so you only give the parts and their order. Titles, notes and edge labels wrap and are never cut; every edge label widens the gap it sits in, so a chain of 4 or more nodes with labels on every edge is drawn as rows. Label only the edges where the label says something the nodes do not.
 
 - Use one when the order of parts matters: a packet path, a request through services, a pipeline, a reconcile loop. Not for lists or hierarchies.
 - Labels of at most 24 characters in the system's own names (`kube-proxy`, `cni0 bridge`). A `note` (32 characters) for an address or a port.
