@@ -487,6 +487,7 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"page_id",
 		"page_version",
 		"block_key",
+		"item",
 		"topic_id",
 		"kind",
 		"answer",
@@ -496,6 +497,17 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"duration_ms",
 		"started_by",
 		"answered_at",
+	],
+	// ST4: a drill's scenario data.
+	study_datasets: [
+		"id",
+		"name",
+		"title",
+		"kind",
+		"data",
+		"created_by",
+		"created_at",
+		"updated_at",
 	],
 	study_flags: [
 		"id",
