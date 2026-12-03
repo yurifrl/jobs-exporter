@@ -15,6 +15,8 @@ const IdInput = z.coerce.number().int().positive();
 const Timestamp = z.iso.datetime({ offset: true });
 /** A duration the page measured, 0 to 300,000 ms. */
 const DurationMs = z.number().int().min(0).max(300_000);
+/** An answer's duration, 0 to 1,800,000 ms: a drill can take longer than 5 minutes (ST4). */
+const AnswerDurationMs = z.number().int().min(0).max(1_800_000);
 
 /** A topic's slug: lower case, digits and single hyphens, 3 to 60 characters. */
 export const StudySlug = z
@@ -30,6 +32,8 @@ const BlockKey = z
 	.min(1)
 	.max(64)
 	.regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+/** A key of a part of a block (ST4): the block key's pattern, at most 32 characters. */
+const ItemKey = BlockKey.max(32);
 
 export const STUDY_SOURCE_TIERS = ["primary", "curated", "anecdotal"] as const;
 export type StudySourceTier = (typeof STUDY_SOURCE_TIERS)[number];
@@ -210,6 +214,64 @@ export const StudyRetireCardOutput = z.object({
 	pagesChanged: z.array(z.string()),
 });
 
+// Datasets (ST4) ----------------------------------------------------------
+
+export const STUDY_DATASET_KINDS = ["series"] as const;
+
+const DatasetBase = {
+	id: Id,
+	name: z.string(),
+	title: z.string(),
+	kind: z.enum(STUDY_DATASET_KINDS),
+	createdBy: z.enum(STARTED_BY),
+	createdAt: Timestamp,
+	updatedAt: Timestamp,
+	/** The topic slugs whose current page has a drill on it. */
+	usedBy: z.array(z.string()),
+};
+
+/** A drill's scenario data: the checked series dataset (see study.catalog's datasetSchema). */
+export const DatasetView = z.object({
+	...DatasetBase,
+	data: z.record(z.string(), z.unknown()),
+});
+export type DatasetView = z.infer<typeof DatasetView>;
+
+export const DatasetSummary = z.object({
+	...DatasetBase,
+	/** The axis' number of points. */
+	points: z.number().int(),
+	/** The series keys. */
+	series: z.array(z.string()),
+	/** How many log lines it has. */
+	logs: z.number().int(),
+});
+export type DatasetSummary = z.infer<typeof DatasetSummary>;
+
+export const StudyPutDatasetInput = z.object({
+	/** The upsert key: lower case, digits and single hyphens, 3 to 60 characters. */
+	name: StudySlug,
+	title: z.string().trim().min(1).max(120),
+	kind: z.enum(STUDY_DATASET_KINDS),
+	data: z.record(z.string(), z.unknown()).meta({
+		flag: "json",
+		description:
+			"The dataset, as JSON: { axis, series, markers?, logs? } (see study.catalog's datasetSchema)",
+	}),
+});
+export type StudyPutDatasetInput = z.input<typeof StudyPutDatasetInput>;
+
+export const StudyDatasetOutput = z.object({ dataset: DatasetView });
+
+export const StudyListDatasetsInput = z.object({
+	kind: z.enum(STUDY_DATASET_KINDS).optional(),
+});
+export type StudyListDatasetsInput = z.input<typeof StudyListDatasetsInput>;
+
+export const StudyListDatasetsOutput = z.object({
+	datasets: z.array(DatasetSummary),
+});
+
 // Pages -------------------------------------------------------------------
 
 /** The most elements a page document holds: `limits.elements` in `@exporter/blocks`. */
@@ -264,10 +326,19 @@ export const StudyPage = z.object({
 	sources: z.record(z.string(), SourceView),
 	/** Each block's chip, by block key; a block whose why no longer resolves has none. */
 	why: z.record(z.string(), Chip),
+	/** The newest answer to each block, by block key (`<block>#<item>` for a part of one); a drill's carries its score. */
 	lastAttempts: z.record(
 		z.string(),
-		z.object({ correct: z.boolean().nullable(), at: Timestamp }),
+		z.object({
+			correct: z.boolean().nullable(),
+			at: Timestamp,
+			score: z
+				.object({ score: z.number().int(), max: z.number().int() })
+				.optional(),
+		}),
 	),
+	/** The datasets the page's drills use, by ID. */
+	datasets: z.record(z.string(), DatasetView),
 	/** Block keys added or changed since the previous version. */
 	changed: z.array(z.string()),
 	/** Each clip's YouTube video ID by block key; null when its source is not a video address. */
@@ -334,6 +405,8 @@ export const StudyCatalogOutput = z.object({
 	rules: z.string(),
 	/** The JSON Schema of a stored page. */
 	schema: z.record(z.string(), z.unknown()),
+	/** The JSON Schema of a series dataset's data (study.putDataset). */
+	datasetSchema: z.record(z.string(), z.unknown()),
 });
 
 // Studying (slice 2) ------------------------------------------------------
@@ -384,7 +457,13 @@ export const StudyProgressOutput = z.object({
 			}),
 			/** Checks whose latest answer was wrong. */
 			failedChecks: z.array(
-				z.object({ block: z.string(), prompt: z.string(), lastAt: Timestamp }),
+				z.object({
+					block: z.string(),
+					/** The part of the block, for a check inside one (playlists, later). */
+					item: z.string().optional(),
+					prompt: z.string(),
+					lastAt: Timestamp,
+				}),
 			),
 			lastStudiedAt: Timestamp.nullable(),
 		}),
@@ -435,6 +514,27 @@ export const SessionItem = z.discriminatedUnion("kind", [
 		videoId: z.string().nullable(),
 		source: SourceView.nullable(),
 		why: z.array(Chip),
+	}),
+	z.object({
+		kind: z.literal("drill"),
+		topic: z.string(),
+		pageVersion: z.number().int(),
+		block: z.string(),
+		props: BlockProps,
+		/** The series dataset its panels draw. */
+		dataset: z.record(z.string(), z.unknown()),
+		/** The drill's live cards, listed at the debrief. */
+		cards: z.array(CardView),
+		source: SourceView.nullable(),
+		why: z.array(Chip),
+		/** Yuri's latest run; null before the first. */
+		last: z
+			.object({
+				score: z.number().int(),
+				max: z.number().int(),
+				at: Timestamp,
+			})
+			.nullable(),
 	}),
 ]);
 export type SessionItem = z.infer<typeof SessionItem>;
@@ -488,6 +588,11 @@ export const StudyAnswer = z.discriminatedUnion("kind", [
 		order: z.array(z.number().int()).max(8),
 	}),
 	z.object({ kind: z.literal("clip"), watched: z.boolean() }),
+	z.object({
+		kind: z.literal("drill"),
+		/** The option index picked at each step visited, from the first step to the end. */
+		choices: z.array(z.number().int()).min(1).max(10),
+	}),
 ]);
 
 export const StudyVerdict = z.discriminatedUnion("kind", [
@@ -512,20 +617,34 @@ export const StudyVerdict = z.discriminatedUnion("kind", [
 			z.object({ position: z.number().int(), belongsAt: z.number().int() }),
 		),
 	}),
+	z.object({
+		kind: z.literal("drill"),
+		/** Every rubric rule met. */
+		correct: z.boolean(),
+		score: z.number().int(),
+		max: z.number().int(),
+		/** The step keys visited, in order. */
+		path: z.array(z.string()),
+		/** The grade of each move picked. */
+		grades: z.array(z.enum(["good", "meh", "bad"])),
+		rubric: z.array(z.object({ key: z.string(), met: z.boolean() })),
+	}),
 ]);
 
 export const StudyAnswerInput = z.object({
 	topic: StudySlug,
 	block: BlockKey,
+	/** A part of the block; no block built so far has parts, so leave it out. */
+	item: ItemKey.optional(),
 	answer: StudyAnswer.meta({
 		flag: "json",
 		description:
-			'The answer, as JSON: { "kind": "choice", "choice": 1 }, { "kind": "numeric", "text": "14.4" }, { "kind": "order", "order": [2, 0, 1] } or { "kind": "clip", "watched": true }',
+			'The answer, as JSON: { "kind": "choice", "choice": 1 }, { "kind": "numeric", "text": "14.4" }, { "kind": "order", "order": [2, 0, 1] }, { "kind": "clip", "watched": true } or { "kind": "drill", "choices": [0, 0, 0] }',
 	}),
 	/** The page version the answer was given on; left out: the current one. */
 	version: z.number().int().min(1).optional(),
 	session: z.uuid().optional(),
-	durationMs: DurationMs.optional(),
+	durationMs: AnswerDurationMs.optional(),
 });
 export type StudyAnswerInput = z.input<typeof StudyAnswerInput>;
 
@@ -583,8 +702,10 @@ export const StudyFlagsOutput = z.object({ flags: z.array(FlagView) });
 
 const Preview = z.object({
 	cards: z.number().int(),
+	/** Video items. */
 	clips: z.number().int(),
 	checks: z.number().int(),
+	drills: z.number().int(),
 	minutes: z.number(),
 });
 
@@ -630,7 +751,12 @@ export const StudyResetProgressOutput = z.object({
 	attempts: z.number().int(),
 });
 
-export { BlockKey as StudyBlockKey, DurationMs as StudyDurationMs };
+export {
+	AnswerDurationMs as StudyAnswerDurationMs,
+	BlockKey as StudyBlockKey,
+	DurationMs as StudyDurationMs,
+	ItemKey as StudyItemKey,
+};
 
 // `pages.read` (L13, ST3): one public web page as text, through Firecrawl.
 

@@ -142,6 +142,7 @@ import {
 	StudyAnswerOutput,
 	StudyCardsOutput,
 	StudyCatalogOutput,
+	StudyDatasetOutput,
 	StudyFlagInput,
 	StudyFlagsOutput,
 	StudyGetPageInput,
@@ -149,6 +150,8 @@ import {
 	StudyGradeOutput,
 	StudyHome,
 	StudyListCardsInput,
+	StudyListDatasetsInput,
+	StudyListDatasetsOutput,
 	StudyListFlagsInput,
 	StudyListSourcesInput,
 	StudyListTopicsOutput,
@@ -157,6 +160,7 @@ import {
 	StudyPatchPageInput,
 	StudyProgressInput,
 	StudyProgressOutput,
+	StudyPutDatasetInput,
 	StudyPutPageInput,
 	StudyPutSourcesInput,
 	StudyResetProgressInput,
@@ -1238,7 +1242,7 @@ export const contract = {
 				method: "GET",
 				path: "/study/catalog",
 				summary:
-					"How to write a study page: the page shape, the five blocks (Summary, Sources, Deck, Check, Clip) and their fields, the why.ref grammar, the order of calls (study.putSources, study.setDemand, study.addCards, study.putPage), every refusal code and an example; with the JSON Schema of a stored page. Read it before writing a page",
+					"How to write a study page: the page shape, the blocks (Summary, Sources, Deck, Check, Clip, Drill, Diagram) and their fields, the why.ref grammar, the order of calls (study.putSources, study.setDemand, study.putDataset for a drill, study.addCards, study.putPage), every refusal code and examples; with the JSON Schema of a stored page and of a drill's dataset. Read it before writing a page",
 			})
 			.input(NoInput)
 			.output(StudyCatalogOutput),
@@ -1260,6 +1264,24 @@ export const contract = {
 			})
 			.input(StudyPutSourcesInput)
 			.output(StudySourcesOutput),
+		putDataset: write
+			.route({
+				method: "POST",
+				path: "/study/datasets",
+				summary:
+					"Add a drill's scenario data (kind series: a time axis on the scenario's own clock, up to 8 series, markers and log lines; see study.catalog's datasetSchema), or replace the title and data of one by name. A dataset a stored page's drill uses is refused (dataset_in_use: put it under a new name and point the drill at it), and a dataset's kind never changes. All or nothing; a refusal lists every problem",
+			})
+			.input(StudyPutDatasetInput)
+			.output(StudyDatasetOutput),
+		listDatasets: read
+			.route({
+				method: "GET",
+				path: "/study/datasets",
+				summary:
+					"List the drill datasets without their data: name, title, kind, the axis' points, the series keys, how many log lines, and usedBy (the topics whose current page has a drill on it)",
+			})
+			.input(StudyListDatasetsInput)
+			.output(StudyListDatasetsOutput),
 		setDemand: write
 			.route({
 				method: "POST",
@@ -1393,7 +1415,7 @@ export const contract = {
 				method: "POST",
 				path: "/study/topics/{topic}/page/blocks/{block}/answers",
 				summary:
-					"Answer a check (choice, numeric or order) or mark a clip watched or skipped; the verdict comes from the check's own checker, against the page version given (or the current one). An answer the check cannot grade is refused as bad_answer and not recorded. An AI caller's answer (chat, MCP, an agent) gets its verdict but is not recorded (recorded is false): it never counts toward mastery, evidence or the score",
+					"Answer a check (choice, numeric or order), mark a clip watched or skipped, or send a drill run (choices: the option picked at each step, start to end; the verdict scores it against the rubric); the verdict comes from the block's own checker, against the page version given (or the current one). An answer the check cannot grade is refused as bad_answer and not recorded. An AI caller's answer (chat, MCP, an agent) gets its verdict but is not recorded (recorded is false): it never counts toward mastery, evidence or the score",
 			})
 			.input(StudyAnswerInput)
 			.output(StudyAnswerOutput),
