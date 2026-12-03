@@ -11,8 +11,15 @@ import type { Document } from "./check.ts";
 import { DATASET_CHARS_MAX, type SeriesDataset } from "./dataset.ts";
 import { DRILL_DECISIONS_MAX, DRILL_PATHS_MAX } from "./drill.ts";
 import {
+	MANIFEST_DEPTH_MAX,
+	MANIFEST_DOCS_MAX,
+	MANIFEST_LINES_MAX,
+} from "./manifest.ts";
+import {
+	type CheckProps,
 	CLIP_SECONDS_MAX,
 	type DrillProps,
+	ENGINE_CHECKS_MAX,
 	PAGE_BLOCKS_MAX,
 	type PageDocument,
 	PLAYLIST_SECONDS_MAX,
@@ -22,6 +29,8 @@ import {
 	STOPS_CLIP_SECONDS_MAX,
 } from "./page.ts";
 import { STOPS_GAP_MAX, STOPS_GAP_MIN } from "./playlist.ts";
+import type { ShellDataset } from "./shell.ts";
+import type { SqlDataset } from "./sql.ts";
 
 /** Characters a page may quote from one reading source, and all pages together (L37). */
 export const READING_SOURCE_PAGE_CHARS = 2_000;
@@ -747,6 +756,218 @@ export const exampleDrill: DrillProps = {
 	cards: [21, 22],
 };
 
+const MANIFEST_STARTER = `apiVersion: apps/v1
+kind: Deployment
+metadata: { name: checkout }
+spec:
+  replicas: 3
+  selector: { matchLabels: { app: checkout } }
+  template:
+    metadata: { labels: { app: checkout } }
+    spec:
+      containers:
+        - name: api
+          image: registry.local/checkout:2.40.3
+          ports: [{ containerPort: 8080 }]
+          resources: { limits: { memory: 512Mi } }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8000 }
+`;
+
+/** The incidents table of the exercises mock; a `sql` check's dataset. */
+export const exampleSqlDataset: SqlDataset = {
+	tables: [
+		{
+			name: "incidents",
+			columns: [
+				{ name: "id", type: "integer" },
+				{ name: "service", type: "text" },
+				{ name: "sev", type: "integer" },
+				{ name: "opened_at", type: "timestamp" },
+				{ name: "resolved_at", type: "timestamp", nullable: true },
+			],
+			primaryKey: ["id"],
+			rows: [
+				[1, "checkout", 1, "2026-11-02 10:04", "2026-11-02 11:16"],
+				[2, "checkout", 2, "2026-11-09 22:40", "2026-11-09 23:05"],
+				[3, "payments", 1, "2026-11-12 03:10", "2026-11-12 05:52"],
+				[4, "payments", 3, "2026-11-14 09:00", "2026-11-14 09:20"],
+				[5, "search", 2, "2026-11-20 14:30", "2026-11-20 15:18"],
+				[6, "payments", 2, "2026-11-25 18:02", "2026-11-25 18:41"],
+			],
+		},
+	],
+	note: "Times are UTC.",
+};
+
+/** A simulated cluster for the shell mock: one pod of `checkout` is OOMKilled. */
+export const exampleShellDataset: ShellDataset = {
+	host: "bastion",
+	user: "yuri",
+	cwd: "~",
+	commands: [
+		{
+			match: "kubectl get {namespaces,ns}",
+			output:
+				"NAME       STATUS   AGE\ncheckout   Active   41d\nkube-system   Active   41d",
+		},
+		{
+			match: "kubectl get pods {-n,--namespace} checkout",
+			output:
+				"NAME                       READY   STATUS             RESTARTS      AGE\ncheckout-7d9f8c6b5-2xkqp   1/1     Running            0             3h\ncheckout-7d9f8c6b5-9tmwz   0/1     CrashLoopBackOff   5 (40s ago)   3h\ncheckout-7d9f8c6b5-qq4lr   1/1     Running            0             3h",
+		},
+		{
+			match: "kubectl describe pods {-n,--namespace} checkout",
+			output: [
+				["checkout-7d9f8c6b5-2xkqp", "Running", "", "", 0],
+				[
+					"checkout-7d9f8c6b5-9tmwz",
+					"Waiting",
+					"CrashLoopBackOff",
+					"OOMKilled",
+					5,
+				],
+				["checkout-7d9f8c6b5-qq4lr", "Running", "", "", 0],
+			]
+				.map(([name, state, why, last, restarts]) =>
+					[
+						`Name:         ${name}`,
+						"Namespace:    checkout",
+						"Node:         node-2",
+						"Status:       Running",
+						"Containers:",
+						"  api:",
+						`    State:          ${state}${why ? `\n      Reason:       ${why}` : ""}`,
+						last
+							? `    Last State:     Terminated\n      Reason:       ${last}\n      Exit Code:    137`
+							: "    Last State:     <none>",
+						`    Restart Count:  ${restarts}`,
+					].join("\n"),
+				)
+				.join("\n\n"),
+		},
+		{
+			match:
+				"kubectl describe pod checkout-7d9f8c6b5-9tmwz {-n,--namespace} checkout",
+			output:
+				"Name:         checkout-7d9f8c6b5-9tmwz\nNamespace:    checkout\nNode:         node-2\nStatus:       Running\nContainers:\n  api:\n    State:          Waiting\n      Reason:       CrashLoopBackOff\n    Last State:     Terminated\n      Reason:       OOMKilled\n      Exit Code:    137\n    Restart Count:  5",
+		},
+		{
+			match: "kubectl describe pod * {-n,--namespace} checkout",
+			output:
+				"Namespace:    checkout\nStatus:       Running\nContainers:\n  api:\n    State:          Running\n    Last State:     <none>\n    Restart Count:  0",
+		},
+	],
+	fallbacks: [
+		{
+			program: "kubectl",
+			output: "error: this simulated cluster does not know that command",
+		},
+	],
+};
+
+const exampleCommon = {
+	why: { kind: "source", ref: "source:1" },
+	source: 1,
+} as const;
+
+/** The incidents-per-service exercise: a filter before the grouping. */
+export const exampleSqlCheck: Extract<CheckProps, { kind: "sql" }> = {
+	...exampleCommon,
+	topic: "postgres",
+	kind: "sql",
+	prompt:
+		"How many sev 1 or sev 2 incidents has each service had? Return service and n.",
+	dataset: 1,
+	starter: "SELECT\nFROM incidents",
+	solution:
+		"SELECT service, count(*) AS n\nFROM incidents\nWHERE sev <= 2\nGROUP BY service",
+	expected: {
+		columns: ["service", "n"],
+		rows: [
+			["checkout", 2],
+			["payments", 2],
+			["search", 1],
+		],
+	},
+	key: ["service"],
+	pitfalls: [
+		{
+			query: "SELECT service, count(*) AS n\nFROM incidents\nGROUP BY service",
+			hint: "WHERE runs before GROUP BY: without it every row is counted, the sev 3 ones too.",
+		},
+	],
+	explain:
+		"WHERE filters rows before they are grouped; HAVING would filter the groups after counting.",
+};
+
+/** A Deployment that never gets traffic: the probe port is not a declared containerPort. */
+export const exampleManifestCheck: Extract<CheckProps, { kind: "manifest" }> = {
+	...exampleCommon,
+	topic: "kubernetes",
+	kind: "manifest",
+	prompt: "This Deployment never gets traffic. Fix the manifest.",
+	starter: MANIFEST_STARTER,
+	solution: MANIFEST_STARTER.replace("port: 8000", "port: 8080"),
+	assertions: [
+		{
+			key: "valid",
+			label: "Manifest is a valid apps/v1 Deployment",
+			target: { kind: "Deployment", name: "checkout" },
+			test: { op: "shape" },
+		},
+		{
+			key: "selector",
+			label: "selector.matchLabels matches the pod template labels",
+			target: { kind: "Deployment", name: "checkout" },
+			test: {
+				op: "labelsMatch",
+				selector: "spec.selector.matchLabels",
+				labels: { path: "spec.template.metadata.labels" },
+			},
+		},
+		{
+			key: "memory-limit",
+			label: "The api container sets a memory limit",
+			target: { kind: "Deployment", name: "checkout" },
+			test: {
+				op: "quantity",
+				path: "spec.template.spec.containers[name=api].resources.limits.memory",
+				min: "64Mi",
+			},
+		},
+		{
+			key: "probe-port",
+			label: "readinessProbe targets a declared containerPort",
+			target: { kind: "Deployment", name: "checkout" },
+			test: {
+				op: "portResolves",
+				port: "spec.template.spec.containers[name=api].readinessProbe.httpGet.port",
+				ports: { path: "spec.template.spec.containers[name=api].ports" },
+			},
+		},
+	],
+	explain:
+		"A readiness probe on a port the container does not listen on never succeeds, so the pod is never Ready and the Service has no endpoints.",
+};
+
+/** Find the OOMKilled pod in a simulated cluster. */
+export const exampleShellCheck: Extract<CheckProps, { kind: "shell" }> = {
+	...exampleCommon,
+	topic: "kubernetes",
+	kind: "shell",
+	prompt: "One pod in checkout keeps restarting. Which pod was OOMKilled?",
+	dataset: 2,
+	start: ["kubectl get ns"],
+	answer: { accept: ["checkout-7d9f8c6b5-9tmwz"] },
+	solution: [
+		"kubectl get pods -n checkout",
+		"kubectl describe pods -n checkout | grep -B8 OOMKilled",
+	],
+	explain:
+		"Exit code 137 is 128 + SIGKILL (9), which the kernel's OOM killer sends when a container passes its memory limit.",
+};
+
 /**
  * Every refusal a study write can answer, with one line each. The one list:
  * `problem()` takes only these codes, so a code thrown in `packages/blocks`
@@ -833,7 +1054,7 @@ export const PAGE_REFUSALS = {
 	not_a_permutation:
 		"an order answer that does not list every item exactly once",
 	duplicate_key:
-		"two items with the same key in one block or dataset (drill steps or rubric rules, diagram nodes or zones, playlist items, stops and checks, reading checks, dataset series)",
+		"two items with the same key or name in one block or dataset (drill steps or rubric rules, diagram nodes or zones, playlist items, stops and checks, reading checks, manifest assertions, dataset series, sql tables or columns, a repeated primary key or expected column or key)",
 	drill_next_unknown: "a drill option whose next names no step",
 	drill_cycle: "a drill step that can be reached again from itself",
 	drill_unreachable: "a drill step that no run from the first step reaches",
@@ -874,15 +1095,60 @@ export const PAGE_REFUSALS = {
 	marker_outside_axis:
 		"a dataset marker before the axis start or after its end",
 	dataset_too_large: `a dataset whose data is longer than ${DATASET_CHARS_MAX} characters of JSON`,
-	dataset_unknown: "a drill dataset ID that is not a study dataset",
+	dataset_unknown:
+		"a drill or hands-on check (sql, shell) dataset ID that is not a study dataset, or one of the wrong kind",
 	series_unknown: "a drill panel series that is not a series of its dataset",
 	dataset_no_logs: "a drill with log: true whose dataset has no log lines",
 	dataset_in_use:
-		"replacing a dataset that a stored page's drill uses; put it under a new name",
+		"replacing a dataset that a stored page's drill or hands-on check (sql, shell) uses; put it under a new name",
 	item_unknown:
 		"an answer's item that names nothing answerable in the block (a playlist's stop, check or plain item, a reading's check), an item missing where the block needs one, or an item sent to a block that has none",
 	drill_unfinished: "a drill run whose choices end before the drill does",
 	drill_past_end: "a drill run with choices left after the drill ended",
+	sql_row_length:
+		"a sql dataset row with more or fewer values than its table has columns",
+	sql_value_type:
+		"a sql dataset value that does not fit its column's type, or a null in a column that is not nullable",
+	sql_dataset_load_failed:
+		"a sql dataset that Postgres refused to load (its message follows)",
+	sql_expected_shape:
+		"a sql check whose expected rows are not as long as its expected columns",
+	sql_key_not_unique:
+		"a sql check key that is not among the expected columns, or whose values repeat in the expected rows",
+	manifest_unparsable:
+		"a manifest starter or solution that is not YAML (an alias, a tag outside the core ones and a repeated key included), with its line",
+	manifest_too_large: `a manifest starter or solution of more than ${MANIFEST_LINES_MAX} lines, ${MANIFEST_DOCS_MAX} documents or ${MANIFEST_DEPTH_MAX} levels of nesting`,
+	manifest_path_invalid:
+		'a manifest assertion path outside the grammar: key.key[0][*][name=api]["a.b/c"], at most 200 characters',
+	manifest_starter_passes:
+		"a manifest check whose starter already passes every assertion, so there is nothing to fix",
+	shell_pattern_invalid:
+		"a shell dataset match line with an empty token, a ** that is not last, or a {} with fewer than 2 options",
+	shell_answer_given:
+		"a shell check whose accepted answer is in its prompt or in the output of a start command",
+	pitfall_duplicate:
+		"a sql check pitfall that repeats the solution or another pitfall (whitespace aside)",
+	pitfall_passes:
+		"a sql check pitfall whose result equals the expected result, so it cannot tell a right answer from a wrong one",
+	pitfall_error: "a sql check pitfall that fails to run (its message follows)",
+	reference_error:
+		"a sql check solution that fails to run (its message follows)",
+	reference_slow: "a sql check solution that takes more than 1000 ms",
+	too_many_engine_checks: `more than ${ENGINE_CHECKS_MAX} sql checks on a page`,
+	engine_timeout:
+		"a sql check the page write ran out of time before it could run (20 s for the whole page)",
+	engine_unavailable:
+		"a page with a sql check, written while the exercise engine for it is not running",
+	engine_busy: "the exercise engine is busy; try again shortly",
+	dataset_changed:
+		"a dataset that changed while the page was being checked; send the page again",
+	query_failed:
+		"a query the engine refused or that raised an error (its message follows); not recorded",
+	query_timeout: "a query that ran past its time limit; not recorded",
+	yaml_invalid:
+		"a manifest answer that is not YAML within the caps, with its line; not recorded",
+	needs_server:
+		"a sql answer graded where the engine is not available (the page cannot grade it by itself)",
 } as const satisfies Record<string, string>;
 
 /** A refusal code: a key of `PAGE_REFUSALS`. */
@@ -914,6 +1180,23 @@ ${JSON.stringify(exampleDataset)}
 
 Example Drill props (source 3, dataset 1 and cards 21 and 22 created first):
 ${JSON.stringify(exampleDrill)}
+
+Hands-on checks (kind sql, manifest or shell on a Check) take at most ${ENGINE_CHECKS_MAX} sql checks per page. A sql or shell check needs its dataset first: study.putDataset { name, title, kind: "sql" or "shell", data }, then the dataset's ID in the check. PromQL has no kind of its own: write it as choice checks whose options are queries.
+
+A sql check states its expected result, a reference solution and 1 to 3 pitfalls (plausible wrong queries, each with a one-line hint about the mechanism). The save runs the solution and every pitfall on the dataset: the solution must produce the expected result and no pitfall may. Set ordered only when the prompt asks for an order; key names the columns that identify a row, so a wrong cell can be pointed at. Example sql dataset:
+${JSON.stringify(exampleSqlDataset)}
+
+Example sql Check props (dataset 1, source 1 primary):
+${JSON.stringify(exampleSqlCheck)}
+
+A manifest check gives a broken YAML starter, the fixed solution and 2 to 8 assertions (ops: shape, exists, absent, equals, oneOf, quantity, count, labelsMatch, portResolves, refResolves). The solution must pass every assertion and the starter must not. Paths: key.key[0][*][name=api]["a.b/c"]. No YAML aliases; at most ${MANIFEST_LINES_MAX} lines and ${MANIFEST_DOCS_MAX} documents. Example manifest Check props:
+${JSON.stringify(exampleManifestCheck)}
+
+A shell check is a simulated terminal over a dataset of commands and their fixed outputs (match lines with * for one token, ** for the rest, {a,b} for either; pipes into grep -i -v -A -B -C with fixed strings, head, tail and wc -l work). Only the typed answer is graded. The solution commands must all match the table, the last one's output must contain the first accepted answer, and no accepted answer may appear in the prompt or in a start command's output. Example shell dataset:
+${JSON.stringify(exampleShellDataset)}
+
+Example shell Check props (dataset 2, source 1):
+${JSON.stringify(exampleShellCheck)}
 
 Example Playlist props, one per mode (source 1 primary, source 2 a FOSDEM 2025 talk page):
 ${Object.values(examplePlaylists)

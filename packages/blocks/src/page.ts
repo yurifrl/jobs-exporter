@@ -17,14 +17,8 @@ import { documentSchema, limits } from "./catalog.ts";
 import { walk } from "./check.ts";
 import { diagramRules } from "./diagram.ts";
 import { drillRules } from "./drill.ts";
+import { manifestCheckFields, manifestRules } from "./manifest.ts";
 import { playlistRules, readingRules } from "./playlist.ts";
-import {
-	DEMAND_REF,
-	INTERVIEW_REF,
-	MASTERY_REF,
-	parseRef,
-	SOURCE_REF,
-} from "./refs.ts";
 import {
 	blockKey,
 	id,
@@ -33,7 +27,16 @@ import {
 	type PageProblem,
 	problem,
 } from "./primitives.ts";
+import {
+	DEMAND_REF,
+	INTERVIEW_REF,
+	MASTERY_REF,
+	parseRef,
+	SOURCE_REF,
+} from "./refs.ts";
 import type { RefusalCode } from "./rules.ts";
+import { shellCheckFields, shellCheckRules } from "./shell.ts";
+import { sqlCheckFields, sqlCheckRules } from "./sql.ts";
 
 export {
 	blockKey,
@@ -57,6 +60,13 @@ export const READING_CHARS_MIN = 200;
 export const READING_CHARS_MAX = 1_200;
 /** The most Reading blocks on a page. */
 export const READINGS_PER_PAGE_MAX = 3;
+/**
+ * The kinds of check that run an engine at save time (a promql kind can join),
+ * and the most of them on one page, so a page write runs a bounded number of
+ * evaluations.
+ */
+export const ENGINE_CHECK_KINDS = ["sql"] as const;
+export const ENGINE_CHECKS_MAX = 6;
 
 const slugPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const slug = z.string().min(3).max(60).regex(slugPattern);
@@ -129,11 +139,15 @@ const checkKinds = {
 		/** Written in the right order; the page shows them shuffled. */
 		items: z.array(line(200)).min(3).max(8),
 	},
+	sql: sqlCheckFields,
+	manifest: manifestCheckFields,
+	shell: shellCheckFields,
 };
 /**
- * A check's three kinds with `extra` fields first and `sourced` (its
- * `source`, or nothing) between the prompt and the explanation: the `Check`
- * block, a playlist's checks and a reading's checks are the same object.
+ * A check's three light kinds with `extra` fields first and `sourced` (its
+ * `source`, or nothing) between the prompt and the explanation: a playlist's
+ * checks and a reading's checks are these objects; the `Check` block adds the
+ * hands-on kinds on top (`checkBlockOf`).
  */
 function checkOf<E extends z.ZodRawShape, S extends z.ZodRawShape>(
 	extra: E,
@@ -146,8 +160,25 @@ function checkOf<E extends z.ZodRawShape, S extends z.ZodRawShape>(
 		z.strictObject({ ...extra, ...text, ...checkKinds.order }),
 	]);
 }
-export const checkProps = checkOf(common, { source: id });
-/** What the checkers read: a check without its topic, why, key or source. */
+/** The `Check` block's six kinds: the three light ones, then sql, manifest and shell. */
+function checkBlockOf<E extends z.ZodRawShape, S extends z.ZodRawShape>(
+	extra: E,
+	sourced: S,
+) {
+	const text = { prompt: line(500), ...sourced, explain: line(1000) };
+	return z.discriminatedUnion("kind", [
+		z.strictObject({ ...extra, ...text, ...checkKinds.choice }),
+		z.strictObject({ ...extra, ...text, ...checkKinds.numeric }),
+		z.strictObject({ ...extra, ...text, ...checkKinds.order }),
+		z.strictObject({ ...extra, ...text, ...checkKinds.sql }),
+		z.strictObject({ ...extra, ...text, ...checkKinds.manifest }),
+		z.strictObject({ ...extra, ...text, ...checkKinds.shell }),
+	]);
+}
+export const checkProps = checkBlockOf(common, { source: id });
+/** What the checkers read of a `Check` block: all six kinds, without topic, why or source. */
+export const checkBlockContent = checkBlockOf({}, {});
+/** What the checkers read of a playlist's or reading's check: the three light kinds. */
 export const checkContent = checkOf({}, {});
 /** A per-clip playlist item's check. */
 export const playlistCheck = checkOf({ key: itemKey }, { source: id });
@@ -352,6 +383,7 @@ export type DeckProps = z.infer<typeof deckProps>;
 export type CheckProps = z.infer<typeof checkProps>;
 export type ClipProps = z.infer<typeof clipProps>;
 export type CheckContent = z.infer<typeof checkContent>;
+export type CheckBlockContent = z.infer<typeof checkBlockContent>;
 export type PlaylistClip = z.infer<typeof playlistClip>;
 export type PlaylistProps = z.infer<typeof playlistProps>;
 export type ReadingProps = z.infer<typeof readingProps>;
@@ -390,7 +422,7 @@ export const pageCatalog = defineCatalog(documentSchema, {
 			props: checkProps,
 			slots: [],
 			description:
-				"A question with a machine-checked answer: choice (exactly one correct option, by index), numeric (value, absolute tolerance, fixed unit) or order (items written in the right order). Its source must be primary.",
+				"A question with a machine-checked answer, in six kinds: choice (exactly one correct option, by index), numeric (value, absolute tolerance, fixed unit), order (items written in the right order), sql (a dataset of kind sql; Yuri writes a query; expected result, a reference solution and 1 to 3 pitfalls, wrong queries with a hint each, that the save must prove wrong), manifest (a broken Kubernetes YAML starter, the fixed solution and 2 to 8 declarative assertions the solution must pass and the starter must not) or shell (a dataset of kind shell, a simulated terminal; Yuri types a short answer found by investigating; accepted answers and a solution of commands whose output shows the first). Its source must be primary.",
 		},
 		Clip: {
 			props: clipProps,
@@ -565,6 +597,7 @@ function pageRules(document: PageDocument): PageProblem[] {
 	}
 	const counts = { Summary: 0, Sources: 0 };
 	let readings = 0;
+	let engineChecks = 0;
 	for (const [key, element] of Object.entries(document.elements)) {
 		const at = `/elements/${key}`;
 		if (key === document.root) continue;
@@ -654,6 +687,18 @@ function pageRules(document: PageDocument): PageProblem[] {
 				);
 				break;
 			case "Check":
+				if (
+					(ENGINE_CHECK_KINDS as readonly string[]).includes(element.props.kind)
+				) {
+					engineChecks += 1;
+					if (engineChecks === ENGINE_CHECKS_MAX + 1) {
+						add(
+							"too_many_engine_checks",
+							at,
+							`a page holds at most ${ENGINE_CHECKS_MAX} sql checks`,
+						);
+					}
+				}
 				problems.push(...checkRules(`${at}/props`, key, element.props));
 				break;
 			case "Playlist":
@@ -710,51 +755,65 @@ export function clipRange(
 /**
  * The rules of one check at `at` (a Check block's props, or a playlist's or
  * a reading's check): options and items that read the same, a numeric
- * tolerance, and its own right answer passing its checker (L10). `label`
- * names it in messages.
+ * tolerance, the structure of a hands-on kind, and its own right answer
+ * passing its checker (L10). `label` names it in messages. A `sql` check's
+ * reference is proved by the engine in `packages/study`, not here.
  */
 export function checkRules(
 	at: string,
 	label: string,
-	props: CheckContent,
+	props: CheckBlockContent,
 ): PageProblem[] {
 	const problems: PageProblem[] = [];
-	if (props.kind === "choice") {
-		const i = firstRepeat(props.options.map(sameText));
-		if (i >= 0) {
-			problems.push(
-				problem(
-					"duplicate_options",
-					`${at}/options/${i}`,
-					`option ${i} repeats another option`,
-				),
-			);
+	switch (props.kind) {
+		case "choice": {
+			const i = firstRepeat(props.options.map(sameText));
+			if (i >= 0) {
+				problems.push(
+					problem(
+						"duplicate_options",
+						`${at}/options/${i}`,
+						`option ${i} repeats another option`,
+					),
+				);
+			}
+			break;
 		}
-	}
-	if (props.kind === "order") {
-		const i = firstRepeat(props.items.map(sameText));
-		if (i >= 0) {
-			problems.push(
-				problem(
-					"duplicate_items",
-					`${at}/items/${i}`,
-					`item ${i} repeats another item`,
-				),
-			);
+		case "order": {
+			const i = firstRepeat(props.items.map(sameText));
+			if (i >= 0) {
+				problems.push(
+					problem(
+						"duplicate_items",
+						`${at}/items/${i}`,
+						`item ${i} repeats another item`,
+					),
+				);
+			}
+			break;
 		}
-	}
-	if (props.kind === "numeric") {
-		const { value, tolerance } = props.answer;
-		const widest = value === 0 ? 0.01 : Math.abs(value) * 0.1;
-		if (tolerance > widest) {
-			problems.push(
-				problem(
-					"tolerance_too_wide",
-					`${at}/answer/tolerance`,
-					`the tolerance is at most ${value === 0 ? "0.01 when the value is 0" : "10% of the value"} (${widest}), not ${tolerance}`,
-				),
-			);
+		case "numeric": {
+			const { value, tolerance } = props.answer;
+			const widest = value === 0 ? 0.01 : Math.abs(value) * 0.1;
+			if (tolerance > widest) {
+				problems.push(
+					problem(
+						"tolerance_too_wide",
+						`${at}/answer/tolerance`,
+						`the tolerance is at most ${value === 0 ? "0.01 when the value is 0" : "10% of the value"} (${widest}), not ${tolerance}`,
+					),
+				);
+			}
+			break;
 		}
+		case "sql":
+			return sqlCheckRules(at, props);
+		case "manifest":
+			// Its reference is the solution, graded here with every failing key named.
+			return manifestRules(at, props);
+		case "shell":
+			problems.push(...shellCheckRules(at, props));
+			break;
 	}
 	const verdict = gradeCheck(props, referenceAnswer(props));
 	if (!("correct" in verdict) || !verdict.correct) {
