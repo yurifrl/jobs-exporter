@@ -3,9 +3,13 @@
 // the study package never imports the submissions package. See
 // "5. Operations" in docs/designs/study-st2.md.
 import {
+	DATASET_KINDS,
+	datasetSchemas,
 	pageShape,
 	pageWritingRules,
 	type SeriesDataset,
+	type ShellDataset,
+	type SqlDataset,
 	seriesDataset,
 } from "@exporter/blocks";
 import {
@@ -32,6 +36,8 @@ import {
 	type DatasetWithUse,
 	deleteCard,
 	deletePage,
+	EngineBusy,
+	type Engines,
 	type FlagWithTopic,
 	FOSDEM_SUBTITLES_FROM,
 	fosdemMedia,
@@ -57,6 +63,7 @@ import {
 	type RatingName,
 	resetProgress,
 	retireCard,
+	runExercise,
 	type Session,
 	type Snapshot,
 	type SourceRow,
@@ -89,6 +96,8 @@ export type StudyDeps = {
 	fosdemHttp?: FetchLike;
 	/** How `study.transcript` waits between FOSDEM requests; left out, a timer. */
 	fosdemSleep?: (ms: number) => Promise<void>;
+	/** The exercise engines (`createEngines`); left out, sql checks are refused as engine_unavailable. */
+	engines?: Engines;
 };
 
 /** How long `study.transcript` keeps a talk's cues, and how many talks. */
@@ -415,6 +424,16 @@ export function toDatasetView(row: DatasetWithUse): DatasetView {
 
 function toDatasetSummary(row: DatasetWithUse): DatasetSummary {
 	const { data, ...view } = toDatasetView(row);
+	if (row.kind === "sql") {
+		const sql = data as SqlDataset;
+		return {
+			...view,
+			tables: sql.tables.map((t) => t.name),
+			rows: sql.tables.reduce((n, t) => n + t.rows.length, 0),
+		};
+	}
+	if (row.kind === "shell")
+		return { ...view, commands: (data as ShellDataset).commands.length };
 	const series = data as SeriesDataset;
 	return {
 		...view,
@@ -484,6 +503,21 @@ async function answer<T>(name: string, run: () => Promise<T>): Promise<T> {
 	try {
 		return await run();
 	} catch (error) {
+		if (error instanceof EngineBusy) {
+			throw new ORPCError("TOO_MANY_REQUESTS", {
+				message: `Refused "${name}": ${error.message}`,
+				data: { reason: "engine_busy" },
+			});
+		}
+		if (
+			error instanceof StudyRefusal &&
+			error.reason === "engine_unavailable"
+		) {
+			throw new ORPCError("SERVICE_UNAVAILABLE", {
+				message: `Refused "${name}": ${error.problems.map((p) => p.message).join("; ")}`,
+				data: { reason: "engine_unavailable", problems: error.problems },
+			});
+		}
 		if (error instanceof StudyRefusal) {
 			const { problems, reason } = error;
 			const lines = problems
@@ -649,6 +683,7 @@ export function studyRouter({
 	timeZone,
 	fosdemHttp,
 	fosdemSleep,
+	engines = {},
 }: StudyDeps) {
 	const tracker = trackerOn(db);
 	const readTranscript = transcriptReader(
@@ -685,6 +720,12 @@ export function studyRouter({
 			rules: pageWritingRules(),
 			schema: z.toJSONSchema(pageShape) as Record<string, unknown>,
 			datasetSchema: z.toJSONSchema(seriesDataset) as Record<string, unknown>,
+			datasetSchemas: Object.fromEntries(
+				DATASET_KINDS.map((kind) => [
+					kind,
+					z.toJSONSchema(datasetSchemas[kind]) as Record<string, unknown>,
+				]),
+			),
 		})),
 
 		listSources: os.study.listSources.handler(async ({ input }) => ({
@@ -715,6 +756,7 @@ export function studyRouter({
 					await putDataset(db, input, {
 						startedBy: context.startedBy,
 						now: now(),
+						engines,
 					}),
 				),
 			})),
@@ -807,7 +849,7 @@ export function studyRouter({
 						document: input.document,
 						expectedVersion: input.expectedVersion,
 					},
-					{ startedBy: context.startedBy, now: now(), timeZone },
+					{ startedBy: context.startedBy, now: now(), timeZone, engines },
 				);
 				return readPage(input.topic);
 			}),
@@ -823,7 +865,7 @@ export function studyRouter({
 						ops: input.ops,
 						expectedVersion: input.expectedVersion,
 					},
-					{ startedBy: context.startedBy, now: now(), timeZone },
+					{ startedBy: context.startedBy, now: now(), timeZone, engines },
 				);
 				return readPage(input.topic);
 			}),
@@ -877,8 +919,16 @@ export function studyRouter({
 
 		answer: os.study.answer.handler(({ input, context }) =>
 			answer("study.answer", () =>
-				answerBlock(db, input, { startedBy: context.startedBy, now: now() }),
+				answerBlock(db, input, {
+					startedBy: context.startedBy,
+					now: now(),
+					engines,
+				}),
 			),
+		),
+
+		runExercise: os.study.runExercise.handler(({ input }) =>
+			answer("study.runExercise", () => runExercise(db, input, { engines })),
 		),
 
 		flag: os.study.flag.handler(({ input, context }) =>

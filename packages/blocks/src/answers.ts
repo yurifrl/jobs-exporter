@@ -7,6 +7,7 @@
 import { gradeManifest, type ManifestVerdict } from "./manifest.ts";
 import type { CheckBlockContent } from "./page.ts";
 import { gradeShell, type ShellVerdict } from "./shell.ts";
+import type { SqlVerdict } from "./sql.ts";
 
 export type Answer =
 	| { kind: "choice"; choice: number }
@@ -35,7 +36,9 @@ export type Verdict =
 			misplaced: { position: number; belongsAt: number }[];
 	  }
 	| ManifestVerdict
-	| ShellVerdict;
+	| ShellVerdict
+	/** Graded on the server only (`gradeSql` over the engine's rows). */
+	| SqlVerdict;
 
 export type Invalid = {
 	invalid:
