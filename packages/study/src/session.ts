@@ -1,6 +1,6 @@
 // `nextSession(minutes, snapshot)`: the items of a study session, the same
 // for the same snapshot and clock, never stored. Due cards first (at most 60%
-// of the time when there is other material), then each topic's new cards, a
+// of the time when topic material would fill the rest), then each topic's new cards, a
 // clip and checks, the interview's weakest topic first. See
 // "nextSession(minutes, snapshot): deterministic" in docs/designs/study-st2.md.
 import type { CheckProps, ClipProps } from "@exporter/blocks";
@@ -23,7 +23,7 @@ export const MINUTES = {
 	numeric: 1.5,
 	order: 1.5,
 } as const;
-/** Due cards take at most this share of a session that has other material. */
+/** Due cards take at most this share of a session whose rest topic material would fill. */
 export const DUE_SHARE = 0.6;
 /** New cards: at most per session and per day. */
 export const NEW_PER_SESSION = 5;
@@ -256,21 +256,67 @@ function topicMaterial(
 	return [...cards, ...clips, ...wrong, ...untried, ...stale];
 }
 
+type Allowance = { newCards: number; clips: number };
+
+/**
+ * Takes topic material in order, greedily, within `budget` minutes and the
+ * allowance of new cards and clips (both used up as items are taken);
+ * cards already in the session are skipped.
+ */
+function pickMaterial(
+	material: SessionItem[][],
+	budget: number,
+	allowance: Allowance,
+	inSession: Set<number>,
+): SessionItem[] {
+	const picked: SessionItem[] = [];
+	let left = budget;
+	for (const candidates of material) {
+		if (left < MINUTES.card - 1e-9) break;
+		for (const item of candidates) {
+			if (item.kind === "card") {
+				if (allowance.newCards === 0 || inSession.has(item.card.id)) continue;
+			}
+			if (item.kind === "clip" && allowance.clips === 0) continue;
+			const cost = itemMinutes(item);
+			if (cost > left + 1e-9) continue;
+			picked.push(item);
+			left -= cost;
+			if (item.kind === "card") {
+				allowance.newCards -= 1;
+				inSession.add(item.card.id);
+			}
+			if (item.kind === "clip") allowance.clips -= 1;
+		}
+	}
+	return picked;
+}
+
 /** The session for `minutes` (1 to 60) over the snapshot. */
 export function nextSession(minutes: number, snapshot: Snapshot): Session {
 	const interview = sessionInterview(snapshot);
 	const order = topicOrder(snapshot, interview);
-	const material = order.map((topic) => ({
-		topic,
-		items: topicMaterial(snapshot, topic, interview),
-	}));
-	const hasMaterial = material.some((m) => m.items.length > 0);
+	const material = order.map((topic) =>
+		topicMaterial(snapshot, topic, interview),
+	);
+	const allowance = (): Allowance => ({
+		newCards: Math.max(
+			0,
+			Math.min(NEW_PER_SESSION, NEW_PER_DAY - snapshot.introducedToday),
+		),
+		clips: Math.floor(minutes / 12),
+	});
+	// Due cards leave 40% of the time to topic material only when that time
+	// would really hold some: the material step, run alone on that 40% with
+	// every cap, picks at least one item.
+	const roomForMaterial =
+		pickMaterial(material, minutes * (1 - DUE_SHARE), allowance(), new Set())
+			.length > 0;
 
 	const items: SessionItem[] = [];
-	let left = minutes;
 	const due = dueCards(snapshot);
 	const topicsBySlug = new Map(snapshot.topics.map((t) => [t.row.slug, t]));
-	let dueBudget = hasMaterial ? minutes * DUE_SHARE : minutes;
+	let dueBudget = roomForMaterial ? minutes * DUE_SHARE : minutes;
 	let taken = 0;
 	for (const card of due) {
 		if (MINUTES.card > dueBudget + 1e-9) break;
@@ -282,36 +328,19 @@ export function nextSession(minutes: number, snapshot: Snapshot): Session {
 			),
 		);
 		dueBudget -= MINUTES.card;
-		left -= MINUTES.card;
 		taken += 1;
 	}
-
 	const inSession = new Set(
 		items.flatMap((i) => (i.kind === "card" ? [i.card.id] : [])),
 	);
-	let newLeft = Math.max(
-		0,
-		Math.min(NEW_PER_SESSION, NEW_PER_DAY - snapshot.introducedToday),
+	items.push(
+		...pickMaterial(
+			material,
+			minutes - taken * MINUTES.card,
+			allowance(),
+			inSession,
+		),
 	);
-	let clipsLeft = Math.floor(minutes / 12);
-	for (const { items: candidates } of material) {
-		if (left < MINUTES.card - 1e-9) break;
-		for (const item of candidates) {
-			if (item.kind === "card") {
-				if (newLeft === 0 || inSession.has(item.card.id)) continue;
-			}
-			if (item.kind === "clip" && clipsLeft === 0) continue;
-			const cost = itemMinutes(item);
-			if (cost > left + 1e-9) continue;
-			items.push(item);
-			left -= cost;
-			if (item.kind === "card") {
-				newLeft -= 1;
-				inSession.add(item.card.id);
-			}
-			if (item.kind === "clip") clipsLeft -= 1;
-		}
-	}
 
 	const seen = new Set<string>();
 	const topics: Session["topics"] = [];

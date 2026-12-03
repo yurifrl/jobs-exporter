@@ -1361,7 +1361,7 @@ export const contract = {
 				method: "GET",
 				path: "/study/session",
 				summary:
-					"The next study session for a number of minutes (1 to 60, 12 by default): due cards first (at most 60% of the time when there is other material), then the topics of the nearest interview in 14 days, weakest first, then the rest by score: new cards, a clip, checks. Nothing is stored; the same data and clock give the same items",
+					"The next study session for a number of minutes (1 to 60, 12 by default): due cards first (at most 60% of the time when new cards, a clip or checks would fill the rest), then the topics of the nearest interview in 14 days, weakest first, then the rest by score: new cards, a clip, checks. Nothing is stored; the same data and clock give the same items",
 			})
 			.input(StudyNextSessionInput)
 			.output(StudySession),

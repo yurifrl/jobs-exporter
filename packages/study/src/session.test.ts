@@ -194,6 +194,48 @@ describe("nextSession: limits", () => {
 		expect(s2.moreDue).toBe(10);
 	});
 
+	test("the 60% cap holds only when topic material would really be picked: not when the day's new cards are used up", () => {
+		const newOnly = (introducedToday: number) =>
+			snapshotOf({
+				topics: [
+					topicOf("busy", {
+						page: [{ deck: [9001, 9002] }],
+						cards: (id) => [
+							...many(30)(id),
+							newCard(id, 9001),
+							newCard(id, 9002),
+						],
+					}),
+				],
+				introducedToday,
+			});
+		// Normal case: new cards fit, so due cards take 60% (6 of 10 minutes).
+		const normal = nextSession(10, newOnly(0));
+		expect(
+			normal.items.filter((i) => i.kind === "card" && i.card.state !== 0),
+		).toHaveLength(12);
+		expect(
+			normal.items.filter((i) => i.kind === "card" && i.card.state === 0),
+		).toHaveLength(2);
+		// The day's 10 new cards are used: no material, so due cards fill the session.
+		const usedUp = nextSession(10, newOnly(10));
+		expect(usedUp.items).toHaveLength(20);
+		expect(
+			usedUp.items.every((i) => i.kind === "card" && i.card.state !== 0),
+		).toBe(true);
+		expect(usedUp.moreDue).toBe(10);
+	});
+
+	test("the 60% cap does not hold when the only material is a clip too long for the session", () => {
+		const snapshot = snapshotOf({
+			topics: [topicOf("busy", { page: [{ clip: 6.5 }], cards: many(30) })],
+		});
+		const session = nextSession(12, snapshot);
+		// A 6.5-minute clip does not fit the 40% left (4.8 minutes) beside due cards.
+		expect(session.items).toHaveLength(24);
+		expect(session.items.every((i) => i.kind === "card")).toBe(true);
+	});
+
 	test("floor(minutes / 12) clips: none in 5 minutes, one in 12, two in 30; a watched clip is left out", () => {
 		const clips = (watched: string[] = []) =>
 			snapshotOf({
