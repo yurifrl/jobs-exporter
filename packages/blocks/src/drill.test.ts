@@ -203,6 +203,10 @@ describe("drill rules", () => {
 		}));
 		expect(drillPaths(d)).toHaveLength(DRILL_PATHS_MAX + 1);
 		expect(codes(d)).toEqual(["drill_too_many_paths"]);
+		// The rules over runs stop here; the message says so.
+		expect(drillRules(AT, d)[0]?.message).toContain(
+			"fix this first; the other drill rules over runs were not checked",
+		);
 	});
 
 	test("drill_step_trivial: no good option, or only good ones", () => {

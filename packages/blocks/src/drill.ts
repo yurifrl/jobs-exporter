@@ -301,7 +301,7 @@ export function drillRules(at: string, props: DrillProps): PageProblem[] {
 		add(
 			"drill_too_many_paths",
 			`${at}/steps`,
-			`the drill has more than ${DRILL_PATHS_MAX} runs; cut options or steps`,
+			`the drill has more than ${DRILL_PATHS_MAX} runs; cut options or steps (fix this first; the other drill rules over runs were not checked: run length, score and time)`,
 		);
 		return problems;
 	}
