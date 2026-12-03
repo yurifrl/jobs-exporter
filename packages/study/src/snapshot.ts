@@ -3,7 +3,7 @@
 // it are pure, so the tests call them with literal snapshots. See
 // "4. Scoring and the session" in docs/designs/study-st2.md.
 import type { PageProblem, SeriesDataset } from "@exporter/blocks";
-import { and, eq, isNull, max, sql } from "drizzle-orm";
+import { eq, isNull, max, sql } from "drizzle-orm";
 import { type DatasetRow, datasetsByIds } from "./datasets.ts";
 import { dayBounds } from "./day.ts";
 import type { Db } from "./db.ts";
@@ -48,10 +48,11 @@ export type SnapshotTopic = {
 	pageProblems: PageProblem[];
 	/** Live cards of the topic. */
 	cards: CardRow[];
-	/** The newest attempt of each block of its page, by `attemptKey`. */
+	/**
+	 * The newest attempt of each block of its page and of each part of one,
+	 * by `attemptKey`; a clip's or plain item's carries its `watched` tick.
+	 */
 	latest: Map<string, BlockResult>;
-	/** Clip blocks with a `watched: true` attempt. */
-	watched: Set<string>;
 	/** Drill blocks with a finished run by Yuri (only his runs are recorded). */
 	drillsDone: Set<string>;
 	mastery: number | null;
@@ -124,18 +125,6 @@ export async function loadSnapshot(
 			),
 		),
 	);
-	const watched = await db
-		.selectDistinct({
-			pageId: studyAttempts.pageId,
-			blockKey: studyAttempts.blockKey,
-		})
-		.from(studyAttempts)
-		.where(
-			and(
-				eq(studyAttempts.kind, "clip"),
-				sql`${studyAttempts.answer}->>'watched' = 'true'`,
-			),
-		);
 	const reviewedAt = await db
 		.select({ topicId: studyCards.topicId, at: max(studyReviews.reviewedAt) })
 		.from(studyReviews)
@@ -190,11 +179,6 @@ export async function loadSnapshot(
 			pageProblems: page ? documentProblems(page.document) : [],
 			cards: topicCards,
 			latest: own,
-			watched: new Set(
-				watched
-					.filter((w) => page && w.pageId === page.id)
-					.map((w) => w.blockKey),
-			),
 			drillsDone: new Set(
 				page
 					? orderedBlocks(page.document)

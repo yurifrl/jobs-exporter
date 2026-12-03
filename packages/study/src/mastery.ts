@@ -1,8 +1,9 @@
 // Mastery of a topic, in [0, 1] or null (no evidence yet), computed when read
 // (Problem 5): live cards add their retrievability (a new card adds 0), each
-// check whose latest attempt was right adds 1, and each drill its latest
-// run's score / max (ST4), over the count of all three. Clips and diagrams do
-// not count.
+// check whose latest attempt was right adds 1 (a playlist's stops and
+// per-clip checks too), and each drill its latest run's score / max (ST4),
+// over the count of all three. Clips, plain playlists, diagrams and reading
+// checks do not count: a reading stands on a talk, not a primary source.
 import { attemptKey, type DrillVerdict } from "@exporter/blocks";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "./db.ts";
@@ -40,6 +41,8 @@ export type BlockResult = {
 	at: Date;
 	/** A drill run's score. */
 	score?: { score: number; max: number };
+	/** A clip's or plain item's latest tick. */
+	watched?: boolean;
 };
 
 /** Each check's and each drill's latest result, in page order, from results keyed by `attemptKey`. */
@@ -51,6 +54,17 @@ export function pageResults(
 	const drills: (number | null)[] = [];
 	for (const [key, block] of orderedBlocks(document)) {
 		if (block.type === "Check") checks.push(latest.get(key)?.correct ?? null);
+		if (block.type === "Playlist") {
+			const p = block.props;
+			const keys =
+				p.mode === "stops"
+					? p.stops.map((s) => s.key)
+					: p.mode === "per-clip"
+						? p.items.flatMap((i) => i.checks.map((c) => c.key))
+						: [];
+			for (const item of keys)
+				checks.push(latest.get(attemptKey(key, item))?.correct ?? null);
+		}
 		if (block.type === "Drill") {
 			const score = latest.get(key)?.score;
 			drills.push(score && score.max > 0 ? score.score / score.max : null);
@@ -68,6 +82,8 @@ export type LatestAttempt = {
 	answer: unknown;
 	/** A drill run's score, from its verdict. */
 	score?: { score: number; max: number };
+	/** A clip answer's tick. */
+	watched?: boolean;
 };
 
 /** The newest attempt of each block, and of each part of a block, of these pages. */
@@ -101,9 +117,14 @@ export async function latestAttempts(
 		);
 	return rows.map(({ kind, detail, ...row }) => {
 		const verdict = detail as DrillVerdict | null;
-		return kind === "drill" && verdict
-			? { ...row, score: { score: verdict.score, max: verdict.max } }
-			: row;
+		if (kind === "drill" && verdict)
+			return { ...row, score: { score: verdict.score, max: verdict.max } };
+		if (kind === "clip")
+			return {
+				...row,
+				watched: (row.answer as { watched?: unknown } | null)?.watched === true,
+			};
+		return row;
 	});
 }
 
@@ -119,6 +140,7 @@ export function resultsOf(
 			correct: a.correct,
 			at: a.answeredAt,
 			...(a.score ? { score: a.score } : {}),
+			...(a.watched === undefined ? {} : { watched: a.watched }),
 		});
 	}
 	return results;

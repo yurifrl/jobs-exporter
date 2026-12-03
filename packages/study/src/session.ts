@@ -5,15 +5,22 @@
 // "nextSession(minutes, snapshot): deterministic" in docs/designs/study-st2.md
 // and "4. Session and mastery" in docs/designs/study-st4.md.
 import {
+	attemptKey,
 	type CheckProps,
 	type ClipProps,
 	type DrillProps,
 	longestRun,
+	type PlaylistClip,
+	type PlaylistProps,
+	playlistState,
+	type ReadingProps,
 	type SeriesDataset,
+	STOPS_CLIP,
 } from "@exporter/blocks";
 import { dayBounds } from "./day.ts";
 import type { InterviewRow } from "./demand.ts";
 import { type Chip, chipFor, interviewText } from "./evidence.ts";
+import { type ClipVideo, clipVideo } from "./fosdem.ts";
 import { isNew, nextDue, type RatingName } from "./fsrs.ts";
 import { orderedBlocks } from "./page-document.ts";
 import type { CardRow } from "./pages.ts";
@@ -25,7 +32,6 @@ import {
 	type SnapshotTopic,
 } from "./snapshot.ts";
 import type { SourceRow } from "./sources.ts";
-import { youtubeVideoId } from "./sources.ts";
 import { isClosed, type TrackedSubmission } from "./tracker.ts";
 
 /** Minutes each item is planned to take. */
@@ -48,11 +54,45 @@ export const DRILL_MIN_MINUTES = 12;
 export const DRILL_RETRY_DAYS = 2;
 /** A drill finished at full marks comes back after this many days. */
 export const DRILL_REFRESH_DAYS = 30;
+/** At most one reading per session, and none below this many minutes. */
+export const READING_MIN_MINUTES = 12;
+/** Characters of a passage read in a minute (about 200 words). */
+export const READING_CHARS_PER_MINUTE = 1000;
 
 const DAY_MS = 86_400_000;
 
-export const clipMinutes = (props: ClipProps) =>
+export const clipMinutes = (props: { start: number; end: number }) =>
 	(props.end - props.start) / 60 + 0.5;
+const checksMinutes = (checks: readonly { kind: keyof typeof MINUTES }[]) =>
+	checks.reduce((sum, c) => sum + MINUTES[c.kind], 0);
+/** A playlist part: its clip, plus its checks (stops, per-clip) or a tick (plain). */
+export function playlistMinutes(
+	props: PlaylistProps,
+	part: PlaylistPart,
+): number {
+	if (props.mode === "stops")
+		return (
+			(props.clip.end - props.clip.start) / 60 + checksMinutes(props.stops)
+		);
+	const key = "item" in part ? part.item : null;
+	if (props.mode === "per-clip") {
+		const item = props.items.find((i) => i.key === key);
+		return item
+			? (item.clip.end - item.clip.start) / 60 + checksMinutes(item.checks)
+			: 0;
+	}
+	const item = props.items.find((i) => i.key === key);
+	return item ? clipMinutes(item.clip) : 0;
+}
+/** The passage at about 200 words a minute (at least one), plus its checks. */
+export const readingMinutes = (props: ReadingProps) =>
+	Math.max(1, props.passage.length / READING_CHARS_PER_MINUTE) +
+	checksMinutes(props.checks);
+
+/** The part of a playlist a session offers: the whole stops clip, or one item. */
+export type PlaylistPart =
+	| { mode: "stops" }
+	| { mode: "per-clip" | "plain"; item: string };
 /** 1 + 1.5 per decision on its longest run: three decisions take 5.5. */
 export const drillMinutes = (props: DrillProps) => 1 + 1.5 * longestRun(props);
 
@@ -82,9 +122,36 @@ export type SessionItem =
 			pageVersion: number;
 			block: string;
 			props: ClipProps;
-			videoId: string | null;
+			/** Null when its source is not a FOSDEM talk page. */
+			video: ClipVideo | null;
 			source: SourceRow | null;
 			why: Chip[];
+	  }
+	| {
+			kind: "playlist";
+			topic: string;
+			pageVersion: number;
+			block: string;
+			props: PlaylistProps;
+			part: PlaylistPart;
+			/** The part's clip video, by `attemptKey` (`<block>#clip` for stops, `<block>#<item>`). */
+			videos: Record<string, ClipVideo | null>;
+			/** The sources the part's clip and checks cite. */
+			sources: SourceRow[];
+			why: Chip[];
+			/** Stop keys (stops) or item keys (per-clip, plain) already done. */
+			done: string[];
+	  }
+	| {
+			kind: "reading";
+			topic: string;
+			pageVersion: number;
+			block: string;
+			props: ReadingProps;
+			source: SourceRow | null;
+			why: Chip[];
+			/** Check keys already answered. */
+			done: string[];
 	  }
 	| {
 			kind: "drill";
@@ -118,6 +185,8 @@ export function itemMinutes(item: SessionItem): number {
 	if (item.kind === "card") return MINUTES.card;
 	if (item.kind === "clip") return clipMinutes(item.props);
 	if (item.kind === "drill") return drillMinutes(item.props);
+	if (item.kind === "playlist") return playlistMinutes(item.props, item.part);
+	if (item.kind === "reading") return readingMinutes(item.props);
 	return MINUTES[item.props.kind];
 }
 
@@ -249,8 +318,68 @@ export function drillDue(
 }
 
 /**
+ * A playlist's part to offer, or null when it is done: a stops playlist
+ * while a stop is undone (resumed at its first undone stop), otherwise its
+ * current item (the first per-clip item whose checks are not all answered,
+ * or the first plain item not watched), one per session. Keys that changed
+ * in a new version count as not done.
+ */
+function playlistItem(
+	snapshot: Snapshot,
+	topic: SnapshotTopic,
+	block: string,
+	props: PlaylistProps,
+	interview: SessionInterview | null,
+): SessionItem | null {
+	const state = playlistState(props, (item) =>
+		topic.latest.get(attemptKey(block, item)),
+	);
+	if (state.current === null || !topic.page) return null;
+	const video = (clip: PlaylistClip) =>
+		clipVideo(snapshot.sources.get(clip.source)?.url, clip.room);
+	let part: PlaylistPart;
+	let videos: Record<string, ClipVideo | null>;
+	let cited: number[];
+	let why = props.why;
+	if (props.mode === "stops") {
+		part = { mode: "stops" };
+		videos = { [attemptKey(block, STOPS_CLIP)]: video(props.clip) };
+		cited = [props.clip.source, ...props.stops.map((s) => s.source)];
+	} else {
+		const items: {
+			key: string;
+			why?: PlaylistProps["why"];
+			clip: PlaylistClip;
+			checks?: { source: number }[];
+		}[] = props.items;
+		const item = items.find((i) => i.key === state.current);
+		if (!item) return null;
+		part = { mode: props.mode, item: item.key };
+		videos = { [attemptKey(block, item.key)]: video(item.clip) };
+		cited = [item.clip.source, ...(item.checks ?? []).map((c) => c.source)];
+		why = item.why ?? props.why;
+	}
+	return {
+		kind: "playlist",
+		topic: topic.row.slug,
+		pageVersion: topic.page.version,
+		block,
+		props,
+		part,
+		videos,
+		sources: [...new Set(cited)].flatMap((id) => {
+			const row = snapshot.sources.get(id);
+			return row ? [row] : [];
+		}),
+		why: chipsOf(snapshot, topic, why, interview),
+		done: state.done,
+	};
+}
+
+/**
  * Every item a topic could add, in its order: new deck cards, new cards that
- * only a finished drill lists, a drill, clips, then checks.
+ * only a finished drill lists, a drill, video items (clips and playlist
+ * parts) in page order, a reading, then checks.
  */
 function topicMaterial(
 	snapshot: Snapshot,
@@ -266,6 +395,7 @@ function topicMaterial(
 	const drillCards: SessionItem[] = [];
 	const drills: SessionItem[] = [];
 	const clips: SessionItem[] = [];
+	const readings: SessionItem[] = [];
 	const wrong: SessionItem[] = [];
 	const untried: SessionItem[] = [];
 	const stale: SessionItem[] = [];
@@ -320,7 +450,7 @@ function topicMaterial(
 					last,
 				});
 			}
-		} else if (block.type === "Clip" && !topic.watched.has(key)) {
+		} else if (block.type === "Clip" && !topic.latest.get(key)?.watched) {
 			const source = snapshot.sources.get(block.props.source) ?? null;
 			clips.push({
 				kind: "clip",
@@ -328,10 +458,28 @@ function topicMaterial(
 				pageVersion: page.version,
 				block: key,
 				props: block.props,
-				videoId: source ? youtubeVideoId(source.url) : null,
+				video: clipVideo(source?.url, block.props.room),
 				source,
 				why: chipsOf(snapshot, topic, block.props.why, interview),
 			});
+		} else if (block.type === "Playlist") {
+			const item = playlistItem(snapshot, topic, key, block.props, interview);
+			if (item) clips.push(item);
+		} else if (block.type === "Reading") {
+			const done = block.props.checks
+				.map((c) => c.key)
+				.filter((k) => topic.latest.has(attemptKey(key, k)));
+			if (done.length < block.props.checks.length)
+				readings.push({
+					kind: "reading",
+					topic: slug,
+					pageVersion: page.version,
+					block: key,
+					props: block.props,
+					source: snapshot.sources.get(block.props.source) ?? null,
+					why: chipsOf(snapshot, topic, block.props.why, interview),
+					done,
+				});
 		} else if (block.type === "Check") {
 			const last = topic.latest.get(key);
 			const item: SessionItem = {
@@ -354,13 +502,20 @@ function topicMaterial(
 		...drillCards,
 		...drills,
 		...clips,
+		...readings,
 		...wrong,
 		...untried,
 		...stale,
 	];
 }
 
-type Allowance = { newCards: number; clips: number; drills: number };
+type Allowance = {
+	newCards: number;
+	/** Video items: clips and playlist parts. */
+	clips: number;
+	drills: number;
+	readings: number;
+};
 
 /**
  * Takes topic material in order, greedily, within `budget` minutes and the
@@ -381,7 +536,12 @@ function pickMaterial(
 			if (item.kind === "card") {
 				if (allowance.newCards === 0 || inSession.has(item.card.id)) continue;
 			}
-			if (item.kind === "clip" && allowance.clips === 0) continue;
+			if (
+				(item.kind === "clip" || item.kind === "playlist") &&
+				allowance.clips === 0
+			)
+				continue;
+			if (item.kind === "reading" && allowance.readings === 0) continue;
 			if (item.kind === "drill" && allowance.drills === 0) continue;
 			const cost = itemMinutes(item);
 			if (cost > left + 1e-9) continue;
@@ -391,7 +551,9 @@ function pickMaterial(
 				allowance.newCards -= 1;
 				inSession.add(item.card.id);
 			}
-			if (item.kind === "clip") allowance.clips -= 1;
+			if (item.kind === "clip" || item.kind === "playlist")
+				allowance.clips -= 1;
+			if (item.kind === "reading") allowance.readings -= 1;
 			if (item.kind === "drill") allowance.drills -= 1;
 		}
 	}
@@ -412,6 +574,7 @@ export function nextSession(minutes: number, snapshot: Snapshot): Session {
 		),
 		clips: Math.floor(minutes / 12),
 		drills: minutes >= DRILL_MIN_MINUTES ? 1 : 0,
+		readings: minutes >= READING_MIN_MINUTES ? 1 : 0,
 	});
 	// Due cards leave 40% of the time to topic material only when that time
 	// would really hold some: the material step, run alone on that 40% with

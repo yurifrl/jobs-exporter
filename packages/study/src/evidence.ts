@@ -11,7 +11,7 @@ import { daysBetween } from "./day.ts";
 import type { Db } from "./db.ts";
 import { type InterviewRow, interviewsFor, type TopicRow } from "./demand.ts";
 import { type Block, shapedBlocks } from "./page-document.ts";
-import { type SourceRow, sourcesByIds } from "./sources.ts";
+import { type SourceRow, sourceNeeds, sourcesByIds } from "./sources.ts";
 import { isClosed, type TrackedSubmission, type Tracker } from "./tracker.ts";
 
 /** Below this, a topic is weak enough for a `weakness` ref. */
@@ -40,18 +40,19 @@ function namedIds(blocks: [string, Block][]) {
 	const sources: number[] = [];
 	const submissions: number[] = [];
 	for (const [, block] of blocks) {
-		if (block.type === "Sources") sources.push(...block.props.items);
-		if (
-			block.type === "Check" ||
-			block.type === "Clip" ||
-			block.type === "Drill" ||
-			block.type === "Diagram"
-		)
-			sources.push(block.props.source);
-		if (block.type === "Sources") continue;
-		const ref = parseRef(block.props.why.ref);
-		if (ref?.kind === "source") sources.push(ref.source);
-		if (ref?.kind === "interview") submissions.push(ref.submission);
+		if (block.type === "Sources") {
+			sources.push(...block.props.items);
+			continue;
+		}
+		sources.push(...sourceNeeds(block).map((need) => need.source));
+		const whys = [block.props.why];
+		if (block.type === "Playlist" && block.props.mode !== "stops")
+			for (const item of block.props.items) if (item.why) whys.push(item.why);
+		for (const why of whys) {
+			const ref = parseRef(why.ref);
+			if (ref?.kind === "source") sources.push(ref.source);
+			if (ref?.kind === "interview") submissions.push(ref.submission);
+		}
 	}
 	return { sources, submissions };
 }

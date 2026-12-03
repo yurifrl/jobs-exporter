@@ -5,7 +5,7 @@ import { setDemand } from "./demand.ts";
 import { getPage, PAGE_CAP, patchPage, putPage } from "./pages.ts";
 import { StudyRefusal, VersionConflict } from "./refusal.ts";
 import { putSources } from "./sources.ts";
-import type { StartedBy } from "./tables.ts";
+import { type StartedBy, studySources } from "./tables.ts";
 import {
 	databaseUrl,
 	fakeTracker,
@@ -76,8 +76,17 @@ describe.skipIf(!databaseUrl)("pages (Postgres)", () => {
 					{ topic: T },
 					{ now: NOW, timeZone: TZ },
 				)
-			).videoIds,
-		).toEqual({ "kube-proxy": "0Omvgd7Hg1I" });
+			).videos,
+		).toEqual({
+			"kube-proxy": {
+				year: 2025,
+				talkUrl:
+					"https://archive.fosdem.org/2025/schedule/event/fosdem-2025-4146-discovering-the-magic-behind-opentelemetry-instrumentation",
+				webm: "https://video.fosdem.org/2025/ud2120/fosdem-2025-4146-discovering-the-magic-behind-opentelemetry-instrumentation.av1.webm",
+				mp4: "https://video.fosdem.org/2025/ud2120/fosdem-2025-4146-discovering-the-magic-behind-opentelemetry-instrumentation.mp4",
+				vtt: "https://video.fosdem.org/2025/ud2120/fosdem-2025-4146-discovering-the-magic-behind-opentelemetry-instrumentation.vtt",
+			},
+		});
 		expect(checkPage(doc()).ok).toBe(true);
 		const page = await getPage(
 			state.db,
@@ -204,7 +213,7 @@ describe.skipIf(!databaseUrl)("pages (Postgres)", () => {
 			state.db,
 			[
 				{
-					url: "https://youtu.be/abcdefghijk",
+					url: "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-9999-another-talk",
 					title: "Someone's take",
 					tier: "anecdotal",
 				},
@@ -217,12 +226,52 @@ describe.skipIf(!databaseUrl)("pages (Postgres)", () => {
 		expect(await codesOf(put(d))).toEqual(["source_tier"]);
 	});
 
-	test("clip_not_youtube", async () => {
+	test("clip_not_fosdem: a blog, a YouTube video, and a fosdem.org address stored raw", async () => {
 		const { put, doc, sources } = await seed();
 		const d = doc();
 		d.elements["kube-proxy"].props.source = sources.blog;
 		d.elements.sources.props.items.push(sources.blog);
-		expect(await codesOf(put(d))).toEqual(["clip_not_youtube"]);
+		expect(await codesOf(put(d))).toEqual(["clip_not_fosdem"]);
+		// Rows written around putSources, which would refuse or canonicalize them.
+		for (const url of [
+			"https://www.youtube.com/watch?v=0Omvgd7Hg1I",
+			"https://fosdem.org/2025/schedule/event/x",
+			"https://archive.fosdem.org/2025/schedule/event/x/",
+		]) {
+			const [row] = await state.db
+				.insert(studySources)
+				.values({
+					url,
+					title: "raw",
+					tier: "curated",
+					createdAt: NOW,
+					updatedAt: NOW,
+				})
+				.returning();
+			const raw = doc();
+			raw.elements["kube-proxy"].props.source = row?.id;
+			raw.elements.sources.props.items.push(row?.id);
+			expect(await codesOf(put(raw)), url).toEqual(["clip_not_fosdem"]);
+		}
+	});
+
+	test("clip_no_subtitles: a FOSDEM 2024 talk", async () => {
+		const { put, doc } = await seed();
+		const [old] = await putSources(
+			state.db,
+			[
+				{
+					url: "https://archive.fosdem.org/2024/schedule/event/fosdem-2024-1234-a-talk/",
+					title: "A 2024 talk",
+					tier: "curated",
+				},
+			],
+			NOW,
+		);
+		const d = doc();
+		d.elements["kube-proxy"].props.source = old?.id;
+		d.elements.sources.props.items.push(old?.id);
+		expect(await codesOf(put(d))).toEqual(["clip_no_subtitles"]);
 	});
 
 	test("card_unknown", async () => {

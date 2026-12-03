@@ -26,9 +26,9 @@ const topicOfItem = (item: SessionItem) =>
 const shape = (item: SessionItem) =>
 	item.kind === "card"
 		? `card:${item.card.topic}`
-		: item.kind === "clip" || item.kind === "drill"
-			? `${item.kind}:${item.topic}`
-			: `${item.props.kind}:${item.topic}`;
+		: item.kind === "check"
+			? `${item.props.kind}:${item.topic}`
+			: `${item.kind}:${item.topic}`;
 
 /**
  * The plan's scenario: A, B and C demanded by S1 (interviewing); D by four

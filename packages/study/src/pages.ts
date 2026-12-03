@@ -12,10 +12,14 @@ import {
 	pageShape,
 	parseRef,
 	problem,
+	READING_SOURCE_PAGE_CHARS,
+	READING_SOURCE_TOTAL_CHARS,
 	type RefusalCode,
 	type SeriesDataset,
+	STOPS_CLIP,
+	type Why,
 } from "@exporter/blocks";
-import { and, count, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import {
 	type DatasetWithUse,
 	datasetsByIds,
@@ -31,8 +35,15 @@ import {
 	loadEvidence,
 	resolves,
 } from "./evidence.ts";
+import {
+	type ClipVideo,
+	clipVideo,
+	FOSDEM_SUBTITLES_FROM,
+	fosdemTalk,
+} from "./fosdem.ts";
 import { latestAttempts, topicMastery } from "./mastery.ts";
 import {
+	type Block,
 	changedBlocks,
 	documentProblems,
 	orderedBlocks,
@@ -42,7 +53,7 @@ import {
 	shapedBlocks,
 } from "./page-document.ts";
 import { StudyNotFound, StudyRefusal, VersionConflict } from "./refusal.ts";
-import { type SourceRow, youtubeVideoId } from "./sources.ts";
+import { isReadingTalk, type SourceRow, sourceNeeds } from "./sources.ts";
 import {
 	AI_CALLERS,
 	type StartedBy,
@@ -126,61 +137,82 @@ export async function gatePage(
 			});
 			continue;
 		}
-		const ref = parseRef(block.props.why.ref);
-		if (ref?.kind === "source" && known(ref.source) && !onPage(ref.source)) {
-			add(
-				"source_not_on_page",
-				`${at}/why/ref`,
-				`source ${ref.source} is not listed in the Sources block`,
-			);
-		} else if (ref && !resolves(ref, evidence)) {
-			add(
-				"ref_unresolved",
-				`${at}/why/ref`,
-				`"${block.props.why.ref}" ${unresolvedReason(ref.kind, evidence)}`,
-			);
+		const whys: [string, Why][] = [[`${at}/why`, block.props.why]];
+		if (block.type === "Playlist" && block.props.mode !== "stops") {
+			block.props.items.forEach((item, i) => {
+				if (item.why) whys.push([`${at}/items/${i}/why`, item.why]);
+			});
 		}
-		if (
-			block.type === "Check" ||
-			block.type === "Clip" ||
-			block.type === "Drill" ||
-			block.type === "Diagram"
-		) {
-			const id = block.props.source;
+		for (const [path, why] of whys) {
+			const ref = parseRef(why.ref);
+			if (ref?.kind === "source" && known(ref.source) && !onPage(ref.source)) {
+				add(
+					"source_not_on_page",
+					`${path}/ref`,
+					`source ${ref.source} is not listed in the Sources block`,
+				);
+			} else if (ref && !resolves(ref, evidence)) {
+				add(
+					"ref_unresolved",
+					`${path}/ref`,
+					`"${why.ref}" ${unresolvedReason(ref.kind, evidence)}`,
+				);
+			}
+		}
+		const what =
+			block.type === "Playlist"
+				? "a playlist"
+				: `a ${block.type.toLowerCase()}`;
+		for (const need of sourceNeeds(block)) {
+			const id = need.source;
+			const path = `${at}/${need.path}`;
 			const source = evidence.sources.get(id);
 			if (!source) {
-				add("source_unknown", `${at}/source`, `no study source with ID ${id}`);
-			} else {
-				if (!onPage(id))
-					add(
-						"source_not_on_page",
-						`${at}/source`,
-						`source ${id} is not listed in the Sources block`,
-					);
-				if (block.type !== "Clip" && source.tier !== "primary") {
-					add(
-						"source_tier",
-						`${at}/source`,
-						`a ${block.type.toLowerCase()}'s source must be primary; source ${id} is ${source.tier}`,
-					);
-				}
-				if (block.type === "Clip") {
-					if (source.tier === "anecdotal") {
-						add(
-							"source_tier",
-							`${at}/source`,
-							`a clip's source cannot be anecdotal; source ${id} is`,
-						);
-					}
-					if (youtubeVideoId(source.url) === null) {
-						add(
-							"clip_not_youtube",
-							`${at}/source`,
-							`source ${id} is not a YouTube video address (${source.url})`,
-						);
-					}
-				}
+				add("source_unknown", path, `no study source with ID ${id}`);
+				continue;
 			}
+			if (!onPage(id))
+				add(
+					"source_not_on_page",
+					path,
+					`source ${id} is not listed in the Sources block`,
+				);
+			if (need.needs === "primary" && source.tier !== "primary")
+				add(
+					"source_tier",
+					path,
+					`${what === "a playlist" ? "a playlist check" : what}'s source must be primary; source ${id} is ${source.tier}`,
+				);
+			if (need.needs === "not_anecdotal" && source.tier === "anecdotal")
+				add(
+					"source_tier",
+					path,
+					`${what === "a playlist" ? "a playlist clip" : what}'s source cannot be anecdotal; source ${id} is`,
+				);
+			const isClip =
+				block.type === "Clip" ||
+				(block.type === "Playlist" && need.needs === "not_anecdotal");
+			if (isClip) {
+				const talk = fosdemTalk(source.url);
+				if (!talk)
+					add(
+						"clip_not_fosdem",
+						path,
+						`source ${id} is not a FOSDEM talk page https://archive.fosdem.org/<year>/schedule/event/<slug> (${source.url})`,
+					);
+				else if (talk.year < FOSDEM_SUBTITLES_FROM)
+					add(
+						"clip_no_subtitles",
+						path,
+						`source ${id} is a FOSDEM ${talk.year} talk; FOSDEM publishes subtitles from ${FOSDEM_SUBTITLES_FROM} on, and a clip needs them`,
+					);
+			}
+			if (block.type === "Reading" && !isReadingTalk(source.url))
+				add(
+					"reading_host",
+					path,
+					`source ${id} is not a talk page on a reading host (https://www.infoq.com/presentations/<slug>): ${source.url}`,
+				);
 		}
 		const listed =
 			block.type === "Deck"
@@ -238,6 +270,8 @@ export async function gatePage(
 		}
 	}
 
+	problems.push(...(await readingProblems(db, blocks, options.topic.id)));
+
 	if (options.isNew && AI_CALLERS.includes(options.startedBy)) {
 		const { start, end } = dayBounds(options.now, options.timeZone);
 		const [row] = await db
@@ -257,6 +291,71 @@ export async function gatePage(
 				`AI callers have already created ${PAGE_CAP} new pages today; change an existing page, or wait until tomorrow`,
 			);
 		}
+	}
+	return problems;
+}
+
+/**
+ * L37: at most 2 readings and 2,000 quoted characters per source on a page,
+ * and 3,000 characters per source across every current page (this one as
+ * written, the others as stored; a broken stored page counts as none).
+ */
+async function readingProblems(
+	db: Db,
+	blocks: [string, Block][],
+	topicId: number,
+): Promise<PageProblem[]> {
+	const problems: PageProblem[] = [];
+	const readings = blocks.flatMap(([key, b]) =>
+		b.type === "Reading" ? [{ key, props: b.props }] : [],
+	);
+	if (readings.length === 0) return problems;
+	const others = await db
+		.select({ document: studyPages.document })
+		.from(studyPages)
+		.where(ne(studyPages.topicId, topicId));
+	const elsewhere = new Map<number, number>();
+	for (const page of others) {
+		for (const [, b] of orderedBlocks(page.document)) {
+			if (b.type === "Reading")
+				elsewhere.set(
+					b.props.source,
+					(elsewhere.get(b.props.source) ?? 0) + b.props.passage.length,
+				);
+		}
+	}
+	const bySource = new Map<number, typeof readings>();
+	for (const r of readings)
+		bySource.set(r.props.source, [...(bySource.get(r.props.source) ?? []), r]);
+	for (const [source, list] of bySource) {
+		const chars = list.reduce((n, r) => n + r.props.passage.length, 0);
+		const last = list[list.length - 1] as (typeof list)[number];
+		const at = `/elements/${last.key}/props/source`;
+		const total = chars + (elsewhere.get(source) ?? 0);
+		if (list.length > 2)
+			problems.push(
+				problem(
+					"reading_source_overused",
+					at,
+					`${list.length} readings quote source ${source} on this page; at most 2`,
+				),
+			);
+		else if (chars > READING_SOURCE_PAGE_CHARS)
+			problems.push(
+				problem(
+					"reading_source_overused",
+					at,
+					`this page quotes ${chars} characters of source ${source}; at most ${READING_SOURCE_PAGE_CHARS}`,
+				),
+			);
+		else if (total > READING_SOURCE_TOTAL_CHARS)
+			problems.push(
+				problem(
+					"reading_source_overused",
+					at,
+					`the pages would quote ${total} characters of source ${source} together; at most ${READING_SOURCE_TOTAL_CHARS}: a quote with a link back, never the talk`,
+				),
+			);
 	}
 	return problems;
 }
@@ -535,8 +634,12 @@ export type StoredPage = {
 	datasets: Record<number, DatasetWithUse>;
 	/** Block keys added or changed since the previous version. */
 	changed: string[];
-	/** Each clip's YouTube video ID by block key; null when its source is not a video address. */
-	videoIds: Record<string, string | null>;
+	/**
+	 * Each clip's FOSDEM video, by `attemptKey`: the block key for a Clip,
+	 * `<block>#clip` for a stops playlist, `<block>#<item>` for a playlist
+	 * item; null when its source is not a FOSDEM talk page.
+	 */
+	videos: Record<string, ClipVideo | null>;
 	/**
 	 * Why the stored document no longer passes `checkPage`; empty when it
 	 * does. A failing page reads as no blocks: no chips, cards or attempts.
@@ -589,7 +692,7 @@ export async function getPage(
 			why: {},
 			lastAttempts: {},
 			changed: [],
-			videoIds: {},
+			videos: {},
 			datasets: {},
 		};
 	}
@@ -609,11 +712,17 @@ export async function getPage(
 		...options,
 	});
 	const why: Record<string, Chip> = {};
-	const videoIds: Record<string, string | null> = {};
+	const videos: Record<string, ClipVideo | null> = {};
+	const video = (clip: { source: number; room: string }) =>
+		clipVideo(evidence.sources.get(clip.source)?.url, clip.room);
 	for (const [key, block] of orderedBlocks(document)) {
-		if (block.type === "Clip") {
-			const source = evidence.sources.get(block.props.source);
-			videoIds[key] = source ? youtubeVideoId(source.url) : null;
+		if (block.type === "Clip") videos[key] = video(block.props);
+		if (block.type === "Playlist") {
+			if (block.props.mode === "stops")
+				videos[attemptKey(key, STOPS_CLIP)] = video(block.props.clip);
+			else
+				for (const item of block.props.items)
+					videos[attemptKey(key, item.key)] = video(item.clip);
 		}
 		if (block.type === "Sources") continue;
 		const chip = chipFor(block.props.why, evidence);
@@ -639,7 +748,7 @@ export async function getPage(
 		sources: [...evidence.sources.values()],
 		why,
 		lastAttempts,
-		videoIds,
+		videos,
 		datasets: Object.fromEntries(datasets),
 		changed: previous
 			? changedBlocks(previous.document, document)

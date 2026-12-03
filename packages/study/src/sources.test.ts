@@ -3,12 +3,7 @@ import { addCards } from "./cards.ts";
 import { setDemand } from "./demand.ts";
 import { putPage } from "./pages.ts";
 import { StudyRefusal } from "./refusal.ts";
-import {
-	listSources,
-	normalizeUrl,
-	putSources,
-	youtubeVideoId,
-} from "./sources.ts";
+import { listSources, normalizeUrl, putSources } from "./sources.ts";
 import type { SourceTier } from "./tables.ts";
 import {
 	databaseUrl,
@@ -40,23 +35,6 @@ describe("normalizeUrl", () => {
 		expect(normalizeUrl("https://example.com/")).toBe("https://example.com");
 		expect(normalizeUrl("ftp://example.com/x")).toBeNull();
 		expect(normalizeUrl("not a url")).toBeNull();
-	});
-});
-
-describe("youtubeVideoId", () => {
-	test("reads the four YouTube address forms and nothing else", () => {
-		const id = "0Omvgd7Hg1I";
-		for (const url of [
-			`https://www.youtube.com/watch?v=${id}`,
-			`https://youtu.be/${id}`,
-			`https://www.youtube.com/embed/${id}`,
-			`https://www.youtube-nocookie.com/embed/${id}`,
-		]) {
-			expect(youtubeVideoId(url), url).toBe(id);
-		}
-		expect(youtubeVideoId("https://www.youtube.com/watch?v=short")).toBeNull();
-		expect(youtubeVideoId("https://vimeo.com/12345678901")).toBeNull();
-		expect(youtubeVideoId("https://www.youtube.com/@channel")).toBeNull();
 	});
 });
 
@@ -227,11 +205,10 @@ describe.skipIf(!databaseUrl)("putSources (Postgres)", () => {
 			tier(video?.url as string, "anecdotal", video?.title),
 		);
 		expect(clip.problems.map((p) => p.code)).toEqual(["source_in_use"]);
-		const [promoted] = await tier(
-			video?.url as string,
-			"primary",
-			video?.title,
+		// A talk page is never primary (L35), in use or not.
+		const primary = await refusal(
+			tier(video?.url as string, "primary", video?.title),
 		);
-		expect(promoted?.tier).toBe("primary");
+		expect(primary.problems.map((p) => p.code)).toEqual(["tier_not_allowed"]);
 	});
 });

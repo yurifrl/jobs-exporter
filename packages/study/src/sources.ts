@@ -5,7 +5,8 @@
 import { type PageProblem, problem } from "@exporter/blocks";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
-import { orderedBlocks } from "./page-document.ts";
+import { canonicalFosdemUrl, isFosdemEventUrl } from "./fosdem.ts";
+import { type Block, orderedBlocks } from "./page-document.ts";
 import { StudyRefusal } from "./refusal.ts";
 import {
 	type SourceTier,
@@ -76,34 +77,96 @@ export function normalizeUrl(input: string): string | null {
 	return `${url.protocol}//${url.host.toLowerCase()}${path}${search}`;
 }
 
-const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+/**
+ * Talk pages whose transcript a Reading may quote (L30, L37): InfoQ's
+ * presentations, `https://www.infoq.com/presentations/<slug>`.
+ */
+export const READING_HOSTS = ["www.infoq.com"] as const;
+const READING_PATH = /^\/presentations\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/** The video ID of a YouTube video address, or null for anything else. */
-export function youtubeVideoId(input: string): string | null {
-	let url: URL;
+/** Whether a stored source URL is a talk page on a reading host. */
+export function isReadingTalk(url: string): boolean {
+	let u: URL;
 	try {
-		url = new URL(input);
+		u = new URL(url);
 	} catch {
-		return null;
+		return false;
 	}
-	const host = hostOf(url);
-	const segments = url.pathname.split("/").filter(Boolean);
-	let id: string | null | undefined = null;
-	if (
-		(host === "youtube.com" || host === "m.youtube.com") &&
-		segments[0] === "watch"
-	) {
-		id = url.searchParams.get("v");
-	} else if (host === "youtu.be") {
-		id = segments.length === 1 ? segments[0] : null;
-	} else if (
-		(host === "youtube.com" || host === "youtube-nocookie.com") &&
-		segments[0] === "embed" &&
-		segments.length === 2
-	) {
-		id = segments[1];
+	return (
+		u.protocol === "https:" &&
+		(READING_HOSTS as readonly string[]).includes(u.host) &&
+		!u.search &&
+		READING_PATH.test(u.pathname)
+	);
+}
+
+/**
+ * Whether a stored URL is a talk whose words are a transcript (a FOSDEM talk
+ * page, an InfoQ presentation): curated at most (L35), since a talk is not
+ * official documentation and FOSDEM's subtitles are machine-made.
+ */
+export function isTalkPage(url: string): boolean {
+	let u: URL;
+	try {
+		u = new URL(url);
+	} catch {
+		return false;
 	}
-	return id && YOUTUBE_ID.test(id) ? id : null;
+	return (
+		isFosdemEventUrl(u) ||
+		(hostOf(u) === "infoq.com" && u.pathname.startsWith("/presentations/"))
+	);
+}
+
+/**
+ * The sources a block stands on and the tier each needs: a check's, a
+ * playlist check's, a drill's and a diagram's are primary; a clip's, a
+ * playlist clip's and a reading's are not anecdotal.
+ */
+export function sourceNeeds(
+	block: Block,
+): { source: number; needs: "primary" | "not_anecdotal"; path: string }[] {
+	switch (block.type) {
+		case "Check":
+		case "Drill":
+		case "Diagram":
+			return [{ source: block.props.source, needs: "primary", path: "source" }];
+		case "Clip":
+		case "Reading":
+			return [
+				{ source: block.props.source, needs: "not_anecdotal", path: "source" },
+			];
+		case "Playlist": {
+			const p = block.props;
+			if (p.mode === "stops")
+				return [
+					{
+						source: p.clip.source,
+						needs: "not_anecdotal",
+						path: "clip/source",
+					},
+					...p.stops.map((stop, i) => ({
+						source: stop.source,
+						needs: "primary" as const,
+						path: `stops/${i}/source`,
+					})),
+				];
+			return p.items.flatMap((item, i) => [
+				{
+					source: item.clip.source,
+					needs: "not_anecdotal" as const,
+					path: `items/${i}/clip/source`,
+				},
+				...("checks" in item ? item.checks : []).map((check, j) => ({
+					source: check.source,
+					needs: "primary" as const,
+					path: `items/${i}/checks/${j}/source`,
+				})),
+			]);
+		}
+		default:
+			return [];
+	}
 }
 
 export async function listSources(
@@ -154,7 +217,23 @@ export async function putSources(
 			);
 			return;
 		}
-		const host = hostOf(new URL(url));
+		const parsed = new URL(url);
+		if (isFosdemEventUrl(parsed)) {
+			// One talk is one row: fosdem.org's address becomes the archive's.
+			const canonical = canonicalFosdemUrl(parsed);
+			if (canonical === null) {
+				problems.push(
+					problem(
+						"invalid_url",
+						`${at}/url`,
+						`"${item.url}" is not a FOSDEM talk page https://archive.fosdem.org/<year>/schedule/event/<slug>`,
+					),
+				);
+				return;
+			}
+			urls[i] = canonical;
+		}
+		const host = hostOf(parsed);
 		if (isLinkedInHost(host)) {
 			problems.push(
 				problem(
@@ -171,14 +250,22 @@ export async function putSources(
 					`${host} is a forum: its tier is anecdotal, not ${item.tier}`,
 				),
 			);
+		} else if (item.tier === "primary" && isTalkPage(urls[i] as string)) {
+			problems.push(
+				problem(
+					"tier_not_allowed",
+					`${at}/tier`,
+					`a talk page is a transcript of what was said, curated at most, not primary (${urls[i]})`,
+				),
+			);
 		}
-		const first = urls.indexOf(url);
+		const first = urls.indexOf(urls[i] as string);
 		if (first < i) {
 			problems.push(
 				problem(
 					"duplicate_item",
 					`${at}/url`,
-					`the same URL as source ${first} (${url})`,
+					`the same URL as source ${first} (${urls[i]})`,
 				),
 			);
 		}
@@ -234,24 +321,23 @@ export async function putSources(
 				const tier = items[i]?.tier as SourceTier;
 				const use = pages
 					.flatMap((page) => orderedBlocks(page.document))
+					.flatMap(([key, block]) =>
+						sourceNeeds(block).map((need) => ({ key, block, ...need })),
+					)
 					.find(
-						([, block]) =>
-							((block.type === "Check" ||
-								block.type === "Drill" ||
-								block.type === "Diagram") &&
-								block.props.source === row.id &&
-								tier !== "primary") ||
-							(block.type === "Clip" &&
-								block.props.source === row.id &&
-								tier === "anecdotal"),
+						(need) =>
+							need.source === row.id &&
+							(need.needs === "primary"
+								? tier !== "primary"
+								: tier === "anecdotal"),
 					);
 				if (use) {
-					const [key, block] = use;
+					const { key, block } = use;
 					problems.push(
 						problem(
 							"source_in_use",
 							`/sources/${i}/tier`,
-							`source ${row.id} backs the ${block.type.toLowerCase()} "${key}" on a stored page, which needs ${block.type === "Clip" ? "a source that is not anecdotal" : "a primary source"}; it cannot become ${tier}`,
+							`source ${row.id} backs the ${block.type.toLowerCase()} "${key}" on a stored page, which needs ${use.needs === "primary" ? "a primary source" : "a source that is not anecdotal"}; it cannot become ${tier}`,
 						),
 					);
 				}

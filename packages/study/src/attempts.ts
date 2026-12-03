@@ -4,6 +4,7 @@
 // is never recorded.
 import {
 	type Answer,
+	type CheckContent,
 	type DrillAnswer,
 	type DrillVerdict,
 	gradeCheck,
@@ -15,7 +16,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import { topicBySlug } from "./demand.ts";
-import { orderedBlocks } from "./page-document.ts";
+import { type Block, orderedBlocks } from "./page-document.ts";
 import { StudyNotFound, StudyRefusal } from "./refusal.ts";
 import {
 	ATTENDED,
@@ -28,7 +29,7 @@ import {
 export type AnswerInput = {
 	topic: string;
 	block: string;
-	/** A part of the block (a playlist's stop or check, later); no block built so far has parts. */
+	/** A part of the block: a playlist's stop, per-clip check or plain item, or a reading's check. */
 	item?: string;
 	answer: Answer | { kind: "clip"; watched: boolean } | DrillAnswer;
 	/** The page version the answer was given on; left out: the current one. */
@@ -47,6 +48,41 @@ export type AnswerResult = {
 
 function badAnswer(code: RefusalCode, message: string): StudyRefusal {
 	return new StudyRefusal("bad_answer", [problem(code, "/answer", message)]);
+}
+
+type Part = { kind: "check"; check: CheckContent } | { kind: "plain" };
+
+/**
+ * The answerable part of a playlist or reading an `item` names: a stop, a
+ * per-clip check, a plain item, or a reading's check. A per-clip item's own
+ * key names nothing answerable (its checks are).
+ */
+function partOf(block: Block, item: string): Part | null {
+	if (item === "") return null;
+	if (block.type === "Reading") {
+		const check = block.props.checks.find((c) => c.key === item);
+		return check ? { kind: "check", check } : null;
+	}
+	if (block.type !== "Playlist") return null;
+	const p = block.props;
+	if (p.mode === "stops") {
+		const stop = p.stops.find((s) => s.key === item);
+		return stop ? { kind: "check", check: stop } : null;
+	}
+	if (p.mode === "plain")
+		return p.items.some((i) => i.key === item) ? { kind: "plain" } : null;
+	const check = p.items.flatMap((i) => i.checks).find((c) => c.key === item);
+	return check ? { kind: "check", check } : null;
+}
+
+function partNames(block: Block): string {
+	if (block.type === "Reading") return "check";
+	if (block.type !== "Playlist") return "item";
+	return block.props.mode === "stops"
+		? "stop"
+		: block.props.mode === "plain"
+			? "item"
+			: "check";
 }
 
 export async function answer(
@@ -122,6 +158,37 @@ export async function answer(
 				`"${input.block}" is a clip: send { kind: "clip", watched }`,
 			);
 		kind = "clip";
+	} else if (block.type === "Playlist" || block.type === "Reading") {
+		const part = partOf(block, item);
+		if (!part)
+			throw badAnswer(
+				"item_unknown",
+				item === ""
+					? `"${input.block}" is a ${block.type} block: send the item (${partNames(block)}) the answer is for`
+					: `"${input.block}" has no ${partNames(block)} "${item}"`,
+			);
+		if (part.kind === "plain") {
+			if (input.answer.kind !== "clip")
+				throw badAnswer(
+					"wrong_kind",
+					`"${item}" is a clip to watch: send { kind: "clip", watched }`,
+				);
+			kind = "clip";
+		} else {
+			if (input.answer.kind === "clip" || input.answer.kind === "drill")
+				throw badAnswer(
+					"wrong_kind",
+					`"${item}" is a ${part.check.kind} check, not a ${input.answer.kind}`,
+				);
+			const graded = gradeCheck(part.check, input.answer);
+			if ("invalid" in graded)
+				throw badAnswer(
+					graded.invalid,
+					`the answer is not one "${item}" can grade`,
+				);
+			verdict = graded;
+			kind = part.check.kind;
+		}
 	} else if (block.type === "Drill") {
 		if (input.answer.kind !== "drill")
 			throw badAnswer(
