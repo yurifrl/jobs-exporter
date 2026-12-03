@@ -62,6 +62,22 @@ tasks:
     cmds:
       - docker compose up -d --wait playwright
 
+  study:transcript:build:
+    desc: Build the yt-dlp image used by study:transcript (deploy/docker/yt-dlp)
+    sources:
+      - deploy/docker/yt-dlp/*
+    status:
+      - docker image inspect exporter-yt-dlp:2026.11.23 >/dev/null 2>&1
+    cmds:
+      - docker build -t exporter-yt-dlp:2026.11.23 deploy/docker/yt-dlp
+
+  study:transcript:
+    desc: "Print the English transcript of a YouTube video with timestamps: task study:transcript -- <video id or url>"
+    silent: true
+    deps: [study:transcript:build]
+    cmds:
+      - docker run --rm exporter-yt-dlp:2026.11.23 {{.CLI_ARGS}}
+
   dev:
     desc: Run the API and the worker on this machine, detached (needs Postgres and Temporal; reads .env)
     cmds:
