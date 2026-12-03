@@ -270,6 +270,8 @@ export const StudyPage = z.object({
 	),
 	/** Block keys added or changed since the previous version. */
 	changed: z.array(z.string()),
+	/** Each clip's YouTube video ID by block key; null when its source is not a video address. */
+	videoIds: z.record(z.string(), z.string().nullable()),
 	/**
 	 * Why the stored page no longer passes its checks; empty when it does.
 	 * A page with problems comes without cards, chips or attempts, and is
@@ -613,6 +615,8 @@ export const StudyHome = z.object({
 		cards: z.number().int(),
 		due: z.number().int(),
 	}),
+	/** The earliest due date of the live reviewed cards; null when none was reviewed. */
+	nextDueAt: Timestamp.nullable(),
 });
 export type StudyHome = z.infer<typeof StudyHome>;
 

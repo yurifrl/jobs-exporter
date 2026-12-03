@@ -210,7 +210,11 @@ function HomeBody({ home }: { home: Home }) {
 				{!stored && (
 					<>
 						<p className="st-contains">
-							{items === 0 ? <CaughtUp /> : <Contents preview={preview} />}
+							{items === 0 ? (
+								<CaughtUp nextDueAt={home.nextDueAt} />
+							) : (
+								<Contents preview={preview} />
+							)}
 						</p>
 						<p className="st-hint-line">
 							{noDemand
@@ -346,23 +350,13 @@ function Contents({ preview }: { preview: Home["previews"]["12"] }) {
 	);
 }
 
-/**
- * "All caught up. Next card due Thu 09:00." The home gives no next due
- * time, so the earliest due of the live cards is read from `study.listCards`.
- */
-function CaughtUp() {
-	const load = useCallback(() => client.study.listCards({}), []);
-	const cards = useLoad(load);
-	const now = Date.now();
-	const next = (cards.data?.cards ?? [])
-		.filter((card) => card.state !== "new" && Date.parse(card.due) > now)
-		.map((card) => card.due)
-		.sort()[0];
+/** "All caught up. Next card due Thu 09:00." */
+function CaughtUp({ nextDueAt }: { nextDueAt: string | null }) {
 	return (
 		<>
 			All caught up.
-			{next
-				? ` Next card due ${new Date(next).toLocaleString("en-GB", {
+			{nextDueAt
+				? ` Next card due ${new Date(nextDueAt).toLocaleString("en-GB", {
 						weekday: "short",
 						hour: "2-digit",
 						minute: "2-digit",

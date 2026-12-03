@@ -53,6 +53,8 @@ export type Home = {
 	topics: TopicSummary[];
 	minutesByDay: { day: string; minutes: number }[];
 	counts: { topics: number; pages: number; cards: number; due: number };
+	/** The earliest due date of the live reviewed cards; null when none was reviewed. */
+	nextDueAt: Date | null;
 };
 
 /** Each topic with its score and card counts, highest score first. */
@@ -148,6 +150,15 @@ export async function minutesByDay(
 	}));
 }
 
+function earliestDue(snapshot: Snapshot): Date | null {
+	let earliest: Date | null = null;
+	for (const topic of snapshot.topics)
+		for (const card of topic.cards)
+			if (!isNew(card) && (!earliest || card.due < earliest))
+				earliest = card.due;
+	return earliest;
+}
+
 export function home(
 	snapshot: Snapshot,
 	history: { day: string; minutes: number }[],
@@ -181,5 +192,6 @@ export function home(
 			cards: snapshot.topics.reduce((sum, t) => sum + t.cards.length, 0),
 			due: dueCards(snapshot).length,
 		},
+		nextDueAt: earliestDue(snapshot),
 	};
 }

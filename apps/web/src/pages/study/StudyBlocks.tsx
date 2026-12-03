@@ -25,12 +25,11 @@ import {
 	MiniCard,
 	type Submit,
 	WhyChips,
-	youtubeId,
 } from "./items.tsx";
 
 export type PageData = Pick<
 	StudyPage,
-	"cards" | "sources" | "why" | "changed" | "lastAttempts"
+	"cards" | "sources" | "why" | "changed" | "lastAttempts" | "videoIds"
 > & {
 	topic: string;
 	now: Date;
@@ -205,7 +204,7 @@ const components: Components<typeof pageCatalog> = {
 				</h3>
 				<ClipItem
 					props={props}
-					videoId={source ? youtubeId(source.url) : null}
+					videoId={page.videoIds[key] ?? null}
 					source={source}
 					why={[]}
 					mode="page"

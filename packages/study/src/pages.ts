@@ -477,6 +477,8 @@ export type StoredPage = {
 	lastAttempts: Record<string, { correct: boolean | null; at: Date }>;
 	/** Block keys added or changed since the previous version. */
 	changed: string[];
+	/** Each clip's YouTube video ID by block key; null when its source is not a video address. */
+	videoIds: Record<string, string | null>;
 	/**
 	 * Why the stored document no longer passes `checkPage`; empty when it
 	 * does. A failing page reads as no blocks: no chips, cards or attempts.
@@ -529,6 +531,7 @@ export async function getPage(
 			why: {},
 			lastAttempts: {},
 			changed: [],
+			videoIds: {},
 		};
 	}
 
@@ -547,7 +550,12 @@ export async function getPage(
 		...options,
 	});
 	const why: Record<string, Chip> = {};
+	const videoIds: Record<string, string | null> = {};
 	for (const [key, block] of orderedBlocks(document)) {
+		if (block.type === "Clip") {
+			const source = evidence.sources.get(block.props.source);
+			videoIds[key] = source ? youtubeVideoId(source.url) : null;
+		}
 		if (block.type === "Sources") continue;
 		const chip = chipFor(block.props.why, evidence);
 		if (chip) why[key] = chip;
@@ -565,6 +573,7 @@ export async function getPage(
 		sources: [...evidence.sources.values()],
 		why,
 		lastAttempts,
+		videoIds,
 		changed: previous
 			? changedBlocks(previous.document, document)
 			: orderedBlocks(document).map(([key]) => key),

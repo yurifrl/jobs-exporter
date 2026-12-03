@@ -104,6 +104,7 @@ async function draw(
 					},
 					changed: [],
 					lastAttempts: {},
+					videoIds: { "kube-proxy": "0Omvgd7Hg1I" },
 					now: NOW,
 					answer,
 				}}

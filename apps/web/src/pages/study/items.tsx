@@ -940,34 +940,6 @@ function OrderList({
 
 // Clip -------------------------------------------------------------------
 
-/** The video ID of a YouTube address, or null (mirrors the API's reader). */
-export function youtubeId(input: string): string | null {
-	let url: URL;
-	try {
-		url = new URL(input);
-	} catch {
-		return null;
-	}
-	const host = url.hostname.toLowerCase().replace(/^www\./, "");
-	const segments = url.pathname.split("/").filter(Boolean);
-	let id: string | null | undefined = null;
-	if (
-		(host === "youtube.com" || host === "m.youtube.com") &&
-		segments[0] === "watch"
-	) {
-		id = url.searchParams.get("v");
-	} else if (host === "youtu.be") {
-		id = segments.length === 1 ? segments[0] : null;
-	} else if (
-		(host === "youtube.com" || host === "youtube-nocookie.com") &&
-		segments[0] === "embed" &&
-		segments.length === 2
-	) {
-		id = segments[1];
-	}
-	return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
-}
-
 /** The embed address: no autoplay, so Yuri presses play. */
 export function embedUrl(videoId: string, start: number, end: number): string {
 	return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?start=${start}&end=${end}&rel=0&playsinline=1`;

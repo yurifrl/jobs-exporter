@@ -68,6 +68,16 @@ describe.skipIf(!databaseUrl)("pages (Postgres)", () => {
 
 	test("the fixture page passes checkPage and is accepted as version 1 with its revision", async () => {
 		const { doc } = await seed();
+		expect(
+			(
+				await getPage(
+					state.db,
+					tracker,
+					{ topic: T },
+					{ now: NOW, timeZone: TZ },
+				)
+			).videoIds,
+		).toEqual({ "kube-proxy": "0Omvgd7Hg1I" });
 		expect(checkPage(doc()).ok).toBe(true);
 		const page = await getPage(
 			state.db,

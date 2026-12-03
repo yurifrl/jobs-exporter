@@ -197,6 +197,7 @@ function toStudyPage(page: StoredPage, currentVersion: number): StudyPage {
 			]),
 		),
 		changed: page.changed,
+		videoIds: page.videoIds,
 		problems: page.problems,
 	};
 }
@@ -617,6 +618,7 @@ export function studyRouter({ db, now, timeZone }: StudyDeps) {
 				topics: view.topics.map((t) => toTopicSummary(t, snap)),
 				minutesByDay: view.minutesByDay,
 				counts: view.counts,
+				nextDueAt: iso(view.nextDueAt),
 			};
 		}),
 

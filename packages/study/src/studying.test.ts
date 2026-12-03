@@ -553,6 +553,7 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 		const view = home(snapshot, history);
 		expect(view.counts).toEqual({ topics: 0, pages: 0, cards: 0, due: 0 });
 		expect(view.interview).toBeNull();
+		expect(view.nextDueAt).toBeNull();
 		expect(view.readiness).toEqual([]);
 		expect(view.topics).toEqual([]);
 		expect(view.previews[12]).toEqual({
@@ -776,6 +777,8 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 		);
 		expect(view.interview?.submissionId).toBe(1);
 		expect(view.counts).toEqual({ topics: 4, pages: 4, cards: 8, due: 3 });
+		// The earliest due of the reviewed cards; the new ones do not count.
+		expect(view.nextDueAt).toEqual(later(-1));
 		expect(view.readiness.map((r) => [r.submissionId, r.weakest])).toEqual([
 			[1, "topic-a"],
 			[2, "topic-d"],

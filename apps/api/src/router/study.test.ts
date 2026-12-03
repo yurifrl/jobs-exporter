@@ -202,6 +202,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		});
 		const read = await call(r.study.getPage, { topic: "k8s-networking" }, mcp);
 		expect(read.why.dns?.text).toBe("C6 Bank SRE interview in 3 days");
+		expect(read.videoIds).toEqual({ "kube-proxy": "0Omvgd7Hg1I" });
 		expect(
 			await call(r.study.setInterview, { submissionId, at: null }, mcp),
 		).toEqual({ interview: null });
@@ -383,6 +384,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 	test("home with an empty database: zero counts and no interview", async () => {
 		const view = await call(router().study.home, {}, mcp);
 		expect(view.counts).toEqual({ topics: 0, pages: 0, cards: 0, due: 0 });
+		expect(view.nextDueAt).toBeNull();
 		expect(view.interview).toBeNull();
 		expect(view.previews["12"]).toEqual({
 			cards: 0,
