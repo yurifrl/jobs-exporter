@@ -704,25 +704,25 @@ describe("the MCP endpoint", () => {
 		return JSON.stringify((await failResult(kind)).content);
 	}
 
-	test("a tool error with a reason code starts its text with [reason: ...] and carries data as structured content", async () => {
+	test("a tool error with a reason code starts its text with [reason: ...] and follows with its data", async () => {
 		const result = await failResult("reason");
 		expect(result.isError).toBe(true);
-		const [first] = result.content as { type: string; text: string }[];
+		const [first, second] = result.content as { type: string; text: string }[];
 		expect(first?.text).toBe(
 			'[reason: page_refused] Refused "fail": 1 problem',
 		);
-		expect(result.structuredContent).toEqual({
+		expect(JSON.parse(second?.text ?? "null")).toEqual({
 			reason: "page_refused",
 			problems: [{ path: "title", message: "too long" }],
 			more: 0,
 		});
 	});
 
-	test("a tool error with no reason code has plain text and no structured content", async () => {
+	test("a tool error with no reason code has plain text only", async () => {
 		const result = await failResult("plain");
 		expect(result.isError).toBe(true);
 		expect(JSON.stringify(result.content)).not.toContain("[reason");
-		expect(result.structuredContent).toBeUndefined();
+		expect(result.content).toHaveLength(1);
 	});
 
 	test("a tool error carries the cause chain, without connection strings", async () => {

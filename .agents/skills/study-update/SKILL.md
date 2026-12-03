@@ -27,7 +27,7 @@ Read these beside this file when the step needs them:
 ## Before you start
 
 - The exporter MCP server must answer (`ping`, or any read). If it does not, stop and say so.
-- `pages_read` needs Firecrawl Local. Its error's reason is the `[reason: ...]` prefix of the error text (also `structuredContent.reason`, with `problems` for a refusal), and it says what failed: `firecrawl_not_configured` or `firecrawl_failed` (Firecrawl is off or down): tell Yuri to run `task firecrawl` (and set `FIRECRAWL_URL`) and stop, since a run without sources writes nothing. `page_status` (that page answered 403, 404, ...) or `page_refused` (LinkedIn, a private address): skip that page and go on.
+- `pages_read` needs Firecrawl Local. Its error's reason is the `[reason: ...]` prefix of the error text (a second text block holds the error data as JSON, with `problems` for a refusal), and it says what failed: `firecrawl_not_configured` or `firecrawl_failed` (Firecrawl is off or down): tell Yuri to run `task firecrawl` (and set `FIRECRAWL_URL`) and stop, since a run without sources writes nothing. `page_status` (that page answered 403, 404, ...) or `page_refused` (LinkedIn, a private address): skip that page and go on.
 - `task study:transcript` needs `docker` (locally the Apple `container` shim). Without it, write no clips. If it fails with YouTube's "Sign in to confirm you're not a bot", write no clips this run and say so once in the report; do not retry, and never use cookies or a login.
 - Daily caps per AI caller (all of chat, MCP and agents together, per calendar day): **3 new pages and 20 new cards**. A second run on the same day starts with what is left. Plan within them; a `page_cap` or `card_cap` refusal means stop writing and report.
 
@@ -85,7 +85,7 @@ In this order, per topic:
 
 1. `study_addCards` with the confirmed cards (up to 20 per call, all or nothing). Use the returned IDs.
 2. A new page: `study_putPage { topic, document, expectedVersion: null }`. An existing page: `study_getPage`, then `study_patchPage { topic, ops, expectedVersion }` with the version you read (or `study_putPage` with `expectedVersion` for a rewrite).
-3. **On a refusal**, read every problem in the error text or `structuredContent.problems` (one refusal lists them all), fix them all, and send again. At most two resends per page or batch. Still refused: drop the block that fails (or the cards), send the rest, and log the code and why. `version_conflict`: read the page again and redo the patch once. `page_cap` or `card_cap`: stop writing for the day and report.
+3. **On a refusal**, read every problem in the error text or the `problems` in that JSON block (one refusal lists them all), fix them all, and send again. At most two resends per page or batch. Still refused: drop the block that fails (or the cards), send the rest, and log the code and why. `version_conflict`: read the page again and redo the patch once. `page_cap` or `card_cap`: stop writing for the day and report.
 
 ### 7. Self-test every check
 

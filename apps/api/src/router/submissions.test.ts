@@ -387,7 +387,11 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			test("not when nothing, an expired row, or only a page-address match is found", async () => {
 				const r = router();
 				const create = (formUrl: string) =>
-					call(r.submissions.create, { title: "T", companyName: "A", formUrl }, cli);
+					call(
+						r.submissions.create,
+						{ title: "T", companyName: "A", formUrl },
+						cli,
+					);
 				expect(
 					await create("https://boards.greenhouse.io/acme/jobs/9"),
 				).toMatchObject({ postingId: null, postingLinked: false });

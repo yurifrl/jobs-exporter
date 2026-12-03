@@ -540,7 +540,10 @@ export function submissionsRouter({
 			}
 			// A new form link on a submission with no posting looks for its posting.
 			let linked: number | undefined;
-			if (typeof changes.formUrl === "string" && changes.postingId === undefined) {
+			if (
+				typeof changes.formUrl === "string" &&
+				changes.postingId === undefined
+			) {
 				const current = await getSubmission(db, id);
 				if (current && current.postingId === null) {
 					linked = await postingOfLink(changes.formUrl);

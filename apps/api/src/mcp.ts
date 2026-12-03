@@ -129,9 +129,10 @@ export function createMcpServer(procedures: ImplementedProcedure[]): McpServer {
 				// A thrown error becomes an MCP tool error with its message, plus its
 				// causes. An error with a reason code in its data (`page_status`,
 				// `page_refused`, ...) is returned, not thrown, so the text can start
-				// with `[reason: <code>]` and the data (the study refusals' capped
-				// `problems` too) goes in `structuredContent`. The SDK does not check
-				// that against the output schema when `isError` is set.
+				// with `[reason: <code>]`, and the data (the study refusals' capped
+				// `problems` too) follows as a second JSON text block. Not as
+				// `structuredContent`: the SDK client checks that against the tool's
+				// output schema even on an error, and it never matches.
 				let output: unknown;
 				try {
 					output = await call(implementation, input, { context, path });
@@ -146,8 +147,8 @@ export function createMcpServer(procedures: ImplementedProcedure[]): McpServer {
 								type: "text" as const,
 								text: `[reason: ${data.reason}] ${(failure as Error).message}`,
 							},
+							{ type: "text" as const, text: JSON.stringify(data) },
 						],
-						structuredContent: data,
 					};
 				}
 				return {
