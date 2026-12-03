@@ -6,6 +6,11 @@ import {
 	shuffledOrder,
 } from "./answers.ts";
 import type { CheckProps } from "./page.ts";
+import {
+	exampleManifestCheck,
+	exampleShellCheck,
+	exampleSqlCheck,
+} from "./rules.ts";
 
 const base = {
 	topic: "k8s-networking",
@@ -137,5 +142,45 @@ describe("shuffledOrder", () => {
 			}
 		}
 		expect(shuffledOrder("a", 1)).toEqual([0]);
+	});
+});
+
+describe("the hands-on kinds in gradeCheck", () => {
+	const pairs = [
+		[exampleSqlCheck, { kind: "sql", query: "select 1" }],
+		[exampleManifestCheck, { kind: "manifest", yaml: "a: 1" }],
+		[exampleShellCheck, { kind: "shell", text: "x" }],
+	] as const;
+
+	test("another kind of answer is wrong_kind, in both directions", () => {
+		for (const [props, answer] of pairs) {
+			expect(gradeCheck(props, { kind: "choice", choice: 0 })).toEqual({
+				invalid: "wrong_kind",
+			});
+			expect(gradeCheck(choice, answer)).toEqual({ invalid: "wrong_kind" });
+		}
+		expect(gradeCheck(exampleShellCheck, pairs[0][1])).toEqual({
+			invalid: "wrong_kind",
+		});
+	});
+
+	test("sql needs the server; yaml that does not parse is yaml_invalid with a line", () => {
+		expect(gradeCheck(exampleSqlCheck, pairs[0][1])).toEqual({
+			invalid: "needs_server",
+		});
+		expect(
+			gradeCheck(exampleManifestCheck, {
+				kind: "manifest",
+				yaml: "a: 1\na: 2",
+			}),
+		).toMatchObject({ invalid: "yaml_invalid", line: 2 });
+	});
+
+	test("every reference answer of the examples is graded correct (sql aside)", () => {
+		for (const props of [exampleManifestCheck, exampleShellCheck]) {
+			expect(gradeCheck(props, referenceAnswer(props))).toMatchObject({
+				correct: true,
+			});
+		}
 	});
 });

@@ -2,7 +2,11 @@ import { describe, expect, test } from "vitest";
 import { gradeCheck, referenceAnswer } from "./answers.ts";
 import { checkDataset } from "./dataset.ts";
 import { checkPage } from "./page.ts";
-import { exampleShellCheck, exampleShellDataset, examplePage } from "./rules.ts";
+import {
+	examplePage,
+	exampleShellCheck,
+	exampleShellDataset,
+} from "./rules.ts";
 import {
 	gradeShell,
 	runShell,
@@ -21,11 +25,15 @@ const dataset: ShellDataset = {
 			output: "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight",
 		},
 		{ match: "run **", output: "ran", exit: 3 },
-		{ match: "svc status", output: "alpha\nbeta\nAlpha two\ngamma\ndelta\nbeta two" },
+		{
+			match: "svc status",
+			output: "alpha\nbeta\nAlpha two\ngamma\ndelta\nbeta two",
+		},
 	],
 	fallbacks: [{ program: "svc", output: "svc: bad subcommand" }],
 };
-const out = (line: string, history?: string[]) => runShell(dataset, line, history);
+const out = (line: string, history?: string[]) =>
+	runShell(dataset, line, history);
 
 describe("runShell: the table", () => {
 	test("a literal match, with spaces collapsed", () => {
@@ -59,7 +67,10 @@ describe("runShell: the table", () => {
 	});
 
 	test("a known program with other arguments: its fallback, or a generic error", () => {
-		expect(out("svc restart")).toEqual({ output: "svc: bad subcommand", exit: 1 });
+		expect(out("svc restart")).toEqual({
+			output: "svc: bad subcommand",
+			exit: 1,
+		});
 		expect(out("echo nope")).toEqual({
 			output: "error: unknown command or arguments",
 			exit: 1,
@@ -79,7 +90,9 @@ describe("runShell: the table", () => {
 
 	test("more than 3 pipes is refused", () => {
 		expect(out("svc status | head 5 | head 4 | head 3").exit).toBe(0);
-		expect(out("svc status | head 5 | head 4 | head 3 | head 2").output).toContain("at most 3 pipes");
+		expect(
+			out("svc status | head 5 | head 4 | head 3 | head 2").output,
+		).toContain("at most 3 pipes");
 	});
 });
 
@@ -105,12 +118,21 @@ describe("runShell: filters", () => {
 		expect(run("grep -B1 gamma").output).toBe("Alpha two\ngamma");
 		expect(run("grep -C1 gamma").output).toBe("Alpha two\ngamma\ndelta");
 		expect(run("grep -A1 alpha -A1").exit).toBe(0);
-		expect(run("grep -B1 -A0 'beta'").output).toBe("alpha\nbeta\n--\nalpha\nbeta two".replace("alpha\nbeta two", "delta\nbeta two"));
-		expect(run("grep -A21 gamma").output).toBe("grep: context is at most 20 lines");
+		expect(run("grep -B1 -A0 'beta'").output).toBe(
+			"alpha\nbeta\n--\nalpha\nbeta two".replace(
+				"alpha\nbeta two",
+				"delta\nbeta two",
+			),
+		);
+		expect(run("grep -A21 gamma").output).toBe(
+			"grep: context is at most 20 lines",
+		);
 	});
 
 	test("grep -E and other options: only fixed strings", () => {
-		expect(run("grep -E 'a|b'").output).toBe("grep: only fixed strings in this simulator");
+		expect(run("grep -E 'a|b'").output).toBe(
+			"grep: only fixed strings in this simulator",
+		);
 		expect(run("grep -P a").exit).toBe(2);
 		expect(run("grep -n a").output).toContain("not available");
 		expect(run("grep").output).toContain("usage: grep");
@@ -135,7 +157,10 @@ describe("runShell: filters", () => {
 	});
 
 	test("any other filter: not available here", () => {
-		expect(run("sort")).toEqual({ output: "sort: not available here", exit: 127 });
+		expect(run("sort")).toEqual({
+			output: "sort: not available here",
+			exit: 127,
+		});
 		expect(run("awk '{print 1}'").output).toBe("awk: not available here");
 	});
 });
@@ -186,17 +211,27 @@ describe("gradeShell", () => {
 
 describe("the exercises mock", () => {
 	test("the mock's answer is correct and another pod's name is wrong", () => {
-		expect(gradeCheck(exampleShellCheck, referenceAnswer(exampleShellCheck))).toMatchObject({
+		expect(
+			gradeCheck(exampleShellCheck, referenceAnswer(exampleShellCheck)),
+		).toMatchObject({
 			correct: true,
 		});
 		expect(
-			gradeCheck(exampleShellCheck, { kind: "shell", text: "checkout-7d9f8c6b5-2xkqp" }),
+			gradeCheck(exampleShellCheck, {
+				kind: "shell",
+				text: "checkout-7d9f8c6b5-2xkqp",
+			}),
 		).toMatchObject({ correct: false });
 	});
 
 	test("its solution runs against its dataset", () => {
-		expect(shellDatasetRules(exampleShellCheck, exampleShellDataset)).toEqual([]);
-		const pods = runShell(exampleShellDataset, "kubectl get pods --namespace checkout");
+		expect(shellDatasetRules(exampleShellCheck, exampleShellDataset)).toEqual(
+			[],
+		);
+		const pods = runShell(
+			exampleShellDataset,
+			"kubectl get pods --namespace checkout",
+		);
 		expect(pods.output).toContain("CrashLoopBackOff");
 		const grep = runShell(
 			exampleShellDataset,
@@ -204,8 +239,12 @@ describe("the exercises mock", () => {
 		);
 		expect(grep.output).toContain("OOMKilled");
 		expect(grep.output).toContain("Exit Code:    137");
-		expect(runShell(exampleShellDataset, "kubectl delete pod x").output).toContain("simulated cluster");
-		expect(runShell(exampleShellDataset, "kubectl get pods -n kube-system").exit).toBe(1);
+		expect(
+			runShell(exampleShellDataset, "kubectl delete pod x").output,
+		).toContain("simulated cluster");
+		expect(
+			runShell(exampleShellDataset, "kubectl get pods -n kube-system").exit,
+		).toBe(1);
 	});
 });
 
@@ -238,7 +277,10 @@ describe("shell rules", () => {
 			exampleShellDataset,
 		);
 		expect(codes(refused)).toEqual(["reference_fails"]);
-		expect(shellDatasetRules(props({ solution: ["nope"] }), exampleShellDataset)[0]?.path).toBe("/solution/0");
+		expect(
+			shellDatasetRules(props({ solution: ["nope"] }), exampleShellDataset)[0]
+				?.path,
+		).toBe("/solution/0");
 	});
 
 	test("shell_answer_given: a start command shows an accepted answer", () => {
@@ -256,9 +298,7 @@ describe("shell rules", () => {
 	});
 
 	test("duplicate_items: the same accepted answer twice", () => {
-		const doc = withBlock(
-			props({ answer: { accept: ["Pod-1", "  pod-1 "] } }),
-		);
+		const doc = withBlock(props({ answer: { accept: ["Pod-1", "  pod-1 "] } }));
 		expect(pageCodes(doc)).toContain("duplicate_items");
 	});
 
@@ -272,10 +312,19 @@ describe("shell rules", () => {
 				...exampleShellDataset,
 				commands: [{ match, output: "x" }],
 			});
-		for (const match of ["a ''", "a ** b", "a {x}", "a {x,}", "a {x,y", "a {}"]) {
+		for (const match of [
+			"a ''",
+			"a ** b",
+			"a {x}",
+			"a {x,}",
+			"a {x,y",
+			"a {}",
+		]) {
 			const result = bad(match);
 			expect(result.ok, match).toBe(false);
-			expect(!result.ok && codes(result.problems), match).toEqual(["shell_pattern_invalid"]);
+			expect(!result.ok && codes(result.problems), match).toEqual([
+				"shell_pattern_invalid",
+			]);
 		}
 		expect(bad("a {x,y} * **").ok).toBe(true);
 	});
@@ -294,7 +343,10 @@ describe("shell rules", () => {
 	test("caps: 61 commands, a 4,001-character output", () => {
 		const many = checkDataset("shell", {
 			...exampleShellDataset,
-			commands: Array.from({ length: 61 }, (_, i) => ({ match: `c${i}`, output: "x" })),
+			commands: Array.from({ length: 61 }, (_, i) => ({
+				match: `c${i}`,
+				output: "x",
+			})),
 		});
 		expect(!many.ok && codes(many.problems)).toEqual(["invalid_dataset"]);
 		const big = checkDataset("shell", {
@@ -304,7 +356,10 @@ describe("shell rules", () => {
 		expect(!big.ok && codes(big.problems)).toEqual(["invalid_dataset"]);
 		const total = checkDataset("shell", {
 			...exampleShellDataset,
-			commands: Array.from({ length: 17 }, (_, i) => ({ match: `c${i}`, output: "x".repeat(4_000) })),
+			commands: Array.from({ length: 17 }, (_, i) => ({
+				match: `c${i}`,
+				output: "x".repeat(4_000),
+			})),
 		});
 		expect(!total.ok && codes(total.problems)).toContain("dataset_too_large");
 	});

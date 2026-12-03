@@ -1,6 +1,16 @@
 import { describe, expect, test } from "vitest";
-import { checkDataset, DATASET_CHARS_MAX } from "./dataset.ts";
-import { exampleDataset } from "./rules.ts";
+import { z } from "zod";
+import {
+	checkDataset,
+	DATASET_CHARS_MAX,
+	DATASET_KINDS,
+	datasetSchemas,
+} from "./dataset.ts";
+import {
+	exampleDataset,
+	exampleShellDataset,
+	exampleSqlDataset,
+} from "./rules.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: tests edit arbitrary JSON
 type Json = any;
@@ -111,5 +121,45 @@ describe("checkDataset", () => {
 			"marker_outside_axis",
 			"series_length_mismatch",
 		]);
+	});
+});
+
+describe("the kinds of dataset (ST5)", () => {
+	test("datasetSchemas has one schema per kind, each a JSON Schema", () => {
+		expect(DATASET_KINDS).toEqual(["series", "sql", "shell"]);
+		expect(Object.keys(datasetSchemas)).toEqual([...DATASET_KINDS]);
+		for (const kind of DATASET_KINDS)
+			expect(z.toJSONSchema(datasetSchemas[kind]).type).toBe("object");
+	});
+
+	test("each kind checks its own data, and the data comes back typed per kind", () => {
+		const sql = checkDataset("sql", exampleSqlDataset);
+		const shell = checkDataset("shell", exampleShellDataset);
+		expect(sql.ok && sql.data.tables[0]?.name).toBe("incidents");
+		expect(shell.ok && shell.data.host).toBe("bastion");
+		expect(checkDataset("sql", exampleDataset).ok).toBe(false);
+		expect(checkDataset("shell", exampleSqlDataset).ok).toBe(false);
+	});
+
+	test("an unknown kind is invalid_dataset at /kind", () => {
+		// @ts-expect-error not a kind
+		const result = checkDataset("metrics", {});
+		expect(!result.ok && result.problems[0]).toMatchObject({
+			code: "invalid_dataset",
+			path: "/kind",
+		});
+	});
+
+	test("the size cap applies to every kind", () => {
+		const big = structuredClone(exampleShellDataset);
+		big.commands = Array.from({ length: 17 }, (_, i) => ({
+			match: `c${i}`,
+			output: "x".repeat(4_000),
+		}));
+		const result = checkDataset("shell", big);
+		expect(!result.ok && result.problems.map((p) => p.code)).toContain(
+			"dataset_too_large",
+		);
+		expect(JSON.stringify(big).length).toBeGreaterThan(DATASET_CHARS_MAX);
 	});
 });

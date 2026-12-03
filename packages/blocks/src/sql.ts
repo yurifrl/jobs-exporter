@@ -305,8 +305,9 @@ export type SqlStatement = { text: string; params: (string | null)[] };
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 /** A value as the text Postgres reads for its column's type; null stays null. */
-function paramOf(value: unknown): string | null {
+function paramOf(value: unknown, type: SqlType): string | null {
 	if (value === null) return null;
+	if (type === "jsonb") return JSON.stringify(value);
 	if (typeof value === "string") return value;
 	if (typeof value === "number" || typeof value === "boolean")
 		return String(value);
@@ -336,7 +337,13 @@ export function sqlLoadPlan(data: SqlDataset): SqlStatement[] {
 	for (const table of data.tables) {
 		const names = table.columns.map((c) => quote(c.name)).join(", ");
 		const text = `INSERT INTO ex.${quote(table.name)} (${names}) VALUES (${table.columns.map((_, i) => `$${i + 1}`).join(", ")})`;
-		for (const row of table.rows) plan.push({ text, params: row.map(paramOf) });
+		for (const row of table.rows)
+			plan.push({
+				text,
+				params: row.map((value, i) =>
+					paramOf(value, (table.columns[i] as { type: SqlType }).type),
+				),
+			});
 	}
 	return plan;
 }
@@ -687,9 +694,9 @@ function capVerdict(verdict: SqlVerdict): SqlVerdict {
 
 const collapse = (query: string) =>
 	query
-		.trim()
-		.replace(/;+\s*$/, "")
-		.replace(/\s+/g, " ");
+		.replace(/\s*;+\s*$/, "")
+		.replace(/\s+/g, " ")
+		.trim();
 
 /**
  * The pure rules of a `sql` check (the engine proves the rest at save time):

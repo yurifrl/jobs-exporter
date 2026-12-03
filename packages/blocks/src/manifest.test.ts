@@ -47,7 +47,10 @@ spec:
   ports: [{ port: 80, targetPort: http }]
 `;
 
-const target = { kind: "Deployment", name: "web" };
+const target: { kind: string; name?: string } = {
+	kind: "Deployment",
+	name: "web",
+};
 type Test = ManifestAssertion["test"];
 const grade = (test: Test, yaml = DEPLOY, t = target) => {
 	const verdict = gradeManifest(
@@ -76,7 +79,9 @@ describe("parseManifest", () => {
 	});
 
 	test("reads several documents and skips empty ones", () => {
-		const parsed = parseManifest("---\n---\nkind: A\n---\n# nothing\n---\nkind: B\n");
+		const parsed = parseManifest(
+			"---\n---\nkind: A\n---\n# nothing\n---\nkind: B\n",
+		);
 		expect(parsed.ok && parsed.docs.map((d) => d.kind)).toEqual(["A", "B"]);
 	});
 
@@ -120,7 +125,8 @@ describe("parseManifest", () => {
 			ok: false,
 			reason: "too_large",
 		});
-		const nested = (levels: number) => `${"[".repeat(levels)}${"]".repeat(levels)}`;
+		const nested = (levels: number) =>
+			`${"[".repeat(levels)}${"]".repeat(levels)}`;
 		expect(parseManifest(`a: ${nested(19)}`).ok).toBe(true);
 		expect(parseManifest(`a: ${nested(20)}`)).toMatchObject({
 			ok: false,
@@ -197,54 +203,80 @@ describe("quantities", () => {
 describe("the assertion ops", () => {
 	test("shape: passes on a Deployment, names the missing field", () => {
 		expect(grade({ op: "shape" }).pass).toBe(true);
-		const broken = DEPLOY.replace("  selector: { matchLabels: { app: web } }\n", "");
+		const broken = DEPLOY.replace(
+			"  selector: { matchLabels: { app: web } }\n",
+			"",
+		);
 		expect(grade({ op: "shape" }, broken)).toMatchObject({
 			pass: false,
 			detail: "spec.selector is missing",
 		});
-		const wrongType = DEPLOY.replace("name: web\n  labels", "name: 5\n  labels");
-		expect(grade({ op: "shape" }, wrongType, { kind: "Deployment" }).detail).toBe(
-			"metadata.name must be a string",
+		const wrongType = DEPLOY.replace(
+			"name: web\n  labels",
+			"name: 5\n  labels",
 		);
+		expect(
+			grade({ op: "shape" }, wrongType, { kind: "Deployment" }).detail,
+		).toBe("metadata.name must be a string");
 	});
 
 	test("shape: Service and ConfigMap", () => {
 		expect(
 			grade({ op: "shape" }, DEPLOY, { kind: "Service", name: "web" }).pass,
 		).toBe(true);
-		expect(
-			grade({ op: "shape" }, DEPLOY, { kind: "ConfigMap" }).pass,
-		).toBe(true);
+		expect(grade({ op: "shape" }, DEPLOY, { kind: "ConfigMap" }).pass).toBe(
+			true,
+		);
 	});
 
 	test("exists and absent", () => {
-		expect(grade({ op: "exists", path: `${C}[name=api].readinessProbe` }).pass).toBe(true);
-		expect(grade({ op: "exists", path: `${C}[name=sidecar].readinessProbe` })).toMatchObject({
+		expect(
+			grade({ op: "exists", path: `${C}[name=api].readinessProbe` }).pass,
+		).toBe(true);
+		expect(
+			grade({ op: "exists", path: `${C}[name=sidecar].readinessProbe` }),
+		).toMatchObject({
 			pass: false,
 			detail: `no value at ${C}[name=sidecar].readinessProbe`,
 		});
-		expect(grade({ op: "absent", path: `${C}[name=sidecar].readinessProbe` }).pass).toBe(true);
-		const found = grade({ op: "absent", path: `${C}[name=api].readinessProbe` });
+		expect(
+			grade({ op: "absent", path: `${C}[name=sidecar].readinessProbe` }).pass,
+		).toBe(true);
+		const found = grade({
+			op: "absent",
+			path: `${C}[name=api].readinessProbe`,
+		});
 		expect(found.pass).toBe(false);
 		expect(found.detail).toMatch(/^found at line \d+$/);
 		expect(found.line).toBeGreaterThan(1);
 		expect(
-			grade({ op: "exists", path: "spec.paused" }, DEPLOY.replace("replicas: 3", "paused:")).pass,
+			grade(
+				{ op: "exists", path: "spec.paused" },
+				DEPLOY.replace("replicas: 3", "paused:"),
+			).pass,
 		).toBe(false);
 	});
 
 	test("equals", () => {
-		expect(grade({ op: "equals", path: "spec.replicas", value: 3 }).pass).toBe(true);
+		expect(grade({ op: "equals", path: "spec.replicas", value: 3 }).pass).toBe(
+			true,
+		);
 		const wrong = grade({ op: "equals", path: "spec.replicas", value: 2 });
 		expect(wrong).toMatchObject({ pass: false });
 		expect(wrong.detail).toMatch(/^is 3, at line \d+$/);
-		expect(grade({ op: "equals", path: "spec.replicas", value: "3" }).pass).toBe(false);
-		expect(grade({ op: "equals", path: `${C}[*].name`, value: "api" }).pass).toBe(false);
+		expect(
+			grade({ op: "equals", path: "spec.replicas", value: "3" }).pass,
+		).toBe(false);
+		expect(
+			grade({ op: "equals", path: `${C}[*].name`, value: "api" }).pass,
+		).toBe(false);
 	});
 
 	test("oneOf", () => {
 		const path = `${C}[name=api].readinessProbe.httpGet.path`;
-		expect(grade({ op: "oneOf", path, values: ["/healthz", "/ready"] }).pass).toBe(true);
+		expect(
+			grade({ op: "oneOf", path, values: ["/healthz", "/ready"] }).pass,
+		).toBe(true);
 		expect(grade({ op: "oneOf", path, values: ["/ready"] }).detail).toMatch(
 			/^is `\/healthz`, at line \d+$/,
 		);
@@ -252,21 +284,31 @@ describe("the assertion ops", () => {
 
 	test("quantity", () => {
 		const path = `${C}[name=api].resources.limits.memory`;
-		expect(grade({ op: "quantity", path, min: "256Mi", max: "1Gi" }).pass).toBe(true);
+		expect(grade({ op: "quantity", path, min: "256Mi", max: "1Gi" }).pass).toBe(
+			true,
+		);
 		expect(grade({ op: "quantity", path, min: "1Gi" })).toMatchObject({
 			pass: false,
 			detail: "memory 512Mi",
 		});
 		expect(grade({ op: "quantity", path, max: "256Mi" }).pass).toBe(false);
 		expect(
-			grade({ op: "quantity", path: `${C}[name=api].resources.limits.cpu`, max: "1" }).pass,
+			grade({
+				op: "quantity",
+				path: `${C}[name=api].resources.limits.cpu`,
+				max: "1",
+			}).pass,
 		).toBe(true);
 		expect(
-			grade({ op: "quantity", path: `${C}[name=sidecar].resources.limits.memory`, min: "1Mi" }).detail,
+			grade({
+				op: "quantity",
+				path: `${C}[name=sidecar].resources.limits.memory`,
+				min: "1Mi",
+			}).detail,
 		).toContain("no value at");
-		expect(grade({ op: "quantity", path: `${C}[name=api].image`, min: "1" }).detail).toBe(
-			"image is web:1, not a quantity",
-		);
+		expect(
+			grade({ op: "quantity", path: `${C}[name=api].image`, min: "1" }).detail,
+		).toBe("image is web:1, not a quantity");
 	});
 
 	test("count: matches, or the length of one list", () => {
@@ -275,8 +317,12 @@ describe("the assertion ops", () => {
 			pass: false,
 			detail: "2 containers",
 		});
-		expect(grade({ op: "count", path: `${C}[name=nope]`, min: 1 }).pass).toBe(false);
-		expect(grade({ op: "count", path: `${C}[name=nope]`, max: 0 }).pass).toBe(true);
+		expect(grade({ op: "count", path: `${C}[name=nope]`, min: 1 }).pass).toBe(
+			false,
+		);
+		expect(grade({ op: "count", path: `${C}[name=nope]`, max: 0 }).pass).toBe(
+			true,
+		);
 	});
 
 	test("labelsMatch: the pod template, and a Service in another document", () => {
@@ -286,7 +332,10 @@ describe("the assertion ops", () => {
 			labels: { path: "spec.template.metadata.labels" },
 		};
 		expect(grade(own).pass).toBe(true);
-		const broken = DEPLOY.replace("metadata: { labels: { app: web } }", "metadata: { labels: { app: webb } }");
+		const broken = DEPLOY.replace(
+			"metadata: { labels: { app: web } }",
+			"metadata: { labels: { app: webb } }",
+		);
 		expect(grade(own, broken)).toMatchObject({
 			pass: false,
 			detail: "selector app=web; labels app=webb",
@@ -296,13 +345,20 @@ describe("the assertion ops", () => {
 			selector: "spec.selector",
 			labels: { target: target, path: "spec.template.metadata.labels" },
 		};
-		expect(grade(service, DEPLOY, { kind: "Service", name: "web" }).pass).toBe(true);
-		expect(grade(service, broken, { kind: "Service", name: "web" }).pass).toBe(false);
+		expect(grade(service, DEPLOY, { kind: "Service", name: "web" }).pass).toBe(
+			true,
+		);
+		expect(grade(service, broken, { kind: "Service", name: "web" }).pass).toBe(
+			false,
+		);
+		expect(grade({ ...own, selector: "spec.nothing" }).detail).toBe(
+			"no value at spec.nothing",
+		);
 		expect(
-			grade({ ...own, selector: "spec.nothing" }).detail,
-		).toBe("no value at spec.nothing");
-		expect(
-			grade(own, DEPLOY.replace("{ matchLabels: { app: web } }", "{ matchLabels: {} }")).detail,
+			grade(
+				own,
+				DEPLOY.replace("{ matchLabels: { app: web } }", "{ matchLabels: {} }"),
+			).detail,
 		).toBe("spec.selector.matchLabels is empty");
 	});
 
@@ -312,11 +368,17 @@ describe("the assertion ops", () => {
 			port: p,
 			ports: { path: `${C}[name=api].ports` },
 		});
-		expect(grade(port(`${C}[name=api].readinessProbe.httpGet.port`)).pass).toBe(true);
+		expect(grade(port(`${C}[name=api].readinessProbe.httpGet.port`)).pass).toBe(
+			true,
+		);
 		const named = DEPLOY.replace("port: 8080 } }", "port: http } }");
-		expect(grade(port(`${C}[name=api].readinessProbe.httpGet.port`), named).pass).toBe(true);
+		expect(
+			grade(port(`${C}[name=api].readinessProbe.httpGet.port`), named).pass,
+		).toBe(true);
 		const wrong = DEPLOY.replace("port: 8080 } }", "port: 8000 } }");
-		expect(grade(port(`${C}[name=api].readinessProbe.httpGet.port`), wrong)).toMatchObject({
+		expect(
+			grade(port(`${C}[name=api].readinessProbe.httpGet.port`), wrong),
+		).toMatchObject({
 			pass: false,
 			detail: "port 8000, declared ports [8080, http]",
 		});
@@ -335,7 +397,10 @@ describe("the assertion ops", () => {
 			to: { path: "spec.template.spec.volumes[*].name" },
 		};
 		expect(grade(mounts).pass).toBe(true);
-		const broken = DEPLOY.replace("- name: config\n          configMap", "- name: cfg\n          configMap");
+		const broken = DEPLOY.replace(
+			"- name: config\n          configMap",
+			"- name: cfg\n          configMap",
+		);
 		expect(grade(mounts, broken)).toMatchObject({
 			pass: false,
 			detail: "`config` is not declared",
@@ -346,18 +411,29 @@ describe("the assertion ops", () => {
 			to: { target: { kind: "ConfigMap" }, path: "metadata.name" },
 		};
 		expect(grade(configMap).pass).toBe(true);
-		const missing = DEPLOY.replace("name: web-config }\ndata", "name: other }\ndata");
+		const missing = DEPLOY.replace(
+			"name: web-config }\ndata",
+			"name: other }\ndata",
+		);
 		expect(grade(configMap, missing).pass).toBe(false);
 	});
 
 	test("the target: exactly one document of that kind and name", () => {
-		const none = grade({ op: "shape" }, DEPLOY, { kind: "Deployment", name: "checkout" });
-		expect(none).toMatchObject({ pass: false, detail: "no Deployment named checkout" });
+		const none = grade({ op: "shape" }, DEPLOY, {
+			kind: "Deployment",
+			name: "checkout",
+		});
+		expect(none).toMatchObject({
+			pass: false,
+			detail: "no Deployment named checkout",
+		});
 		const two = `${DEPLOY}---\napiVersion: v1\nkind: ConfigMap\nmetadata: { name: other }\n`;
 		expect(grade({ op: "shape" }, two, { kind: "ConfigMap" }).detail).toBe(
 			"2 documents match ConfigMap; expected one",
 		);
-		expect(grade({ op: "shape" }, two, { kind: "ConfigMap", name: "other" }).pass).toBe(true);
+		expect(
+			grade({ op: "shape" }, two, { kind: "ConfigMap", name: "other" }).pass,
+		).toBe(true);
 	});
 
 	test("yaml_invalid carries the line and the message", () => {
@@ -369,7 +445,11 @@ describe("the assertion ops", () => {
 	test("details never carry the expected value of the assertion", () => {
 		const wrong = grade({ op: "equals", path: "spec.replicas", value: 9 });
 		expect(wrong.detail).not.toContain("9");
-		const q = grade({ op: "quantity", path: `${C}[name=api].resources.limits.memory`, min: "7Gi" });
+		const q = grade({
+			op: "quantity",
+			path: `${C}[name=api].resources.limits.memory`,
+			min: "7Gi",
+		});
 		expect(q.detail).not.toContain("7Gi");
 	});
 });
@@ -377,21 +457,35 @@ describe("the assertion ops", () => {
 describe("the exercises mock", () => {
 	const props = exampleManifestCheck;
 	test("the solution is correct", () => {
-		const verdict = gradeCheck(props, { kind: "manifest", yaml: props.solution });
-		expect(verdict).toMatchObject({ kind: "manifest", correct: true, passed: 4, of: 4 });
+		const verdict = gradeCheck(props, {
+			kind: "manifest",
+			yaml: props.solution,
+		});
+		expect(verdict).toMatchObject({
+			kind: "manifest",
+			correct: true,
+			passed: 4,
+			of: 4,
+		});
 	});
 
 	test("the starter is wrong: 3 of 4 pass, and the probe fails", () => {
-		const verdict = gradeCheck(props, { kind: "manifest", yaml: props.starter });
+		const verdict = gradeCheck(props, {
+			kind: "manifest",
+			yaml: props.starter,
+		});
 		expect(verdict).toMatchObject({ correct: false, passed: 3, of: 4 });
-		const failing = "results" in verdict ? verdict.results.filter((r) => !r.pass) : [];
+		const failing =
+			"results" in verdict ? verdict.results.filter((r) => !r.pass) : [];
 		expect(failing).toHaveLength(1);
 		expect(failing[0]).toMatchObject({ key: "probe-port", line: 16 });
 		expect(failing[0]?.detail).toBe("port 8000, declared ports [8080]");
 	});
 
 	test("yaml that does not parse is invalid, not wrong", () => {
-		expect(gradeCheck(props, { kind: "manifest", yaml: "a: [1,\n" })).toMatchObject({
+		expect(
+			gradeCheck(props, { kind: "manifest", yaml: "a: [1,\n" }),
+		).toMatchObject({
 			invalid: "yaml_invalid",
 		});
 	});
@@ -424,9 +518,7 @@ describe("checkPage with a manifest check", () => {
 	});
 
 	test("reference_fails names the failing assertion", () => {
-		const result = checkPage(
-			mine({ solution: exampleManifestCheck.starter }),
-		);
+		const result = checkPage(mine({ solution: exampleManifestCheck.starter }));
 		expect(result.ok).toBe(false);
 		const problems = result.ok ? [] : result.problems;
 		expect(problems.map((p) => p.code)).toEqual(["reference_fails"]);
@@ -440,14 +532,21 @@ describe("checkPage with a manifest check", () => {
 	});
 
 	test("manifest_unparsable and manifest_too_large", () => {
-		expect(codes(mine({ starter: "a: [1,\n" }))).toEqual(["manifest_unparsable"]);
-		expect(codes(mine({ solution: "a: 1\nb: *x\n" }))).toEqual(["manifest_unparsable"]);
-		expect(codes(mine({ starter: "a: 1\n".repeat(301) }))).toEqual(["manifest_too_large"]);
+		expect(codes(mine({ starter: "a: [1,\n" }))).toEqual([
+			"manifest_unparsable",
+		]);
+		expect(codes(mine({ solution: "a: 1\nb: *x\n" }))).toEqual([
+			"manifest_unparsable",
+		]);
+		expect(codes(mine({ starter: "a: 1\n".repeat(301) }))).toEqual([
+			"manifest_too_large",
+		]);
 	});
 
 	test("manifest_path_invalid, at the path", () => {
 		const assertions = structuredClone(exampleManifestCheck.assertions);
-		(assertions[1] as { test: { selector: string } }).test.selector = "spec..bad";
+		(assertions[1] as { test: { selector: string } }).test.selector =
+			"spec..bad";
 		const result = checkPage(mine({ assertions }));
 		const problems = result.ok ? [] : result.problems;
 		expect(problems.map((p) => p.code)).toEqual(["manifest_path_invalid"]);
@@ -468,10 +567,15 @@ describe("checkPage with a manifest check", () => {
 			(assertions[2] as { test: unknown }).test = test;
 			return codes(mine({ assertions }));
 		};
-		const path = "spec.template.spec.containers[name=api].resources.limits.memory";
+		const path =
+			"spec.template.spec.containers[name=api].resources.limits.memory";
 		expect(bad({ op: "quantity", path })).toContain("invalid_block");
-		expect(bad({ op: "quantity", path, min: "1Gi", max: "1Mi" })).toContain("invalid_block");
-		expect(bad({ op: "quantity", path, min: "lots" })).toContain("invalid_block");
+		expect(bad({ op: "quantity", path, min: "1Gi", max: "1Mi" })).toContain(
+			"invalid_block",
+		);
+		expect(bad({ op: "quantity", path, min: "lots" })).toContain(
+			"invalid_block",
+		);
 		expect(bad({ op: "count", path })).toContain("invalid_block");
 	});
 

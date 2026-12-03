@@ -6,10 +6,16 @@ import { checkPage } from "./page.ts";
 import {
 	exampleDataset,
 	exampleDrill,
+	exampleManifestCheck,
 	examplePage,
+	exampleShellCheck,
+	exampleShellDataset,
+	exampleSqlCheck,
+	exampleSqlDataset,
 	pageWritingRules,
 	writingRules,
 } from "./rules.ts";
+import { shellDatasetRules } from "./shell.ts";
 
 describe("writingRules", () => {
 	const text = writingRules();
@@ -139,9 +145,70 @@ describe("pageWritingRules", () => {
 			"item_unknown",
 			"drill_unfinished",
 			"drill_past_end",
+			"sql_row_length",
+			"sql_value_type",
+			"sql_dataset_load_failed",
+			"sql_expected_shape",
+			"sql_key_not_unique",
+			"manifest_unparsable",
+			"manifest_too_large",
+			"manifest_path_invalid",
+			"manifest_starter_passes",
+			"shell_pattern_invalid",
+			"shell_answer_given",
+			"pitfall_duplicate",
+			"pitfall_passes",
+			"pitfall_error",
+			"reference_error",
+			"reference_slow",
+			"too_many_engine_checks",
+			"engine_timeout",
+			"engine_unavailable",
+			"engine_busy",
+			"dataset_changed",
+			"query_failed",
+			"query_timeout",
+			"yaml_invalid",
+			"needs_server",
 		]) {
 			expect(text, code).toContain(`- ${code}: `);
 		}
+	});
+
+	test("has no PromQL kind or metrics dataset: PromQL is written as choice checks", () => {
+		expect(text).not.toContain("metrics_");
+		expect(text).not.toContain('kind: "promql"');
+		expect(text).toContain("PromQL has no kind of its own");
+	});
+
+	test("its hands-on examples pass their checks, and are printed", () => {
+		expect(checkDataset("sql", exampleSqlDataset).ok).toBe(true);
+		expect(checkDataset("shell", exampleShellDataset).ok).toBe(true);
+		expect(shellDatasetRules(exampleShellCheck, exampleShellDataset)).toEqual(
+			[],
+		);
+		for (const props of [
+			exampleSqlCheck,
+			exampleManifestCheck,
+			exampleShellCheck,
+		]) {
+			const doc = structuredClone(examplePage) as unknown as {
+				elements: Record<string, unknown>;
+			};
+			(doc.elements.page as { children: string[] }).children.push("hands-on");
+			doc.elements["hands-on"] = {
+				type: "Check",
+				props: {
+					...structuredClone(props),
+					topic: "k8s-networking",
+					why: { kind: "weakness", ref: "topic:k8s-networking/mastery" },
+				},
+			};
+			expect(checkPage(doc), props.kind).toMatchObject({ ok: true });
+			expect(text).toContain(JSON.stringify(props));
+		}
+		expect(text).toContain(JSON.stringify(exampleSqlDataset));
+		expect(text).toContain(JSON.stringify(exampleShellDataset));
 	});
 
 	test("names the blocks, the ref grammar and the order of calls", () => {
