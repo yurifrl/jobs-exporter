@@ -7,13 +7,28 @@
  * bottom in portrait). Order inside a layer starts from the node list and
  * is improved by barycenter sweeps, so the agent steers the result by the
  * order it lists nodes in.
+ *
+ * The drawing is sized from its text: every text is measured by an estimate
+ * of its width (no DOM, so it runs on the server), node titles and notes
+ * wrap inside their boxes, which grow in height, and a wire's label gets its
+ * own stretch of the gap after its source, which grows to hold it. Nothing
+ * is cut. The page draws a layout at its own size (one viewBox unit is one
+ * CSS pixel, never less), so no text is under 12 px: the portrait drawing
+ * fits a 360 px phone's column, and the landscape one is shown only where
+ * its `width` fits.
  */
 import { type DiagramProps, type PageProblem, problem } from "./page.ts";
 
 export type Orientation = "landscape" | "portrait";
 
+/** A rectangle in the drawing's coordinates. */
+type Rect = { x: number; y: number; w: number; h: number };
+
 export type DiagramLayout = {
-	/** The viewBox: 720 wide in landscape, 360 in portrait. */
+	/**
+	 * The viewBox, sized from the content. Portrait is at most 320 wide;
+	 * landscape is as wide as its columns and their labelled gaps need.
+	 */
 	width: number;
 	height: number;
 	boxes: {
@@ -22,6 +37,7 @@ export type DiagramLayout = {
 		y: number;
 		w: number;
 		h: number;
+		/** The title's lines, wrapped to the box; nothing is cut. */
 		label: string[];
 		note: string[];
 		emphasis: boolean;
@@ -32,16 +48,22 @@ export type DiagramLayout = {
 		points: [number, number][];
 		style: "main" | "alt";
 		back: boolean;
-		label?: { text: string; x: number; y: number };
-		step?: { n: number; x: number; y: number };
+		/** The label's box (its text centred in it), clear of every box and other text. */
+		label?: Rect & { text: string; lines: string[] };
+		/** A numbered marker: a circle of radius `r` centred on x, y. */
+		step?: { n: number; x: number; y: number; r: number };
 	}[];
 	zones: {
 		key: string;
 		label: string;
+		/** The label's lines, wrapped to the zone. */
+		lines: string[];
 		x: number;
 		y: number;
 		w: number;
 		h: number;
+		/** Where the label's lines are drawn, from the top left. */
+		head: Rect;
 	}[];
 	layers: number;
 	/** The most nodes in one layer, virtual ones counted. */
@@ -57,37 +79,122 @@ export const DIAGRAM_LAYER_SLOTS_MAX = 4;
 export const DIAGRAM_CROSSINGS_MAX = 2;
 export const DIAGRAM_BACK_EDGES_MAX = 2;
 
-const WIDTH_LANDSCAPE = 720;
-const WIDTH_PORTRAIT = 360;
+/**
+ * Font sizes and line heights, in px at the drawing's own size. The page
+ * draws each text with these, so the layout's measures hold. Node titles
+ * are semibold.
+ */
+export const DIAGRAM_TEXT = {
+	label: { size: 13, line: 17 },
+	note: { size: 12, line: 15 },
+	wire: { size: 12, line: 15 },
+	zone: { size: 12, line: 15 },
+	step: { size: 12, line: 15 },
+} as const;
+
+/** Inside a box: side and top padding, and the space between title and note. */
+export const DIAGRAM_BOX_PAD = { x: 9, y: 9, gap: 2 } as const;
+
+/** The portrait viewBox's width: a 360 px phone's diagram column is 326 px. */
+const WIDTH_PORTRAIT = 320;
 /** Outer margin of the viewBox. */
-const MARGIN = 16;
-/** Landscape: gap between columns, and between boxes in a column. */
-const COLUMN_GAP = 36;
+const MARGIN = 12;
+/** Landscape: box widths, the smallest gap between columns, and between boxes in a column. */
+const BOX_MIN = 84;
+const BOX_MAX_LANDSCAPE = 168;
+const GAP_MIN_LANDSCAPE = 36;
 const STACK_GAP = 16;
-const BOX_WIDTH_LANDSCAPE = 170;
-/** Portrait: gap between boxes in a row, and between rows. */
-const ROW_BOX_GAP = 14;
-const ROW_GAP = 32;
-const BOX_WIDTH_PORTRAIT = 220;
+/** Portrait: the widest box, the gap between boxes in a row, and the smallest gap between rows. */
+const BOX_MAX_PORTRAIT = 220;
+const ROW_BOX_GAP = 12;
+const GAP_MIN_PORTRAIT = 28;
+const BOX_MIN_HEIGHT = 40;
 /** A virtual node's thickness across the flow. */
 const VIRTUAL_SIZE = 12;
-/** Zone band: header height, padding round its boxes, gap between bands. */
-const ZONE_HEAD = 22;
+/** Zone band: padding round its boxes, gap between bands, and round its label. */
 const ZONE_PAD = 10;
 const ZONE_GAP = 8;
-/** Landscape: height of one lane for back edges above the drawing. */
+const ZONE_HEAD_TOP = 6;
+const ZONE_HEAD_SIDE = 10;
+const ZONE_HEAD_BELOW = 6;
+/** A wire label's widest text, and its padding. */
+const WIRE_LABEL_MAX = 116;
+const LABEL_PAD = { x: 5, y: 2 };
+/** Clearance between two texts, or a text and a box. */
+const CLEAR = 4;
+/** How far before the next layer a labelled gap's wires bend. */
+const BEND_END = 10;
+/** The step marker's radius, and the space between two markers. */
+const STEP_R = 11;
+const STEP_SPACE = 2 * STEP_R + 3;
+/** Back edges: a lane's height (landscape) or the step between lanes. */
 const BACK_LANE = 14;
-/** Portrait: x of the first back-edge lane, and the step between lanes. */
-const BACK_LANE_X = 353;
-const BACK_LANE_STEP = 4;
-const LABEL_CHAR = 7.5;
-const NOTE_CHAR = 6.5;
-const TEXT_PAD = 16;
-const LINES_MAX = 2;
-/** How far from its source a step marker sits on the first segment. */
-const STEP_OFFSET = 10;
+const BACK_LANE_STEP = 6;
 
 const round = (value: number) => Math.round(value * 2) / 2;
+const ceilHalf = (value: number) => Math.ceil(value * 2) / 2;
+const floorHalf = (value: number) => Math.floor(value * 2) / 2;
+
+/**
+ * An estimate of a text's width in px, on the generous side for the
+ * system-ui fonts the page uses (San Francisco, Segoe UI, Roboto), so text
+ * laid out by it fits when drawn.
+ */
+export function diagramTextWidth(
+	text: string,
+	size: number,
+	bold = false,
+): number {
+	let em = 0;
+	for (const c of text) {
+		if (c === " ") em += 0.29;
+		else if ("iljI.,:;'|!".includes(c)) em += 0.3;
+		else if ('ft()[]{}r-/"`'.includes(c)) em += 0.42;
+		else if ("mwMW@%".includes(c)) em += 0.95;
+		else if (c >= "A" && c <= "Z") em += 0.72;
+		else if (c >= "0" && c <= "9") em += 0.62;
+		else if (c >= "a" && c <= "z") em += 0.58;
+		else em += 0.72;
+	}
+	return em * size * (bold ? 1.07 : 1);
+}
+
+/**
+ * A text wrapped at spaces to lines no wider than `max`; a word wider than
+ * a line is broken between letters. Never cut.
+ */
+function wrapText(
+	text: string,
+	max: number,
+	size: number,
+	bold = false,
+): string[] {
+	const fits = (s: string) => diagramTextWidth(s, size, bold) <= max;
+	const lines: string[] = [];
+	let line = "";
+	for (const word of text.split(/\s+/).filter(Boolean)) {
+		const joined = line ? `${line} ${word}` : word;
+		if (fits(joined)) {
+			line = joined;
+			continue;
+		}
+		if (line) lines.push(line);
+		line = "";
+		let rest = word;
+		while (!fits(rest)) {
+			let cut = 1;
+			while (cut < rest.length && fits(rest.slice(0, cut + 1))) cut++;
+			lines.push(rest.slice(0, cut));
+			rest = rest.slice(cut);
+		}
+		line = rest;
+	}
+	if (line) lines.push(line);
+	return lines;
+}
+
+const widest = (lines: string[], size: number, bold = false) =>
+	Math.max(0, ...lines.map((l) => diagramTextWidth(l, size, bold)));
 
 type Node = DiagramProps["nodes"][number];
 type Edge = DiagramProps["edges"][number];
@@ -425,44 +532,31 @@ function plan(props: DiagramProps): Plan {
 	};
 }
 
-/** A text wrapped to at most two lines of `max` characters, with an ellipsis if cut. */
-function wrap(text: string, max: number): string[] {
-	const width = Math.max(1, Math.floor(max));
-	const lines: string[] = [];
-	let line = "";
-	for (const word of text.split(/\s+/).filter(Boolean)) {
-		let rest = word;
-		while (rest.length > width) {
-			if (line) {
-				lines.push(line);
-				line = "";
-			}
-			lines.push(rest.slice(0, width));
-			rest = rest.slice(width);
-		}
-		if (!line) line = rest;
-		else if (line.length + 1 + rest.length <= width) line += ` ${rest}`;
-		else {
-			lines.push(line);
-			line = rest;
-		}
-	}
-	if (line) lines.push(line);
-	if (lines.length <= LINES_MAX) return lines;
-	const last = lines[LINES_MAX - 1] as string;
-	const cut = last.length < width ? last : last.slice(0, width - 1);
-	return [...lines.slice(0, LINES_MAX - 1), `${cut}…`];
-}
-
-const textLines = (node: Node, w: number) => ({
-	label: wrap(node.label, (w - TEXT_PAD) / LABEL_CHAR),
-	note: node.note ? wrap(node.note, (w - TEXT_PAD) / NOTE_CHAR) : [],
-});
-const boxHeight = (label: string[], note: string[]) =>
-	22 + 18 * Math.max(1, label.length) + 15 * note.length;
-
 /** A placed item. `a` runs along the flow, `b` across it. */
 type Placed = { a0: number; sa: number; b0: number; sb: number };
+
+/** A wire label being placed: its lines and size, and where it wants to sit across the flow. */
+type Pending = {
+	edge: number;
+	lines: string[];
+	w: number;
+	h: number;
+	/** The wanted centre across the flow (landscape), or the left edge (portrait). */
+	b: number;
+	/** Portrait: offset of its shelf from the start of the label region. */
+	shelf: number;
+};
+
+/** What a gap between two layers holds: markers, labels, and the room they take. */
+type Gap = {
+	markers: { edge: number; b: number; slot: number }[];
+	labels: Pending[];
+	/** Offsets from the gap's start: the first marker's room, the labels' region, the bend. */
+	lead: number;
+	region: number;
+	bend: number;
+	size: number;
+};
 
 /**
  * Lays a sound diagram out. Pure and deterministic. Call it only on props
@@ -476,156 +570,125 @@ export function layoutDiagram(
 	const p = plan(props);
 	const landscape = orientation === "landscape";
 	const zones = props.zones ?? [];
+	const zoned = zones.length > 0;
 	const backIdx = props.edges.flatMap((edge, i) => (edge.back ? [i] : []));
 	const index = new Map(props.nodes.map((node, i) => [node.key, i]));
+	const T = DIAGRAM_TEXT;
+	const isReal = (id: number) => (p.items[id] as Item).edge < 0;
+	const layerOf = (id: number) => (p.items[id] as Item).layer;
+	const nodeOf = (id: number) =>
+		props.nodes[(p.items[id] as Item).node] as Node;
 
-	// Sizes: the width of each layer's boxes, then each item's box.
-	const widthOf = (layer: number): number => {
-		const k = (p.order[layer] as number[]).length;
-		return landscape
-			? Math.min(
-					BOX_WIDTH_LANDSCAPE,
-					(WIDTH_LANDSCAPE - 2 * MARGIN - (p.layers - 1) * COLUMN_GAP) /
-						p.layers,
-				)
-			: Math.min(
-					BOX_WIDTH_PORTRAIT,
-					(WIDTH_PORTRAIT - 2 * MARGIN - (k - 1) * ROW_BOX_GAP) / k,
-				);
-	};
+	// Portrait keeps a strip on the right for back-edge lanes (wide enough
+	// for a step marker centred on a lane when one has a marker).
+	const backStep = backIdx.some((i) => props.edges[i]?.step !== undefined);
+	const laneFirst = backStep ? CLEAR + STEP_R : 6;
+	const backStrip =
+		!landscape && backIdx.length > 0
+			? laneFirst +
+				BACK_LANE_STEP * (backIdx.length - 1) +
+				(backStep ? STEP_R : 2)
+			: 0;
+	const contentRight = WIDTH_PORTRAIT - MARGIN - backStrip;
+	const contentW = contentRight - MARGIN;
+	const laneX = (lane: number) =>
+		contentRight + laneFirst + BACK_LANE_STEP * lane;
+
+	// Box widths by layer: landscape from the text, portrait from the row.
+	const prefer = (node: Node) =>
+		Math.max(
+			diagramTextWidth(node.label, T.label.size, true),
+			node.note ? diagramTextWidth(node.note, T.note.size) : 0,
+		) +
+		2 * DIAGRAM_BOX_PAD.x;
+	const layerW = p.order.map((row) => {
+		const real = row.filter(isReal);
+		if (landscape)
+			return ceilHalf(
+				Math.min(
+					BOX_MAX_LANDSCAPE,
+					Math.max(BOX_MIN, ...real.map((id) => prefer(nodeOf(id)))),
+				),
+			);
+		const room =
+			(contentW -
+				(row.length - 1) * ROW_BOX_GAP -
+				(row.length - real.length) * VIRTUAL_SIZE) /
+			real.length;
+		return floorHalf(Math.min(BOX_MAX_PORTRAIT, room));
+	});
+
+	// Each box's lines and height.
 	const text = new Map<
 		number,
 		{ label: string[]; note: string[]; w: number; h: number }
 	>();
-	const placed = new Map<number, Placed>();
-	const boxW = (layer: number) => round(widthOf(layer));
 	for (const [id, item] of p.items.entries()) {
 		if (item.edge >= 0) continue;
-		const w = boxW(item.layer);
-		const lines = textLines(props.nodes[item.node] as Node, w);
-		text.set(id, { ...lines, w, h: boxHeight(lines.label, lines.note) });
-	}
-	const sizeA = (id: number): number => {
-		const item = p.items[id] as Item;
-		if (landscape) return boxW(item.layer);
-		return text.get(id)?.h ?? VIRTUAL_SIZE;
-	};
-	const sizeB = (id: number): number => {
-		const item = p.items[id] as Item;
-		if (!landscape) return boxW(item.layer);
-		return text.get(id)?.h ?? VIRTUAL_SIZE;
-	};
-
-	// Along the flow: where each layer starts, and how thick it is.
-	const aExtent = p.order.map((row) => Math.max(...row.map(sizeA)));
-	const aStart: number[] = [];
-	const zoneBand = new Map<number, { a0: number; a1: number }>();
-	const layerStart = new Map<number, number>();
-	const layerEnd = new Map<number, number>();
-	for (const [z, [first, last]] of p.zoneRange) {
-		layerStart.set(first, z);
-		layerEnd.set(last, z);
-	}
-	const backLane =
-		landscape && backIdx.length > 0 ? BACK_LANE * backIdx.length + 4 : 0;
-	const headRoom = zones.length > 0 ? ZONE_HEAD : 0;
-	let cursor: number;
-	if (landscape) {
-		const w = boxW(0);
-		const total = p.layers * w + (p.layers - 1) * COLUMN_GAP;
-		cursor = round(MARGIN + (WIDTH_LANDSCAPE - 2 * MARGIN - total) / 2);
-		for (let l = 0; l < p.layers; l++) {
-			aStart.push(cursor);
-			cursor += w + COLUMN_GAP;
-		}
-		for (const [z, [first, last]] of zones.length ? p.zoneRange : [])
-			zoneBand.set(z, {
-				a0: (aStart[first] as number) - ZONE_PAD,
-				a1: (aStart[last] as number) + w + ZONE_PAD,
-			});
-	} else {
-		cursor = MARGIN;
-		for (let l = 0; l < p.layers; l++) {
-			const z = layerStart.get(l);
-			if (zones.length > 0 && z !== undefined) {
-				if (l > 0) cursor += ZONE_PAD + ZONE_GAP;
-				zoneBand.set(z, { a0: cursor, a1: 0 });
-				cursor += ZONE_HEAD + ZONE_PAD;
-			} else if (l > 0) cursor += ROW_GAP;
-			aStart.push(cursor);
-			cursor += aExtent[l] as number;
-			const closing = layerEnd.get(l);
-			if (zones.length > 0 && closing !== undefined) {
-				const band = zoneBand.get(closing) as { a0: number; a1: number };
-				band.a1 = cursor + ZONE_PAD;
-			}
-		}
-		if (zones.length > 0) cursor += ZONE_PAD;
-	}
-
-	// Across the flow.
-	let crossSpan: number; // extent of the cross axis, for landscape centring
-	let bTop: number;
-	if (landscape) {
-		bTop = MARGIN + backLane + headRoom;
-		crossSpan = Math.max(
-			...p.order.map(
-				(row) =>
-					row.reduce((sum, id) => sum + sizeB(id), 0) +
-					(row.length - 1) * STACK_GAP,
+		const node = nodeOf(id);
+		const w = layerW[item.layer] as number;
+		const inner = w - 2 * DIAGRAM_BOX_PAD.x;
+		const label = wrapText(node.label, inner, T.label.size, true);
+		const note = node.note ? wrapText(node.note, inner, T.note.size) : [];
+		const h = ceilHalf(
+			Math.max(
+				BOX_MIN_HEIGHT,
+				2 * DIAGRAM_BOX_PAD.y +
+					label.length * T.label.line +
+					(note.length ? DIAGRAM_BOX_PAD.gap + note.length * T.note.line : 0),
 			),
 		);
-	} else {
-		bTop = 0;
-		crossSpan = WIDTH_PORTRAIT;
+		text.set(id, { label, note, w, h });
 	}
-	for (const [l, row] of p.order.entries()) {
-		const total =
-			row.reduce((sum, id) => sum + sizeB(id), 0) +
-			(row.length - 1) * (landscape ? STACK_GAP : ROW_BOX_GAP);
+	const sizeA = (id: number): number =>
+		landscape
+			? (layerW[layerOf(id)] as number)
+			: (text.get(id)?.h ?? VIRTUAL_SIZE);
+	const sizeB = (id: number): number =>
+		landscape
+			? (text.get(id)?.h ?? VIRTUAL_SIZE)
+			: isReal(id)
+				? (layerW[layerOf(id)] as number)
+				: VIRTUAL_SIZE;
+
+	// Across the flow: landscape columns are centred on one another (and
+	// moved into place once the labels are known); portrait rows are centred
+	// in the content width.
+	const between = landscape ? STACK_GAP : ROW_BOX_GAP;
+	const rowSpan = (row: number[]) =>
+		row.reduce((sum, id) => sum + sizeB(id), 0) + (row.length - 1) * between;
+	const crossSpan = Math.max(...p.order.map(rowSpan));
+	const placed = new Map<number, Placed>();
+	for (const row of p.order) {
 		let b = landscape
-			? bTop + (crossSpan - total) / 2
-			: (WIDTH_PORTRAIT - total) / 2;
+			? (crossSpan - rowSpan(row)) / 2
+			: MARGIN + (contentW - rowSpan(row)) / 2;
 		for (const id of row) {
-			const sa = sizeA(id);
-			const sb = sizeB(id);
-			placed.set(id, {
-				a0: (aStart[l] as number) + ((aExtent[l] as number) - sa) / 2,
-				sa,
-				b0: b,
-				sb,
-			});
-			b += sb + (landscape ? STACK_GAP : ROW_BOX_GAP);
+			placed.set(id, { a0: 0, sa: sizeA(id), b0: b, sb: sizeB(id) });
+			b += sizeB(id) + between;
 		}
 	}
 	const at = (id: number) => placed.get(id) as Placed;
 	const centreB = (id: number) => at(id).b0 + at(id).sb / 2;
-	const pt = (a: number, b: number): [number, number] =>
-		landscape ? [round(a), round(b)] : [round(b), round(a)];
 
 	// Ports: wires on one side of a box are spread evenly, ordered by where they go.
 	type Wire = { edge: number; chain: number[] };
 	const wires: Wire[] = [...p.chains].map(([edge, chain]) => ({ edge, chain }));
-	const outPort = new Map<string, number>();
-	const inPort = new Map<string, number>();
+	const outPort = new Map<number, number>();
+	const inPort = new Map<number, number>();
 	const spread = (
-		map: Map<string, number>,
-		side: "out" | "in",
+		map: Map<number, number>,
 		node: number,
 		list: { edge: number; other: number }[],
 	) => {
 		list.sort((x, y) => centreB(x.other) - centreB(y.other) || x.edge - y.edge);
-		const placedNode = at(node);
+		const box = at(node);
 		for (const [i, entry] of list.entries())
-			map.set(
-				`${side}${entry.edge}`,
-				placedNode.b0 + (placedNode.sb * (i + 1)) / (list.length + 1),
-			);
+			map.set(entry.edge, box.b0 + (box.sb * (i + 1)) / (list.length + 1));
 	};
 	for (let n = 0; n < props.nodes.length; n++) {
 		spread(
 			outPort,
-			"out",
 			n,
 			wires
 				.filter((w) => w.chain[0] === n)
@@ -633,7 +696,6 @@ export function layoutDiagram(
 		);
 		spread(
 			inPort,
-			"in",
 			n,
 			wires
 				.filter((w) => w.chain[w.chain.length - 1] === n)
@@ -644,6 +706,296 @@ export function layoutDiagram(
 		);
 	}
 
+	const wrapLabel = (edge: number, max: number) => {
+		const lines = wrapText(
+			(props.edges[edge] as Edge).label ?? "",
+			max,
+			T.wire.size,
+		);
+		return {
+			lines,
+			w: ceilHalf(widest(lines, T.wire.size) + 2 * LABEL_PAD.x),
+			h: lines.length * T.wire.line + 2 * LABEL_PAD.y,
+		};
+	};
+	const labelMax = landscape
+		? WIRE_LABEL_MAX
+		: Math.min(WIRE_LABEL_MAX, contentW - 2 * LABEL_PAD.x);
+
+	// What each gap holds: the markers and labels of the wires that leave
+	// its layer, and in portrait the labels of back edges, beside their lane
+	// in the gap above their source.
+	const gaps: Gap[] = Array.from({ length: Math.max(0, p.layers - 1) }, () => ({
+		markers: [],
+		labels: [],
+		lead: 0,
+		region: 0,
+		bend: 0,
+		size: 0,
+	}));
+	for (const { edge, chain } of wires) {
+		const gap = gaps[layerOf(chain[0] as number)] as Gap;
+		const e = props.edges[edge] as Edge;
+		const b = outPort.get(edge) as number;
+		if (e.step !== undefined) gap.markers.push({ edge, b, slot: 0 });
+		if (e.label) {
+			const size = wrapLabel(edge, labelMax);
+			gap.labels.push({
+				edge,
+				...size,
+				b: landscape
+					? b
+					: Math.min(Math.max(b - size.w / 2, MARGIN), contentRight - size.w),
+				shelf: 0,
+			});
+		}
+	}
+	if (!landscape)
+		for (const [lane, i] of backIdx.entries()) {
+			const e = props.edges[i] as Edge;
+			if (!e.label) continue;
+			const from = p.nodeLayer[index.get(e.from) as number] as number;
+			const gap = gaps[from - 1];
+			if (!gap) continue;
+			const size = wrapLabel(i, labelMax);
+			gap.labels.push({
+				edge: i,
+				...size,
+				b: Math.max(MARGIN, laneX(lane) - CLEAR - size.w),
+				shelf: 0,
+			});
+		}
+
+	for (const [g, gap] of gaps.entries()) {
+		// Markers close together across the flow take turns along it.
+		gap.markers.sort((x, y) => x.b - y.b || x.edge - y.edge);
+		const last: number[] = [];
+		for (const marker of gap.markers) {
+			let slot = last.findIndex((b) => marker.b - b >= STEP_SPACE);
+			if (slot < 0) slot = last.length;
+			last[slot] = marker.b;
+			marker.slot = slot;
+		}
+		const boundary =
+			landscape && zoned && p.zoneRange.size > 0 && closesZone(p, g);
+		const edgeRoom = boundary ? ZONE_PAD + CLEAR : 2;
+		gap.lead = edgeRoom;
+		gap.region =
+			edgeRoom + last.length * STEP_SPACE + (last.length ? CLEAR : 0);
+		let extent = 0;
+		if (landscape) {
+			extent = Math.max(0, ...gap.labels.map((l) => l.w));
+		} else {
+			// Shelves: a label goes on the first shelf where it does not
+			// touch another one across the flow.
+			gap.labels.sort((x, y) => x.b - y.b || x.edge - y.edge);
+			const shelves: { spans: [number, number][]; h: number }[] = [];
+			const offsets: number[] = [];
+			for (const label of gap.labels) {
+				const span: [number, number] = [label.b, label.b + label.w];
+				let s = shelves.findIndex((shelf) =>
+					shelf.spans.every(
+						([x0, x1]) => span[1] + CLEAR <= x0 || x1 + CLEAR <= span[0],
+					),
+				);
+				if (s < 0) {
+					s = shelves.length;
+					shelves.push({ spans: [], h: 0 });
+				}
+				const shelf = shelves[s] as (typeof shelves)[number];
+				shelf.spans.push(span);
+				shelf.h = Math.max(shelf.h, label.h);
+				label.shelf = s;
+			}
+			let offset = 0;
+			for (const shelf of shelves) {
+				offsets.push(offset);
+				offset += shelf.h + CLEAR;
+			}
+			for (const label of gap.labels)
+				label.shelf = offsets[label.shelf] as number;
+			extent = Math.max(0, offset - CLEAR);
+		}
+		const busy = gap.labels.length + gap.markers.length > 0;
+		const tail = (boundary ? ZONE_PAD + CLEAR : 0) + BEND_END;
+		const min = landscape ? GAP_MIN_LANDSCAPE : GAP_MIN_PORTRAIT;
+		gap.size = ceilHalf(
+			Math.max(min, busy ? gap.region + extent + CLEAR + tail : 0),
+		);
+		gap.bend = busy ? gap.size - tail : gap.size / 2;
+	}
+
+	// Zone labels, wrapped to their zone: landscape bands are as wide as
+	// their columns, portrait bands as wide as the content.
+	const zoneLines = new Map<number, string[]>();
+	const zoneHeadH = (lines: string[]) =>
+		ZONE_HEAD_TOP + lines.length * T.zone.line + ZONE_HEAD_BELOW;
+
+	// Along the flow: where each layer and gap starts.
+	const aStart: number[] = [];
+	const gapStart: number[] = [];
+	const zoneBand = new Map<number, { a0: number; a1: number }>();
+	let headH = 0;
+	let cursor: number;
+	if (landscape) {
+		cursor = MARGIN + (zoned ? ZONE_PAD : 0);
+		for (let l = 0; l < p.layers; l++) {
+			aStart.push(cursor);
+			cursor += layerW[l] as number;
+			if (l + 1 < p.layers) {
+				gapStart.push(cursor);
+				cursor += (gaps[l] as Gap).size;
+			}
+		}
+		for (const [z, [first, last]] of zoned ? p.zoneRange : []) {
+			const band = {
+				a0: (aStart[first] as number) - ZONE_PAD,
+				a1: (aStart[last] as number) + (layerW[last] as number) + ZONE_PAD,
+			};
+			zoneBand.set(z, band);
+			const lines = wrapText(
+				(zones[z] as { label: string }).label,
+				band.a1 - band.a0 - 2 * ZONE_HEAD_SIDE,
+				T.zone.size,
+			);
+			zoneLines.set(z, lines);
+			headH = Math.max(headH, zoneHeadH(lines));
+		}
+		cursor += (zoned ? ZONE_PAD : 0) + MARGIN;
+	} else {
+		const headOf = (z: number) => {
+			const lines = wrapText(
+				(zones[z] as { label: string }).label,
+				contentW + ZONE_PAD - 2 * ZONE_HEAD_SIDE,
+				T.zone.size,
+			);
+			zoneLines.set(z, lines);
+			return zoneHeadH(lines);
+		};
+		const opens = new Map<number, number>();
+		const closes = new Map<number, number>();
+		for (const [z, [first, last]] of p.zoneRange) {
+			opens.set(first, z);
+			closes.set(last, z);
+		}
+		cursor = MARGIN;
+		for (let l = 0; l < p.layers; l++) {
+			const z = opens.get(l);
+			if (zoned && z !== undefined) {
+				zoneBand.set(z, { a0: cursor, a1: 0 });
+				cursor += headOf(z);
+			}
+			aStart.push(cursor);
+			cursor += Math.max(...(p.order[l] as number[]).map(sizeA));
+			if (l + 1 < p.layers) {
+				gapStart.push(cursor);
+				cursor += (gaps[l] as Gap).size;
+			}
+			const closing = closes.get(l);
+			if (zoned && closing !== undefined) {
+				if (l + 1 === p.layers) cursor += ZONE_PAD;
+				(zoneBand.get(closing) as { a1: number }).a1 = cursor;
+				if (l + 1 < p.layers) cursor += ZONE_GAP;
+			}
+		}
+		cursor += MARGIN;
+	}
+	for (const [id, pl] of placed) {
+		const l = layerOf(id);
+		const extent = landscape
+			? (layerW[l] as number)
+			: Math.max(...(p.order[l] as number[]).map(sizeA));
+		pl.a0 = (aStart[l] as number) + (extent - pl.sa) / 2;
+	}
+
+	// Landscape labels: in the gap's label region, pushed apart across the flow.
+	const labelRect = new Map<number, Rect & { lines: string[] }>();
+	for (const [g, gap] of gaps.entries()) {
+		const start = (gapStart[g] as number) + gap.region;
+		if (landscape) {
+			const regionW = Math.max(0, ...gap.labels.map((l) => l.w));
+			const ordered = [...gap.labels].sort(
+				(x, y) => x.b - y.b || x.edge - y.edge,
+			);
+			let floor = -Infinity;
+			for (const label of ordered) {
+				const top = Math.max(label.b - label.h / 2, floor);
+				floor = top + label.h + CLEAR;
+				labelRect.set(label.edge, {
+					x: start + (regionW - label.w) / 2,
+					y: top,
+					w: label.w,
+					h: label.h,
+					lines: label.lines,
+				});
+			}
+		} else {
+			for (const label of gap.labels)
+				labelRect.set(label.edge, {
+					x: label.b,
+					y: start + label.shelf,
+					w: label.w,
+					h: label.h,
+					lines: label.lines,
+				});
+		}
+	}
+
+	// Landscape: back-edge lanes above the drawing (a labelled lane is as
+	// tall as its label, a lane with a marker as tall as the marker), then
+	// the zone heads, then the content, moved down to sit below them.
+	const laneH = backIdx.map((i) => {
+		const e = props.edges[i] as Edge;
+		return Math.max(
+			BACK_LANE,
+			e.label ? wrapLabel(i, WIRE_LABEL_MAX).h + CLEAR : 0,
+			e.step !== undefined ? 2 * STEP_R + CLEAR : 0,
+		);
+	});
+	const backBand =
+		landscape && backIdx.length > 0
+			? laneH.reduce((s, h) => s + h, 0) + CLEAR
+			: 0;
+	const laneY = (lane: number) =>
+		MARGIN +
+		laneH.slice(0, lane).reduce((s, h) => s + h, 0) +
+		(laneH[lane] as number) / 2;
+	let contentTop = 0;
+	let contentBottom = 0;
+	if (landscape) {
+		const tops: number[] = [];
+		const bottoms: number[] = [];
+		for (const pl of placed.values()) {
+			tops.push(pl.b0);
+			bottoms.push(pl.b0 + pl.sb);
+		}
+		for (const r of labelRect.values()) {
+			tops.push(r.y);
+			bottoms.push(r.y + r.h);
+		}
+		for (const gap of gaps)
+			for (const m of gap.markers) {
+				tops.push(m.b - STEP_R);
+				bottoms.push(m.b + STEP_R);
+			}
+		const minB = Math.min(...tops);
+		const shift = MARGIN + backBand + (zoned ? headH : 0) - minB;
+		for (const pl of placed.values()) pl.b0 += shift;
+		for (const map of [outPort, inPort])
+			for (const [k, v] of map) map.set(k, v + shift);
+		for (const r of labelRect.values()) r.y += shift;
+		for (const gap of gaps) for (const m of gap.markers) m.b += shift;
+		contentTop = MARGIN + backBand;
+		contentBottom = Math.max(...bottoms) + shift;
+	}
+
+	const pt = (a: number, b: number): [number, number] =>
+		landscape ? [round(a), round(b)] : [round(b), round(a)];
+	const rectOf = (a0: number, b0: number, sa: number, sb: number): Rect =>
+		landscape
+			? { x: round(a0), y: round(b0), w: round(sa), h: round(sb) }
+			: { x: round(b0), y: round(a0), w: round(sb), h: round(sa) };
+
 	// Back edges leave a box on its back side (top in landscape, right in portrait).
 	const backPort = new Map<string, number>();
 	for (let n = 0; n < props.nodes.length; n++) {
@@ -653,8 +1005,10 @@ export function layoutDiagram(
 		});
 		for (const [k, i] of mine.entries()) {
 			const box = at(n);
-			const along = box.a0 + (box.sa * (k + 1)) / (mine.length + 1);
-			backPort.set(`${n}:${i}`, along);
+			backPort.set(
+				`${n}:${i}`,
+				box.a0 + (box.sa * (k + 1)) / (mine.length + 1),
+			);
 		}
 	}
 
@@ -662,15 +1016,20 @@ export function layoutDiagram(
 	for (const [i, edge] of props.edges.entries()) {
 		const style = edge.style ?? "main";
 		let pts: [number, number][];
+		const wire: DiagramLayout["wires"][number] = {
+			from: edge.from,
+			to: edge.to,
+			points: [],
+			style,
+			back: edge.back === true,
+		};
 		if (edge.back) {
 			const from = index.get(edge.from) as number;
 			const to = index.get(edge.to) as number;
 			const lane = backIdx.indexOf(i);
 			const sideOf = (n: number) =>
 				landscape ? at(n).b0 : at(n).b0 + at(n).sb;
-			const laneAt = landscape
-				? MARGIN + 6 + BACK_LANE * lane
-				: BACK_LANE_X + BACK_LANE_STEP * lane;
+			const laneAt = landscape ? laneY(lane) : laneX(lane);
 			const a1 = backPort.get(`${from}:${i}`) as number;
 			const a2 = backPort.get(`${to}:${i}`) as number;
 			pts = [
@@ -679,56 +1038,80 @@ export function layoutDiagram(
 				pt(a2, laneAt),
 				pt(a2, sideOf(to)),
 			];
+			// The marker sits on the lane just after it leaves the source.
+			const markerA = a1 - STEP_R - CLEAR;
+			if (edge.step !== undefined) {
+				const [x, y] = pt(markerA, laneAt);
+				wire.step = { n: edge.step, x, y, r: STEP_R };
+			}
+			if (edge.label && landscape) {
+				const size = wrapLabel(i, WIRE_LABEL_MAX);
+				const end = edge.step !== undefined ? markerA - STEP_R - CLEAR : a1;
+				const centre = (a2 + end) / 2;
+				const x = Math.max(MARGIN, Math.min(centre - size.w / 2, end - size.w));
+				labelRect.set(i, {
+					x,
+					y: laneAt - size.h / 2,
+					w: size.w,
+					h: size.h,
+					lines: size.lines,
+				});
+			}
 		} else {
 			const chain = p.chains.get(i) as number[];
 			const first = at(chain[0] as number);
-			let bOut = outPort.get(`out${i}`) as number;
+			let bOut = outPort.get(i) as number;
 			pts = [pt(first.a0 + first.sa, bOut)];
 			for (let k = 0; k + 1 < chain.length; k++) {
 				const next = at(chain[k + 1] as number);
 				const last = k + 2 === chain.length;
 				const bIn = last
-					? (inPort.get(`in${i}`) as number)
+					? (inPort.get(i) as number)
 					: centreB(chain[k + 1] as number);
-				const from = at(chain[k] as number);
-				const mid = (from.a0 + from.sa + next.a0) / 2;
-				pts.push(pt(mid, bOut), pt(mid, bIn), pt(next.a0, bIn));
+				const g = layerOf(chain[k] as number);
+				const bend = (gapStart[g] as number) + (gaps[g] as Gap).bend;
+				pts.push(pt(bend, bOut), pt(bend, bIn), pt(next.a0, bIn));
 				if (!last) {
 					pts.push(pt(next.a0 + next.sa, bIn));
 					bOut = bIn;
 				}
 			}
+			const g = layerOf(chain[0] as number);
+			const marker = (gaps[g] as Gap).markers.find((m) => m.edge === i);
+			if (marker && edge.step !== undefined) {
+				const [x, y] = pt(
+					(gapStart[g] as number) +
+						(gaps[g] as Gap).lead +
+						STEP_R +
+						marker.slot * STEP_SPACE,
+					marker.b,
+				);
+				wire.step = { n: edge.step, x, y, r: STEP_R };
+			}
 		}
-		pts = simplify(pts);
-		const wire: DiagramLayout["wires"][number] = {
-			from: edge.from,
-			to: edge.to,
-			points: pts,
-			style,
-			back: edge.back === true,
-		};
-		const segments = pts.length - 1;
-		if (edge.label) {
-			const [x, y] = midpoint(pts, Math.floor((segments - 1) / 2));
-			wire.label = { text: edge.label, x, y };
-		}
-		if (edge.step !== undefined) {
-			const [x, y] = along(pts, STEP_OFFSET);
-			wire.step = { n: edge.step, x, y };
+		wire.points = simplify(pts);
+		const rect = labelRect.get(i);
+		if (rect && edge.label) {
+			wire.label = {
+				text: edge.label,
+				lines: rect.lines,
+				x: round(rect.x),
+				y: round(rect.y),
+				w: round(rect.w),
+				h: round(rect.h),
+			};
 		}
 		outWires.push(wire);
 	}
 
 	const boxes: DiagramLayout["boxes"] = [];
 	for (const [id, t] of text) {
-		const node = props.nodes[(p.items[id] as Item).node] as Node;
+		const node = nodeOf(id);
 		const pl = at(id);
+		const r = rectOf(pl.a0, pl.b0, pl.sa, pl.sb);
 		boxes.push({
 			key: node.key,
-			x: round(landscape ? pl.a0 : pl.b0),
-			y: round(landscape ? pl.b0 : pl.a0),
-			w: t.w,
-			h: t.h,
+			...r,
 			label: t.label,
 			note: t.note,
 			emphasis: node.emphasis === true,
@@ -736,42 +1119,45 @@ export function layoutDiagram(
 	}
 
 	const zoneRects: DiagramLayout["zones"] = [];
+	const height = landscape
+		? contentBottom + (zoned ? ZONE_PAD : 0) + MARGIN
+		: cursor;
 	for (const [z, band] of [...zoneBand].sort((x, y) => x[0] - y[0])) {
 		const zone = zones[z] as NonNullable<DiagramProps["zones"]>[number];
-		if (landscape) {
-			const top = MARGIN + backLane;
-			zoneRects.push({
-				key: zone.key,
-				label: zone.label,
-				x: round(band.a0),
-				y: round(top),
-				w: round(band.a1 - band.a0),
-				h: round(ZONE_HEAD + crossSpan + ZONE_PAD),
-			});
-		} else {
-			zoneRects.push({
-				key: zone.key,
-				label: zone.label,
-				x: 8,
-				y: round(band.a0),
-				w: WIDTH_PORTRAIT - 16 - 2 * BACK_LANE_STEP + 2,
-				h: round(band.a1 - band.a0),
-			});
-		}
+		const lines = zoneLines.get(z) ?? [];
+		const r = landscape
+			? {
+					x: band.a0,
+					y: contentTop,
+					w: band.a1 - band.a0,
+					h: contentBottom + ZONE_PAD - contentTop,
+				}
+			: {
+					x: MARGIN - ZONE_PAD / 2,
+					y: band.a0,
+					w: contentW + ZONE_PAD,
+					h: band.a1 - band.a0,
+				};
+		zoneRects.push({
+			key: zone.key,
+			label: zone.label,
+			lines,
+			x: round(r.x),
+			y: round(r.y),
+			w: round(r.w),
+			h: round(r.h),
+			head: {
+				x: round(r.x + ZONE_HEAD_SIDE),
+				y: round(r.y + ZONE_HEAD_TOP),
+				w: ceilHalf(widest(lines, T.zone.size)),
+				h: lines.length * T.zone.line,
+			},
+		});
 	}
 
 	return {
-		width: landscape ? WIDTH_LANDSCAPE : WIDTH_PORTRAIT,
-		height: round(
-			landscape
-				? MARGIN +
-						backLane +
-						headRoom +
-						crossSpan +
-						(zones.length > 0 ? ZONE_PAD : 0) +
-						MARGIN
-				: cursor + MARGIN,
-		),
+		width: round(landscape ? cursor : WIDTH_PORTRAIT),
+		height: ceilHalf(height),
 		boxes,
 		wires: outWires,
 		zones: zoneRects,
@@ -779,6 +1165,13 @@ export function layoutDiagram(
 		widest: Math.max(...p.order.map((row) => row.length)),
 		crossings: p.crossings,
 	};
+}
+
+/** Whether layer `l` is the last of a zone that another zone follows. */
+function closesZone(p: Plan, l: number): boolean {
+	for (const [, [, last]] of p.zoneRange)
+		if (last === l) return l + 1 < p.layers;
+	return false;
 }
 
 /** Drops repeated points and points in the middle of a straight run. */
@@ -803,24 +1196,6 @@ function simplify(points: [number, number][]): [number, number][] {
 		result.push(point);
 	}
 	return result;
-}
-
-function midpoint(
-	points: [number, number][],
-	segment: number,
-): [number, number] {
-	const a = points[segment] as [number, number];
-	const b = points[segment + 1] as [number, number];
-	return [round((a[0] + b[0]) / 2), round((a[1] + b[1]) / 2)];
-}
-
-/** The point `distance` along the first segment, or its middle if shorter. */
-function along(points: [number, number][], distance: number): [number, number] {
-	const a = points[0] as [number, number];
-	const b = points[1] as [number, number];
-	const length = Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]);
-	const t = Math.min(distance, length / 2) / (length || 1);
-	return [round(a[0] + (b[0] - a[0]) * t), round(a[1] + (b[1] - a[1]) * t)];
 }
 
 /**

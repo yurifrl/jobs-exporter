@@ -34,6 +34,8 @@ export {
 	seriesDataset,
 } from "./dataset.ts";
 export {
+	DIAGRAM_BOX_PAD,
+	DIAGRAM_TEXT,
 	type DiagramLayout,
 	layoutDiagram,
 	type Orientation,

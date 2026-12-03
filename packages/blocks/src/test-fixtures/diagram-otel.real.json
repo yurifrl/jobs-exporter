@@ -1,0 +1,70 @@
+{
+	"topic": "opentelemetry",
+	"why": {
+		"kind": "source",
+		"ref": "source:6"
+	},
+	"title": "How one trace crosses from Frontend to Product Catalog",
+	"source": 6,
+	"layout": "flow",
+	"nodes": [
+		{
+			"key": "frontend",
+			"label": "Frontend",
+			"note": "POST /cart/add"
+		},
+		{
+			"key": "header",
+			"label": "traceparent header",
+			"note": "trace-id, parent-id"
+		},
+		{
+			"key": "extract",
+			"label": "Extract remote context",
+			"note": "sets Trace ID, Parent ID"
+		},
+		{
+			"key": "catalog",
+			"label": "Product Catalog span",
+			"note": "GET /product",
+			"emphasis": true
+		},
+		{
+			"key": "backend",
+			"label": "Backend (Jaeger)",
+			"note": "two requests, one trace"
+		}
+	],
+	"edges": [
+		{
+			"from": "frontend",
+			"to": "header",
+			"label": "inject",
+			"step": 1
+		},
+		{
+			"from": "header",
+			"to": "extract",
+			"label": "HTTP GET /product",
+			"step": 2
+		},
+		{
+			"from": "extract",
+			"to": "catalog",
+			"label": "new span, same trace",
+			"step": 3
+		},
+		{
+			"from": "catalog",
+			"to": "backend",
+			"label": "spans of one trace",
+			"step": 4
+		}
+	],
+	"steps": [
+		"Frontend calls Product Catalog's GET /product and puts its context, the Trace ID and its Span ID as Parent ID, into the W3C traceparent header.",
+		"The header travels with the HTTP request, in the form <version>-<trace-id>-<parent-id>-<trace-flags>.",
+		"Product Catalog extracts the remote context from traceparent into its local context and creates a new span in the same trace, with Frontend's span as its parent.",
+		"Because both spans share the Trace ID, a backend like Jaeger shows the two requests as spans of one trace."
+	]
+}
