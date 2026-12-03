@@ -5,7 +5,7 @@
  * the page check refuses a check whose reference answer fails (L10).
  */
 import { gradeManifest, type ManifestVerdict } from "./manifest.ts";
-import type { CheckBlockContent } from "./page.ts";
+import type { CheckBlockContent, CheckContent } from "./page.ts";
 import { gradeShell, type ShellVerdict } from "./shell.ts";
 import type { SqlVerdict } from "./sql.ts";
 
@@ -82,6 +82,33 @@ export function gradeCheck(
 ): Verdict | Invalid {
 	if (props.kind !== answer.kind) return { invalid: "wrong_kind" };
 	switch (props.kind) {
+		case "choice":
+		case "numeric":
+		case "order":
+			return gradeLightCheck(props, answer);
+		case "manifest": {
+			const { yaml } = answer as Extract<Answer, { kind: "manifest" }>;
+			return gradeManifest(props, yaml);
+		}
+		case "shell":
+			return gradeShell(props, answer as Extract<Answer, { kind: "shell" }>);
+		case "sql":
+			return { invalid: "needs_server" };
+	}
+}
+
+/**
+ * The three light kinds (choice, numeric, order): a light `Check`, a
+ * playlist's or a reading's check. It reads no YAML, so the web page grades
+ * with it alone and keeps the `yaml` package out of its main bundle (a
+ * manifest check loads `@exporter/blocks/manifest` when it is shown).
+ */
+export function gradeLightCheck(
+	props: CheckContent,
+	answer: Answer,
+): Verdict | Invalid {
+	if (props.kind !== answer.kind) return { invalid: "wrong_kind" };
+	switch (props.kind) {
 		case "choice": {
 			const { choice } = answer as Extract<Answer, { kind: "choice" }>;
 			if (
@@ -132,14 +159,6 @@ export function gradeCheck(
 				misplaced,
 			};
 		}
-		case "manifest": {
-			const { yaml } = answer as Extract<Answer, { kind: "manifest" }>;
-			return gradeManifest(props, yaml);
-		}
-		case "shell":
-			return gradeShell(props, answer as Extract<Answer, { kind: "shell" }>);
-		case "sql":
-			return { invalid: "needs_server" };
 	}
 }
 

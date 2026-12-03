@@ -3,7 +3,7 @@
 // shown inline; a clip plays and records nothing, and a plain playlist's
 // tick records its clip watched.
 
-import { checkPage, type Verdict } from "@exporter/blocks";
+import { readPage, type Verdict } from "@exporter/blocks";
 import type { Chip, StudyPage } from "@exporter/contract";
 import { useCallback, useMemo } from "react";
 import { client } from "../../client.ts";
@@ -63,7 +63,7 @@ export function StudyTopic({ slug }: { slug: string }) {
 
 function TopicBody({ page }: { page: StudyPage }) {
 	const now = useMemo(() => new Date(), []);
-	const checked = useMemo(() => checkPage(page.document), [page.document]);
+	const checked = useMemo(() => readPage(page.document), [page.document]);
 	const answer = useCallback(
 		async (
 			block: string,

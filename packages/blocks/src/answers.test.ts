@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
+	type Answer,
 	gradeCheck,
+	gradeLightCheck,
 	parseNumber,
 	referenceAnswer,
 	shuffledOrder,
@@ -181,6 +183,31 @@ describe("the hands-on kinds in gradeCheck", () => {
 			expect(gradeCheck(props, referenceAnswer(props))).toMatchObject({
 				correct: true,
 			});
+		}
+	});
+});
+
+describe("gradeLightCheck", () => {
+	test("grades choice, numeric and order as gradeCheck does", () => {
+		const cases: [CheckProps, Answer][] = [
+			[choice, { kind: "choice", choice: 1 }],
+			[choice, { kind: "choice", choice: 7 }],
+			[numeric, { kind: "numeric", text: "14,4" }],
+			[numeric, { kind: "numeric", text: "x" }],
+			[order, { kind: "order", order: [1, 0, 2, 3] }],
+			[order, { kind: "sql", query: "select 1" }],
+		];
+		for (const [props, answer] of cases) {
+			if (
+				props.kind !== "choice" &&
+				props.kind !== "numeric" &&
+				props.kind !== "order"
+			)
+				throw new Error("a light check");
+			const { topic: _t, why: _w, source: _s, ...content } = props;
+			expect(gradeLightCheck(content, answer)).toEqual(
+				gradeCheck(props, answer),
+			);
 		}
 	});
 });

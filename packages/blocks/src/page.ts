@@ -529,7 +529,13 @@ export function checkPage(input: unknown): PageCheckResult {
 	}
 }
 
-function checkPageDocument(input: unknown): PageCheckResult {
+/**
+ * A stored page's document by its shape alone (the JSON Schema of every
+ * block), without the gates `checkPage` runs on a write. The web reads the
+ * pages the API already checked with it, so the manifest gate's YAML parser
+ * stays out of the page's main bundle.
+ */
+export function readPage(input: unknown): PageCheckResult {
 	const strict = pageShape.safeParse(input);
 	if (!strict.success) {
 		return {
@@ -548,7 +554,13 @@ function checkPageDocument(input: unknown): PageCheckResult {
 			}),
 		};
 	}
-	const document = input as PageDocument;
+	return { ok: true, document: input as PageDocument };
+}
+
+function checkPageDocument(input: unknown): PageCheckResult {
+	const read = readPage(input);
+	if (!read.ok) return read;
+	const document = read.document;
 	const problems: PageProblem[] = walk(document).map((error) => {
 		const code = error.message.split(":")[0] ?? "invalid_block";
 		return { code, path: error.path, message: error.message };

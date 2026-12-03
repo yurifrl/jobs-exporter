@@ -1,6 +1,7 @@
 export {
 	type Answer,
 	gradeCheck,
+	gradeLightCheck,
 	type Invalid,
 	parseNumber,
 	referenceAnswer,
@@ -105,6 +106,7 @@ export {
 	READING_CHARS_MIN,
 	READINGS_PER_PAGE_MAX,
 	type ReadingProps,
+	readPage,
 	type SourcesProps,
 	STOPS_CLIP_SECONDS_MAX,
 	type SummaryProps,

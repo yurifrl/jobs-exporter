@@ -9,7 +9,7 @@ import {
 	type Answer,
 	attemptKey,
 	type CheckContent,
-	gradeCheck,
+	gradeLightCheck,
 	type PlaylistClip,
 	shuffledOrder,
 	type Verdict,
@@ -441,7 +441,7 @@ function useCheck(
 
 	function answer(given: Answer) {
 		if (checked !== null) return;
-		const local = gradeCheck(props, given);
+		const local = gradeLightCheck(props, given);
 		if ("invalid" in local) {
 			setInvalid(INVALID_TEXT[local.invalid] ?? local.invalid);
 			return;
@@ -454,7 +454,7 @@ function useCheck(
 
 	function retry() {
 		if (checked === null || last.current === null) return;
-		const local = gradeCheck(props, last.current);
+		const local = gradeLightCheck(props, last.current);
 		if (!("invalid" in local)) void send(last.current, local);
 	}
 

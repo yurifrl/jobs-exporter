@@ -3,9 +3,9 @@
 // run is sent with no session when it ends; "Run it again" starts over.
 
 import {
-	checkPage,
 	type DrillProps,
 	type DrillVerdict,
+	readPage,
 	type SeriesDataset,
 } from "@exporter/blocks";
 import type { StudyPage } from "@exporter/contract";
@@ -47,7 +47,7 @@ function drillOf(
 	page: StudyPage,
 	block: string,
 ): { props: DrillProps | null; inDeck: Set<number> } {
-	const checked = checkPage(page.document);
+	const checked = readPage(page.document);
 	const inDeck = new Set<number>();
 	if (!checked.ok) return { props: null, inDeck };
 	let props: DrillProps | null = null;
