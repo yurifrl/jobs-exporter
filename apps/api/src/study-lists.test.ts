@@ -4,12 +4,14 @@
 
 import { expect, test } from "bun:test";
 import * as contract from "@exporter/contract";
+import * as runs from "@exporter/runs";
 import * as study from "@exporter/study";
 import * as submissions from "@exporter/submissions";
 
 test("the study package's callers, stages and tiers are the contract's and the tracker's", () => {
 	expect([...study.STARTED_BY]).toEqual([...contract.STARTED_BY]);
 	expect([...study.AI_CALLERS]).toEqual([...contract.AI_CALLERS]);
+	expect([...study.ATTENDED]).toEqual([...runs.ATTENDED]);
 	expect([...study.STAGES]).toEqual([...submissions.STAGES]);
 	expect([...study.STAGES]).toEqual([...contract.STAGES]);
 	expect([...study.SOURCE_TIERS]).toEqual([...contract.STUDY_SOURCE_TIERS]);

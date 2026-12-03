@@ -444,7 +444,10 @@ export type StudyGradeInput = z.input<typeof StudyGradeInput>;
 
 export const StudyGradeOutput = z.object({
 	card: CardView,
-	review: z.object({ id: Id, reviewedAt: Timestamp }),
+	/** Null when nothing was recorded: an AI caller's grade moves no card. */
+	review: z.object({ id: Id, reviewedAt: Timestamp }).nullable(),
+	/** False for an AI caller (chat, MCP, an agent): only the page and the CLI record grades. */
+	recorded: z.boolean(),
 	/** The due date each grade would give the card next (for its re-show). */
 	next: NextDue,
 });
@@ -501,7 +504,10 @@ export type StudyAnswerInput = z.input<typeof StudyAnswerInput>;
 export const StudyAnswerOutput = z.object({
 	/** Null for a clip. */
 	verdict: StudyVerdict.nullable(),
-	attemptId: Id,
+	/** Null when nothing was recorded (an AI caller). */
+	attemptId: Id.nullable(),
+	/** False for an AI caller (chat, MCP, an agent): only the page and the CLI record answers. */
+	recorded: z.boolean(),
 });
 
 export const FLAG_RESOLUTIONS = [

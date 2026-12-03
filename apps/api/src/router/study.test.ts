@@ -421,13 +421,13 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 			{ id: k8sCards[0] as number, rating: "easy", session: id },
 			page,
 		);
-		expect(repeated.review.id).toBe(graded.review.id);
+		expect(repeated.review?.id).toBe(graded.review?.id);
 		const reshown = await call(
 			r.study.grade,
 			{ id: k8sCards[0] as number, rating: "good", session: id, pass: 1 },
 			page,
 		);
-		expect(reshown.review.id).not.toBe(graded.review.id);
+		expect(reshown.review?.id).not.toBe(graded.review?.id);
 		expect(Date.parse(reshown.next.easy)).toBeGreaterThan(
 			Date.parse(reshown.next.again),
 		);
@@ -515,6 +515,33 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 			call(r.study.grade, { id: k8sCards[2] as number, rating: "good" }, page),
 		);
 		expect(retired.data?.reason).toBe("card_retired");
+	});
+
+	test("grade and answer from MCP, the chat or an agent return their result and record nothing", async () => {
+		const { r, document, k8sCards } = await seed();
+		await call(r.study.putPage, { topic: "k8s-networking", document }, page);
+		for (const who of [mcp, chat, as("agent")]) {
+			const graded = await call(
+				r.study.grade,
+				{ id: k8sCards[0] as number, rating: "easy" },
+				who,
+			);
+			expect(graded).toMatchObject({ recorded: false, review: null });
+			expect(graded.card.state).toBe("new");
+			const answered = await call(
+				r.study.answer,
+				{
+					topic: "k8s-networking",
+					block: "dns",
+					answer: { kind: "choice", choice: 1 },
+				},
+				who,
+			);
+			expect(answered).toMatchObject({ recorded: false, attemptId: null });
+			expect(answered.verdict?.correct).toBe(true);
+		}
+		const { topics } = await call(r.study.listTopics, {}, page);
+		expect(topics.find((t) => t.slug === "k8s-networking")?.mastery).toBeNull();
 	});
 
 	test("resetProgress is attended only and puts cards back to new", async () => {

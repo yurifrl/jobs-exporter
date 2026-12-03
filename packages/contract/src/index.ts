@@ -1370,7 +1370,7 @@ export const contract = {
 				method: "POST",
 				path: "/study/cards/{id}/grade",
 				summary:
-					"Grade a card again, hard, good or easy; FSRS sets its next due date. With session, a repeated grade in the same session records nothing new. A retired card is refused",
+					"Grade a card again, hard, good or easy; FSRS sets its next due date. With session, a repeated grade of the same pass (0 the first showing, 1 the re-show after Again) records nothing new. Returns next, the due date of each grade for the card as graded. A retired card is refused. An AI caller's grade (chat, MCP, an agent) is not recorded: the card does not move and recorded is false",
 			})
 			.input(StudyGradeInput)
 			.output(StudyGradeOutput),
@@ -1379,7 +1379,7 @@ export const contract = {
 				method: "POST",
 				path: "/study/topics/{topic}/page/blocks/{block}/answers",
 				summary:
-					"Answer a check (choice, numeric or order) or mark a clip watched or skipped; the verdict comes from the check's own checker, against the page version given (or the current one). An answer the check cannot grade is refused as bad_answer and not recorded",
+					"Answer a check (choice, numeric or order) or mark a clip watched or skipped; the verdict comes from the check's own checker, against the page version given (or the current one). An answer the check cannot grade is refused as bad_answer and not recorded. An AI caller's answer (chat, MCP, an agent) gets its verdict but is not recorded (recorded is false): it never counts toward mastery, evidence or the score",
 			})
 			.input(StudyAnswerInput)
 			.output(StudyAnswerOutput),

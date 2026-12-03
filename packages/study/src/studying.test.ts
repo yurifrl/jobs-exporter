@@ -176,6 +176,72 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 		expect((refused as StudyRefusal).reason).toBe("card_retired");
 	});
 
+	test("an AI caller's grade and answer get their result but record nothing and move no card", async () => {
+		const tracker = fakeTracker();
+		const { k8sCards } = await seedFixtures(state.db, tracker, NOW);
+		const id = k8sCards[0] as number;
+		for (const startedBy of ["chat", "mcp", "agent"] as const) {
+			const graded = await grade(
+				state.db,
+				{ id, rating: "easy", session: "7a6f1b5e-2b8c-4a7e-9a51-0c9f9c1e2d3f" },
+				{ startedBy, now: NOW },
+			);
+			expect(graded.recorded, startedBy).toBe(false);
+			expect(graded.review).toBeNull();
+			expect(graded.card.state).toBe(0);
+			expect(graded.next.easy).toEqual(
+				scheduler.repeat(toCard(graded.card), NOW)[Rating.Easy].card.due,
+			);
+			const answered = await answer(
+				state.db,
+				{
+					topic: "k8s-networking",
+					block: "dns",
+					answer: { kind: "choice", choice: 1 },
+				},
+				{ startedBy, now: NOW },
+			);
+			expect(answered).toEqual({
+				verdict: { kind: "choice", correct: true, chosen: 1, right: 1 },
+				attemptId: null,
+				recorded: false,
+			});
+			const clip = await answer(
+				state.db,
+				{
+					topic: "k8s-networking",
+					block: "kube-proxy",
+					answer: { kind: "clip", watched: true },
+				},
+				{ startedBy, now: NOW },
+			);
+			expect(clip.recorded).toBe(false);
+		}
+		const counts = await state.client`
+			select (select count(*)::int from study_reviews) as reviews,
+			       (select count(*)::int from study_attempts) as attempts`;
+		expect(counts[0]).toEqual({ reviews: 0, attempts: 0 });
+		const snapshot = await loadSnapshot(state.db, tracker, {
+			now: NOW,
+			timeZone: TZ,
+		});
+		const k8s = snapshot.topics.find((t) => t.row.slug === "k8s-networking");
+		expect(k8s?.mastery).toBeNull();
+		expect(k8s?.watched.size).toBe(0);
+		expect(snapshot.introducedToday).toBe(0);
+		const fromPage = await answer(
+			state.db,
+			{
+				topic: "k8s-networking",
+				block: "dns",
+				answer: { kind: "choice", choice: 1 },
+			},
+			cli,
+		);
+		expect(fromPage.recorded).toBe(true);
+		expect(fromPage.attemptId).toEqual(expect.any(Number));
+	});
+
 	test("answer records an attempt graded against the version given; a bad answer records nothing", async () => {
 		const tracker = fakeTracker();
 		const { document } = await seedFixtures(state.db, tracker, NOW);

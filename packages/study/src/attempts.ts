@@ -13,6 +13,7 @@ import { topicBySlug } from "./demand.ts";
 import { orderedBlocks } from "./page-document.ts";
 import { StudyNotFound, StudyRefusal } from "./refusal.ts";
 import {
+	ATTENDED,
 	type StartedBy,
 	studyAttempts,
 	studyPageRevisions,
@@ -29,7 +30,13 @@ export type AnswerInput = {
 	durationMs?: number;
 };
 
-export type AnswerResult = { verdict: Verdict | null; attemptId: number };
+export type AnswerResult = {
+	verdict: Verdict | null;
+	/** Null when nothing was recorded (an AI caller). */
+	attemptId: number | null;
+	/** False for an AI caller: the verdict is given, nothing is stored. */
+	recorded: boolean;
+};
 
 function badAnswer(code: string, message: string): StudyRefusal {
 	return new StudyRefusal("bad_answer", [problem(code, "/answer", message)]);
@@ -99,6 +106,8 @@ export async function answer(
 		);
 	}
 
+	if (!ATTENDED.includes(options.startedBy))
+		return { verdict, attemptId: null, recorded: false };
 	const stored =
 		input.answer.kind === "clip"
 			? { watched: input.answer.watched }
@@ -121,7 +130,7 @@ export async function answer(
 		})
 		.onConflictDoNothing()
 		.returning({ id: studyAttempts.id });
-	if (row) return { verdict, attemptId: row.id };
+	if (row) return { verdict, attemptId: row.id, recorded: true };
 	// The same session answered this block already: return what was stored.
 	const [existing] = await db
 		.select()
@@ -137,5 +146,6 @@ export async function answer(
 	return {
 		verdict: (existing.detail as Verdict | null) ?? null,
 		attemptId: existing.id,
+		recorded: true,
 	};
 }

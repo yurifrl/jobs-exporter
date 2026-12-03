@@ -30,6 +30,7 @@ import { type CardRow, rewriteDecks } from "./pages.ts";
 import { StudyNotFound, StudyRefusal } from "./refusal.ts";
 import {
 	AI_CALLERS,
+	ATTENDED,
 	type StartedBy,
 	studyAttempts,
 	studyCards,
@@ -331,7 +332,10 @@ export type ReviewRow = typeof studyReviews.$inferSelect;
 
 export type GradeResult = {
 	card: CardWithTopic;
-	review: ReviewRow;
+	/** Null when nothing was recorded (an AI caller). */
+	review: ReviewRow | null;
+	/** False for an AI caller: the card did not move and no review was stored. */
+	recorded: boolean;
 	/** The due date each grade would give the card next, for a re-show. */
 	next: Record<RatingName, Date>;
 };
@@ -353,7 +357,8 @@ export async function grade(
 			.where(eq(studyCards.id, input.id))
 			.for("update");
 		if (!card) throw new StudyNotFound(`No card with ID ${input.id}`);
-		if (input.session !== undefined) {
+		const attended = ATTENDED.includes(options.startedBy);
+		if (input.session !== undefined && attended) {
 			const [done] = await tx
 				.select()
 				.from(studyReviews)
@@ -369,6 +374,7 @@ export async function grade(
 				return {
 					card: withTopic as CardWithTopic,
 					review: done,
+					recorded: true,
 					next: nextDue(card, options.now),
 				};
 			}
@@ -381,6 +387,15 @@ export async function grade(
 					`card ${card.id} is retired${card.replacedBy ? `; it was replaced by ${card.replacedBy}` : ""}`,
 				),
 			]);
+		}
+		if (!attended) {
+			const [withTopic] = await withTopics(tx, [card]);
+			return {
+				card: withTopic as CardWithTopic,
+				review: null,
+				recorded: false,
+				next: nextDue(card, options.now),
+			};
 		}
 		const next = scheduler.next(
 			toCard(card),
@@ -407,6 +422,7 @@ export async function grade(
 		return {
 			card: withTopic as CardWithTopic,
 			review: review as ReviewRow,
+			recorded: true,
 			next: nextDue(updated as CardRow, options.now),
 		};
 	});

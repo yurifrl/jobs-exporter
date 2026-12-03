@@ -38,6 +38,12 @@ export const STARTED_BY = [
 export type StartedBy = (typeof STARTED_BY)[number];
 /** The AI callers, capped per day: the contract's `AI_CALLERS`. */
 export const AI_CALLERS: readonly StartedBy[] = ["chat", "mcp", "agent"];
+/**
+ * The callers that are Yuri himself, the page and the CLI: the runs
+ * package's `ATTENDED`. Only their grades and answers are recorded, so an AI
+ * caller cannot make the evidence (mastery, weakness, score) it then cites.
+ */
+export const ATTENDED: readonly StartedBy[] = ["page", "cli"];
 
 /** The tracker's stages: `STAGES` in `@exporter/submissions`. */
 export const STAGES = [

@@ -111,6 +111,7 @@ export {
 export {
 	AI_CALLERS,
 	ATTEMPT_KINDS,
+	ATTENDED,
 	type DemandEntry,
 	FLAG_RESOLUTIONS,
 	SOURCE_TIERS,

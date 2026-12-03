@@ -540,16 +540,16 @@ export function studyRouter({ db, now, timeZone }: StudyDeps) {
 
 		grade: os.study.grade.handler(({ input, context }) =>
 			answer("study.grade", async () => {
-				const { card, review, next } = await grade(db, input, {
+				const { card, review, recorded, next } = await grade(db, input, {
 					startedBy: context.startedBy,
 					now: now(),
 				});
 				return {
 					card: toCardView(card),
-					review: {
-						id: review.id,
-						reviewedAt: review.reviewedAt.toISOString(),
-					},
+					review: review
+						? { id: review.id, reviewedAt: review.reviewedAt.toISOString() }
+						: null,
+					recorded,
 					next: nextView(next),
 				};
 			}),
