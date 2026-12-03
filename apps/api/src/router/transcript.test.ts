@@ -3,7 +3,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { StudyTranscriptInput } from "@exporter/contract";
 import { ORPCError } from "@orpc/server";
-import { TRANSCRIPT_CACHE_MS, transcriptReader } from "./study.ts";
+import {
+	TRANSCRIPT_CACHE_MS,
+	TRANSCRIPT_GAP_MS,
+	TRANSCRIPT_TALKS_PER_HOUR,
+	transcriptReader,
+} from "./study.ts";
 
 const FIXTURE = readFileSync(
 	new URL(
@@ -85,11 +90,16 @@ describe("study.transcript", () => {
 	test("the cache: a second call on the same talk, from any of its addresses, makes no request", async () => {
 		let now = 0;
 		const { http, requests } = fakeHttp();
-		const read = transcriptReader(http, () => now);
+		const read = transcriptReader(http, {
+			clock: () => now,
+			sleep: async (ms) => {
+				now += ms;
+			},
+		});
 		await read({ url: `${BASE}.vtt` });
 		await read({ url: `${BASE}.mp4`, from: 100, to: 200 });
 		expect(requests).toHaveLength(3);
-		now = TRANSCRIPT_CACHE_MS + 1;
+		now += TRANSCRIPT_CACHE_MS;
 		await read({ url: `${BASE}.vtt` });
 		expect(requests).toHaveLength(6);
 	});
@@ -177,5 +187,116 @@ describe("study.transcript", () => {
 			expect(error.data.reason).toBe("transcript_refused");
 		}
 		expect(requests).toEqual([]);
+	});
+
+	/** A fake clock that the reader's sleep moves forward, and requests stamped with it. */
+	function pacedHttp(
+		answers: { vtt?: Answer; webm?: Answer | "throw"; mp4?: Answer } = {},
+	) {
+		let now = 0;
+		const requests: { at: number; request: string }[] = [];
+		let webmThrows = answers.webm === "throw";
+		const http = async (input: string | URL, init?: RequestInit) => {
+			const url = String(input);
+			requests.push({ at: now, request: `${init?.method ?? "GET"} ${url}` });
+			// Let other callers run while this request is "in flight".
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			if (url.endsWith(".av1.webm") && webmThrows) {
+				webmThrows = false;
+				throw new Error("connection reset");
+			}
+			const a: Answer = url.endsWith(".vtt")
+				? (answers.vtt ?? { status: 200, body: FIXTURE })
+				: url.endsWith(".mp4")
+					? (answers.mp4 ?? { status: 200 })
+					: answers.webm && answers.webm !== "throw"
+						? answers.webm
+						: { status: 200 };
+			return new Response(a.body ?? null, {
+				status: a.status,
+				headers: a.location ? { location: a.location } : {},
+			});
+		};
+		const read = transcriptReader(http, {
+			clock: () => now,
+			sleep: async (ms) => {
+				now += ms;
+			},
+		});
+		return {
+			read,
+			requests,
+			advance: (ms: number) => {
+				now += ms;
+			},
+		};
+	}
+	const talk = (i: number) => `https://video.fosdem.org/2025/ud2120/talk-${i}`;
+
+	test("5 simultaneous calls on one talk share one fetch: 3 requests", async () => {
+		const { read, requests } = pacedHttp();
+		const outs = await Promise.all(
+			[1, 2, 3, 4, 5].map(() => read({ url: `${BASE}.vtt`, from: 0, to: 30 })),
+		);
+		expect(requests).toHaveLength(3);
+		for (const out of outs) expect(out.total.cues).toBe(199);
+	});
+
+	test("3 distinct talks at once are fetched one after another, at least 1 s between requests", async () => {
+		const { read, requests } = pacedHttp();
+		await Promise.all([1, 2, 3].map((i) => read({ url: `${talk(i)}.vtt` })));
+		expect(requests.map((r) => r.request)).toEqual(
+			[1, 2, 3].flatMap((i) => [
+				`GET ${talk(i)}.vtt`,
+				`HEAD ${talk(i)}.av1.webm`,
+				`HEAD ${talk(i)}.mp4`,
+			]),
+		);
+		for (let i = 1; i < requests.length; i++)
+			expect(
+				(requests[i]?.at ?? 0) - (requests[i - 1]?.at ?? 0),
+			).toBeGreaterThanOrEqual(TRANSCRIPT_GAP_MS);
+	});
+
+	test("the 31st distinct talk in an hour is refused as transcript_busy, with no request; a cached talk still answers", async () => {
+		const { read, requests, advance } = pacedHttp();
+		expect(TRANSCRIPT_TALKS_PER_HOUR).toBe(30);
+		for (let i = 0; i < 30; i++) await read({ url: `${talk(i)}.vtt` });
+		const before = requests.length;
+		const error = await failure(read({ url: `${talk(30)}.vtt` }));
+		expect(error.code).toBe("TOO_MANY_REQUESTS");
+		expect(error.data.reason).toBe("transcript_busy");
+		expect(requests).toHaveLength(before);
+		await read({ url: `${talk(29)}.vtt` });
+		expect(requests).toHaveLength(before);
+		advance(60 * 60_000);
+		await read({ url: `${talk(30)}.vtt` });
+		expect(requests).toHaveLength(before + 3);
+	});
+
+	test("a HEAD that threw is not cached: the next call asks again", async () => {
+		const { read, requests } = pacedHttp({ webm: "throw" });
+		const first = await read({ url: `${BASE}.vtt` });
+		expect(first.media).toEqual({ webm: false, mp4: true });
+		const second = await read({ url: `${BASE}.vtt` });
+		expect(second.media).toEqual({ webm: true, mp4: true });
+		expect(requests).toHaveLength(6);
+	});
+
+	test("a 404 on a HEAD is cached as missing", async () => {
+		const { read, requests } = pacedHttp({ webm: { status: 404 } });
+		await read({ url: `${BASE}.vtt` });
+		const again = await read({ url: `${BASE}.vtt` });
+		expect(again.media).toEqual({ webm: false, mp4: true });
+		expect(requests).toHaveLength(3);
+	});
+
+	test("a redirect's Location is never put in an error message", async () => {
+		const { read } = pacedHttp({
+			vtt: { status: 302, location: "https://evil.example/x" },
+		});
+		const error = await failure(read({ url: `${BASE}.vtt` }));
+		expect(error.data.reason).toBe("transcript_failed");
+		expect(error.message).not.toContain("evil.example");
 	});
 });

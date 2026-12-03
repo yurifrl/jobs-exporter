@@ -120,6 +120,8 @@ export type RouterDeps = {
 	 * global fetch; tests inject one (`testDeps` refuses every request).
 	 */
 	fosdemHttp?: FetchLike;
+	/** How `study.transcript` waits between FOSDEM requests; tests skip the wait. */
+	fosdemSleep?: (ms: number) => Promise<void>;
 };
 
 /**
@@ -216,6 +218,7 @@ export function createRouter(deps: RouterDeps) {
 			now,
 			timeZone: settings.timeZone,
 			fosdemHttp: deps.fosdemHttp,
+			fosdemSleep: deps.fosdemSleep,
 		}),
 		pages: pagesRouter({ forms: formsDeps }),
 	});

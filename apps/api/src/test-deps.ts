@@ -93,6 +93,8 @@ export function testDeps(
 		fosdemHttp: async () => {
 			throw new Error("tests make no request to video.fosdem.org");
 		},
+		// study.transcript's gap between FOSDEM requests takes no time in tests.
+		fosdemSleep: async () => {},
 		db: unreachableDb,
 		settings: testSettings,
 		startSearchRun: recordingStarter(),

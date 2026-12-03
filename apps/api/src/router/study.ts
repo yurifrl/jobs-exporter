@@ -87,11 +87,18 @@ export type StudyDeps = {
 	timeZone: string;
 	/** The HTTP under `fosdemFetch` for `study.transcript`; left out, the global fetch. */
 	fosdemHttp?: FetchLike;
+	/** How `study.transcript` waits between FOSDEM requests; left out, a timer. */
+	fosdemSleep?: (ms: number) => Promise<void>;
 };
 
 /** How long `study.transcript` keeps a talk's cues, and how many talks. */
 export const TRANSCRIPT_CACHE_MS = 30 * 60_000;
 export const TRANSCRIPT_CACHE_TALKS = 16;
+/** The least time between two requests to FOSDEM. */
+export const TRANSCRIPT_GAP_MS = 1000;
+/** The most distinct talks fetched from FOSDEM in an hour, per process. */
+export const TRANSCRIPT_TALKS_PER_HOUR = 30;
+const HOUR_MS = 60 * 60_000;
 
 type CachedTalk = {
 	at: number;
@@ -99,9 +106,15 @@ type CachedTalk = {
 	media: { webm: boolean; mp4: boolean };
 };
 
+type TranscriptReason =
+	| "transcript_refused"
+	| "no_subtitles"
+	| "transcript_failed"
+	| "transcript_busy";
+
 function transcriptError(
-	code: "BAD_REQUEST" | "NOT_FOUND" | "BAD_GATEWAY",
-	reason: "transcript_refused" | "no_subtitles" | "transcript_failed",
+	code: "BAD_REQUEST" | "NOT_FOUND" | "BAD_GATEWAY" | "TOO_MANY_REQUESTS",
+	reason: TranscriptReason,
 	message: string,
 ): ORPCError<string, { reason: string }> {
 	return new ORPCError(code, { message, data: { reason } });
@@ -111,28 +124,46 @@ function transcriptError(
  * `study.transcript` (L34): a FOSDEM talk's subtitles, read through
  * `fosdemFetch` (GET of the `.vtt`, a HEAD on each video file, never a
  * download), parsed, kept in a small cache, and cut to a window.
+ *
+ * Politeness: simultaneous misses on one talk share one fetch; misses go
+ * through one queue, one talk at a time, with at least TRANSCRIPT_GAP_MS
+ * between requests; at most TRANSCRIPT_TALKS_PER_HOUR distinct talks are
+ * fetched in an hour (then `transcript_busy`). `clock` and `sleep` are
+ * injected by tests.
  */
 export function transcriptReader(
 	http: FetchLike | undefined,
-	clock: () => number = Date.now,
+	{
+		clock = Date.now,
+		sleep = (ms: number) =>
+			new Promise<void>((resolve) => setTimeout(resolve, ms)),
+	}: { clock?: () => number; sleep?: (ms: number) => Promise<void> } = {},
 ) {
 	const cache = new Map<string, CachedTalk>();
-	async function load(talk: {
-		year: number;
-		room: string;
-		slug: string;
-	}): Promise<CachedTalk> {
-		const key = `${talk.year}/${talk.room}/${talk.slug}`;
-		const hit = cache.get(key);
-		if (hit && clock() - hit.at < TRANSCRIPT_CACHE_MS) return hit;
+	const inFlight = new Map<string, Promise<CachedTalk>>();
+	/** Talk key to when it was last fetched, for the hourly cap. */
+	const fetched = new Map<string, number>();
+	let queue: Promise<unknown> = Promise.resolve();
+	let lastRequest = Number.NEGATIVE_INFINITY;
+
+	async function request(url: string, method: "GET" | "HEAD") {
+		const wait = lastRequest + TRANSCRIPT_GAP_MS - clock();
+		if (wait > 0) await sleep(wait);
+		try {
+			return await fosdemFetch(url, { method }, http ? { fetch: http } : {});
+		} finally {
+			lastRequest = clock();
+		}
+	}
+
+	async function fetchTalk(
+		key: string,
+		talk: { year: number; room: string; slug: string },
+	): Promise<CachedTalk> {
 		const media = fosdemMedia(talk, talk.room);
 		let vtt: Awaited<ReturnType<typeof fosdemFetch>>;
 		try {
-			vtt = await fosdemFetch(
-				media.vtt,
-				{ method: "GET" },
-				http ? { fetch: http } : {},
-			);
+			vtt = await request(media.vtt, "GET");
 		} catch (error) {
 			throw transcriptError(
 				"BAD_GATEWAY",
@@ -150,7 +181,7 @@ export function transcriptReader(
 			throw transcriptError(
 				"BAD_GATEWAY",
 				"transcript_failed",
-				`FOSDEM answered ${vtt.status}${vtt.location ? ` (a redirect to ${vtt.location}, not followed)` : ""} for ${media.vtt}`,
+				`FOSDEM answered ${vtt.status}${vtt.location ? " (a redirect, not followed)" : ""} for ${media.vtt}`,
 			);
 		const cues = parseVtt(vtt.body);
 		if (cues === null || cues.length === 0)
@@ -160,35 +191,68 @@ export function transcriptReader(
 				`${media.vtt} is not a WebVTT file with cues`,
 			);
 		// video.fosdem.org redirects a video to a mirror: a redirect with a
-		// Location means the file is there (V3).
-		const exists = async (url: string) => {
+		// Location means the file is there (V3). Only a 404 says it is not;
+		// anything else (a thrown request, another status) is not known, and
+		// the talk is then not cached so the next call asks again.
+		const exists = async (url: string): Promise<boolean | null> => {
 			try {
-				const r = await fosdemFetch(
-					url,
-					{ method: "HEAD" },
-					http ? { fetch: http } : {},
-				);
-				return (
+				const r = await request(url, "HEAD");
+				if (
 					r.status === 200 ||
 					(r.status >= 300 && r.status < 400 && r.location !== null)
-				);
+				)
+					return true;
+				return r.status === 404 ? false : null;
 			} catch {
-				return false;
+				return null;
 			}
 		};
+		const webm = await exists(media.webm);
+		const mp4 = await exists(media.mp4);
 		const loaded: CachedTalk = {
 			at: clock(),
 			cues,
-			media: { webm: await exists(media.webm), mp4: await exists(media.mp4) },
+			media: { webm: webm === true, mp4: mp4 === true },
 		};
-		cache.delete(key);
-		cache.set(key, loaded);
-		while (cache.size > TRANSCRIPT_CACHE_TALKS) {
-			const oldest = cache.keys().next().value;
-			if (oldest === undefined) break;
-			cache.delete(oldest);
+		if (webm !== null && mp4 !== null) {
+			cache.delete(key);
+			cache.set(key, loaded);
+			while (cache.size > TRANSCRIPT_CACHE_TALKS) {
+				const oldest = cache.keys().next().value;
+				if (oldest === undefined) break;
+				cache.delete(oldest);
+			}
 		}
 		return loaded;
+	}
+
+	function load(talk: {
+		year: number;
+		room: string;
+		slug: string;
+	}): Promise<CachedTalk> {
+		const key = `${talk.year}/${talk.room}/${talk.slug}`;
+		const hit = cache.get(key);
+		if (hit && clock() - hit.at < TRANSCRIPT_CACHE_MS)
+			return Promise.resolve(hit);
+		const pending = inFlight.get(key);
+		if (pending) return pending;
+		for (const [k, at] of fetched)
+			if (clock() - at >= HOUR_MS) fetched.delete(k);
+		if (!fetched.has(key) && fetched.size >= TRANSCRIPT_TALKS_PER_HOUR)
+			return Promise.reject(
+				transcriptError(
+					"TOO_MANY_REQUESTS",
+					"transcript_busy",
+					`study.transcript has read ${TRANSCRIPT_TALKS_PER_HOUR} distinct FOSDEM talks in the last hour, its most; read a talk already read, or try again later`,
+				),
+			);
+		fetched.set(key, clock());
+		const run = queue.then(() => fetchTalk(key, talk));
+		queue = run.catch(() => undefined);
+		const shared = run.finally(() => inFlight.delete(key));
+		inFlight.set(key, shared);
+		return shared;
 	}
 	return async (input: { url: string; from?: number; to?: number }) => {
 		const talk = fosdemMediaUrl(input.url);
@@ -579,9 +643,18 @@ function toFlagView(flag: FlagWithTopic): FlagView {
 	};
 }
 
-export function studyRouter({ db, now, timeZone, fosdemHttp }: StudyDeps) {
+export function studyRouter({
+	db,
+	now,
+	timeZone,
+	fosdemHttp,
+	fosdemSleep,
+}: StudyDeps) {
 	const tracker = trackerOn(db);
-	const readTranscript = transcriptReader(fosdemHttp);
+	const readTranscript = transcriptReader(
+		fosdemHttp,
+		fosdemSleep ? { sleep: fosdemSleep } : {},
+	);
 	const snapshot = () => loadSnapshot(db, tracker, { now: now(), timeZone });
 
 	async function pageVersions(
