@@ -115,7 +115,7 @@ export function Attribution({
 			<span aria-hidden="true"> · </span>
 			<span>{speakers}</span>
 			<span aria-hidden="true"> · </span>
-			<ExternalLink className="st-attrib-link" href={LICENCE_URL}>
+			<ExternalLink className="st-attrib-link st-nowrap" href={LICENCE_URL}>
 				CC BY 2.0 BE
 			</ExternalLink>
 		</p>

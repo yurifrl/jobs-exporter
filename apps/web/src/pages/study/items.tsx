@@ -992,7 +992,9 @@ export function CheckSequence({
 	onPhase?: (phase: Phase) => void;
 	ref?: Ref<ItemHandle>;
 }) {
-	const todo = checks.filter((c) => !skip.includes(c.key));
+	// Fixed when the item opens: a check answered here joins `skip` (kept for
+	// a reload) and must stay on screen with its explanation.
+	const [todo] = useState(() => checks.filter((c) => !skip.includes(c.key)));
 	const [index, setIndex] = useState(0);
 	const tally = useRef({ answered: 0, right: 0 });
 	const inner = useRef<ItemHandle>(null);

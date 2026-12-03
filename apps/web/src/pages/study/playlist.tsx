@@ -155,7 +155,10 @@ export function StopsPlayer({
 		setShown(index);
 		setAnswered(null);
 		onPhase?.("ask");
-		requestAnimationFrame(() => question.current?.focus());
+		// Without scrolling: the video and the strip stay where they are.
+		requestAnimationFrame(() =>
+			question.current?.focus({ preventScroll: true }),
+		);
 	}
 
 	function onTime(t: number) {

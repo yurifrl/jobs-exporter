@@ -1106,3 +1106,51 @@ describe("the drill route", () => {
 		expect(route.params.get("block")).toBe("checkout");
 	});
 });
+
+describe("a run of checks in the session", () => {
+	test("an answered check stays on screen with its explanation when its key joins the kept parts", async () => {
+		const { act, useState } = await import("react");
+		const { createRoot } = await import("react-dom/client");
+		const { CheckSequence } = await import("./pages/study/items.tsx");
+		const reading = fixtureReading({ reading: 6 });
+		if (reading.type !== "Reading") throw new Error("no reading");
+		const finished = mock(() => {});
+		// biome-ignore lint/correctness/noComponentHookFactories: the harness keeps the parts as the player does
+		function Harness() {
+			const [parts, setParts] = useState<string[]>([]);
+			return (
+				<CheckSequence
+					topic="k8s-networking"
+					blockKey="reading"
+					checks={reading.type === "Reading" ? reading.props.checks : []}
+					skip={parts}
+					label="Question"
+					submit={async () => null}
+					onPart={(key) => setParts((p) => [...p, key])}
+					onFinish={finished}
+				/>
+			);
+		}
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		await act(async () => {
+			root.render(<Harness />);
+		});
+		await act(async () => {
+			host
+				.querySelector(".st-choice")
+				?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		expect(host.textContent).not.toContain("Every question here is answered");
+		expect(host.querySelector(".st-explain.shown")).not.toBeNull();
+		const go = [...host.querySelectorAll("button")].find((b) =>
+			b.textContent?.startsWith("Continue"),
+		);
+		await act(async () => {
+			go?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		expect(finished).toHaveBeenCalledWith({ answered: 1, right: 1 });
+		await act(async () => root.unmount());
+	});
+});
