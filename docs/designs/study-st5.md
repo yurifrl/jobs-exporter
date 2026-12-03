@@ -627,3 +627,81 @@ Every slice ends with `bun run typecheck`, `bun run lint` and `bun run test` pas
 - a real cluster to repair;
 - engine-backed checks inside playlists and readings;
 - deleting datasets.
+
+## Built differently (slices 1 and 2, server side, 2026-12-03)
+
+Built in the `study-st5` worktree: `manifest`, `shell` and `sql`, migration 0033, sessions and mastery, the SQL engine and `study.runExercise`, and the manifest, shell, SQL and PromQL-as-choice parts of the skill. `promql` (slice 3) and the web (slice 4) are not built.
+
+### F3: what PGlite 0.6.1 does (measured on this machine, Bun 1.4.4 and Node 26.13.1)
+
+| Question | Answer |
+|---|---|
+| Postgres version | **19.0** ("PostgreSQL 19.0 (PGlite 0.6.1) on wasm32-unknown-emscripten"), not 17 |
+| Start of an in-memory instance | 475 to 630 ms from nothing (it runs initdb); 40 to 80 ms when restored from a dumped data directory (`loadDataDir`, about 40 MB) |
+| Memory | 200 MB of WASM memory per instance at start. The process grows by 0.45 to 1 GB while an instance lives (compiled WASM included). In a worker under Bun it drops back to about 50 MB when the worker is terminated; under Node the process keeps about 550 MB. Twelve create-and-close cycles in one worker do not grow it |
+| `statement_timeout` | **Does not fire.** `pg_sleep(3)` with a 1 s timeout ran 3 s; an infinite recursive CTE never stopped. So the hard deadline, which terminates the worker, is the only CPU control; `worker.terminate()` stops a worker stuck inside the WASM within the deadline under both Bun and Node |
+| `temp_file_limit`, `work_mem` | `temp_file_limit` holds: an infinite recursive CTE stops with "temporary file size exceeds temp_file_limit (16384kB)". Both are set before `SET LOCAL ROLE` (a non-superuser may not set `temp_file_limit`) |
+| Several statements in `query()` | Refused: "cannot insert multiple commands into a prepared statement" |
+| Type parsers | The defaults turn `date` and `timestamp` into JS dates (a timestamp read in local time), `int8` into a number and `numeric` into a string. The worker passes an identity parser for every `pg_type` OID (637) per query, so the host gets Postgres's own text |
+| In a worker thread | Works in `node:worker_threads` under Bun and under Node (the `.ts` worker file runs on Node's type stripping); loads its WASM from its own files with `fetch`, `WebSocket` and `XMLHttpRequest` deleted first |
+| File system | Emscripten's in-memory one only (`/pglite`, `/home`, `/tmp`, `/dev`, `/proc`); `/etc/passwd` does not exist in it. The only extension available is `plpgsql` |
+| `COPY … TO PROGRAM` as superuser | Answers with no error and no rows, and the instance then hangs on the next statement. A learner can never send it (a cursor takes only a query), and each query has its own instance |
+
+### The security probes (`apps/api/src/exercises/sql-engine.test.ts`, real PGlite in a real worker)
+
+Each answers `query_failed` with the message given, unless noted:
+
+| Probe | Result |
+|---|---|
+| `set_config('role', 'postgres', false)` | permission denied for function set_config (revoked) |
+| `pg_read_file`, `pg_read_binary_file`, `pg_ls_dir`, `pg_stat_file`, `lo_import`, `lo_export`, `pg_reload_conf`, `pg_terminate_backend` | permission denied (revoked; most are superuser-only already) |
+| `pg_sleep(10)`, `pg_sleep_for` | permission denied, at once (revoked, so they cannot hold the engine) |
+| `lo_create(0)`, `SELECT … FOR UPDATE` | cannot execute in a read-only transaction |
+| `dblink(...)` | function does not exist (no extension) |
+| `COPY … TO PROGRAM`, `COPY` to or from a file, `CREATE EXTENSION`, `ALTER SYSTEM`, `SET`, `RESET ROLE`, `INSERT` | syntax error: a cursor takes only a `SELECT`, `VALUES` or `TABLE` |
+| `SELECT … INTO` | SELECT ... INTO is not allowed here |
+| A data-changing CTE (`INSERT`, `UPDATE`, `DELETE`) | DECLARE CURSOR must not contain data-modifying statements in WITH |
+| Two statements, `select 1; commit`, `select 1; reset role; …` | cannot insert multiple commands into a prepared statement |
+| `public.study_pages` (the app's table name) | permission denied for schema public: the engine's own empty schema; the app's database is not reachable at all |
+| `current_user` | `learner` (session user `postgres`) |
+| A CPU-bound cross join that never yields | `query_timeout` in under 5 s; the next query runs on a new worker |
+| An infinite recursive CTE | stopped by `temp_file_limit` (or the deadline) |
+| A million-row cross join | cut at 1,000 rows, `truncated` |
+| 500 rows of 1,000 characters | cut at 256 KB of text, `truncated` |
+| Fresh database per query | two queries see the same `txid_current()` and the first one's advisory lock is gone in the second; a write is refused and the data unchanged |
+| Another dataset | its tables only; the previous dataset's tables do not exist |
+| 10 calls at once | 8 served, 2 `engine_busy` |
+| Past the per-minute limit | `engine_busy` for answers and runs; page gates are not counted |
+| The worker file | imports only PGlite and `node:worker_threads`, never `@exporter/*`, `postgres`, `drizzle-orm`, `process.env` or `node:fs` (a test reads it); the worker is started with an empty environment |
+| The app's Postgres | the same schemas, roles and relation count after the refused probes as before |
+
+### Choices that differ from the design
+
+1. **A fresh database per query, not per dataset.** The worker builds a template per dataset once (a base data directory with the role and the revokes, the dataset loaded, then dumped) and restores a new instance from it for every query, closing it afterwards (about 50 ms). This replaces "rebuild after 200 evaluations": nothing a query does can reach the next one, and the 512 MB recycle rule only guards against a growing WASM heap.
+2. **No `statement_timeout`** (it does not fire, F3). The 4 s deadline per query terminates the worker; the 1,000 ms reference limit is measured inside the worker around `DECLARE` and `FETCH`.
+3. **More revokes than the design lists:** `pg_ls_dir`, `pg_stat_file`, `pg_sleep_for`, `pg_sleep_until`, `pg_reload_conf`, `pg_terminate_backend`, `pg_cancel_backend`, and `revoke all on schema public from public`. Consequence: `pg_sleep(10)` is refused at once (`query_failed`), not stopped (`query_timeout`); the deadline test uses a CPU-bound cross join instead.
+4. **The queue holds 8 jobs counting the running one**, so 10 calls at once give 8 served and 2 busy, as the design's test says. The per-minute limit counts each query of an answer or a run; an answer runs Yuri's query first and the pitfalls only when it is wrong.
+5. **Budgets:** a dataset's load test has 3 s; a run may take 8 s to build its dataset's template before its first query; the page pre-pass has 20 s; the worker stops after 10 idle minutes.
+6. **Migration 0033 also allows `promql` attempts and `metrics` datasets** (constants `RESERVED_ATTEMPT_KINDS` and `RESERVED_DATASET_KINDS` beside the kinds in `packages/study/src/tables.ts`), so the PromQL task needs no migration. The app still refuses both until that task adds them. No table or column is added, so `READONLY_EXCLUDED` and the grant-level test are unchanged; a test applies 0033 to the 0032 state with a page, cards, a series dataset, a check answer and a drill run, and a second `drizzle-kit generate` gives no diff.
+7. **The pre-pass skips a check that is byte-identical to the stored one** (datasets in use cannot change, so their `updated_at` need not be compared then). `dataset_changed` compares the `updated_at` the pre-pass saw with the one in the transaction. `patchPage` reads the page, prepares, then checks in the lock that the page is still that version; it starts over once and then answers `version_conflict`.
+8. **`engine_busy` is a refusal code too**: the pre-pass gives it per check when the queue is full. `study.putDataset` of a `sql` dataset with no engine is refused as `engine_unavailable`.
+9. **`study.runExercise` rows are canonical cells** (numbers, booleans, ISO times), at most 50, with `rowCount` the rows returned (at most 1,000). A failed query in `study.answer` is a `bad_answer` refusal whose message ends "(at character N)"; `study.runExercise` returns the position as a field.
+10. **The session item of a `sql` or `shell` check carries `dataset: { id, name, title, kind, data }`**, and `failedChecks` in `study.progress` carries `kind`. The router maps `EngineBusy` to 429 `engine_busy` and an `engine_unavailable` refusal to 503.
+11. **The web (minimum):** the topic page shows one line for an exercise check, and `startSession` leaves hands-on checks out of the player. `gradeCheck` now pulls `yaml` into the main web chunk; the subpath `@exporter/blocks/manifest` exists for slice 4 to load it lazily.
+12. **`pageWritingRules()` grew from about 40,000 to 55,000 characters**, mostly because the Check line repeats the `why` union once per kind.
+13. **From `packages/blocks`:**
+    - `yaml` 2.8.1 has no `maxAliasCount` parse option (it is a `toJS` option and did not refuse a scalar alias), so the parser walks the document and refuses aliases and non-core tags itself, with their line. YAML 1.1 is confirmed: `on`, `no`, `yes`, `off`, `y` and `n` are booleans; `1:30` is 90, `010` is 8, a bare date is a date.
+    - Empty documents are skipped; the 4-document cap counts the others.
+    - The dataset gate is `shellDatasetRules(props, dataset, at)`; the dataset's own pattern rules run in `checkDataset("shell")`. A solution command counts as matching only when its filters are accepted too. `runShell` takes the history as an optional third argument, so `history` works and the function stays pure. `shell_answer_given` matches whole words, so "9" does not match inside "19".
+    - `SqlVerdict` has `duplicateColumns`; when the columns do not match, rows are not compared and `marks` is empty. `tolerance` is absolute on top of the 1e-9 relative slack.
+    - `canonicalExpected` reads strings by their look (timestamps with or without a zone; JSON objects and arrays).
+    - `sql` dataset cells take text up to 500 characters and arrays as `jsonb`.
+    - Extra structural rules: a repeated primary key tuple (`duplicate_key`); a key column missing or nullable (`invalid_dataset`); a pitfall equal to another (`pitfall_duplicate`); a `quantity` or `count` with no bound or min above max (`invalid_block`); a repeated assertion key (`duplicate_key`).
+    - The required fields per kind for `shape` are in `SHAPES` in `manifest.ts`.
+    - The mock's shell solution ends with `kubectl describe pods -n checkout | grep -B9 OOMKilled`, because the answer is the pod's name and the mock's `grep -A3 "Last State"` output does not show it.
+14. **Memory headroom.** The design's 768 Mi for `api.resources` is too low: an instance alone takes 0.45 to 1 GB in the process while it runs. Proposed: 1.5 Gi, and `SQL_EXERCISES=off` where that is not available.
+
+### For the later tasks
+
+- **PromQL (slice 3):** add `promql.ts` and the `metrics` dataset in `packages/blocks` (`DATASET_KINDS`, `datasetSchemas`, `ENGINE_CHECK_KINDS`, the `metrics_*` codes in `PAGE_REFUSALS`), `promql` in `HANDS_ON_KINDS` and `MINUTES` (3) in `packages/study/src/session.ts`, `Engines.promql` and its branch in `prepareExercises`, `gradeOnServer` and `runExercise`, the answer, verdict and run result in the contract, and the engine in `apps/api/src/exercises/` behind the same `EngineQueue`. The database already allows both kinds: no migration.
+- **The web (slice 4):** remove `playable` from `apps/web/src/pages/study/session.ts` and the placeholder in `StudyBlocks.tsx`; the shapes are the contract's `StudyVerdict` (`sql`, `manifest`, `shell`), `StudyRunExerciseOutput` and the session item's `dataset`; `runShell` and `gradeManifest` give the terminal and "Run tests" locally.

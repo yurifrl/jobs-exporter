@@ -38,7 +38,6 @@ type Json = any;
 
 const pong = async () => ({ reply: "pong" as const, worker: "test" });
 const as = (startedBy: StartedBy) => ({ context: { startedBy } });
-const cli = as("cli");
 const page = as("page");
 const mcp = as("mcp");
 

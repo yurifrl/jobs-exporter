@@ -67,6 +67,7 @@ From `study_listTopics` (highest score first; the app computes it):
 - Budget cards before writing: about 5 or 6 per topic (advice), never more than the day's 20 in all (the app's cap).
 - **A drill** (an incident scenario, `writing.md`) fits a topic whose demand is about incident response, on-call, debugging or SLOs. **A diagram** fits any page whose topic is a path, a pipeline or a control loop (a packet path, a request through services, a reconcile loop).
 - Add drills and diagrams to existing pages with `study_patchPage`: that uses no page cap. A drill's cards count toward the day's 20 like any card.
+- **Hands-on exercises** (`writing.md`): `sql` checks on topics whose demand asks for SQL or Postgres, `manifest` checks for Kubernetes, `shell` checks for debugging and on-call. At most 2 per page per run, added with `study_patchPage`. PromQL has no exercise kind yet (`study_catalog` lists the kinds): write PromQL as `choice` checks whose options are queries (`writing.md`).
 
 ### 4. Gather sources
 
@@ -100,9 +101,9 @@ The fresh agent also gets, with the cited source text: each drill's rubric lines
 
 ### 6. Write
 
-In this order, per topic (the full order of calls is: find the talk, `pages_read` the track page then the talk page, `study_transcript`, `study_putSources` (the curated talk page) → `study_setDemand` → `study_putDataset` for drills → `study_addCards` → `study_putPage` or `study_patchPage`):
+In this order, per topic (the full order of calls is: find the talk, `pages_read` the track page then the talk page, `study_transcript`, `study_putSources` (the curated talk page) → `study_setDemand` → `study_putDataset` for drills (`series`) and exercises (`sql`, `shell`) → `study_addCards` → `study_putPage` or `study_patchPage`):
 
-1. For each drill: `study_putDataset { name, title, kind: "series", data }`, then use the returned `dataset.id` in the drill. A dataset a stored drill uses cannot be replaced (`dataset_in_use`): put the new data under a new name and point the drill at it. `study_listDatasets` shows what exists and which topics use each.
+1. For each drill: `study_putDataset { name, title, kind: "series", data }`, then use the returned `dataset.id` in the drill. For each `sql` or `shell` exercise: `study_putDataset` with kind `sql` or `shell` first, the same way. A dataset a stored drill or exercise uses cannot be replaced (`dataset_in_use`): put the new data under a new name and point the block at it. `study_listDatasets` shows what exists and which topics use each.
 2. `study_addCards` with the confirmed cards (up to 20 per call, all or nothing), a drill's cards included. Use the returned IDs.
 3. A new page: `study_putPage { topic, document, expectedVersion: null }`. An existing page: `study_getPage`, then `study_patchPage { topic, ops, expectedVersion }` with the version you read (or `study_putPage` with `expectedVersion` for a rewrite).
 4. **On a refusal**, read every problem in the error text or the `problems` in that JSON block (one refusal lists them all), fix them all, and send again. At most two resends per page or batch. Still refused: drop the block that fails (or the cards), send the rest, and log the code and why. `version_conflict`: read the page again and redo the patch once. `page_cap` or `card_cap`: stop writing for the day and report. A `diagram_crossings` refusal is fixed by listing the nodes in another order, or by splitting the diagram in two.
@@ -115,6 +116,14 @@ For each check on a written page, call `study_answer` twice (an AI caller's answ
 - one plausible wrong answer (the likely mistake, not a random one). Must be wrong.
 
 A check that grades a wrong answer as right (a tolerance too wide, two options that are both true) is removed with `study_patchPage` (`remove` its key from `/elements/page/children` and its element), and logged.
+
+For each hands-on exercise:
+
+- `sql`: `study_answer` with `{ "kind": "sql", "query": <solution> }` must be correct; then each pitfall's query must be wrong and show its own `hint`. If there is a `starter`, `study_runExercise { topic, block, query: <starter> }` must run (an `error` there means the starter is broken). `engine_busy` (429): wait a minute and go on; `engine_unavailable` (503): the server runs no SQL engine, so remove the check and log it.
+- `manifest`: `{ "kind": "manifest", "yaml": <solution> }` must be correct; `{ "kind": "manifest", "yaml": <starter> }` must be wrong, with the assertion the exercise teaches failing in `results`.
+- `shell`: `{ "kind": "shell", "text": <accept[0]> }` must be correct; a decoy from the outputs (another pod's name) must be wrong.
+
+An exercise that fails is removed with `study_patchPage` and logged, as a check is.
 
 For each drill, walk two runs with `study_answer { topic, block, answer: { "kind": "drill", "choices": [...] } }` (one option index per step visited, from the first step to the end):
 

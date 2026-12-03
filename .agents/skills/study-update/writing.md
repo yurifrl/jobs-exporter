@@ -1,11 +1,11 @@
-# Writing the blocks (ST2, ST4, ST4 video)
+# Writing the blocks (ST2, ST4, ST4 video, ST5)
 
 `study_catalog` is the authority on shapes, limits and refusal codes; read it once per run. This file is about writing each block **well**. Everything is in English (L20), short, plain, and true to its source.
 
 ## General
 
 - **One page per topic.** The `Page` has `topic` (the slug) and `title` ("Kubernetes networking"). Blocks are listed in order in `children`; a block's key is its ID and must stay the same across versions (answers and flags point at it). Good keys say what the block is: `summary`, `cards`, `service-types`, `p99-from-histogram`, `kube-proxy-clip`, `sources`. Keys of playlist items, stops and checks, and of a reading's checks, are unique in the block and stay the same across versions.
-- **A good order:** Summary, Deck, checks (easy to hard), Clip or Playlist, Reading, Sources.
+- **A good order:** Summary, Deck, checks (easy to hard), hands-on exercises, Clip or Playlist, Reading, Sources.
 - **`why` is evidence, not prose.** Pick the kind that is true: `demand` (`topic:<slug>/demand`) when submissions ask for it; `source` (`source:<id>`) when the block teaches what that source says; `weakness` (`topic:<slug>/mastery`) only when `study_progress` shows mastery known and below 70%; `interview` (`submission:<id>/stage:<id>`) only for a real interview stage. The app writes the chip text; never write numbers yourself.
 - **Use Yuri's words** where he has them (his CV and notes say "EKS", "Argo CD", "SLO burn"); otherwise the source's words.
 - **Never pad.** Five sharp cards beat twelve vague ones. A topic with no good primary source gets no page this run.
@@ -72,6 +72,65 @@ Bad: "How many ports does Kubernetes use?" (no single answer); a tolerance of 20
 Good: the path of a request to a ClusterIP Service: "Client Pod sends to the Service's virtual IP", "kube-proxy rules on the node rewrite the destination to a Pod IP", "The packet is routed to the chosen Pod", "The Pod's container answers".
 
 Bad: items with no single right order ("Monitoring", "Logging", "Tracing").
+
+### PromQL: a `choice` check whose options are queries
+
+There is no `promql` kind yet (`study_catalog` lists the kinds there are): write a PromQL question as a `choice` check, "which query returns ...", with **four queries, one right**. Each wrong option is a real mistake people make, never a typo or a made-up function:
+
+- `irate()` where the question is an alert or a dashboard over minutes (`irate` uses only the last two samples of the range);
+- a sum missing its `by (...)` (or `by` where `without` keeps the labels you need), so the result has the wrong label set;
+- `rate()` over a gauge (`rate` and `increase` are for counters; a gauge needs `deriv`, `delta` or the raw value);
+- dividing before summing (`sum(a / b)` against `sum(a) / sum(b)`), or a `histogram_quantile` whose inner sum drops `le`.
+
+The source is a primary page of the Prometheus docs that states the rule the right option follows: Querying basics, Operators (aggregation, vector matching with `on` and `ignoring`), Functions (`rate`, `irate`, `increase`, `histogram_quantile`), and the Prometheus 3.0 migration guide for range selectors. PromLabs material is curated: use it for the shape of a question only. The `explain` says why the right query is right and what the most tempting wrong one returns, from the docs.
+
+Good:
+
+```json
+{ "kind": "choice", "prompt": "Which query gives each instance's HTTP request rate per second, averaged over the last 5 minutes, fit for an alert?",
+  "options": ["sum by (instance) (rate(http_requests_total[5m]))", "sum by (instance) (irate(http_requests_total[5m]))", "sum(rate(http_requests_total[5m]))", "sum by (instance) (rate(http_requests_in_flight[5m]))"],
+  "correct": 0, "explain": "rate() averages a counter's increase over the whole range, as an alert wants; irate() looks only at the last two samples, a plain sum drops the instance label, and http_requests_in_flight is a gauge, which rate() does not apply to." }
+```
+
+## Hands-on exercises (`Check` kinds `sql`, `manifest`, `shell`)
+
+Hands-on checks go on topics whose demand asks for SQL or Postgres, Kubernetes, or debugging and on-call. At most 2 per page per run, added with `study_patchPage`. A page holds at most 6 `sql` checks. Sessions offer one hands-on check per 12 minutes. `study_catalog` gives the exact fields; `datasetSchemas` there gives each dataset's shape.
+
+### `sql`
+
+First the dataset: `study_putDataset { name, title, kind: "sql", data }`. The data is declarative (`tables` with `columns` of a fixed type list, an optional `primaryKey`, and `rows`); the app writes the `CREATE TABLE` and the inserts and loads them into a fresh in-memory Postgres to check them (`sql_dataset_load_failed` with Postgres's message when it will not load). No DDL of yours is ever run. Then the check: `dataset` (its ID), `starter?`, `solution` (the reference query), `expected` (`columns` and `rows`, written **by hand from the data**), `ordered?`, `key?`, `tolerance?` and 1 to 3 `pitfalls` (`query` and `hint`).
+
+When the page is saved the app runs the solution and every pitfall on the dataset: the solution must give exactly `expected` within 1 s (`reference_fails`, `reference_error`, `reference_slow`), and each pitfall must run (`pitfall_error`) and must **not** give `expected` (`pitfall_passes`). Two independent statements of yours must agree, and the data must be able to tell the right query from the wrong ones.
+
+- Start from a Postgres docs chapter and cite it as `source`: 7 Queries (joins, `GROUP BY` and `HAVING`, `WITH`), 9.21 Aggregate Functions, 9.22 Window Functions, 9.9 Date/Time. pgexercises is curated: for the shape only.
+- **One concept per check:** a filter before grouping, a `LEFT JOIN` that keeps zeros, `count(*)` against `count(col)` with NULLs, `rank()` against `row_number()`.
+- **The dataset is 5 to 30 rows that make the trap matter:** a sev 3 row that a missing `WHERE` counts, a NULL that `count(col)` skips, a tie that `rank` and `row_number` treat differently.
+- State the columns and their names in the prompt ("return service and n"), and the order when it matters. Set `ordered` only when the prompt asks for an order, and `key` (for example `["service"]`) when rows have a natural identity: then a wrong row shows which cell differs.
+- Prefer numbers to intervals (`extract(epoch from ...) / 60`). Times are UTC; say so in the dataset's `note`.
+- Pitfalls are the mistakes the dataset is built to expose. Each `hint` names the mechanism in one line ("WHERE runs before GROUP BY: without it every row is counted"), never the fixed query.
+- Yuri's query must be one `SELECT`, `WITH ... SELECT`, `VALUES` or `TABLE`; it runs read-only, as a role that can only read the dataset, stopped after 4 s.
+
+### `manifest`
+
+`starter` (the broken YAML Yuri edits), `solution` (the fixed YAML) and 2 to 8 `assertions` (`key`, `label`, `target: { kind, name? }`, `test`). The ops: `shape`, `exists`, `absent`, `equals`, `oneOf`, `quantity`, `count`, `labelsMatch`, `portResolves`, `refResolves`; paths look like `spec.template.spec.containers[name=api].readinessProbe.httpGet.port` or `metadata.labels["app.kubernetes.io/name"]`. The app checks that the solution passes every assertion (`reference_fails`, naming the ones that fail) and that the starter does not (`manifest_starter_passes`). YAML is read as YAML 1.1, as kubectl reads it: `on`, `no`, `yes` and `off` are booleans.
+
+- **A real bug from the Kubernetes docs:** a selector against the template labels, a probe port against `containerPort`, a Service `targetPort` name, a missing memory limit, `volumeMounts` against `volumes`, `maxUnavailable` against `replicas`. Pages: Labels and Selectors; Configure Liveness, Readiness and Startup Probes; Service; Resource Management for Pods and Containers.
+- The starter fails exactly the assertion that teaches. The other assertions guard against "fixes" that delete the thing (an `exists` on the probe, a `shape`).
+- No YAML anchors or aliases (refused). At most 8,000 characters, 300 lines, 4 documents.
+- The prompt describes the symptom ("this Deployment never gets traffic"), never the fix.
+
+### `shell`
+
+First the dataset: `study_putDataset { name, title, kind: "shell", data }` with the prompt's `host`, `user` and `cwd`, a table of `commands` (`match`, `output`, `exit?`) and optional `fallbacks` per program. Nothing ever runs: the terminal is a simulator over this table. A `match` is a pattern: a literal token, `*` (any one token), `**` last (the rest), `{a,b}` (either). After `|` only `grep` (fixed strings, `-i`, `-v`, `-A`, `-B`, `-C`), `head`, `tail` and `wc -l` work. Then the check: `dataset`, `start?` (commands already run, shown in the scrollback), `answer: { accept, caseSensitive? }` and `solution` (one way to find it, command by command). The app refuses a solution command that matches no entry, or whose last output does not contain `accept[0]` (`reference_fails`), and an accepted answer that the prompt or a `start` output already shows (`shell_answer_given`).
+
+- **An investigation of 2 to 4 steps** from the Kubernetes "Debug Running Pods" and "Determine the Reason for Pod Failure" pages or the man pages (man7.org; `signal(7)`: exit 137 is 128 + 9). SadServers is curated: for the shape only.
+- **Outputs copy the real tool's columns and wording** from the docs' examples.
+- Patterns cover the usual argument forms (`{-n,--namespace}`, `{pods,pod,po}`); give `kubectl` and `journalctl` a fallback.
+- The answer is a name or a number found only by a non-obvious step (the OOMKilled pod, not the namespace).
+
+### Fact check of exercises
+
+The fresh agent (SKILL.md step 5) gets each exercise's prompt, `explain`, every pitfall `hint` and every assertion `label`, with the cited source text, and confirms each claim about semantics with a quote. Expected results are checked by the app, so they are not fact-checked. For `shell`, it also compares the outputs' format with the docs' examples.
 
 ## Clip (`Clip` block)
 
