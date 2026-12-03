@@ -6,7 +6,7 @@ import type { FormReader } from "./reader.ts";
 
 /** `linkedin.com`, any subdomain of it, and the `lnkd.in` short links. */
 export function isLinkedIn(url: URL): boolean {
-	const host = url.hostname.toLowerCase().replace(/\.$/, "");
+	const host = url.hostname.toLowerCase().replace(/\.+$/, "");
 	return (
 		host === "linkedin.com" ||
 		host.endsWith(".linkedin.com") ||

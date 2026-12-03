@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { actionMessage, catalog } from "./catalog.ts";
+import { actionMessage, catalog, studyRefsOf } from "./catalog.ts";
 import { check } from "./check.ts";
 import { exampleDocument } from "./rules.ts";
 
@@ -322,5 +322,48 @@ describe("actionMessage", () => {
 		expect(actionMessage({ name: "show_more" })).toBe(
 			'UI action "show_more": {}',
 		);
+	});
+});
+
+describe("StudyRef (L19)", () => {
+	const doc = (props: Json): Json => ({
+		root: "root",
+		elements: {
+			root: { type: "Stack", props: {}, children: ["ref"] },
+			ref: { type: "StudyRef", props },
+		},
+	});
+
+	test("names a page, a block on it or a card", () => {
+		for (const props of [
+			{ topic: "k8s-networking" },
+			{ topic: "k8s-networking", block: "dns-choice" },
+			{ topic: "k8s-networking", card: 12 },
+		]) {
+			expect(check(doc(props)).ok, JSON.stringify(props)).toBe(true);
+		}
+		expect(
+			studyRefsOf(doc({ topic: "k8s-networking", card: 12 }) as never),
+		).toEqual([{ key: "ref", ref: { topic: "k8s-networking", card: 12 } }]);
+	});
+
+	test("refuses both a block and a card, a bad slug, and any other field", () => {
+		expect(
+			errorsOf(doc({ topic: "k8s-networking", block: "a", card: 1 })),
+		).toEqual([
+			"/elements/ref/props study_ref_both: a StudyRef names a block or a card, never both",
+		]);
+		for (const props of [
+			{ topic: "K8s Networking" },
+			{ topic: "k8s", card: 0 },
+			{ topic: "k8s-networking", front: "What is a Pod?" },
+			{},
+		]) {
+			expect(check(doc(props)).ok, JSON.stringify(props)).toBe(false);
+		}
+	});
+
+	test("is in the catalog the writing rules print", () => {
+		expect(Object.keys(catalog.data.components)).toContain("StudyRef");
 	});
 });

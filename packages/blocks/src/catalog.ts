@@ -108,6 +108,25 @@ export const buttonProps = z.strictObject({
 	variant: z.enum(["primary", "secondary"]).optional(),
 });
 export const dividerProps = z.strictObject({});
+/**
+ * A stored study item, by reference only (L19): a topic's page, one block on
+ * it, or one card. The chat never writes study content inline; the API
+ * refuses a reference that does not resolve, and the page draws a link.
+ */
+export const studyRefProps = z.strictObject({
+	topic: z
+		.string()
+		.min(3)
+		.max(60)
+		.regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "a topic slug, such as k8s-networking"),
+	block: z
+		.string()
+		.min(1)
+		.max(64)
+		.regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "a block key on the topic's page")
+		.optional(),
+	card: z.number().int().positive().optional(),
+});
 
 export const catalog = defineCatalog(documentSchema, {
 	components: {
@@ -156,6 +175,12 @@ export const catalog = defineCatalog(documentSchema, {
 			slots: [],
 			description: "A thin horizontal line between sections.",
 		},
+		StudyRef: {
+			props: studyRefProps,
+			slots: [],
+			description:
+				"A link to a stored study item: a topic's page (topic only), one block on it (topic and block, the block's key from study_getPage) or one card (topic and card, its ID from study_listCards); never both block and card. Drawn as a link that opens the topic page. The item must exist; never write study content yourself.",
+		},
 	},
 	actions: {
 		send: {
@@ -174,4 +199,15 @@ export type SendParams = z.infer<typeof sendParams>;
  */
 export function actionMessage(params: SendParams): string {
 	return `UI action "${params.name}": ${JSON.stringify(params.context ?? {})}`;
+}
+
+export type StudyRefProps = z.infer<typeof studyRefProps>;
+
+/** Every StudyRef in a document, with its element key, for the server to resolve. */
+export function studyRefsOf(document: {
+	elements: Record<string, { type: string; props: unknown }>;
+}): { key: string; ref: StudyRefProps }[] {
+	return Object.entries(document.elements)
+		.filter(([, element]) => element.type === "StudyRef")
+		.map(([key, element]) => ({ key, ref: element.props as StudyRefProps }));
 }

@@ -29,10 +29,16 @@ import {
 	storeRecords,
 } from "@exporter/postings";
 import { plugins, runs, sources } from "@exporter/runs";
-import { createSubmission, submissionStages } from "@exporter/submissions";
+import {
+	createSubmission,
+	submissionStages,
+	submissions,
+} from "@exporter/submissions";
 import { call, ORPCError } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { createApp } from "../app.ts";
+import { allowedHosts } from "../origin.ts";
 import {
 	createTestDatabase,
 	TEST_DATABASE_URL,
@@ -660,6 +666,167 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 			expect(await count()).toEqual({ raw: 2, postings: 0, expiring: 0 });
 			await call(r.retention.update, { ttlDays: 1 }, cli);
 			expect(await count()).toEqual({ raw: 2, postings: 0, expiring: 1 });
+		});
+	});
+
+	describe("linking a stored posting to a submission (L17)", () => {
+		/** A Greenhouse row of the c6bank board, stored but linked to no filter. */
+		async function boardPosting(n: number, jobId: string, lastSeen = day(1)) {
+			const id = await addPosting("greenhouse", n, lastSeen, {
+				title: "Pessoa Especialista de Plataforma",
+			});
+			await db
+				.update(rawPostings)
+				.set({
+					sourcePostingId: `c6bank:${jobId}`,
+					url: `https://job-boards.greenhouse.io/c6bank/jobs/${jobId}`,
+					description: "Kubernetes, Terraform, observability",
+				})
+				.where(eq(rawPostings.id, id));
+			return id;
+		}
+		const handEntered = (formUrl: string) =>
+			createSubmission(
+				db,
+				{ title: "Platform", companyName: "C6 Bank", formUrl, setBy: "yuri" },
+				NOW,
+			);
+
+		test("finds a posting no filter matches by the form link, links it, and postings.get reads its description", async () => {
+			const posting = await boardPosting(1, "4751978005");
+			const other = await boardPosting(2, "4751976005");
+			const filter = await addFilter();
+			await link(filter.id, other);
+			const formUrl = "https://job-boards.greenhouse.io/c6bank/jobs/4751978005";
+			const submission = await handEntered(formUrl);
+			const r = router();
+			const mcp = as("mcp");
+
+			// Not in the view, so neither in the list nor readable by ID yet.
+			expect(await visible()).toEqual([other]);
+			expect(
+				(await failure(call(r.postings.get, { id: posting }, mcp))).code,
+			).toBe("NOT_FOUND");
+
+			expect(await call(r.postings.findByUrl, { url: formUrl }, mcp)).toEqual({
+				postings: [
+					{
+						id: posting,
+						source: "greenhouse",
+						title: "Pessoa Especialista de Plataforma",
+						company: "Acme",
+						url: formUrl,
+						applyUrl: null,
+						matchedBy: "ats",
+						matchesFilter: false,
+						expired: false,
+						submissionIds: [],
+					},
+				],
+			});
+			const [matched] = (
+				await call(
+					r.postings.findByUrl,
+					{ url: "https://job-boards.greenhouse.io/c6bank/jobs/4751976005" },
+					mcp,
+				)
+			).postings;
+			expect(matched?.matchesFilter).toBe(true);
+
+			const updated = await call(
+				r.submissions.update,
+				{ id: submission, postingId: posting },
+				mcp,
+			);
+			expect(updated.postingId).toBe(posting);
+			const read = await call(r.postings.get, { id: posting }, mcp);
+			expect(read.posting.description).toBe(
+				"Kubernetes, Terraform, observability",
+			);
+			const again = await call(r.postings.findByUrl, { url: formUrl }, mcp);
+			expect(again.postings[0]?.submissionIds).toEqual([submission]);
+
+			// Over HTTP the static route wins over /postings/{id}.
+			const app = createApp({
+				...testDeps(pong, { db, settings: testSettings, now: () => NOW }),
+				allowedHosts: allowedHosts(4400),
+			});
+			const response = await app.fetch(
+				new Request(
+					`http://localhost:4400/api/postings/by-url?url=${encodeURIComponent(formUrl)}`,
+					{
+						headers: { host: "localhost:4400", "x-exporter-started-by": "cli" },
+					},
+				),
+			);
+			expect(response.status).toBe(200);
+			expect(
+				(
+					(await response.json()) as { postings: { id: number }[] }
+				).postings.map((p) => p.id),
+			).toEqual([posting]);
+
+			// null removes the link.
+			const unlinked = await call(
+				r.submissions.update,
+				{ id: submission, postingId: null },
+				mcp,
+			);
+			expect(unlinked.postingId).toBeNull();
+		});
+
+		test("refuses an unknown or expired posting and leaves the submission as it was", async () => {
+			const expired = await boardPosting(1, "4724713005");
+			await db
+				.update(rawPostings)
+				.set({ expiredAt: day(10), description: "" })
+				.where(eq(rawPostings.id, expired));
+			const submission = await handEntered(
+				"https://job-boards.greenhouse.io/c6bank/jobs/4724713005",
+			);
+			const r = router();
+			const unknown = await failure(
+				call(r.submissions.update, { id: submission, postingId: 99_999 }, cli),
+			);
+			expect(unknown.code).toBe("NOT_FOUND");
+			const gone = await failure(
+				call(r.submissions.update, { id: submission, postingId: expired }, cli),
+			);
+			expect(gone.code).toBe("BAD_REQUEST");
+			expect(gone.message).toContain("expired");
+			const found = await call(
+				r.postings.findByUrl,
+				{ url: "https://job-boards.greenhouse.io/c6bank/jobs/4724713005" },
+				cli,
+			);
+			expect(found.postings[0]?.expired).toBe(true);
+			const [row] = await db
+				.select({ postingId: submissions.postingId })
+				.from(submissions)
+				.where(eq(submissions.id, submission));
+			expect(row?.postingId).toBeNull();
+		});
+
+		test("a posting linked by update never expires; unlinked, it does", async () => {
+			await addRun("greenhouse.api", "feed_sync", "ok", day(19));
+			const posting = await boardPosting(1, "4733325005");
+			const submission = await handEntered(
+				"https://job-boards.greenhouse.io/c6bank/jobs/4733325005",
+			);
+			await call(
+				router().submissions.update,
+				{ id: submission, postingId: posting },
+				cli,
+			);
+			expect((await call(router().retention.sweep, {}, cli)).total).toBe(0);
+			expect((await rowOf(posting)).expiredAt).toBeNull();
+			await call(
+				router().submissions.update,
+				{ id: submission, postingId: null },
+				cli,
+			);
+			expect((await call(router().retention.sweep, {}, cli)).total).toBe(1);
+			expect((await rowOf(posting)).expiredAt).toEqual(NOW);
 		});
 	});
 });

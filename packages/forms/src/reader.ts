@@ -53,12 +53,18 @@ export type FormReader = {
 
 /**
  * A read that could not be done. `not_configured`: Firecrawl has no address.
- * `failed`: the service did not answer, or not in the expected shape.
+ * `refused`: the address is never read (LinkedIn, not http or https, not a
+ * public host, or a redirect to one); nothing was read. `page_status`: the
+ * page itself answered an error status. `failed`: the service did not
+ * answer, or not in the expected shape.
  */
 export class FormReadError extends Error {
 	override name = "FormReadError";
-	kind: "not_configured" | "failed";
-	constructor(kind: "not_configured" | "failed", message: string) {
+	kind: "not_configured" | "refused" | "page_status" | "failed";
+	constructor(
+		kind: "not_configured" | "refused" | "page_status" | "failed",
+		message: string,
+	) {
 		super(message);
 		this.kind = kind;
 	}

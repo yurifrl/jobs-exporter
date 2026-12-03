@@ -28,6 +28,7 @@ import {
 	listProps,
 	sendParams,
 	stackProps,
+	studyRefProps,
 	tableProps,
 	textProps,
 } from "./catalog.ts";
@@ -56,6 +57,7 @@ export const elementSchema = z.discriminatedUnion("type", [
 	block("List", listProps),
 	block("Table", tableProps),
 	block("Divider", dividerProps),
+	block("StudyRef", studyRefProps),
 	z.strictObject({
 		type: z.literal("Button"),
 		props: buttonProps,
@@ -203,6 +205,18 @@ function checkDocument(input: unknown): CheckResult {
 	}
 
 	for (const [key, element] of Object.entries(document.elements)) {
+		if (
+			element.type === "StudyRef" &&
+			element.props.block !== undefined &&
+			element.props.card !== undefined
+		) {
+			errors.push({
+				layer: "rule",
+				path: `/elements/${key}/props`,
+				message:
+					"study_ref_both: a StudyRef names a block or a card, never both",
+			});
+		}
 		if (element.type !== "Table") continue;
 		const width = element.props.columns.length;
 		element.props.rows.forEach((row, index) => {

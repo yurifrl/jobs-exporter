@@ -1,25 +1,21 @@
 // The `html` reader: any public page that is not Greenhouse or LinkedIn.
 // Firecrawl Local (S41, S42) loads the page and answers with its HTML; this
 // reader finds the form controls in that HTML. Nothing here clicks or types:
-// Firecrawl Local has no browser actions.
-//
-//   POST {FIRECRAWL_URL}/v2/scrape
-//   { url, formats: ["rawHtml"], waitFor: 3000 }
-//   -> { success: true, data: { rawHtml, metadata: { statusCode, ... } } }
+// Firecrawl Local has no browser actions. The call itself is `scrape`
+// (firecrawl.ts), with formats ["rawHtml"].
 
 import { type HTMLElement, type Node, NodeType, parse } from "node-html-parser";
+import { scrape } from "./firecrawl.ts";
 import { isLinkedIn } from "./linkedin.ts";
 import {
 	type FieldType,
 	type FormRead,
-	FormReadError,
 	type FormReader,
 	isYesNo,
 	labelKey,
 	type ProposedField,
 } from "./reader.ts";
 
-const WAIT_FOR_MS = 3000;
 const SKIPPED_INPUTS = new Set([
 	"hidden",
 	"button",
@@ -406,141 +402,28 @@ export function readHtml(html: string): {
 	};
 }
 
-/**
- * Whether a host is not a public name: an IP address, `localhost` in any
- * spelling, a name with no dot (a service of the compose network), `.local` or
- * `.internal`. The same rule as `isNonPublicPageHost` in `@exporter/sources`,
- * which the access rule applies to the address sent to Firecrawl; copied here
- * because packages do not import each other, and used on the address Firecrawl
- * says it ended on after any redirect.
- */
-function isNonPublicHost(hostname: string): boolean {
-	const host = hostname.toLowerCase().replace(/\.+$/, "");
-	return (
-		host === "" ||
-		host.startsWith("[") ||
-		/^[0-9.]+$/.test(host) ||
-		host === "localhost" ||
-		host.endsWith(".localhost") ||
-		!host.includes(".") ||
-		host.endsWith(".local") ||
-		host.endsWith(".internal")
-	);
-}
-
-/** The service's own words about a failure: its `error`, or a short plain body. */
-async function serviceReason(response: Response): Promise<string> {
-	let text = "";
-	try {
-		text = (await response.text()).trim();
-	} catch {
-		return "";
-	}
-	let reason = text;
-	try {
-		const error = (JSON.parse(text) as { error?: unknown } | null)?.error;
-		if (typeof error === "string") reason = error.trim();
-	} catch {
-		// Not JSON: the text itself, cut below.
-	}
-	if (reason === "") return "";
-	return `: ${reason.replace(/\s+/g, " ").slice(0, 200)}`;
-}
-
-function endpoint(base: string): string {
-	return `${base.replace(/\/+$/, "")}/v2/scrape`;
-}
-
 export const htmlReader: FormReader = {
 	name: "html",
 	matches: (url) => !isLinkedIn(url),
-	async read(url, { http, firecrawl }): Promise<FormRead> {
-		if (isLinkedIn(url)) {
-			throw new FormReadError("failed", "LinkedIn is never fetched");
-		}
-		if (isNonPublicHost(url.hostname)) {
-			throw new FormReadError(
-				"failed",
-				`${url.hostname} is not a public address, so it is not read`,
-			);
-		}
-		if (firecrawl === null) {
-			throw new FormReadError("not_configured", "Firecrawl is not configured");
-		}
-		const headers: Record<string, string> = {
-			"content-type": "application/json",
-			accept: "application/json",
-		};
-		if (firecrawl.token) headers.authorization = `Bearer ${firecrawl.token}`;
-		const response = await http(endpoint(firecrawl.url), {
-			method: "POST",
-			headers,
-			body: JSON.stringify({
-				url: url.href,
-				formats: ["rawHtml"],
-				waitFor: WAIT_FOR_MS,
-			}),
-		});
-		if (!response.ok) {
-			throw new FormReadError(
-				"failed",
-				`Firecrawl answered HTTP ${response.status}${await serviceReason(response)}`,
-			);
-		}
-		let answer: unknown;
-		try {
-			answer = await response.json();
-		} catch {
-			throw new FormReadError("failed", "Firecrawl did not answer with JSON");
-		}
-		const body = (answer ?? {}) as {
-			success?: unknown;
-			error?: unknown;
-			data?: {
-				rawHtml?: unknown;
-				metadata?: { statusCode?: unknown; url?: unknown };
+	async read(url, deps): Promise<FormRead> {
+		const scraped = await scrape(url, ["rawHtml"], deps);
+		if (scraped.endedOnLinkedIn) {
+			return {
+				reader: "linkedin",
+				mode: "link_only",
+				fields: [],
+				note: "The page redirected to LinkedIn, which is not read from this machine. Open the page yourself and add the fields by hand, or paste them to the AI.",
 			};
-		};
-		const rawHtml = body.data?.rawHtml;
-		if (body.success === false || typeof rawHtml !== "string") {
-			const why = typeof body.error === "string" ? `: ${body.error}` : "";
-			throw new FormReadError("failed", `Firecrawl returned no page${why}`);
 		}
-		// Firecrawl follows redirects itself: `metadata.url` is where it ended
-		// (`metadata.sourceURL` is the address it was asked for). A page that
-		// ended on LinkedIn or on a non-public address is thrown away unread.
-		const finalUrl = body.data?.metadata?.url;
-		if (typeof finalUrl === "string") {
-			let final: URL | null = null;
-			try {
-				final = new URL(finalUrl);
-			} catch {
-				// An address that does not parse names no host; the page is read.
-			}
-			if (final !== null && isLinkedIn(final)) {
-				return {
-					reader: "linkedin",
-					mode: "link_only",
-					fields: [],
-					note: "The page redirected to LinkedIn, which is not read from this machine. Open the page yourself and add the fields by hand, or paste them to the AI.",
-				};
-			}
-			if (final !== null && isNonPublicHost(final.hostname)) {
-				throw new FormReadError(
-					"failed",
-					`The page redirected to ${final.hostname}, which is not a public address, so it was not read`,
-				);
-			}
-		}
-		const status = body.data?.metadata?.statusCode;
-		if (typeof status === "number" && status >= 400) {
+		if (scraped.status !== null && scraped.status >= 400) {
 			return {
 				reader: "html",
 				mode: "browser",
 				fields: [],
-				note: `The page answered HTTP ${status}, so there is no form to read.`,
+				note: `The page answered HTTP ${scraped.status}, so there is no form to read.`,
 			};
 		}
+		const rawHtml = scraped.data.rawHtml as string;
 		return { reader: "html", mode: "browser", ...readHtml(rawHtml) };
 	},
 };

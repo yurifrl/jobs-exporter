@@ -48,7 +48,7 @@ export const FEED_HOSTS: ReadonlySet<string> = new Set([
  * `lnkd.in` short links. LinkedIn is never contacted from this machine.
  */
 export function isLinkedInHost(hostname: string): boolean {
-	const host = hostname.toLowerCase().replace(/\.$/, "");
+	const host = hostname.toLowerCase().replace(/\.+$/, "");
 	return (
 		host === "linkedin.com" ||
 		host.endsWith(".linkedin.com") ||
@@ -69,6 +69,7 @@ export function isNonPublicPageHost(hostname: string): boolean {
 	const host = hostname.toLowerCase().replace(/\.+$/, "");
 	return (
 		host === "" ||
+		hostname.includes("..") ||
 		host.startsWith("[") ||
 		/^[0-9.]+$/.test(host) ||
 		host === "localhost" ||

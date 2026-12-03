@@ -95,6 +95,8 @@ const LINKEDIN = [
 	"https://de.linkedin.com/jobs",
 	"https://WWW.LinkedIn.com/jobs",
 	"https://www.linkedin.com./jobs",
+	"https://www.linkedin.com../jobs",
+	"https://lnkd.in.../abc",
 	"https://lnkd.in/abc",
 ];
 

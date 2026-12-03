@@ -23,6 +23,7 @@ import { call, ORPCError } from "@orpc/server";
 import { sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { createApp } from "../app.ts";
+import { studyRefResolver } from "../chat.ts";
 import { allowedHosts } from "../origin.ts";
 import {
 	createTestDatabase,
@@ -30,7 +31,8 @@ import {
 	type TestDatabase,
 } from "../test-db.ts";
 import { testDeps } from "../test-deps.ts";
-import { createRouter, type RouterDeps } from "./index.ts";
+import { renderUiTool } from "../ui.ts";
+import { createRouter, listImplemented, type RouterDeps } from "./index.ts";
 
 if (!TEST_DATABASE_URL) {
 	process.stderr.write(
@@ -665,5 +667,55 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		} finally {
 			await client.close();
 		}
+	});
+
+	test("a StudyRef in the chat resolves only to a stored page, block or live card (L19)", async () => {
+		const { r, document, k8sCards } = await seed();
+		await call(
+			r.study.putPage,
+			{
+				topic: "k8s-networking",
+				document: document as never,
+				expectedVersion: null,
+			},
+			mcp,
+		);
+		const resolve = studyRefResolver(listImplemented(r));
+		expect(await resolve({ topic: "k8s-networking" })).toBeNull();
+		expect(await resolve({ topic: "k8s-networking", block: "dns" })).toBeNull();
+		expect(
+			await resolve({ topic: "k8s-networking", card: k8sCards[0] as number }),
+		).toBeNull();
+		expect(await resolve({ topic: "sql-indexes" })).toContain("has no page");
+		expect(await resolve({ topic: "no-such-topic" })).toContain("has no page");
+		expect(await resolve({ topic: "k8s-networking", block: "page" })).toContain(
+			'no block "page"',
+		);
+		expect(await resolve({ topic: "k8s-networking", block: "nope" })).toContain(
+			'no block "nope"',
+		);
+		expect(
+			await resolve({ topic: "sql-indexes", card: k8sCards[0] as number }),
+		).toContain("no live card");
+
+		// render_ui draws a resolving reference and refuses one that does not.
+		const tool = renderUiTool(resolve);
+		const run = (props: Json) =>
+			tool.execute?.(
+				{
+					root: "root",
+					elements: {
+						root: { type: "Stack", props: {}, children: ["ref"] },
+						ref: { type: "StudyRef", props },
+					},
+				},
+				{ toolCallId: "1", messages: [], context: {} },
+			);
+		expect(await run({ topic: "k8s-networking", block: "dns" })).toMatchObject({
+			root: "root",
+		});
+		await expect(
+			run({ topic: "k8s-networking", card: 99_999 }),
+		).rejects.toThrow("study_ref_unresolved");
 	});
 });

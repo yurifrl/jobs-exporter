@@ -88,6 +88,8 @@ import {
 	PostingKeepOutput,
 	PostingsClassifyInput,
 	PostingsClassifyOutput,
+	PostingsFindByUrlInput,
+	PostingsFindByUrlOutput,
 	PostingsGetOutput,
 	PostingsListInput,
 	PostingsListOutput,
@@ -132,6 +134,8 @@ import {
 } from "./schemas.ts";
 import {
 	FlagView,
+	PagesReadInput,
+	PagesReadOutput,
 	StudyAddCardsInput,
 	StudyAnswerInput,
 	StudyAnswerOutput,
@@ -360,6 +364,15 @@ export const contract = {
 			})
 			.input(PostingKeepInput)
 			.output(PostingKeepOutput),
+		findByUrl: read
+			.route({
+				method: "GET",
+				path: "/postings/by-url",
+				summary:
+					"Find stored postings by an address (a submission's form link, a job page): the same Greenhouse, Lever or Ashby job, or the same page address, whether or not an enabled filter matches them (so also postings that are not in postings.list). Each with its source, title, company, whether a filter matches it, whether it expired and the submissions that point at it. Link one to a submission with submissions.update postingId; postings.get then reads its description. Nothing is fetched",
+			})
+			.input(PostingsFindByUrlInput)
+			.output(PostingsFindByUrlOutput),
 		classify: write
 			.route({
 				method: "POST",
@@ -565,7 +578,7 @@ export const contract = {
 				method: "PATCH",
 				path: "/submissions/{id}",
 				summary:
-					"Change a submission's title, company name, form link, company link (companyId), CV text or note; null clears where allowed",
+					"Change a submission's title, company name, form link, company link (companyId), stored posting (postingId: one postings.findByUrl found, matched by a filter or not; a posting with a submission never expires), CV text or note; null clears where allowed",
 			})
 			.input(SubmissionUpdateInput)
 			.output(Submission),
@@ -1420,6 +1433,20 @@ export const contract = {
 			})
 			.input(StudyResetProgressInput)
 			.output(StudyResetProgressOutput),
+	},
+
+	// Reading one web page through Firecrawl Local (L13, ST3), for the study
+	// update skill. Open to MCP, chat and agents; LinkedIn is never read.
+	pages: {
+		read: read
+			.route({
+				method: "POST",
+				path: "/pages/read",
+				summary:
+					"Read one public web page (official docs, a talk's page, an engineering blog) through Firecrawl Local and return it as markdown with its title and final address, cut at 60,000 characters (truncated: true). POST because it calls out. Refuses LinkedIn addresses (linkedin.com, lnkd.in) without any connection, and addresses that are not http or https or not public (localhost, private and loopback addresses, names with no dot). Answers PRECONDITION_FAILED when Firecrawl is not configured and BAD_GATEWAY when it does not answer. One page per call; nothing is saved",
+			})
+			.input(PagesReadInput)
+			.output(PagesReadOutput),
 	},
 };
 

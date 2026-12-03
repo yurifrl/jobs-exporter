@@ -2,7 +2,8 @@
 // (L1 of the study plan): one plain component per catalog entry, styled by
 // styles.css. In the chat it draws what the model sends with `render_ui`,
 // already checked by the API; a button's or a table row's action goes back
-// to the chat through `onAction`.
+// to the chat through `onAction`. A StudyRef is drawn as a link to the
+// stored topic page (L19).
 
 import {
 	type CheckError,
@@ -165,6 +166,23 @@ const components: Components<typeof catalog> = {
 		</button>
 	),
 	Divider: () => <hr className="ui-divider" />,
+	// A stored study item by reference (L19): the API checked that it exists;
+	// the link opens its topic page, where the item itself is drawn.
+	StudyRef: ({ props }) => (
+		<a
+			className="ui-study-ref"
+			href={`#study/topic/${encodeURIComponent(props.topic)}`}
+		>
+			<span className="ui-study-ref-kind">Study</span>
+			<span className="ui-study-ref-topic">{props.topic}</span>
+			{props.block !== undefined && (
+				<span className="ui-caption">block {props.block}</span>
+			)}
+			{props.card !== undefined && (
+				<span className="ui-caption">card {props.card}</span>
+			)}
+		</a>
+	),
 };
 
 const checked = new WeakMap<object, ReturnType<typeof documentOf>>();

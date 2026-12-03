@@ -33,7 +33,10 @@ const ANECDOTAL = [
 
 /** The host without a leading `www.`; subdomains keep their labels. */
 function hostOf(url: URL): string {
-	return url.hostname.toLowerCase().replace(/^www\./, "");
+	return url.hostname
+		.toLowerCase()
+		.replace(/\.+$/, "")
+		.replace(/^www\./, "");
 }
 
 /** Whether `host` is `domain` or one of its subdomains, by pattern. */
