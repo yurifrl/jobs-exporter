@@ -116,6 +116,34 @@ describe("the stored session", () => {
 		});
 	});
 
+	test("leaves out hands-on checks (sql, manifest, shell) until their screens exist", () => {
+		const exercise = (block: string, kind: string) => ({
+			kind: "check" as const,
+			topic: "k8s-networking",
+			pageVersion: 1,
+			block,
+			props: { kind },
+			source: null,
+			why: [],
+			lastCorrect: null,
+		});
+		const state = startSession(
+			{
+				...session,
+				items: [
+					...session.items,
+					exercise("per-service", "sql"),
+					exercise("probe-fix", "manifest"),
+					exercise("oom-pod", "shell"),
+				],
+			},
+			"s-1",
+			NOW,
+		);
+		expect(state.items).toHaveLength(session.items.length);
+		expect(state.results).toHaveLength(session.items.length);
+	});
+
 	test("expires after 6 hours", () => {
 		const state = startSession(session, "s-1", NOW);
 		expect(

@@ -105,18 +105,29 @@ export type StoredSession = {
 	partsRight?: string[];
 };
 
+/** Check kinds done by hand (ST5); their screens come with slice 4. */
+export const HANDS_ON_KINDS = ["sql", "manifest", "shell"];
+
+/** Whether the player can show an item: everything but hands-on checks, for now. */
+export function playable(item: ServerItem): boolean {
+	return !(
+		item.kind === "check" && HANDS_ON_KINDS.includes(String(item.props.kind))
+	);
+}
+
 export function startSession(
 	session: StudySession,
 	id: string,
 	now: Date,
 ): StoredSession {
+	const items = session.items.filter(playable);
 	return {
 		id,
 		minutes: session.minutes,
 		startedAt: now.toISOString(),
-		items: session.items,
+		items,
 		index: 0,
-		results: session.items.map(() => null),
+		results: items.map(() => null),
 		topics: session.topics,
 		moreDue: session.moreDue,
 		pending: [],

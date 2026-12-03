@@ -227,6 +227,19 @@ const components: Components<typeof pageCatalog> = {
 	Check: ({ props }) => {
 		const page = usePage();
 		const key = keyOf(props);
+		// Hands-on exercises (ST5) get their editor and terminal in slice 4.
+		if (
+			props.kind === "sql" ||
+			props.kind === "manifest" ||
+			props.kind === "shell"
+		)
+			return (
+				<Block blockKey={key} label={`check · ${props.kind}`}>
+					<p className="st-last">
+						A {props.kind} exercise: {props.prompt} It can be done here soon.
+					</p>
+				</Block>
+			);
 		const submit: Submit = (answer) => page.answer(key, answer);
 		const last = page.lastAttempts[key];
 		return (

@@ -118,7 +118,7 @@ describe.skipIf(!TEST_DATABASE_URL)(
 				);
 			return { r, doc, sql: sql.dataset, shell: shell.dataset };
 		}
-		const put = (r: ReturnType<typeof router>, document: unknown) =>
+		const put = (r: ReturnType<typeof router>, document: Json) =>
 			call(r.study.putPage, { topic: "sql-indexes", document }, mcp);
 
 		test("putDataset loads a sql dataset into the engine, and refuses one Postgres will not load", async () => {

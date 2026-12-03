@@ -5,7 +5,7 @@
 // the same item.
 
 import type {
-	CheckProps,
+	CheckContent,
 	ClipProps,
 	DrillProps,
 	DrillVerdict,
@@ -422,7 +422,7 @@ function Player({
 					ref={handle}
 					blockKey={item.block}
 					topic={item.topic}
-					props={item.props as CheckProps}
+					props={item.props as CheckContent}
 					why={item.why}
 					mode="session"
 					submit={async (answer) => {
