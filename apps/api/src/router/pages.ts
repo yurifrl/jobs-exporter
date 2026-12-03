@@ -39,11 +39,18 @@ export function pagesRouter({ forms }: PagesDeps) {
 						data: { reason: "firecrawl_not_configured" },
 					});
 				}
-				// Firecrawl down or answering in another shape, the page's own error
-				// status, or the access rule refusing the address.
+				// The page itself is gone or forbidden: skip it, Firecrawl works.
+				if (error instanceof FormReadError && error.kind === "page_status") {
+					throw new ORPCError("BAD_GATEWAY", {
+						message: `Reading the page failed: ${error.message}`,
+						data: { reason: "page_status" },
+					});
+				}
+				// Firecrawl down or answering in another shape, or the access rule
+				// refusing the call (a FIRECRAWL_URL outside its allowed hosts).
 				throw new ORPCError("BAD_GATEWAY", {
-					message: `Reading the page failed: ${error instanceof Error ? error.message : String(error)}. If Firecrawl is not running, start it with \`task firecrawl\``,
-					data: { reason: "read_failed" },
+					message: `Firecrawl did not read the page: ${error instanceof Error ? error.message : String(error)}. If Firecrawl is not running, start it with \`task firecrawl\``,
+					data: { reason: "firecrawl_failed" },
 				});
 			}
 		}),

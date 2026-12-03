@@ -221,5 +221,29 @@ describe.skipIf(!databaseUrl)("findByLink against Postgres", () => {
 			await findByLink(db, "https://careers.example/jobs?jobId=2"),
 		).toEqual([]);
 		expect(await findByLink(db, "not a link")).toEqual([]);
+		// Many jobs on one path: the one the link names is found past the first 20.
+		for (let n = 3; n <= 30; n++) {
+			await store({
+				source: "ciklum",
+				sourcePostingId: `k${n}`,
+				url: `https://careers.example/jobs?jobId=${n}`,
+			});
+		}
+		const [deep] = await findByLink(
+			db,
+			"https://Careers.example/jobs/?jobId=30",
+		);
+		expect(deep?.url).toBe("https://careers.example/jobs?jobId=30");
+		// A stored address with an upper-case host is the same page.
+		await store({
+			source: "ciklum",
+			sourcePostingId: "upper",
+			url: "https://JOBS.Example.org/role/7",
+		});
+		expect(
+			(await findByLink(db, "https://jobs.example.org/role/7")).map(
+				(p) => p.url,
+			),
+		).toEqual(["https://JOBS.Example.org/role/7"]);
 	});
 });

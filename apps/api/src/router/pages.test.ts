@@ -136,6 +136,20 @@ describe("pages.read", () => {
 		expect(requests).toHaveLength(0);
 	});
 
+	test("a page that answers an error status is page_status, not a Firecrawl failure", async () => {
+		const { read } = router(FIRECRAWL, () =>
+			Response.json({
+				success: true,
+				data: { markdown: "Forbidden", metadata: { statusCode: 403 } },
+			}),
+		);
+		const error = await failure(call(read, { url: DOCS }, as("mcp")));
+		expect(error.code).toBe("BAD_GATEWAY");
+		expect(error.data?.reason).toBe("page_status");
+		expect(error.message).toContain("HTTP 403");
+		expect(error.message).not.toContain("task firecrawl");
+	});
+
 	test("says Firecrawl is not running when it does not answer", async () => {
 		const read = pagesRouter({
 			forms: {
@@ -149,6 +163,7 @@ describe("pages.read", () => {
 		}).read;
 		const error = await failure(call(read, { url: DOCS }, as("mcp")));
 		expect(error.code).toBe("BAD_GATEWAY");
+		expect(error.data?.reason).toBe("firecrawl_failed");
 		expect(error.message).toContain("Unable to connect");
 		expect(error.message).toContain("task firecrawl");
 	});

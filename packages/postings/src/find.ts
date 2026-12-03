@@ -10,6 +10,8 @@ import { rawPostings } from "./tables.ts";
 
 /** The most rows one lookup returns. */
 export const FIND_BY_LINK_LIMIT = 20;
+/** The most candidate rows SQL hands to the exact comparison (many jobs may share one path). */
+const CANDIDATES = 1000;
 
 export type LinkMatch = {
 	id: number;
@@ -51,9 +53,9 @@ function pageBase(link: string): string {
 	return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
 }
 
-/** `column` without fragment, query and trailing slash, in SQL. */
+/** `column` in lower case, without fragment, query and trailing slash, in SQL. */
 function baseOf(column: SQL | typeof rawPostings.url): SQL {
-	return sql`rtrim(split_part(split_part(${column}, '#', 1), '?', 1), '/')`;
+	return sql`lower(rtrim(split_part(split_part(${column}, '#', 1), '?', 1), '/'))`;
 }
 
 /** The condition for "this row is the ATS job the link names", or null. */
@@ -96,7 +98,7 @@ export async function findByLink(
 					pageBase(link).replace(/^https?:/, (scheme) =>
 						scheme === "https:" ? "http:" : "https:",
 					),
-				];
+				].map((base) => base.toLowerCase());
 	const byUrl =
 		key === null
 			? null
@@ -122,11 +124,12 @@ export async function findByLink(
 		.where(or(...conditions))
 		// Postgres refuses a constant in ORDER BY, so only a real condition sorts.
 		.orderBy(...(ats === null ? [] : [sql`(${ats}) desc`]), asc(rawPostings.id))
-		.limit(FIND_BY_LINK_LIMIT);
+		.limit(CANDIDATES);
 	const samePage = (address: string | null) =>
 		address !== null && key !== null && pageKey(address) === key;
 	return rows
 		.filter((row) => row.ats || samePage(row.url) || samePage(row.applyUrl))
+		.slice(0, FIND_BY_LINK_LIMIT)
 		.map(({ ats: atsMatch, expiredAt, ...row }) => ({
 			...row,
 			matchedBy: atsMatch ? "ats" : "url",
