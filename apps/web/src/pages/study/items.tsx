@@ -1,14 +1,16 @@
 // The study items, shared by the topic page and the session player: a flash
-// card, the three kinds of check, a clip, the why chips and the flag button.
+// card, the three kinds of check, a run of checks (a playlist item's or a
+// reading's), a clip, the why chips and the flag button.
 // A check grades itself at once with the shared checker from
 // `@exporter/blocks` and sends the answer; the server's verdict, from the
 // same function, is the one recorded and the one shown if they ever differ.
 
 import {
 	type Answer,
-	type CheckProps,
-	type ClipProps,
+	attemptKey,
+	type CheckContent,
 	gradeCheck,
+	type PlaylistClip,
 	shuffledOrder,
 	type Verdict,
 } from "@exporter/blocks";
@@ -28,9 +30,11 @@ import {
 	clipSpan,
 	formatInterval,
 	type KeyAction,
+	type Phase,
 	RATINGS,
 	type Rating,
 } from "./session.ts";
+import { FosdemVideo, type VideoController } from "./video.tsx";
 
 /** What the player can make an item do from the keyboard. */
 export type ItemHandle = { act: (action: KeyAction) => void };
@@ -384,7 +388,7 @@ type Checked = {
  * server recorded (or the page's own when nothing is sent).
  */
 function useCheck(
-	props: CheckProps,
+	props: CheckContent,
 	submit: Submit | undefined,
 	onSaved: ((verdict: Verdict) => void) | undefined,
 ) {
@@ -442,7 +446,7 @@ function Explain({
 	checked,
 	placeholder,
 }: {
-	props: CheckProps;
+	props: CheckContent;
 	checked: Checked | null;
 	placeholder: string;
 }) {
@@ -472,17 +476,17 @@ function Explain({
 	);
 }
 
-function unitText(props: Extract<CheckProps, { kind: "numeric" }>): string {
+function unitText(props: Extract<CheckContent, { kind: "numeric" }>): string {
 	return props.answer.unit ? ` ${props.answer.unit}` : "";
 }
 
-function rightText(props: CheckProps): string {
+function rightText(props: CheckContent): string {
 	if (props.kind === "numeric")
 		return `Correct: ${props.answer.value}${unitText(props)}.`;
 	return "Correct.";
 }
 
-function wrongText(props: CheckProps): string {
+function wrongText(props: CheckContent): string {
 	switch (props.kind) {
 		case "choice":
 			return `Not quite: the answer is ${LETTERS[props.correct]}.`;
@@ -503,6 +507,7 @@ function CheckActions({
 	checked,
 	onCheck,
 	onContinue,
+	continueLabel,
 	retry,
 }: {
 	hint: ReactNode;
@@ -510,6 +515,7 @@ function CheckActions({
 	checked: Checked | null;
 	onCheck: (() => void) | null;
 	onContinue: () => void;
+	continueLabel: string;
 	retry: () => void;
 }) {
 	const done = checked !== null && !checked.saving && checked.error === null;
@@ -541,7 +547,7 @@ function CheckActions({
 						disabled={!done}
 						onClick={onContinue}
 					>
-						Continue <Kbd>⏎</Kbd>
+						{continueLabel} <Kbd>⏎</Kbd>
 					</button>
 				</span>
 			)}
@@ -551,10 +557,16 @@ function CheckActions({
 
 export type CheckItemProps = {
 	blockKey: string;
+	/** A check inside a block (a stop, a playlist's or a reading's check): its key, which seeds an order check's shuffle. */
+	itemKey?: string;
 	topic: string;
-	props: CheckProps;
+	props: CheckContent;
 	why: readonly Chip[];
 	mode: Mode;
+	/** Replaces "Check · choice" in the player, or goes before the chips on a page: "Stop 1 of 2 · 10:00". */
+	label?: ReactNode;
+	/** The player's Continue button text. */
+	continueLabel?: string;
 	submit?: Submit;
 	/** The player's: the server recorded this verdict. */
 	onSaved?: (verdict: Verdict) => void;
@@ -604,11 +616,16 @@ export function CheckItem(p: CheckItemProps) {
 			<div className="st-item-kind">
 				{session ? (
 					<span className="st-kind-label">
-						Check <span className="st-faint">·</span> {kindLabel}
+						{p.label ?? (
+							<>
+								Check <span className="st-faint">·</span> {kindLabel}
+							</>
+						)}
 					</span>
 				) : (
 					// On a topic page the block label names the kind; its chips sit here.
 					<span className="st-kind-label">
+						{p.label}
 						<WhyChips chips={p.why} />
 					</span>
 				)}
@@ -641,7 +658,7 @@ export function CheckItem(p: CheckItemProps) {
 			{p.props.kind === "order" && (
 				<OrderList
 					ref={body}
-					blockKey={p.blockKey}
+					blockKey={attemptKey(p.blockKey, p.itemKey)}
 					props={p.props}
 					verdict={checked?.verdict ?? null}
 					onCheck={(order) => answer({ kind: "order", order })}
@@ -681,6 +698,7 @@ export function CheckItem(p: CheckItemProps) {
 						p.props.kind === "choice" ? null : () => body.current?.check()
 					}
 					onContinue={() => p.onContinue?.()}
+					continueLabel={p.continueLabel ?? "Continue"}
 					retry={retry}
 				/>
 			)}
@@ -693,7 +711,7 @@ function Choices({
 	verdict,
 	onPick,
 }: {
-	props: Extract<CheckProps, { kind: "choice" }>;
+	props: Extract<CheckContent, { kind: "choice" }>;
 	verdict: Verdict | null;
 	onPick: (choice: number) => void;
 }) {
@@ -735,7 +753,7 @@ function NumericInput({
 	mode,
 	ref,
 }: {
-	props: Extract<CheckProps, { kind: "numeric" }>;
+	props: Extract<CheckContent, { kind: "numeric" }>;
 	verdict: Verdict | null;
 	onCheck: (text: string) => void;
 	mode: Mode;
@@ -802,7 +820,7 @@ function OrderList({
 	ref,
 }: {
 	blockKey: string;
-	props: Extract<CheckProps, { kind: "order" }>;
+	props: Extract<CheckContent, { kind: "order" }>;
 	verdict: Verdict | null;
 	onCheck: (order: number[]) => void;
 	mode: Mode;
@@ -938,26 +956,113 @@ function OrderList({
 	);
 }
 
-// Clip -------------------------------------------------------------------
+// A run of checks ----------------------------------------------------------
+
+/** A check inside a block, with its key: a per-clip item's or a reading's. */
+export type KeyedCheck = CheckContent & { key: string };
 
 /**
- * Where a clip's FOSDEM video will play: one line until ST4's video web
- * slice draws the player (`video.tsx`).
+ * A block's checks one after another in the player (a per-clip item's, a
+ * reading's): each answer is sent with its key, Continue goes to the next
+ * check, and after the last one `onFinish` gets the tally. Checks in `skip`
+ * were answered before (a reload) and are not asked again.
  */
-function ClipFrame({ video }: { video: ClipVideo | null }) {
+export function CheckSequence({
+	topic,
+	blockKey,
+	checks,
+	skip,
+	label,
+	submit,
+	onPart,
+	onFinish,
+	onPhase,
+	ref,
+}: {
+	topic: string;
+	blockKey: string;
+	checks: readonly KeyedCheck[];
+	skip: readonly string[];
+	/** "Question", "Check": the label reads "Question 1 of 2". */
+	label: string;
+	submit: (item: string, answer: Answer) => Promise<Verdict | null>;
+	/** The server recorded this check's answer. */
+	onPart?: (item: string) => void;
+	onFinish: (tally: { answered: number; right: number }) => void;
+	onPhase?: (phase: Phase) => void;
+	ref?: Ref<ItemHandle>;
+}) {
+	const todo = checks.filter((c) => !skip.includes(c.key));
+	const [index, setIndex] = useState(0);
+	const tally = useRef({ answered: 0, right: 0 });
+	const inner = useRef<ItemHandle>(null);
+	const current = todo[index];
+	useImperativeHandle(ref, () => ({
+		act: (action) => {
+			if (current === undefined) {
+				if (action.type === "continue" || action.type === "check")
+					onFinish(tally.current);
+				return;
+			}
+			inner.current?.act(action);
+		},
+	}));
+	if (current === undefined) {
+		return (
+			<div className="st-actions st-dock">
+				<span className="st-keyhint">Every question here is answered.</span>
+				<span className="st-spacer" />
+				<button
+					type="button"
+					className="st-btn primary"
+					onClick={() => onFinish(tally.current)}
+				>
+					Continue <Kbd>⏎</Kbd>
+				</button>
+			</div>
+		);
+	}
+	const last = index === todo.length - 1;
 	return (
-		<p className="st-frame-missing st-muted">
-			{video === null
-				? "This clip's video is not a FOSDEM talk."
-				: `A FOSDEM ${video.year} talk; the player comes in a later update.`}
-		</p>
+		<CheckItem
+			key={current.key}
+			ref={inner}
+			blockKey={blockKey}
+			itemKey={current.key}
+			topic={topic}
+			props={current}
+			why={[]}
+			mode="session"
+			label={`${label} ${checks.indexOf(current) + 1} of ${checks.length}`}
+			continueLabel={last ? "Continue" : "Next question"}
+			submit={(answer) => submit(current.key, answer)}
+			onAnswered={() => onPhase?.("answered")}
+			onSaved={(verdict) => {
+				tally.current = {
+					answered: tally.current.answered + 1,
+					right: tally.current.right + (verdict.correct ? 1 : 0),
+				};
+				onPart?.(current.key);
+			}}
+			onContinue={() => {
+				if (last) {
+					onFinish(tally.current);
+					return;
+				}
+				setIndex(index + 1);
+				onPhase?.("ask");
+			}}
+		/>
 	);
 }
 
+// Clip -------------------------------------------------------------------
+
 /**
- * A clip: a span of one FOSDEM talk. In the player, "I watched it"
- * records `watched: true` (Yuri's word) and Skip `watched: false`; on a
- * topic page it plays and records nothing.
+ * A clip: a span of one FOSDEM talk, played in `FosdemVideo`. In the player,
+ * "I watched it" records `watched: true` (Yuri's word) and Skip `watched:
+ * false`; Space plays or pauses. On a topic page it plays and records
+ * nothing. A plain playlist item is drawn the same way.
  */
 export function ClipItem({
 	props,
@@ -965,23 +1070,33 @@ export function ClipItem({
 	source,
 	why,
 	mode,
+	label,
 	busy,
 	error,
 	onDone,
 	ref,
 }: {
-	props: ClipProps;
+	props: PlaylistClip;
 	video: ClipVideo | null;
 	source: SourceView | null;
 	why: readonly Chip[];
 	mode: Mode;
+	/** The player's kind label; "Clip" by default. */
+	label?: ReactNode;
 	busy?: boolean;
 	error?: string | null;
 	onDone?: (watched: boolean) => void;
 	ref?: Ref<ItemHandle>;
 }) {
+	const player = useRef<VideoController>(null);
+	const done = useRef<HTMLButtonElement>(null);
 	useImperativeHandle(ref, () => ({
 		act: (action) => {
+			if (action.type === "play") {
+				const c = player.current;
+				if (c) void (c.paused() ? c.play() : c.pause());
+				return;
+			}
 			if (busy) return;
 			if (action.type === "watched") onDone?.(true);
 			if (action.type === "skip") onDone?.(false);
@@ -991,14 +1106,8 @@ export function ClipItem({
 	if (mode === "page") {
 		return (
 			<>
-				<ClipFrame video={video} />
-				<p className="st-clip-note">
-					{props.takeaway}{" "}
-					<span className="st-muted">
-						Plays {span.replace(/^[^,]*, /, "")}
-						{source ? `, ${source.title}` : ""}.
-					</span>
-				</p>
+				<FosdemVideo video={video} clip={props} controller={player} />
+				<p className="st-clip-note">{props.takeaway}</p>
 			</>
 		);
 	}
@@ -1006,17 +1115,27 @@ export function ClipItem({
 		<section className="st-item">
 			<div className="st-item-kind">
 				<span className="st-kind-label">
-					Clip <span className="st-faint">·</span>{" "}
+					{label ?? "Clip"} <span className="st-faint">·</span>{" "}
 					<span className="st-num">{span}</span>
 				</span>
 			</div>
 			<h2>{props.title}</h2>
 			<WhyChips chips={why} />
-			<ClipFrame video={video} />
+			<FosdemVideo
+				video={video}
+				clip={props}
+				controller={player}
+				onEnded={() => done.current?.focus()}
+			/>
 			<p className="st-lead">{props.takeaway}</p>
 			{source && <p className="st-source-line">{source.title}</p>}
 			<div className="st-actions st-dock">
+				<span className="st-keyhint">
+					<Kbd>space</Kbd> play or pause
+				</span>
+				<span className="st-spacer" />
 				<button
+					ref={done}
 					type="button"
 					className="st-btn primary"
 					disabled={busy}
