@@ -4,7 +4,14 @@
 // and answer is sent at once with the session ID, and a reload resumes at
 // the same item.
 
-import type { CheckProps, ClipProps, Verdict } from "@exporter/blocks";
+import type {
+	CheckProps,
+	ClipProps,
+	DrillProps,
+	DrillVerdict,
+	SeriesDataset,
+	Verdict,
+} from "@exporter/blocks";
 import type { StudyHome } from "@exporter/contract";
 import {
 	type ReactNode,
@@ -16,7 +23,10 @@ import {
 import { client, describeError } from "../../client.ts";
 import { ErrorNote, useLoad } from "../../components/ui.tsx";
 import { navigate } from "../../route.ts";
+import { DrillRun } from "./drill.tsx";
 import { CardItem, CheckItem, ClipItem, type ItemHandle } from "./items.tsx";
+import { type PartAnswer, PlaylistPart } from "./playlist.tsx";
+import { ReadingItem } from "./reading.tsx";
 import {
 	advance,
 	appendDue,
@@ -34,11 +44,15 @@ import {
 	type StoredSession,
 	saveSession,
 	sessionMinutes,
+	setDrill,
+	setParts,
 	startSession,
 } from "./session.ts";
 import "./study.css";
 
 const MAX_DURATION_MS = 300_000;
+/** The longest an answer or a video item may say it took (the API's cap). */
+const MAX_ITEM_MS = 1_800_000;
 
 function newId(): string {
 	return crypto.randomUUID();
@@ -166,17 +180,23 @@ function Player({
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const shownAt = useRef(Date.now());
+	/** When the last part of a playlist or reading was answered (or the item shown). */
+	const partAt = useRef(Date.now());
 	const handle = useRef<ItemHandle>(null);
 	const latest = useRef(state);
 	latest.current = state;
 
-	// A new item: back to asking, and its clock starts.
+	// A new item: back to asking, and its clock starts. A drill reports its
+	// own phase (it may resume at an answered step), from its own effect,
+	// which runs before this one.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: runs per item
 	useEffect(() => {
-		setPhase("ask");
+		if (latest.current.items[latest.current.index]?.kind !== "drill")
+			setPhase("ask");
 		setBusy(false);
 		setError(null);
 		shownAt.current = Date.now();
+		partAt.current = Date.now();
 		window.scrollTo({ top: 0 });
 	}, [state.index, state.items.length]);
 
@@ -213,15 +233,20 @@ function Player({
 		}
 	}
 
-	async function clipDone(watched: boolean) {
-		if (item?.kind !== "clip" || busy) return;
+	/** A clip's or plain playlist item's tick: sent, then the player moves on. */
+	async function watch(watched: boolean) {
+		if (busy || item === undefined) return;
+		if (item.kind !== "clip" && item.kind !== "playlist") return;
 		setBusy(true);
 		setError(null);
-		const durationMs = duration();
+		const durationMs = Math.min(MAX_ITEM_MS, Date.now() - shownAt.current);
 		try {
 			await client.study.answer({
 				topic: item.topic,
 				block: item.block,
+				...(item.kind === "playlist" && item.part.mode !== "stops"
+					? { item: item.part.item }
+					: {}),
 				answer: { kind: "clip", watched },
 				version: item.pageVersion,
 				session: state.id,
@@ -230,9 +255,57 @@ function Player({
 			finish({ kind: "clip", watched, durationMs });
 		} catch (e) {
 			setBusy(false);
-			setError(`Not recorded: ${describeError(e)}`);
+			setError(`The clip was not recorded: ${describeError(e)}`);
 		}
 	}
+
+	/** Sends the answer to one part of a playlist or reading. */
+	async function answerPart(
+		part: string,
+		answer: PartAnswer,
+	): Promise<Verdict | null> {
+		if (item?.kind !== "playlist" && item?.kind !== "reading") return null;
+		const durationMs = Math.min(MAX_ITEM_MS, Date.now() - partAt.current);
+		const result = await client.study.answer({
+			topic: item.topic,
+			block: item.block,
+			item: part,
+			answer,
+			version: item.pageVersion,
+			session: state.id,
+			durationMs,
+		});
+		partAt.current = Date.now();
+		return result.verdict as Verdict | null;
+	}
+
+	const keepPart = useCallback(
+		(part: string, correct: boolean) => {
+			const parts = latest.current.parts ?? [];
+			const right = latest.current.partsRight ?? [];
+			if (!parts.includes(part))
+				update(
+					setParts(
+						latest.current,
+						[...parts, part],
+						correct ? [...right, part] : right,
+					),
+				);
+		},
+		[update],
+	);
+	const finishParts = useCallback(
+		(
+			kind: "playlist" | "reading",
+			tally: { answered: number; right: number },
+		) =>
+			finish({
+				kind,
+				...tally,
+				durationMs: Math.min(MAX_ITEM_MS, Date.now() - shownAt.current),
+			}),
+		[finish],
+	);
 
 	const checkDuration = useRef(0);
 	const onAnswered = useCallback(() => {
@@ -257,10 +330,10 @@ function Player({
 				if (event.key === "Escape") target.blur();
 				return;
 			}
-			// Enter and Space on a focused button or link press it themselves.
+			// Enter and Space on a focused button, link or video press it themselves.
 			if (
 				target &&
-				/^(BUTTON|A)$/.test(target.tagName) &&
+				/^(BUTTON|A|VIDEO)$/.test(target.tagName) &&
 				(event.key === "Enter" || event.key === " ")
 			)
 				return;
@@ -290,7 +363,8 @@ function Player({
 				<section className="st-item end">
 					<h2 className="st-end-title">Nothing to study right now.</h2>
 					<p className="st-lead">
-						No card is due and every check and clip is done for now.
+						No card is due and every check, clip, playlist and reading is done
+						for now.
 					</p>
 					<div className="st-actions center">
 						<a className="st-btn primary big" href="#study">
@@ -380,13 +454,82 @@ function Player({
 					key={key}
 					ref={handle}
 					props={item.props as ClipProps}
-					videoId={item.videoId}
+					video={item.video}
 					source={item.source}
 					why={item.why}
 					mode="session"
 					busy={busy}
 					error={error}
-					onDone={(watched) => void clipDone(watched)}
+					onDone={(watched) => void watch(watched)}
+				/>
+			)}
+			{item.kind === "playlist" && (
+				<PlaylistPart
+					key={key}
+					ref={handle}
+					item={item}
+					done={[...item.done, ...(state.parts ?? [])]}
+					kept={{ parts: state.parts ?? [], right: state.partsRight ?? [] }}
+					submit={answerPart}
+					onPart={keepPart}
+					onFinish={(tally) => finishParts("playlist", tally)}
+					onWatched={(watched) => void watch(watched)}
+					onPhase={setPhase}
+					busy={busy}
+					error={error}
+				/>
+			)}
+			{item.kind === "reading" && (
+				<ReadingItem
+					key={key}
+					ref={handle}
+					item={item}
+					done={[...item.done, ...(state.parts ?? [])]}
+					kept={{ parts: state.parts ?? [], right: state.partsRight ?? [] }}
+					submit={answerPart}
+					onPart={keepPart}
+					onFinish={(tally) => finishParts("reading", tally)}
+					onPhase={setPhase}
+				/>
+			)}
+			{item.kind === "drill" && (
+				<DrillRun
+					key={key}
+					ref={handle}
+					topic={item.topic}
+					blockKey={item.block}
+					props={item.props as DrillProps}
+					dataset={item.dataset as SeriesDataset}
+					cards={item.cards}
+					why={item.why}
+					mode="session"
+					progress={state.drill ?? { choices: [], step: 0 }}
+					onProgress={(progress) => update(setDrill(latest.current, progress))}
+					onPhase={setPhase}
+					submit={async (choices, durationMs) => {
+						const result = await client.study.answer({
+							topic: item.topic,
+							block: item.block,
+							answer: { kind: "drill", choices },
+							version: item.pageVersion,
+							session: state.id,
+							durationMs,
+						});
+						return result.verdict as DrillVerdict | null;
+					}}
+					onDone={(verdict) =>
+						finish({
+							kind: "drill",
+							score: verdict.score,
+							max: verdict.max,
+							choices: latest.current.drill?.choices ?? [],
+							durationMs: Math.min(
+								1_800_000,
+								Date.now() -
+									(latest.current.drill?.startedAt ?? shownAt.current),
+							),
+						})
+					}
 				/>
 			)}
 		</PlayerShell>
@@ -415,6 +558,14 @@ function EndScreen({
 	}, [state.pending.length]);
 
 	const done = state.results.filter((r) => r !== null).length;
+	const drills = state.results.filter(
+		(r): r is Extract<ItemResult, { kind: "drill" }> => r?.kind === "drill",
+	);
+	const doneOf = (kind: "playlist" | "reading") =>
+		state.items.filter((it, i) => it.kind === kind && state.results[i] !== null)
+			.length;
+	const parts = doneOf("playlist");
+	const readings = doneOf("reading");
 	const minutes = sessionMinutes(state);
 	const after = (slug: string) =>
 		home.data?.topics.find((t) => t.slug === slug)?.mastery ?? null;
@@ -442,6 +593,27 @@ function EndScreen({
 					? "."
 					: `, ${moved} ${moved === 1 ? "topic" : "topics"} moved.`}
 			</h2>
+			{drills.length > 0 && (
+				<p className="st-lead st-end-drills">
+					{drills.length === 1 ? "1 drill" : `${drills.length} drills`}, scored{" "}
+					{drills.map((d) => `${d.score} of ${d.max}`).join(", ")}.
+				</p>
+			)}
+			{parts + readings > 0 && (
+				<p className="st-lead st-end-drills">
+					{[
+						parts > 0
+							? `${parts} ${parts === 1 ? "playlist part" : "playlist parts"}`
+							: null,
+						readings > 0
+							? `${readings} ${readings === 1 ? "reading" : "readings"}`
+							: null,
+					]
+						.filter(Boolean)
+						.join(" and ")}
+					.
+				</p>
+			)}
 			<div className="st-end-topics">
 				{home.failure && (
 					<ErrorNote

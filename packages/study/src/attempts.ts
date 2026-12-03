@@ -1,17 +1,22 @@
-// An answer to a check, or a clip watched or skipped (`study.answer`). The
-// verdict comes from the same checker the page uses (L11), against the page
-// version the answer was given on. An invalid answer is never recorded.
+// An answer to a check, a clip watched or skipped, or a drill run
+// (`study.answer`). The verdict comes from the same checker the page uses
+// (L11), against the page version the answer was given on. An invalid answer
+// is never recorded.
 import {
 	type Answer,
+	type CheckContent,
+	type DrillAnswer,
+	type DrillVerdict,
 	gradeCheck,
+	gradeDrill,
 	problem,
 	type RefusalCode,
 	type Verdict,
 } from "@exporter/blocks";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import { topicBySlug } from "./demand.ts";
-import { orderedBlocks } from "./page-document.ts";
+import { type Block, orderedBlocks } from "./page-document.ts";
 import { StudyNotFound, StudyRefusal } from "./refusal.ts";
 import {
 	ATTENDED,
@@ -24,7 +29,9 @@ import {
 export type AnswerInput = {
 	topic: string;
 	block: string;
-	answer: Answer | { kind: "clip"; watched: boolean };
+	/** A part of the block: a playlist's stop, per-clip check or plain item, or a reading's check. */
+	item?: string;
+	answer: Answer | { kind: "clip"; watched: boolean } | DrillAnswer;
 	/** The page version the answer was given on; left out: the current one. */
 	version?: number;
 	session?: string;
@@ -32,7 +39,7 @@ export type AnswerInput = {
 };
 
 export type AnswerResult = {
-	verdict: Verdict | null;
+	verdict: Verdict | DrillVerdict | null;
 	/** Null when nothing was recorded (an AI caller). */
 	attemptId: number | null;
 	/** False for an AI caller: the verdict is given, nothing is stored. */
@@ -41,6 +48,41 @@ export type AnswerResult = {
 
 function badAnswer(code: RefusalCode, message: string): StudyRefusal {
 	return new StudyRefusal("bad_answer", [problem(code, "/answer", message)]);
+}
+
+type Part = { kind: "check"; check: CheckContent } | { kind: "plain" };
+
+/**
+ * The answerable part of a playlist or reading an `item` names: a stop, a
+ * per-clip check, a plain item, or a reading's check. A per-clip item's own
+ * key names nothing answerable (its checks are).
+ */
+function partOf(block: Block, item: string): Part | null {
+	if (item === "") return null;
+	if (block.type === "Reading") {
+		const check = block.props.checks.find((c) => c.key === item);
+		return check ? { kind: "check", check } : null;
+	}
+	if (block.type !== "Playlist") return null;
+	const p = block.props;
+	if (p.mode === "stops") {
+		const stop = p.stops.find((s) => s.key === item);
+		return stop ? { kind: "check", check: stop } : null;
+	}
+	if (p.mode === "plain")
+		return p.items.some((i) => i.key === item) ? { kind: "plain" } : null;
+	const check = p.items.flatMap((i) => i.checks).find((c) => c.key === item);
+	return check ? { kind: "check", check } : null;
+}
+
+function partNames(block: Block): string {
+	if (block.type === "Reading") return "check";
+	if (block.type !== "Playlist") return "item";
+	return block.props.mode === "stops"
+		? "stop"
+		: block.props.mode === "plain"
+			? "item"
+			: "check";
 }
 
 export async function answer(
@@ -80,11 +122,27 @@ export async function answer(
 			`Version ${version} of "${input.topic}" has no block "${input.block}"`,
 		);
 
-	let verdict: Verdict | null = null;
-	let kind: "choice" | "numeric" | "order" | "clip";
+	const item = input.item ?? "";
+	if (
+		item !== "" &&
+		(block.type === "Check" ||
+			block.type === "Clip" ||
+			block.type === "Drill" ||
+			block.type === "Diagram")
+	)
+		throw badAnswer(
+			"item_unknown",
+			`"${input.block}" is a ${block.type} block, which has no items; send no item`,
+		);
+
+	let verdict: Verdict | DrillVerdict | null = null;
+	let kind: "choice" | "numeric" | "order" | "clip" | "drill";
 	if (block.type === "Check") {
-		if (input.answer.kind === "clip")
-			throw badAnswer("wrong_kind", `"${input.block}" is a check, not a clip`);
+		if (input.answer.kind === "clip" || input.answer.kind === "drill")
+			throw badAnswer(
+				"wrong_kind",
+				`"${input.block}" is a check, not a ${input.answer.kind}`,
+			);
 		const graded = gradeCheck(block.props, input.answer);
 		if ("invalid" in graded)
 			throw badAnswer(
@@ -100,6 +158,51 @@ export async function answer(
 				`"${input.block}" is a clip: send { kind: "clip", watched }`,
 			);
 		kind = "clip";
+	} else if (block.type === "Playlist" || block.type === "Reading") {
+		const part = partOf(block, item);
+		if (!part)
+			throw badAnswer(
+				"item_unknown",
+				item === ""
+					? `"${input.block}" is a ${block.type} block: send the item (${partNames(block)}) the answer is for`
+					: `"${input.block}" has no ${partNames(block)} "${item}"`,
+			);
+		if (part.kind === "plain") {
+			if (input.answer.kind !== "clip")
+				throw badAnswer(
+					"wrong_kind",
+					`"${item}" is a clip to watch: send { kind: "clip", watched }`,
+				);
+			kind = "clip";
+		} else {
+			if (input.answer.kind === "clip" || input.answer.kind === "drill")
+				throw badAnswer(
+					"wrong_kind",
+					`"${item}" is a ${part.check.kind} check, not a ${input.answer.kind}`,
+				);
+			const graded = gradeCheck(part.check, input.answer);
+			if ("invalid" in graded)
+				throw badAnswer(
+					graded.invalid,
+					`the answer is not one "${item}" can grade`,
+				);
+			verdict = graded;
+			kind = part.check.kind;
+		}
+	} else if (block.type === "Drill") {
+		if (input.answer.kind !== "drill")
+			throw badAnswer(
+				"wrong_kind",
+				`"${input.block}" is a drill: send { kind: "drill", choices }`,
+			);
+		const graded = gradeDrill(block.props, input.answer);
+		if ("invalid" in graded)
+			throw badAnswer(
+				graded.invalid,
+				`the run is not one "${input.block}" can grade`,
+			);
+		verdict = graded;
+		kind = "drill";
 	} else {
 		throw badAnswer(
 			"wrong_kind",
@@ -112,25 +215,46 @@ export async function answer(
 	const stored =
 		input.answer.kind === "clip"
 			? { watched: input.answer.watched }
-			: input.answer;
-	const [row] = await db
-		.insert(studyAttempts)
-		.values({
-			pageId: page.id,
-			pageVersion: version,
-			blockKey: input.block,
-			topicId: topic.id,
-			kind,
-			answer: stored,
-			correct: verdict?.correct ?? null,
-			detail: verdict,
-			sessionId: input.session ?? null,
-			durationMs: input.durationMs ?? null,
-			startedBy: options.startedBy,
-			answeredAt: options.now,
-		})
-		.onConflictDoNothing()
-		.returning({ id: studyAttempts.id });
+			: input.answer.kind === "drill"
+				? { choices: input.answer.choices }
+				: input.answer;
+	const values = {
+		pageId: page.id,
+		pageVersion: version,
+		blockKey: input.block,
+		item,
+		topicId: topic.id,
+		kind,
+		answer: stored,
+		correct: verdict?.correct ?? null,
+		detail: verdict,
+		sessionId: input.session ?? null,
+		durationMs: input.durationMs ?? null,
+		startedBy: options.startedBy,
+		answeredAt: options.now,
+	};
+	// A session records a check and a drill run once; a clip's tick is a
+	// state, so a later tick or untick in the same session replaces it and the
+	// latest is what is stored.
+	const insert = db.insert(studyAttempts).values(values);
+	const [row] = await (input.answer.kind === "clip" && input.session
+		? insert.onConflictDoUpdate({
+				target: [
+					studyAttempts.sessionId,
+					studyAttempts.pageId,
+					studyAttempts.blockKey,
+					studyAttempts.item,
+				],
+				targetWhere: sql`${studyAttempts.sessionId} is not null`,
+				set: {
+					pageVersion: values.pageVersion,
+					answer: values.answer,
+					durationMs: values.durationMs,
+					answeredAt: values.answeredAt,
+				},
+			})
+		: insert.onConflictDoNothing()
+	).returning({ id: studyAttempts.id });
 	if (row) return { verdict, attemptId: row.id, recorded: true };
 	// The same session answered this block already: return what was stored.
 	const [existing] = await db
@@ -141,11 +265,12 @@ export async function answer(
 				eq(studyAttempts.sessionId, input.session as string),
 				eq(studyAttempts.pageId, page.id),
 				eq(studyAttempts.blockKey, input.block),
+				eq(studyAttempts.item, item),
 			),
 		);
 	if (!existing) throw new Error("the attempt was neither stored nor found");
 	return {
-		verdict: (existing.detail as Verdict | null) ?? null,
+		verdict: (existing.detail as Verdict | DrillVerdict | null) ?? null,
 		attemptId: existing.id,
 		recorded: true,
 	};

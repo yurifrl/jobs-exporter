@@ -18,6 +18,12 @@ test("the study package's callers, stages and tiers are the contract's and the t
 	expect([...study.SOURCE_TIERS]).toEqual([...contract.STUDY_SOURCE_TIERS]);
 	expect([...study.FLAG_RESOLUTIONS]).toEqual([...contract.FLAG_RESOLUTIONS]);
 	expect([...study.RATINGS]).toEqual([...contract.STUDY_RATINGS]);
+	expect([...study.DATASET_KINDS]).toEqual([...contract.STUDY_DATASET_KINDS]);
+	expect([...study.DATASET_KINDS]).toEqual([...blocks.DATASET_KINDS]);
+});
+
+test("the contract's dataset cap is the blocks package's", () => {
+	expect(contract.STUDY_PATCH_VALUE_MAX).toBe(blocks.DATASET_CHARS_MAX);
 });
 
 test("the contract's page element cap is the blocks package's", () => {

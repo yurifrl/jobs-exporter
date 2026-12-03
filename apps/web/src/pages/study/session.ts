@@ -11,6 +11,7 @@ export const MINUTES_KEY = "exporter.study.minutes";
 export const RESUME_MS = 6 * 60 * 60 * 1000;
 export const LENGTHS = [5, 12, 30] as const;
 
+/** A session item as the server sends it: a card, a check, a clip, a playlist part, a reading or a drill. */
 type ServerItem = StudySession["items"][number];
 export type Rating = "again" | "hard" | "good" | "easy";
 export const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
@@ -46,7 +47,36 @@ export function passOf(item: PlayerItem): 0 | 1 {
 export type ItemResult =
 	| { kind: "grade"; rating: Rating; durationMs: number }
 	| { kind: "check"; correct: boolean; durationMs: number }
-	| { kind: "clip"; watched: boolean; durationMs: number };
+	| { kind: "clip"; watched: boolean; durationMs: number }
+	| {
+			/** A playlist part (stops, per-clip) or a reading: its checks answered and right. */
+			kind: "playlist" | "reading";
+			answered: number;
+			right: number;
+			durationMs: number;
+	  }
+	| {
+			kind: "drill";
+			score: number;
+			max: number;
+			choices: number[];
+			durationMs: number;
+	  };
+
+/**
+ * Where a drill run is (ST4): the option picked on each step so far, and the
+ * step on screen, an index into the steps visited (`choices.length - 1` while
+ * a consequence shows, `choices.length` for the next decision or, once the
+ * run has ended, the debrief). Kept in the stored session, so a reload
+ * resumes at the same decision; `sent` once the run is recorded.
+ */
+export type DrillProgress = {
+	choices: number[];
+	step: number;
+	/** Epoch ms the run started, for its duration; left out until the first move, then the drill's mount time. */
+	startedAt?: number;
+	sent?: boolean;
+};
 
 export type StoredSession = {
 	id: string;
@@ -63,6 +93,16 @@ export type StoredSession = {
 	moreDue: number;
 	/** Cards graded Again, waiting until they are due to be shown once more. */
 	pending: { card: CardView; why: Chip[]; next?: NextDue | null }[];
+	/** The run of the drill on screen; cleared when the player moves on. */
+	drill?: DrillProgress;
+	/**
+	 * The stops or checks already answered in the playlist part or reading on
+	 * screen (their keys), so a reload does not ask them again; cleared when
+	 * the player moves on.
+	 */
+	parts?: string[];
+	/** Of `parts`, the ones answered right, so the item's tally survives a reload. */
+	partsRight?: string[];
 };
 
 export function startSession(
@@ -124,8 +164,31 @@ export function record(
  */
 export function advance(state: StoredSession, now: Date): StoredSession {
 	const index = Math.min(state.index + 1, state.items.length);
-	if (index < state.items.length) return { ...state, index };
-	return appendDue({ ...state, index }, now);
+	const {
+		drill: _done,
+		parts: _parts,
+		partsRight: _partsRight,
+		...rest
+	} = state;
+	if (index < state.items.length) return { ...rest, index };
+	return appendDue({ ...rest, index }, now);
+}
+
+/** Keeps the drill run on screen, so a reload resumes it. */
+export function setDrill(
+	state: StoredSession,
+	drill: DrillProgress,
+): StoredSession {
+	return { ...state, drill };
+}
+
+/** Keeps the parts answered in the item on screen, and those right, so a reload skips them and keeps the tally. */
+export function setParts(
+	state: StoredSession,
+	parts: string[],
+	partsRight: string[] = state.partsRight ?? [],
+): StoredSession {
+	return { ...state, parts, partsRight };
 }
 
 /** Appends the pending Again cards that are due by `now`. */
@@ -167,7 +230,18 @@ function isStored(value: unknown): value is StoredSession {
 		typeof v.index === "number" &&
 		Number.isInteger(v.index) &&
 		v.index >= 0 &&
-		v.results.length === v.items.length
+		v.results.length === v.items.length &&
+		(v.drill === undefined ||
+			(typeof v.drill === "object" &&
+				v.drill !== null &&
+				Array.isArray(v.drill.choices) &&
+				typeof v.drill.step === "number")) &&
+		(v.parts === undefined ||
+			(Array.isArray(v.parts) &&
+				v.parts.every((p) => typeof p === "string"))) &&
+		(v.partsRight === undefined ||
+			(Array.isArray(v.partsRight) &&
+				v.partsRight.every((p) => typeof p === "string")))
 	);
 }
 
@@ -233,6 +307,7 @@ export type KeyAction =
 	| { type: "check" }
 	| { type: "continue" }
 	| { type: "watched" }
+	| { type: "play" }
 	| { type: "skip" }
 	| { type: "flag" }
 	| { type: "end" };
@@ -240,6 +315,12 @@ export type KeyAction =
 type KeyItem =
 	| { kind: "card" }
 	| { kind: "clip" }
+	| { kind: "drill" }
+	// Playlist parts by mode, and a reading.
+	| { kind: "stops" }
+	| { kind: "per-clip" }
+	| { kind: "plain" }
+	| { kind: "reading" }
 	| { kind: "check"; check: "choice" | "numeric" | "order"; options?: number };
 
 /**
@@ -261,9 +342,35 @@ export function keyAction(
 			? { type: "grade", rating: RATINGS[n] as Rating }
 			: null;
 	}
-	if (item.kind === "clip") {
+	// Space plays or pauses a video in every mode.
+	if (key === " " && item.kind !== "drill" && item.kind !== "reading")
+		return { type: "play" };
+	if (item.kind === "clip" || item.kind === "plain") {
 		if (key === "Enter") return { type: "watched" };
 		return lower === "s" ? { type: "skip" } : null;
+	}
+	if (
+		item.kind === "stops" ||
+		item.kind === "per-clip" ||
+		item.kind === "reading"
+	) {
+		// The open check's kind lives in the item, so Enter checks and letters
+		// pick; the item ignores what does not fit the check on screen.
+		if (key === "Enter")
+			return phase === "answered" ? { type: "continue" } : { type: "check" };
+		if (phase !== "ask" || key.length !== 1) return null;
+		const letter = "abcdef".indexOf(lower);
+		const index = letter >= 0 ? letter : "123456".indexOf(key);
+		return index >= 0 ? { type: "choose", index } : null;
+	}
+	if (item.kind === "drill") {
+		// A to D or 1 to 4 pick a move; Enter goes on once its consequence shows.
+		if (key === "Enter")
+			return phase === "answered" ? { type: "continue" } : null;
+		if (phase !== "ask" || key.length !== 1) return null;
+		const letter = "abcd".indexOf(lower);
+		const index = letter >= 0 ? letter : "1234".indexOf(key);
+		return index >= 0 ? { type: "choose", index } : null;
 	}
 	if (key === "Enter") {
 		return phase === "answered"
@@ -284,6 +391,14 @@ export function keyAction(
 
 /** The key item for a player item. */
 export function keyItem(item: PlayerItem): KeyItem {
+	if (item.kind === "playlist") {
+		const mode = item.part.mode;
+		return mode === "stops"
+			? { kind: "stops" }
+			: mode === "per-clip"
+				? { kind: "per-clip" }
+				: { kind: "plain" };
+	}
 	if (item.kind !== "check") return { kind: item.kind };
 	const kind = item.props.kind;
 	const check = kind === "numeric" || kind === "order" ? kind : "choice";

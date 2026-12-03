@@ -28,6 +28,7 @@ import {
 	FEED_HOSTS,
 	type FetchLike,
 	FIRECRAWL_HOSTS,
+	FOSDEM_HOSTS,
 	feedFetch,
 	firecrawlFetch,
 	isLinkedInHost,
@@ -195,6 +196,7 @@ describe("LinkedIn is reached only through a provider", () => {
 			...FEED_HOSTS,
 			...APP_HOSTS,
 			...FIRECRAWL_HOSTS,
+			...FOSDEM_HOSTS,
 		]) {
 			expect(isLinkedInHost(host), host).toBe(false);
 		}
@@ -244,14 +246,14 @@ describe("LinkedIn is reached only through a provider", () => {
 		expect(calls).toEqual([]);
 	});
 
-	it("keeps http.ts to the global fetch, called only by the four fetchers", () => {
+	it("keeps http.ts to the global fetch, called only by the fetchers", () => {
 		const text = code(readFileSync(HTTP_TS, "utf8"));
 		// No import at all: no Node network module, no client library.
 		expect(text).not.toMatch(/(^|\n)\s*import\s/);
 		expect(text).not.toMatch(/(?<![A-Za-z0-9_$.])import\s*\(/);
 		expect(text).not.toMatch(/\brequire\s*\(/);
 		// The network is reached through `globalThis.fetch`, once in each fetcher.
-		expect(text.match(/globalThis\s*\.\s*fetch/g)).toHaveLength(4);
+		expect(text.match(/globalThis\s*\.\s*fetch/g)).toHaveLength(5);
 		expect(text).not.toMatch(/(?<![A-Za-z0-9_$.])fetch\s*\(/);
 		const fetchers = [
 			...text.matchAll(/export\s+async\s+function\s+(\w+)/g),
@@ -260,6 +262,7 @@ describe("LinkedIn is reached only through a provider", () => {
 			"appFetch",
 			"feedFetch",
 			"firecrawlFetch",
+			"fosdemFetch",
 			"providerFetch",
 		]);
 		for (const name of fetchers) {
@@ -267,7 +270,9 @@ describe("LinkedIn is reached only through a provider", () => {
 				text.indexOf(`function ${name}`),
 				text.indexOf("\n}\n", text.indexOf(`function ${name}`)),
 			);
-			expect(body.match(/globalThis\s*\.\s*fetch/g), name).toHaveLength(1);
+			expect(body.match(/globalThis\s*\.\s*fetch/g) ?? [], name).toHaveLength(
+				1,
+			);
 		}
 		const functions = [...text.matchAll(/export\s+function\s+(\w+)/g)].map(
 			(match) => match[1],

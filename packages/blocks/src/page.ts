@@ -15,6 +15,9 @@ import { z } from "zod";
 import { gradeCheck, referenceAnswer } from "./answers.ts";
 import { documentSchema, limits } from "./catalog.ts";
 import { walk } from "./check.ts";
+import { diagramRules } from "./diagram.ts";
+import { drillRules } from "./drill.ts";
+import { playlistRules, readingRules } from "./playlist.ts";
 import {
 	DEMAND_REF,
 	INTERVIEW_REF,
@@ -28,6 +31,15 @@ import type { RefusalCode } from "./rules.ts";
 export const PAGE_BLOCKS_MAX = 24;
 /** The longest clip, in seconds (the plan's six minutes). */
 export const CLIP_SECONDS_MAX = 360;
+/** The longest clip of a `stops` playlist, which pauses at least every 360 s. */
+export const STOPS_CLIP_SECONDS_MAX = 900;
+/** The most video in one playlist, in seconds. */
+export const PLAYLIST_SECONDS_MAX = 2_700;
+/** A reading's passage, in characters (about 30 s to 2 min of speech). */
+export const READING_CHARS_MIN = 200;
+export const READING_CHARS_MAX = 1_200;
+/** The most Reading blocks on a page. */
+export const READINGS_PER_PAGE_MAX = 3;
 
 const slugPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const slug = z.string().min(3).max(60).regex(slugPattern);
@@ -40,9 +52,22 @@ export const blockKey = z
 	.min(1)
 	.max(64)
 	.regex(/^(?!(?:constructor|prototype)$)[a-z0-9]+(-[a-z0-9]+)*$/);
-/** A row ID: a source or a card. */
-const id = z.number().int().positive();
-const line = (max: number) => z.string().min(1).max(max);
+/**
+ * An item's key inside a block (a drill's step or rubric rule, a diagram's
+ * node or zone): the block key's pattern, at most 32 characters. Stable
+ * across revisions; `attemptKey` joins it to its block with `#`, which is
+ * outside the pattern.
+ */
+export const itemKey = blockKey.max(32);
+/** The key of an answer's target: the block, or `block#item` for a part of one. */
+export function attemptKey(block: string, item?: string): string {
+	return item ? `${block}#${item}` : block;
+}
+/** A row ID: a source, a card or a dataset. */
+export const id = z.number().int().positive();
+export const line = (max: number) => z.string().min(1).max(max);
+/** A time on a scenario's own clock, "14:05"; it has no date. */
+export const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
 export const why = z.discriminatedUnion("kind", [
 	z.strictObject({
@@ -79,43 +104,247 @@ export const deckProps = z.strictObject({
 	title: line(120).optional(),
 	cards: z.array(id).min(1).max(50),
 });
-const checkCommon = {
-	...common,
-	prompt: line(500),
-	source: id,
-	explain: line(1000),
-};
-export const checkProps = z.discriminatedUnion("kind", [
-	z.strictObject({
-		...checkCommon,
+const second = z.number().int().min(0).max(86_400);
+/** The room segment of a FOSDEM video address: "ud2120", "ua2118". */
+export const fosdemRoom = z
+	.string()
+	.min(2)
+	.max(24)
+	.regex(/^[a-z0-9]+$/);
+
+const checkKinds = {
+	choice: {
 		kind: z.literal("choice"),
 		options: z.array(line(300)).min(2).max(6),
 		correct: z.number().int().min(0).max(5),
-	}),
-	z.strictObject({
-		...checkCommon,
+	},
+	numeric: {
 		kind: z.literal("numeric"),
 		answer: z.strictObject({
 			value: z.number(),
 			tolerance: z.number().min(0),
 			unit: line(24).optional(),
 		}),
-	}),
-	z.strictObject({
-		...checkCommon,
+	},
+	order: {
 		kind: z.literal("order"),
 		/** Written in the right order; the page shows them shuffled. */
 		items: z.array(line(200)).min(3).max(8),
-	}),
-]);
-const second = z.number().int().min(0).max(86_400);
-export const clipProps = z.strictObject({
-	...common,
+	},
+};
+/**
+ * A check's three kinds with `extra` fields first and `sourced` (its
+ * `source`, or nothing) between the prompt and the explanation: the `Check`
+ * block, a playlist's checks and a reading's checks are the same object.
+ */
+function checkOf<E extends z.ZodRawShape, S extends z.ZodRawShape>(
+	extra: E,
+	sourced: S,
+) {
+	const text = { prompt: line(500), ...sourced, explain: line(1000) };
+	return z.discriminatedUnion("kind", [
+		z.strictObject({ ...extra, ...text, ...checkKinds.choice }),
+		z.strictObject({ ...extra, ...text, ...checkKinds.numeric }),
+		z.strictObject({ ...extra, ...text, ...checkKinds.order }),
+	]);
+}
+export const checkProps = checkOf(common, { source: id });
+/** What the checkers read: a check without its topic, why, key or source. */
+export const checkContent = checkOf({}, {});
+/** A per-clip playlist item's check. */
+export const playlistCheck = checkOf({ key: itemKey }, { source: id });
+/** A stop of a `stops` playlist: the video pauses at `at` and asks it. */
+export const stopCheck = checkOf({ key: itemKey, at: second }, { source: id });
+/** A reading's check: about the passage itself, so it has no source of its own. */
+export const readingCheck = checkOf({ key: itemKey }, {});
+
+const clipBody = {
+	/** What the span shows. */
 	title: line(120),
+	/** A study source whose URL is a FOSDEM talk page (2025 or later). */
 	source: id,
+	/** Copied from study.transcript's answer, never guessed. */
+	room: fosdemRoom,
+	/** As the talk page names them. */
+	speakers: line(160),
 	start: second,
 	end: second,
 	takeaway: line(240),
+};
+export const clipProps = z.strictObject({ ...common, ...clipBody });
+export const playlistClip = z.strictObject(clipBody);
+
+const playlistTitle = { ...common, title: line(120) };
+/** Clips of FOSDEM talks in one of three modes (ST4, L36). */
+export const playlistProps = z.discriminatedUnion("mode", [
+	z.strictObject({
+		...playlistTitle,
+		mode: z.literal("stops"),
+		clip: playlistClip,
+		stops: z.array(stopCheck).min(1).max(8),
+	}),
+	z.strictObject({
+		...playlistTitle,
+		mode: z.literal("per-clip"),
+		items: z
+			.array(
+				z.strictObject({
+					key: itemKey,
+					why: why.optional(),
+					clip: playlistClip,
+					checks: z.array(playlistCheck).min(1).max(3),
+				}),
+			)
+			.min(2)
+			.max(8),
+	}),
+	z.strictObject({
+		...playlistTitle,
+		mode: z.literal("plain"),
+		items: z
+			.array(
+				z.strictObject({
+					key: itemKey,
+					why: why.optional(),
+					clip: playlistClip,
+				}),
+			)
+			.min(2)
+			.max(10),
+	}),
+]);
+
+/** A short verbatim passage of a talk's published transcript (InfoQ), with checks about it (L30, L37). */
+export const readingProps = z.strictObject({
+	...common,
+	/** The talk's title as published. */
+	title: line(120),
+	/** A study source: the talk's page on a reading host. */
+	source: id,
+	speakers: line(160),
+	/** "QCon London 2025". */
+	event: line(80).optional(),
+	/** The transcript's topic heading the passage sits under. */
+	section: line(120).optional(),
+	/** Verbatim, in the speaker's words. */
+	passage: z.string().min(READING_CHARS_MIN).max(READING_CHARS_MAX),
+	/** One line: why this passage. */
+	note: line(160).optional(),
+	checks: z.array(readingCheck).min(1).max(3),
+});
+
+const drillGrade = z.enum(["good", "meh", "bad"]);
+const drillOption = z.strictObject({
+	/** The move, as Yuri would say it. */
+	text: line(200),
+	/** For the timeline: "rolled back to v2.40.3". */
+	short: line(40),
+	/** Drawn as the consequence's colour; tied to the rubric by drill_grade_mismatch. */
+	grade: drillGrade,
+	/** What happens next in the scenario. */
+	consequence: line(600),
+	/** The rubric tags this move earns. */
+	hits: z.array(itemKey).max(3).optional(),
+	/** The next step's key; left out, the drill ends after this move. */
+	next: itemKey.optional(),
+});
+const drillStep = z.strictObject({
+	key: itemKey,
+	at: clock,
+	prompt: line(300),
+	context: line(500).optional(),
+	options: z.array(drillOption).min(2).max(4),
+});
+const drillRule = z.strictObject({
+	key: itemKey,
+	label: line(80),
+	/** Met when every tag here is among the run's hits. */
+	needs: z.array(itemKey).min(1).max(3),
+	yes: line(200),
+	no: line(200),
+});
+const drillPanel = z.strictObject({
+	/** A series key of the drill's dataset. */
+	series: itemKey,
+	label: line(40).optional(),
+	threshold: z
+		.strictObject({
+			value: z.number(),
+			label: line(24),
+			badWhen: z.enum(["above", "below"]),
+		})
+		.optional(),
+});
+/** An incident drill: an alert, panels over a dataset, branching steps and a rubric (ST4). */
+export const drillProps = z.strictObject({
+	...common,
+	title: line(120),
+	/** The primary source of the rubric and the general claims. */
+	source: id,
+	/** A study_datasets row of kind "series". */
+	dataset: id,
+	alert: z.strictObject({
+		name: line(80),
+		severity: z.enum(["page", "ticket"]),
+		summary: line(300),
+		firedAt: clock,
+	}),
+	panels: z.array(drillPanel).min(1).max(4),
+	/** Show the dataset's log lines under the panels. */
+	log: z.boolean().optional(),
+	/** steps[0] is the start. */
+	steps: z.array(drillStep).min(2).max(10),
+	rubric: z.array(drillRule).min(2).max(6),
+	/** Live cards of the page's topic, held out of sessions until the drill is finished once. */
+	cards: z.array(id).max(5).optional(),
+});
+
+/** A flow diagram, laid out by `layoutDiagram` (ST4). */
+export const diagramProps = z.strictObject({
+	...common,
+	title: line(120),
+	/** Primary: it states how a system works. */
+	source: id,
+	/** The one layout in ST4; the field leaves room for "sequence". */
+	layout: z.literal("flow"),
+	zones: z
+		.array(z.strictObject({ key: itemKey, label: line(24) }))
+		.min(2)
+		.max(3)
+		.optional(),
+	nodes: z
+		.array(
+			z.strictObject({
+				key: itemKey,
+				label: line(24),
+				note: line(32).optional(),
+				emphasis: z.boolean().optional(),
+				zone: itemKey.optional(),
+			}),
+		)
+		.min(2)
+		.max(14),
+	edges: z
+		.array(
+			z.strictObject({
+				from: itemKey,
+				to: itemKey,
+				label: line(24).optional(),
+				/** alt: dashed, in the warn colour. */
+				style: z.enum(["main", "alt"]).optional(),
+				/** A numbered marker on the wire. */
+				step: z.number().int().min(1).max(9).optional(),
+				/** A return edge (a loop), left out of the layering. */
+				back: z.boolean().optional(),
+			}),
+		)
+		.min(1)
+		.max(20),
+	/** The text of markers 1..n. */
+	steps: z.array(line(240)).min(1).max(9).optional(),
+	legend: z
+		.strictObject({ main: line(60), alt: line(60).optional() })
+		.optional(),
 });
 
 export type PageProps = z.infer<typeof pageProps>;
@@ -124,7 +353,14 @@ export type SourcesProps = z.infer<typeof sourcesProps>;
 export type DeckProps = z.infer<typeof deckProps>;
 export type CheckProps = z.infer<typeof checkProps>;
 export type ClipProps = z.infer<typeof clipProps>;
+export type CheckContent = z.infer<typeof checkContent>;
+export type PlaylistClip = z.infer<typeof playlistClip>;
+export type PlaylistProps = z.infer<typeof playlistProps>;
+export type ReadingProps = z.infer<typeof readingProps>;
 export type Why = z.infer<typeof why>;
+export type DrillProps = z.infer<typeof drillProps>;
+export type DrillStep = z.infer<typeof drillStep>;
+export type DiagramProps = z.infer<typeof diagramProps>;
 
 export const pageCatalog = defineCatalog(documentSchema, {
 	components: {
@@ -144,7 +380,7 @@ export const pageCatalog = defineCatalog(documentSchema, {
 			props: sourcesProps,
 			slots: [],
 			description:
-				"The page's citations, by study source ID. Every source a check, clip, card or source ref uses must be listed here.",
+				"The page's citations, by study source ID. Every source a check, clip, playlist, reading, drill, diagram, card or source ref uses must be listed here.",
 		},
 		Deck: {
 			props: deckProps,
@@ -162,7 +398,31 @@ export const pageCatalog = defineCatalog(documentSchema, {
 			props: clipProps,
 			slots: [],
 			description:
-				"A span of a YouTube video (start and end in whole seconds, at most 6 minutes) with a one-sentence takeaway. Its source is a YouTube video, not anecdotal.",
+				"A span of a FOSDEM talk (2025 or later, when FOSDEM started publishing subtitles): start and end in whole seconds, at most 6 minutes, cut from the talk's subtitles (study.transcript), with a one-sentence takeaway of what the speaker explains. Its source is the talk page https://archive.fosdem.org/<year>/schedule/event/<slug> (curated); room is the room segment study.transcript returns (never guessed) and speakers are as the talk page names them. The app builds the video addresses and FOSDEM's attribution.",
+		},
+		Playlist: {
+			props: playlistProps,
+			slots: [],
+			description:
+				'Clips of FOSDEM talks (each as a Clip, without topic and why) in one of three modes. "stops": one clip of at most 15 minutes that pauses at each stop (1 to 8, at a second strictly inside the clip, in order, at least 20 s apart, with no more than 6 minutes without a stop from start to end) and asks its check. "per-clip": 2 to 8 items of at most 6 minutes, each with 1 to 3 checks, unlocked in order. "plain": 2 to 10 items of at most 6 minutes to watch, no checks. At most 45 minutes of video. Every key (items, stops, checks) is unique within the block and stays the same across versions. An item may have its own why. Checks cite a primary source; clip sources follow the Clip rules.',
+		},
+		Reading: {
+			props: readingProps,
+			slots: [],
+			description:
+				"A short verbatim passage (200 to 1200 characters) of a talk transcript published on InfoQ (https://www.infoq.com/presentations/<slug>), with 1 to 3 checks answerable from the passage alone. Its source is that page (curated). At most 3 readings per page, at most 2 per source per page, at most 2000 characters quoted from one source on a page and 3000 across all pages. Reading checks do not count toward mastery. The caps count the passage only: the prompts, explanations and note are the writer's own words and never quote the transcript beyond a few words.",
+		},
+		Drill: {
+			props: drillProps,
+			slots: [],
+			description:
+				"An incident drill: an alert, 1 to 4 panels drawing series of a dataset (study.putDataset first), and steps of 2 to 4 options each. An option's next names the following step; left out, the drill ends. A run's hits are the union of its options' hits; a rubric rule is met when all its needs are hit, and the score is the rules met. Every run from steps[0] ends within 6 decisions; the best run scores full and at least one scores less; good moves earn every rule and a bad move costs one. Its cards are live cards of the topic, held out of sessions until the drill is finished once. Its source is primary.",
+		},
+		Diagram: {
+			props: diagramProps,
+			slots: [],
+			description:
+				'A flow diagram the app lays out (layout "flow"): nodes in reading order, edges between them (back: a return edge, at most 2), optional zones (2 or 3, in flow order, every node in one), step markers 1..n with a steps line each. At most 6 layers, 3 nodes per layer and 2 crossings; every node has an edge. Its source is primary.',
 		},
 	},
 	actions: {},
@@ -193,6 +453,10 @@ export const pageElementSchema = z.discriminatedUnion("type", [
 	blockElement("Deck", deckProps),
 	blockElement("Check", checkProps),
 	blockElement("Clip", clipProps),
+	blockElement("Playlist", playlistProps),
+	blockElement("Reading", readingProps),
+	blockElement("Drill", drillProps),
+	blockElement("Diagram", diagramProps),
 ]);
 
 /** The stored shape of a study page; `study.catalog` returns its JSON Schema. */
@@ -312,6 +576,7 @@ function pageRules(document: PageDocument): PageProblem[] {
 		);
 	}
 	const counts = { Summary: 0, Sources: 0 };
+	let readings = 0;
 	for (const [key, element] of Object.entries(document.elements)) {
 		const at = `/elements/${key}`;
 		if (key === document.root) continue;
@@ -356,6 +621,21 @@ function pageRules(document: PageDocument): PageProblem[] {
 					`"${props.why.ref}" names another topic than the block's "${props.topic}"`,
 				);
 			}
+			if (element.type === "Playlist" && element.props.mode !== "stops") {
+				element.props.items.forEach((item, i) => {
+					const own = item.why ? parseRef(item.why.ref) : null;
+					if (
+						(own?.kind === "demand" || own?.kind === "weakness") &&
+						own.topic !== props.topic
+					) {
+						add(
+							"ref_topic_mismatch",
+							`${at}/props/items/${i}/why/ref`,
+							`"${item.why?.ref}" names another topic than the block's "${props.topic}"`,
+						);
+					}
+				});
+			}
 		}
 		switch (element.type) {
 			case "Sources": {
@@ -380,34 +660,77 @@ function pageRules(document: PageDocument): PageProblem[] {
 				}
 				break;
 			}
-			case "Clip": {
-				const { start, end } = element.props;
-				if (end <= start) {
+			case "Clip":
+				problems.push(
+					...clipRange(`${at}/props`, element.props, CLIP_SECONDS_MAX),
+				);
+				break;
+			case "Check":
+				problems.push(...checkRules(`${at}/props`, key, element.props));
+				break;
+			case "Playlist":
+				problems.push(...playlistRules(`${at}/props`, key, element.props));
+				break;
+			case "Reading":
+				readings += 1;
+				if (readings === READINGS_PER_PAGE_MAX + 1) {
 					add(
-						"clip_bad_range",
-						`${at}/props/end`,
-						`end (${end}) must be after start (${start})`,
-					);
-				} else if (end - start > CLIP_SECONDS_MAX) {
-					add(
-						"clip_too_long",
-						`${at}/props/end`,
-						`a clip lasts at most ${CLIP_SECONDS_MAX} seconds, not ${end - start}`,
+						"too_many_readings",
+						at,
+						`a page holds at most ${READINGS_PER_PAGE_MAX} Reading blocks`,
 					);
 				}
+				problems.push(...readingRules(`${at}/props`, key, element.props));
 				break;
-			}
-			case "Check":
-				problems.push(...checkRules(key, element.props));
+			case "Drill":
+				problems.push(...drillRules(`${at}/props`, element.props));
+				break;
+			case "Diagram":
+				problems.push(...diagramRules(`${at}/props`, element.props));
 				break;
 		}
 	}
 	return problems;
 }
 
-function checkRules(key: string, props: CheckProps): PageProblem[] {
+/** A clip's range: `end` after `start`, and at most `max` seconds. */
+export function clipRange(
+	at: string,
+	clip: { start: number; end: number },
+	max: number,
+): PageProblem[] {
+	const { start, end } = clip;
+	if (end <= start)
+		return [
+			problem(
+				"clip_bad_range",
+				`${at}/end`,
+				`end (${end}) must be after start (${start})`,
+			),
+		];
+	if (end - start > max)
+		return [
+			problem(
+				"clip_too_long",
+				`${at}/end`,
+				`this clip lasts at most ${max} seconds, not ${end - start}`,
+			),
+		];
+	return [];
+}
+
+/**
+ * The rules of one check at `at` (a Check block's props, or a playlist's or
+ * a reading's check): options and items that read the same, a numeric
+ * tolerance, and its own right answer passing its checker (L10). `label`
+ * names it in messages.
+ */
+export function checkRules(
+	at: string,
+	label: string,
+	props: CheckContent,
+): PageProblem[] {
 	const problems: PageProblem[] = [];
-	const at = `/elements/${key}/props`;
 	if (props.kind === "choice") {
 		const i = firstRepeat(props.options.map(sameText));
 		if (i >= 0) {
@@ -451,7 +774,7 @@ function checkRules(key: string, props: CheckProps): PageProblem[] {
 			problem(
 				"reference_fails",
 				at,
-				`"${key}": its own right answer is not graded correct${"invalid" in verdict ? ` (${verdict.invalid})` : ""}`,
+				`"${label}": its own right answer is not graded correct${"invalid" in verdict ? ` (${verdict.invalid})` : ""}`,
 			),
 		);
 	}

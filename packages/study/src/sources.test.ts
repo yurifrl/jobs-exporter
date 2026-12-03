@@ -4,10 +4,10 @@ import { setDemand } from "./demand.ts";
 import { putPage } from "./pages.ts";
 import { StudyRefusal } from "./refusal.ts";
 import {
+	isTalkPage,
 	listSources,
 	normalizeUrl,
 	putSources,
-	youtubeVideoId,
 } from "./sources.ts";
 import type { SourceTier } from "./tables.ts";
 import {
@@ -41,22 +41,34 @@ describe("normalizeUrl", () => {
 		expect(normalizeUrl("ftp://example.com/x")).toBeNull();
 		expect(normalizeUrl("not a url")).toBeNull();
 	});
+
+	test("drops a trailing dot from the host", () => {
+		expect(normalizeUrl("https://fosdem.org./2025/schedule/event/x")).toBe(
+			"https://fosdem.org/2025/schedule/event/x",
+		);
+		expect(normalizeUrl("https://Kubernetes.IO.:443/docs")).toBe(
+			"https://kubernetes.io/docs",
+		);
+	});
 });
 
-describe("youtubeVideoId", () => {
-	test("reads the four YouTube address forms and nothing else", () => {
-		const id = "0Omvgd7Hg1I";
+describe("isTalkPage", () => {
+	test("a FOSDEM video file, a FOSDEM page with a trailing dot, and InfoQ presentations in any case or locale are talks", () => {
 		for (const url of [
-			`https://www.youtube.com/watch?v=${id}`,
-			`https://youtu.be/${id}`,
-			`https://www.youtube.com/embed/${id}`,
-			`https://www.youtube-nocookie.com/embed/${id}`,
-		]) {
-			expect(youtubeVideoId(url), url).toBe(id);
-		}
-		expect(youtubeVideoId("https://www.youtube.com/watch?v=short")).toBeNull();
-		expect(youtubeVideoId("https://vimeo.com/12345678901")).toBeNull();
-		expect(youtubeVideoId("https://www.youtube.com/@channel")).toBeNull();
+			"https://video.fosdem.org/2025/ud2120/x.av1.webm",
+			"https://fosdem.org./2025/schedule/event/x",
+			"https://www.infoq.com/Presentations/x",
+			"https://www.infoq.com/br/presentations/x",
+			"https://archive.fosdem.org/2025/schedule/event/x",
+			"https://www.infoq.com/presentations/x",
+		])
+			expect(isTalkPage(url), url).toBe(true);
+		for (const url of [
+			"https://www.infoq.com/articles/x",
+			"https://kubernetes.io/docs/x",
+			"https://www.infoq.com/brx/presentations/x",
+		])
+			expect(isTalkPage(url), url).toBe(false);
 	});
 });
 
@@ -117,6 +129,25 @@ describe.skipIf(!databaseUrl)("putSources (Postgres)", () => {
 			"linkedin_refused",
 		]);
 		expect(await listSources(state.db)).toEqual([]);
+	});
+
+	test("a talk is never primary, through any of its addresses", async () => {
+		const urls = [
+			"https://video.fosdem.org/2025/ud2120/x.av1.webm",
+			"https://fosdem.org./2025/schedule/event/x",
+			"https://www.infoq.com/Presentations/x",
+			"https://www.infoq.com/br/presentations/x",
+		];
+		const error = await refusal(
+			putSources(
+				state.db,
+				urls.map((url, i) => ({ url, title: `T${i}`, tier: "primary" })),
+				NOW,
+			),
+		);
+		expect(error.problems.map((p) => [p.code, p.path])).toEqual(
+			urls.map((_, i) => ["tier_not_allowed", `/sources/${i}/tier`]),
+		);
 	});
 
 	test("holds forum hosts to the anecdotal tier", async () => {
@@ -227,11 +258,10 @@ describe.skipIf(!databaseUrl)("putSources (Postgres)", () => {
 			tier(video?.url as string, "anecdotal", video?.title),
 		);
 		expect(clip.problems.map((p) => p.code)).toEqual(["source_in_use"]);
-		const [promoted] = await tier(
-			video?.url as string,
-			"primary",
-			video?.title,
+		// A talk page is never primary (L35), in use or not.
+		const primary = await refusal(
+			tier(video?.url as string, "primary", video?.title),
 		);
-		expect(promoted?.tier).toBe("primary");
+		expect(primary.problems.map((p) => p.code)).toEqual(["tier_not_allowed"]);
 	});
 });

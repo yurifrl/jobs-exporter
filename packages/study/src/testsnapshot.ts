@@ -1,6 +1,14 @@
 // Test helper: literal snapshots for the pure functions (score, session,
 // home, progress). Used by tests only.
-import type { PageDocument } from "@exporter/blocks";
+import {
+	exampleDataset,
+	exampleDrill,
+	examplePage,
+	examplePlaylists,
+	type PageDocument,
+	type PlaylistProps,
+} from "@exporter/blocks";
+import type { DatasetRow } from "./datasets.ts";
 import type { InterviewRow } from "./demand.ts";
 import { emptyCard } from "./fsrs.ts";
 import type { CardRow } from "./pages.ts";
@@ -28,8 +36,15 @@ export const PRIMARY: SourceRow = {
 export const VIDEO: SourceRow = {
 	...PRIMARY,
 	id: 2,
-	url: "https://www.youtube.com/watch?v=0Omvgd7Hg1I",
+	url: "https://archive.fosdem.org/2025/schedule/event/fosdem-2025-4146-discovering-the-magic-behind-opentelemetry-instrumentation",
 	title: "Talk",
+	tier: "curated",
+};
+export const INFOQ: SourceRow = {
+	...PRIMARY,
+	id: 3,
+	url: "https://www.infoq.com/presentations/observability-layers",
+	title: "InfoQ talk",
 	tier: "curated",
 };
 
@@ -73,7 +88,25 @@ export function dueCard(
 export type BlockSpec =
 	| { deck: number[] }
 	| { check: "choice" | "numeric" | "order"; key?: string }
-	| { clip: number; key?: string };
+	| { clip: number; key?: string }
+	/** `examplePlaylists[mode]` on sources 1 (checks) and 2 (clips), without item whys. */
+	| { playlist: PlaylistProps["mode"]; key?: string }
+	/** The example page's reading on source 3. */
+	| { reading: true; key?: string }
+	/** `exampleDrill` on dataset 1 (three decisions on its best run, four on its longest), with these cards. */
+	| { drill: number[]; key?: string };
+
+/** The dataset of every drill in a literal snapshot. */
+export const DATASET: DatasetRow = {
+	id: 1,
+	name: "checkout-latency",
+	title: "Checkout latency",
+	kind: "series",
+	data: exampleDataset,
+	createdBy: "cli",
+	createdAt: NOW,
+	updatedAt: NOW,
+};
 
 /** A page of these blocks (and a Sources block), keys made from their kind. */
 export function pageOf(slug: string, specs: BlockSpec[]): PageDocument {
@@ -98,6 +131,35 @@ export function pageOf(slug: string, specs: BlockSpec[]): PageDocument {
 							: { ...base, kind: "order", items: ["x", "y", "z"] },
 			};
 			children.push(key);
+		} else if ("playlist" in spec) {
+			const key = spec.key ?? `${spec.playlist}-${i}`;
+			const props = structuredClone(examplePlaylists[spec.playlist]);
+			if (props.mode !== "stops")
+				for (const item of props.items) delete item.why;
+			elements[key] = { type: "Playlist", props: { ...props, ...common } };
+			children.push(key);
+		} else if ("reading" in spec) {
+			const key = spec.key ?? `reading-${i}`;
+			const reading = examplePage.elements["tracing-reading"];
+			if (reading?.type !== "Reading") throw new Error("no example reading");
+			elements[key] = {
+				type: "Reading",
+				props: { ...reading.props, ...common, source: 3 },
+			};
+			children.push(key);
+		} else if ("drill" in spec) {
+			const key = spec.key ?? `drill-${i}`;
+			elements[key] = {
+				type: "Drill",
+				props: {
+					...exampleDrill,
+					...common,
+					source: 1,
+					dataset: DATASET.id,
+					cards: spec.drill,
+				},
+			};
+			children.push(key);
 		} else {
 			const key = spec.key ?? `clip-${i}`;
 			elements[key] = {
@@ -106,6 +168,8 @@ export function pageOf(slug: string, specs: BlockSpec[]): PageDocument {
 					...common,
 					title: "Clip",
 					source: 2,
+					room: "ud2120",
+					speakers: "Speaker",
 					start: 0,
 					end: Math.round((spec.clip - 0.5) * 60),
 					takeaway: "T",
@@ -114,7 +178,7 @@ export function pageOf(slug: string, specs: BlockSpec[]): PageDocument {
 			children.push(key);
 		}
 	});
-	elements.sources = { type: "Sources", props: { items: [1, 2] } };
+	elements.sources = { type: "Sources", props: { items: [1, 2, 3] } };
 	children.push("sources");
 	elements.page = {
 		type: "Page",
@@ -138,6 +202,11 @@ export function topicOf(
 	} = {},
 ): SnapshotTopic {
 	const id = nextTopicId++;
+	const document = options.page ? pageOf(slug, options.page) : null;
+	const latest = new Map(Object.entries(options.latest ?? {}));
+	// A watched clip: its latest attempt says so.
+	for (const key of options.watched ?? [])
+		latest.set(key, { correct: null, at: NOW, watched: true });
 	return {
 		row: {
 			id,
@@ -151,13 +220,15 @@ export function topicOf(
 			createdAt: NOW,
 			updatedAt: NOW,
 		},
-		page: options.page
-			? { id, version: 1, document: pageOf(slug, options.page) }
-			: null,
+		page: document ? { id, version: 1, document } : null,
 		pageProblems: [],
 		cards: options.cards?.(id) ?? [],
-		latest: new Map(Object.entries(options.latest ?? {})),
-		watched: new Set(options.watched ?? []),
+		latest,
+		drillsDone: new Set(
+			Object.entries(document?.elements ?? {})
+				.filter(([key, e]) => e.type === "Drill" && latest.get(key)?.score)
+				.map(([key]) => key),
+		),
 		mastery: options.mastery ?? null,
 		lastStudiedAt: null,
 	};
@@ -204,6 +275,8 @@ export function snapshotOf(options: {
 		sources: new Map([
 			[1, PRIMARY],
 			[2, VIDEO],
+			[3, INFOQ],
 		]),
+		datasets: new Map([[DATASET.id, DATASET]]),
 	};
 }

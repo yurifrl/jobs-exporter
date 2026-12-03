@@ -6,6 +6,7 @@ import {
 } from "@exporter/contract";
 import type { Http } from "@exporter/forms";
 import type { Run } from "@exporter/mail";
+import type { FetchLike } from "@exporter/sources";
 import type { AnyContractRouter } from "@orpc/contract";
 import { type AnyProcedure, isProcedure } from "@orpc/server";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -113,6 +114,14 @@ export type RouterDeps = {
 	 * is made.
 	 */
 	forms?: { settings: FormSettings; http: Http };
+	/**
+	 * The HTTP under `fosdemFetch` for `study.transcript` (video.fosdem.org:
+	 * GET of a `.vtt`, HEAD of a video). Left out, `fosdemFetch` uses the
+	 * global fetch; tests inject one (`testDeps` refuses every request).
+	 */
+	fosdemHttp?: FetchLike;
+	/** How `study.transcript` waits between FOSDEM requests; tests skip the wait. */
+	fosdemSleep?: (ms: number) => Promise<void>;
 };
 
 /**
@@ -204,7 +213,13 @@ export function createRouter(deps: RouterDeps) {
 			startAgentRun: deps.startAgentRun,
 			cancelAgentRun: deps.cancelAgentRun,
 		}),
-		study: studyRouter({ db, now, timeZone: settings.timeZone }),
+		study: studyRouter({
+			db,
+			now,
+			timeZone: settings.timeZone,
+			fosdemHttp: deps.fosdemHttp,
+			fosdemSleep: deps.fosdemSleep,
+		}),
 		pages: pagesRouter({ forms: formsDeps }),
 	});
 }

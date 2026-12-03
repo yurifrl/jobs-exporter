@@ -1,5 +1,7 @@
 // Progress per topic: mastery, card counts, the checks whose latest answer
-// was wrong, and when the topic was last studied (`study.progress`).
+// was wrong (a playlist's stops and per-clip checks too, with their item),
+// and when the topic was last studied (`study.progress`).
+import { attemptKey } from "@exporter/blocks";
 import { isNew } from "./fsrs.ts";
 import { orderedBlocks } from "./page-document.ts";
 import { dueCards } from "./session.ts";
@@ -9,7 +11,13 @@ export type TopicProgress = {
 	slug: string;
 	mastery: number | null;
 	cards: { live: number; new: number; due: number; lapses: number };
-	failedChecks: { block: string; prompt: string; lastAt: Date }[];
+	failedChecks: {
+		block: string;
+		/** The stop or check key inside a playlist. */
+		item?: string;
+		prompt: string;
+		lastAt: Date;
+	}[];
 	lastStudiedAt: Date | null;
 };
 
@@ -27,6 +35,22 @@ export function progress(snapshot: Snapshot, topic?: string): TopicProgress[] {
 						prompt: block.props.prompt,
 						lastAt: last.at,
 					});
+				}
+				if (block.type === "Playlist" && block.props.mode !== "plain") {
+					const checks =
+						block.props.mode === "stops"
+							? block.props.stops
+							: block.props.items.flatMap((i) => i.checks);
+					for (const check of checks) {
+						const result = t.latest.get(attemptKey(key, check.key));
+						if (result?.correct === false)
+							failedChecks.push({
+								block: key,
+								item: check.key,
+								prompt: check.prompt,
+								lastAt: result.at,
+							});
+					}
 				}
 			}
 			return {

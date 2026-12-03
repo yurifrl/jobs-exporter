@@ -142,6 +142,7 @@ import {
 	StudyAnswerOutput,
 	StudyCardsOutput,
 	StudyCatalogOutput,
+	StudyDatasetOutput,
 	StudyFlagInput,
 	StudyFlagsOutput,
 	StudyGetPageInput,
@@ -149,6 +150,8 @@ import {
 	StudyGradeOutput,
 	StudyHome,
 	StudyListCardsInput,
+	StudyListDatasetsInput,
+	StudyListDatasetsOutput,
 	StudyListFlagsInput,
 	StudyListSourcesInput,
 	StudyListTopicsOutput,
@@ -157,6 +160,7 @@ import {
 	StudyPatchPageInput,
 	StudyProgressInput,
 	StudyProgressOutput,
+	StudyPutDatasetInput,
 	StudyPutPageInput,
 	StudyPutSourcesInput,
 	StudyResetProgressInput,
@@ -170,6 +174,8 @@ import {
 	StudySourcesOutput,
 	StudyTopicInput,
 	StudyTopicsOutput,
+	StudyTranscriptInput,
+	StudyTranscriptOutput,
 } from "./study.ts";
 
 export * from "./coverLetter.ts";
@@ -1238,7 +1244,7 @@ export const contract = {
 				method: "GET",
 				path: "/study/catalog",
 				summary:
-					"How to write a study page: the page shape, the five blocks (Summary, Sources, Deck, Check, Clip) and their fields, the why.ref grammar, the order of calls (study.putSources, study.setDemand, study.addCards, study.putPage), every refusal code and an example; with the JSON Schema of a stored page. Read it before writing a page",
+					"How to write a study page: the page shape, the blocks (Summary, Sources, Deck, Check, Clip, Playlist, Reading, Drill, Diagram) and their fields, the why.ref grammar, the order of calls (study.putSources, study.setDemand, study.putDataset for a drill, study.addCards, study.putPage), every refusal code and examples; with the JSON Schema of a stored page and of a drill's dataset. Read it before writing a page",
 			})
 			.input(NoInput)
 			.output(StudyCatalogOutput),
@@ -1256,10 +1262,37 @@ export const contract = {
 				method: "POST",
 				path: "/study/sources",
 				summary:
-					"Add or update up to 50 study sources by URL (normalized: lower-case host, no fragment, no utm_*, no trailing slash), all or nothing; returns them with their IDs. LinkedIn is refused; reddit, glassdoor and blind can only be anecdotal; a source that live cards use keeps its tier",
+					"Add or update up to 50 study sources by URL (normalized: lower-case host, no fragment, no utm_*, no trailing slash), all or nothing; returns them with their IDs. LinkedIn is refused; reddit, glassdoor and blind can only be anecdotal; a FOSDEM talk page (fosdem.org is stored as archive.fosdem.org) or an InfoQ presentation is curated at most; a source that live cards or a stored page need keeps its tier",
 			})
 			.input(StudyPutSourcesInput)
 			.output(StudySourcesOutput),
+		putDataset: write
+			.route({
+				method: "POST",
+				path: "/study/datasets",
+				summary:
+					"Add a drill's scenario data (kind series: a time axis on the scenario's own clock, up to 8 series, markers and log lines; see study.catalog's datasetSchema), or replace the title and data of one by name. A dataset a stored page's drill uses is refused (dataset_in_use: put it under a new name and point the drill at it), and a dataset's kind never changes. All or nothing; a refusal lists every problem",
+			})
+			.input(StudyPutDatasetInput)
+			.output(StudyDatasetOutput),
+		listDatasets: read
+			.route({
+				method: "GET",
+				path: "/study/datasets",
+				summary:
+					"List the drill datasets without their data: name, title, kind, the axis' points, the series keys, how many log lines, and usedBy (the topics whose current page has a drill on it)",
+			})
+			.input(StudyListDatasetsInput)
+			.output(StudyListDatasetsOutput),
+		transcript: read
+			.route({
+				method: "POST",
+				path: "/study/transcript",
+				summary:
+					"Read a FOSDEM talk's subtitles (2025 or later) to cut a clip: give the talk's .av1.webm, .mp4 or .vtt address on video.fosdem.org as its talk page links it, and optionally a window from and to in whole seconds. Returns the talk (year, room to copy into the clip, slug, talkUrl to put in study.putSources as curated), whether the video files exist (write no clip when both are false), and the cues that start in the window (seconds to 0.1), cut at 1,500 cues or 60,000 characters (truncated; call again with from: nextFrom, whole seconds, and every cue comes back once; a single cue longer than the cap comes back cut). The subtitles are machine-made: they choose the span and are never quoted as fact. POST because it calls out: one talk at a time, at least 1 s between requests to FOSDEM, simultaneous calls on one talk share its fetch, cached for 30 minutes. NOT_FOUND no_subtitles when the talk has no subtitle file (no clip from it), BAD_REQUEST transcript_refused for any other address, a year before 2025 or from not before to, BAD_GATEWAY transcript_failed when FOSDEM does not answer as expected, TOO_MANY_REQUESTS transcript_busy after 30 distinct talks fetched in the last hour (a talk already read still answers)",
+			})
+			.input(StudyTranscriptInput)
+			.output(StudyTranscriptOutput),
 		setDemand: write
 			.route({
 				method: "POST",
@@ -1393,7 +1426,7 @@ export const contract = {
 				method: "POST",
 				path: "/study/topics/{topic}/page/blocks/{block}/answers",
 				summary:
-					"Answer a check (choice, numeric or order) or mark a clip watched or skipped; the verdict comes from the check's own checker, against the page version given (or the current one). An answer the check cannot grade is refused as bad_answer and not recorded. An AI caller's answer (chat, MCP, an agent) gets its verdict but is not recorded (recorded is false): it never counts toward mastery, evidence or the score",
+					"Answer a check (choice, numeric or order), mark a clip watched or skipped, or send a drill run (choices: the option picked at each step, start to end; the verdict scores it against the rubric); the verdict comes from the block's own checker, against the page version given (or the current one). An answer the check cannot grade is refused as bad_answer and not recorded. An AI caller's answer (chat, MCP, an agent) gets its verdict but is not recorded (recorded is false): it never counts toward mastery, evidence or the score",
 			})
 			.input(StudyAnswerInput)
 			.output(StudyAnswerOutput),

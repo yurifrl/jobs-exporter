@@ -246,7 +246,9 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 		});
 		const k8s = snapshot.topics.find((t) => t.row.slug === "k8s-networking");
 		expect(k8s?.mastery).toBeNull();
-		expect(k8s?.watched.size).toBe(0);
+		expect([...(k8s?.latest.values() ?? [])].some((r) => r.watched)).toBe(
+			false,
+		);
 		expect(snapshot.introducedToday).toBe(0);
 		const fromPage = await answer(
 			state.db,
@@ -560,6 +562,8 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 			cards: 0,
 			clips: 0,
 			checks: 0,
+			drills: 0,
+			readings: 0,
 			minutes: 0,
 		});
 		expect(view.minutesByDay).toHaveLength(14);

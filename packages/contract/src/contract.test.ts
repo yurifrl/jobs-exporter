@@ -136,6 +136,9 @@ describe("the contract", () => {
 			"study.catalog",
 			"study.listSources",
 			"study.putSources",
+			"study.putDataset",
+			"study.listDatasets",
+			"study.transcript",
 			"study.setDemand",
 			"study.setInterview",
 			"study.listCards",
@@ -1624,6 +1627,8 @@ describe("study", () => {
 		const reads = [
 			"catalog",
 			"listSources",
+			"listDatasets",
+			"transcript",
 			"listCards",
 			"getPage",
 			"listTopics",
@@ -1706,6 +1711,76 @@ describe("study", () => {
 			input("patchPage").safeParse({ topic: "abc", ops: Array(51).fill(op) })
 				.success,
 		).toBe(false);
+	});
+
+	it("an answer takes an item key, a drill run of 1 to 10 choices, and up to 30 minutes", () => {
+		const base = { topic: "incident-response", block: "checkout" };
+		const drill = { kind: "drill", choices: [0, 0, 0] };
+		expect(input("answer").safeParse({ ...base, answer: drill }).success).toBe(
+			true,
+		);
+		expect(
+			input("answer").safeParse({
+				...base,
+				answer: { kind: "drill", choices: [] },
+			}).success,
+		).toBe(false);
+		expect(
+			input("answer").safeParse({
+				...base,
+				answer: { kind: "drill", choices: Array(11).fill(0) },
+			}).success,
+		).toBe(false);
+		expect(
+			input("answer").safeParse({ ...base, item: "stop-1", answer: drill })
+				.success,
+		).toBe(true);
+		expect(
+			input("answer").safeParse({
+				...base,
+				item: "x".repeat(33),
+				answer: drill,
+			}).success,
+		).toBe(false);
+		expect(
+			input("answer").safeParse({
+				...base,
+				answer: drill,
+				durationMs: 1_800_000,
+			}).success,
+		).toBe(true);
+		expect(
+			input("answer").safeParse({
+				...base,
+				answer: drill,
+				durationMs: 1_800_001,
+			}).success,
+		).toBe(false);
+		// A card's grade keeps the 5-minute cap.
+		expect(
+			input("grade").safeParse({ id: 1, rating: "good", durationMs: 300_001 })
+				.success,
+		).toBe(false);
+	});
+
+	it("putDataset takes a slug name, a series kind and the data as a JSON object", () => {
+		const dataset = {
+			name: "checkout-latency",
+			title: "Checkout latency",
+			kind: "series",
+			data: { axis: {}, series: [] },
+		};
+		expect(input("putDataset").safeParse(dataset).success).toBe(true);
+		expect(
+			input("putDataset").safeParse({ ...dataset, name: "Checkout" }).success,
+		).toBe(false);
+		expect(
+			input("putDataset").safeParse({ ...dataset, kind: "sql" }).success,
+		).toBe(false);
+		expect(contract.study.putDataset["~orpc"].route).toMatchObject({
+			method: "POST",
+			path: "/study/datasets",
+		});
 	});
 });
 

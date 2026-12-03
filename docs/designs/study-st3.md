@@ -29,6 +29,8 @@ Tests: `packages/postings/src/find.test.ts` (matching against Postgres), `packag
 
 ## C. The YouTube transcript reader (L12)
 
+Removed 2026-12-03 (L29, L34): `study.transcript` reads FOSDEM's subtitles instead; `deploy/docker/yt-dlp/` and the tasks are deleted.
+
 `task study:transcript -- <video id or url>` runs `deploy/docker/yt-dlp/` (`python:3.13-alpine`, `yt-dlp==2026.11.23` pinned, 28 MB, non-root) with `--skip-download --write-subs --write-auto-subs --sub-langs "en.*,en" --sub-format vtt --no-playlist`: subtitles only, never the video. `transcript.py` prefers a manual English track, removes the repeated lines of auto captions and prints `# <title> (<id>), <duration>` then `[mm:ss] text` lines. Exit 2 for an argument that is not a YouTube video, 3 for no English transcript, 4 for any other yt-dlp failure (through `task` every failure shows as 201 with task's own line; `docker run` gives the exact code). `task study:transcript:build` builds the image when it is missing or its files changed. `AGENTS.md` records the fetch under Rules.
 
 Proved once on 2026-12-03 against a public talk (Google I/O 2012, "Go Concurrency Patterns", `f6kdp27TYZs`): 2,178 lines, starting `[00:04] ROB PIKE: Hi, everyone.`

@@ -15,6 +15,8 @@ const IdInput = z.coerce.number().int().positive();
 const Timestamp = z.iso.datetime({ offset: true });
 /** A duration the page measured, 0 to 300,000 ms. */
 const DurationMs = z.number().int().min(0).max(300_000);
+/** An answer's duration, 0 to 1,800,000 ms: a drill can take longer than 5 minutes (ST4). */
+const AnswerDurationMs = z.number().int().min(0).max(1_800_000);
 
 /** A topic's slug: lower case, digits and single hyphens, 3 to 60 characters. */
 export const StudySlug = z
@@ -30,6 +32,8 @@ const BlockKey = z
 	.min(1)
 	.max(64)
 	.regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+/** A key of a part of a block (ST4): the block key's pattern, at most 32 characters. */
+const ItemKey = BlockKey.max(32);
 
 export const STUDY_SOURCE_TIERS = ["primary", "curated", "anecdotal"] as const;
 export type StudySourceTier = (typeof STUDY_SOURCE_TIERS)[number];
@@ -210,6 +214,64 @@ export const StudyRetireCardOutput = z.object({
 	pagesChanged: z.array(z.string()),
 });
 
+// Datasets (ST4) ----------------------------------------------------------
+
+export const STUDY_DATASET_KINDS = ["series"] as const;
+
+const DatasetBase = {
+	id: Id,
+	name: z.string(),
+	title: z.string(),
+	kind: z.enum(STUDY_DATASET_KINDS),
+	createdBy: z.enum(STARTED_BY),
+	createdAt: Timestamp,
+	updatedAt: Timestamp,
+	/** The topic slugs whose current page has a drill on it. */
+	usedBy: z.array(z.string()),
+};
+
+/** A drill's scenario data: the checked series dataset (see study.catalog's datasetSchema). */
+export const DatasetView = z.object({
+	...DatasetBase,
+	data: z.record(z.string(), z.unknown()),
+});
+export type DatasetView = z.infer<typeof DatasetView>;
+
+export const DatasetSummary = z.object({
+	...DatasetBase,
+	/** The axis' number of points. */
+	points: z.number().int(),
+	/** The series keys. */
+	series: z.array(z.string()),
+	/** How many log lines it has. */
+	logs: z.number().int(),
+});
+export type DatasetSummary = z.infer<typeof DatasetSummary>;
+
+export const StudyPutDatasetInput = z.object({
+	/** The upsert key: lower case, digits and single hyphens, 3 to 60 characters. */
+	name: StudySlug,
+	title: z.string().trim().min(1).max(120),
+	kind: z.enum(STUDY_DATASET_KINDS),
+	data: z.record(z.string(), z.unknown()).meta({
+		flag: "json",
+		description:
+			"The dataset, as JSON: { axis, series, markers?, logs? } (see study.catalog's datasetSchema)",
+	}),
+});
+export type StudyPutDatasetInput = z.input<typeof StudyPutDatasetInput>;
+
+export const StudyDatasetOutput = z.object({ dataset: DatasetView });
+
+export const StudyListDatasetsInput = z.object({
+	kind: z.enum(STUDY_DATASET_KINDS).optional(),
+});
+export type StudyListDatasetsInput = z.input<typeof StudyListDatasetsInput>;
+
+export const StudyListDatasetsOutput = z.object({
+	datasets: z.array(DatasetSummary),
+});
+
 // Pages -------------------------------------------------------------------
 
 /** The most elements a page document holds: `limits.elements` in `@exporter/blocks`. */
@@ -245,6 +307,21 @@ export const StudyProblem = z.object({
 });
 export type StudyProblem = z.infer<typeof StudyProblem>;
 
+/**
+ * A clip's FOSDEM video, derived by the app from the talk page and the
+ * room: play `webm` (AV1) first and `mp4` (H.264) as the fallback; `vtt` is
+ * the subtitle file (read it through study.transcript); attribution links
+ * `talkUrl` ("FOSDEM <year> · <speakers> · CC BY 2.0 BE").
+ */
+export const ClipVideo = z.object({
+	year: z.number().int(),
+	talkUrl: z.string(),
+	webm: z.string(),
+	mp4: z.string(),
+	vtt: z.string(),
+});
+export type ClipVideo = z.infer<typeof ClipVideo>;
+
 export const Chip = z.object({
 	kind: z.enum(WHY_KINDS),
 	/** Written by the app from the data, e.g. "in 7 of 11 of your postings". */
@@ -264,14 +341,29 @@ export const StudyPage = z.object({
 	sources: z.record(z.string(), SourceView),
 	/** Each block's chip, by block key; a block whose why no longer resolves has none. */
 	why: z.record(z.string(), Chip),
+	/** The newest answer to each block, by block key (`<block>#<item>` for a part of one); a drill's carries its score. */
 	lastAttempts: z.record(
 		z.string(),
-		z.object({ correct: z.boolean().nullable(), at: Timestamp }),
+		z.object({
+			correct: z.boolean().nullable(),
+			at: Timestamp,
+			score: z
+				.object({ score: z.number().int(), max: z.number().int() })
+				.optional(),
+			/** A clip's or plain item's latest tick. */
+			watched: z.boolean().optional(),
+		}),
 	),
+	/** The datasets the page's drills use, by ID. */
+	datasets: z.record(z.string(), DatasetView),
 	/** Block keys added or changed since the previous version. */
 	changed: z.array(z.string()),
-	/** Each clip's YouTube video ID by block key; null when its source is not a video address. */
-	videoIds: z.record(z.string(), z.string().nullable()),
+	/**
+	 * Each clip's FOSDEM video, by attempt key: the block key for a Clip,
+	 * `<block>#clip` for a stops playlist's clip, `<block>#<item>` for a
+	 * per-clip or plain item; null when its source is not a FOSDEM talk page.
+	 */
+	videos: z.record(z.string(), ClipVideo.nullable()),
 	/**
 	 * Why the stored page no longer passes its checks; empty when it does.
 	 * A page with problems comes without cards, chips or attempts, and is
@@ -334,6 +426,8 @@ export const StudyCatalogOutput = z.object({
 	rules: z.string(),
 	/** The JSON Schema of a stored page. */
 	schema: z.record(z.string(), z.unknown()),
+	/** The JSON Schema of a series dataset's data (study.putDataset). */
+	datasetSchema: z.record(z.string(), z.unknown()),
 });
 
 // Studying (slice 2) ------------------------------------------------------
@@ -384,7 +478,13 @@ export const StudyProgressOutput = z.object({
 			}),
 			/** Checks whose latest answer was wrong. */
 			failedChecks: z.array(
-				z.object({ block: z.string(), prompt: z.string(), lastAt: Timestamp }),
+				z.object({
+					block: z.string(),
+					/** The part of the block, for a check inside one (playlists, later). */
+					item: z.string().optional(),
+					prompt: z.string(),
+					lastAt: Timestamp,
+				}),
 			),
 			lastStudiedAt: Timestamp.nullable(),
 		}),
@@ -407,6 +507,12 @@ const NextDue = z.object({
 
 /** A block's props as stored (see study.catalog), typed loosely. */
 const BlockProps = z.record(z.string(), z.unknown());
+
+/** The part of a playlist a session offers: the whole stops clip, or one item. */
+const PlaylistPart = z.discriminatedUnion("mode", [
+	z.object({ mode: z.literal("stops") }),
+	z.object({ mode: z.enum(["per-clip", "plain"]), item: z.string() }),
+]);
 
 export const SessionItem = z.discriminatedUnion("kind", [
 	z.object({
@@ -432,9 +538,57 @@ export const SessionItem = z.discriminatedUnion("kind", [
 		pageVersion: z.number().int(),
 		block: z.string(),
 		props: BlockProps,
-		videoId: z.string().nullable(),
+		/** Null when its source is not a FOSDEM talk page. */
+		video: ClipVideo.nullable(),
 		source: SourceView.nullable(),
 		why: z.array(Chip),
+	}),
+	z.object({
+		kind: z.literal("playlist"),
+		topic: z.string(),
+		pageVersion: z.number().int(),
+		block: z.string(),
+		props: BlockProps,
+		part: PlaylistPart,
+		/** The part's clip video, by attempt key (`<block>#clip` for stops, `<block>#<item>`). */
+		videos: z.record(z.string(), ClipVideo.nullable()),
+		/** The sources the part's clip and checks cite. */
+		sources: z.array(SourceView),
+		why: z.array(Chip),
+		/** Stop keys (stops) or item keys (per-clip, plain) already done. */
+		done: z.array(z.string()),
+	}),
+	z.object({
+		kind: z.literal("reading"),
+		topic: z.string(),
+		pageVersion: z.number().int(),
+		block: z.string(),
+		props: BlockProps,
+		source: SourceView.nullable(),
+		why: z.array(Chip),
+		/** Check keys already answered. */
+		done: z.array(z.string()),
+	}),
+	z.object({
+		kind: z.literal("drill"),
+		topic: z.string(),
+		pageVersion: z.number().int(),
+		block: z.string(),
+		props: BlockProps,
+		/** The series dataset its panels draw. */
+		dataset: z.record(z.string(), z.unknown()),
+		/** The drill's live cards, listed at the debrief. */
+		cards: z.array(CardView),
+		source: SourceView.nullable(),
+		why: z.array(Chip),
+		/** Yuri's latest run; null before the first. */
+		last: z
+			.object({
+				score: z.number().int(),
+				max: z.number().int(),
+				at: Timestamp,
+			})
+			.nullable(),
 	}),
 ]);
 export type SessionItem = z.infer<typeof SessionItem>;
@@ -488,6 +642,11 @@ export const StudyAnswer = z.discriminatedUnion("kind", [
 		order: z.array(z.number().int()).max(8),
 	}),
 	z.object({ kind: z.literal("clip"), watched: z.boolean() }),
+	z.object({
+		kind: z.literal("drill"),
+		/** The option index picked at each step visited, from the first step to the end. */
+		choices: z.array(z.number().int()).min(1).max(10),
+	}),
 ]);
 
 export const StudyVerdict = z.discriminatedUnion("kind", [
@@ -512,20 +671,39 @@ export const StudyVerdict = z.discriminatedUnion("kind", [
 			z.object({ position: z.number().int(), belongsAt: z.number().int() }),
 		),
 	}),
+	z.object({
+		kind: z.literal("drill"),
+		/** Every rubric rule met. */
+		correct: z.boolean(),
+		score: z.number().int(),
+		max: z.number().int(),
+		/** The step keys visited, in order. */
+		path: z.array(z.string()),
+		/** The grade of each move picked. */
+		grades: z.array(z.enum(["good", "meh", "bad"])),
+		rubric: z.array(z.object({ key: z.string(), met: z.boolean() })),
+	}),
 ]);
 
 export const StudyAnswerInput = z.object({
 	topic: StudySlug,
 	block: BlockKey,
+	/**
+	 * The part of the block the answer is for: a stops playlist's stop key, a
+	 * per-clip playlist's check key, a plain playlist's item key (with a clip
+	 * answer), or a reading's check key. Left out for a Check, Clip or Drill.
+	 */
+	item: ItemKey.optional(),
 	answer: StudyAnswer.meta({
 		flag: "json",
 		description:
-			'The answer, as JSON: { "kind": "choice", "choice": 1 }, { "kind": "numeric", "text": "14.4" }, { "kind": "order", "order": [2, 0, 1] } or { "kind": "clip", "watched": true }',
+			'The answer, as JSON: { "kind": "choice", "choice": 1 }, { "kind": "numeric", "text": "14.4" }, { "kind": "order", "order": [2, 0, 1] } (a check, a stop, a per-clip or reading check), { "kind": "clip", "watched": true } (a clip or a plain playlist item) or { "kind": "drill", "choices": [0, 0, 0] }',
 	}),
 	/** The page version the answer was given on; left out: the current one. */
 	version: z.number().int().min(1).optional(),
+	/** The session's ID: a check or drill answered again in it records nothing new; a clip's tick replaces its earlier tick. */
 	session: z.uuid().optional(),
-	durationMs: DurationMs.optional(),
+	durationMs: AnswerDurationMs.optional(),
 });
 export type StudyAnswerInput = z.input<typeof StudyAnswerInput>;
 
@@ -583,8 +761,11 @@ export const StudyFlagsOutput = z.object({ flags: z.array(FlagView) });
 
 const Preview = z.object({
 	cards: z.number().int(),
+	/** Video items: clips and playlist parts. */
 	clips: z.number().int(),
 	checks: z.number().int(),
+	drills: z.number().int(),
+	readings: z.number().int(),
 	minutes: z.number(),
 });
 
@@ -630,7 +811,12 @@ export const StudyResetProgressOutput = z.object({
 	attempts: z.number().int(),
 });
 
-export { BlockKey as StudyBlockKey, DurationMs as StudyDurationMs };
+export {
+	AnswerDurationMs as StudyAnswerDurationMs,
+	BlockKey as StudyBlockKey,
+	DurationMs as StudyDurationMs,
+	ItemKey as StudyItemKey,
+};
 
 // `pages.read` (L13, ST3): one public web page as text, through Firecrawl.
 
@@ -655,3 +841,46 @@ export const PagesReadOutput = z.object({
 	length: z.number().int().nonnegative(),
 });
 export type PagesReadOutput = z.infer<typeof PagesReadOutput>;
+
+/** study.transcript: a FOSDEM talk's subtitles as cues, in a window (L34). */
+export const StudyTranscriptInput = z.object({
+	/**
+	 * A talk's file on video.fosdem.org, copied from its talk page:
+	 * https://video.fosdem.org/<year>/<room>/<slug>.av1.webm, .mp4 or .vtt
+	 * (2025 or later).
+	 */
+	url: z.string().max(400),
+	/** Whole seconds; only cues that start in [from, to) come back (a cue running at `from` came back in the window before). Left out: the whole talk. */
+	from: z.number().int().min(0).max(86_400).optional(),
+	to: z.number().int().min(1).max(86_400).optional(),
+});
+export type StudyTranscriptInput = z.input<typeof StudyTranscriptInput>;
+
+export const StudyTranscriptOutput = z.object({
+	talk: z.object({
+		year: z.number().int(),
+		/** Copy it into the clip's room. */
+		room: z.string(),
+		slug: z.string(),
+		/** The talk page: the source to put with study.putSources (curated). */
+		talkUrl: z.string(),
+	}),
+	/** Whether video.fosdem.org has each video file (a HEAD each); write no clip when both are false. */
+	media: z.object({ webm: z.boolean(), mp4: z.boolean() }),
+	/** Seconds rounded to 0.1. Machine-made subtitles: they choose a span, they are not quoted as fact. */
+	cues: z.array(
+		z.object({ start: z.number(), end: z.number(), text: z.string() }),
+	),
+	from: z.number(),
+	to: z.number(),
+	/**
+	 * True when the answer was cut at 1,500 cues or 60,000 characters; call
+	 * again with `from: nextFrom` and the same `to`. Paging returns every cue
+	 * once. A single cue longer than the cap comes back cut, ending " [cut]".
+	 */
+	truncated: z.boolean(),
+	/** Whole seconds, where the next call starts; null when nothing is left before `to`. */
+	nextFrom: z.number().int().nullable(),
+	total: z.object({ cues: z.number().int(), seconds: z.number() }),
+});
+export type StudyTranscriptOutput = z.infer<typeof StudyTranscriptOutput>;

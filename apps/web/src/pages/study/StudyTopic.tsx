@@ -1,6 +1,7 @@
 // A topic page (`#study/topic/<slug>`): its header, then the stored page
 // document drawn block by block. Answers here are sent with no session and
-// shown inline; a clip plays and records nothing.
+// shown inline; a clip plays and records nothing, and a plain playlist's
+// tick records its clip watched.
 
 import { checkPage, type Verdict } from "@exporter/blocks";
 import type { Chip, StudyPage } from "@exporter/contract";
@@ -67,10 +68,12 @@ function TopicBody({ page }: { page: StudyPage }) {
 		async (
 			block: string,
 			given: Parameters<typeof client.study.answer>[0]["answer"],
+			item?: string,
 		) => {
 			const result = await client.study.answer({
 				topic: page.topic.slug,
 				block,
+				...(item === undefined ? {} : { item }),
 				answer: given,
 				version: page.version,
 			});
@@ -106,7 +109,8 @@ function TopicBody({ page }: { page: StudyPage }) {
 						why: page.why,
 						changed: page.version > 1 ? page.changed : [],
 						lastAttempts: page.lastAttempts,
-						videoIds: page.videoIds,
+						videos: page.videos,
+						datasets: page.datasets,
 						now,
 						answer,
 					}}

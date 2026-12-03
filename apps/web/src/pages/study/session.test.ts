@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { exampleDataset, exampleDrill } from "@exporter/blocks";
 import type { CardView, StudySession } from "@exporter/contract";
 import {
 	advance,
 	formatInterval,
 	isDone,
 	keyAction,
+	keyItem,
 	loadMinutes,
 	loadSession,
 	type PlayerItem,
@@ -15,6 +17,8 @@ import {
 	SESSION_KEY,
 	saveSession,
 	sessionMinutes,
+	setDrill,
+	setParts,
 	startSession,
 } from "./session.ts";
 
@@ -69,14 +73,14 @@ const session: StudySession = {
 			lastCorrect: null,
 		},
 		{
-			kind: "clip",
+			kind: "check",
 			topic: "k8s-networking",
 			pageVersion: 1,
-			block: "kube-proxy",
-			props: { start: 1, end: 61 },
-			videoId: "abc",
+			block: "mtu",
+			props: { kind: "numeric", answer: { value: 1450, tolerance: 0 } },
 			source: null,
 			why: [],
+			lastCorrect: null,
 		},
 	],
 };
@@ -161,7 +165,7 @@ describe("the Again re-show", () => {
 		state = advance(state, NOW);
 		state = record(state, { kind: "check", correct: true, durationMs: 1 });
 		state = advance(state, NOW);
-		state = record(state, { kind: "clip", watched: true, durationMs: 1 });
+		state = record(state, { kind: "check", correct: false, durationMs: 1 });
 		// The end, before the card is due: it stays pending.
 		const early = advance(state, NOW);
 		expect(isDone(early)).toBe(true);
@@ -275,5 +279,197 @@ describe("formatInterval", () => {
 		expect(formatInterval(NOW, "2026-12-03T12:00:00.000Z")).toBe("1 day");
 		expect(formatInterval(NOW, "2026-12-10T12:00:00.000Z")).toBe("8 days");
 		expect(formatInterval(NOW, "2027-03-02T12:00:00.000Z")).toBe("3 mo");
+	});
+});
+
+describe("drills in the session (ST4)", () => {
+	const drillSession: StudySession = {
+		...session,
+		items: [
+			...session.items,
+			{
+				kind: "drill",
+				topic: "incident-response",
+				pageVersion: 1,
+				block: "checkout",
+				props: exampleDrill,
+				dataset: exampleDataset,
+				cards: [card(7)],
+				source: null,
+				why: [],
+				last: null,
+			},
+		],
+	};
+
+	test("a drill item is kept, not left out", () => {
+		const state = startSession(drillSession, "s-1", NOW);
+		expect(state.items.map((i) => i.kind)).toEqual([
+			"card",
+			"check",
+			"check",
+			"drill",
+		]);
+		expect(state.results).toHaveLength(4);
+	});
+
+	test("clip, playlist and reading items are kept for the player to draw", () => {
+		const clip = {
+			kind: "clip" as const,
+			topic: "k8s-networking",
+			pageVersion: 1,
+			block: "otel",
+			props: { start: 490, end: 700 },
+			video: null,
+			source: null,
+			why: [],
+		};
+		const playlist = {
+			kind: "playlist" as const,
+			topic: "k8s-networking",
+			pageVersion: 1,
+			block: "tour",
+			props: { mode: "plain" },
+			part: { mode: "plain" as const, item: "intro" },
+			videos: { "tour#intro": null },
+			sources: [],
+			why: [],
+			done: [],
+		};
+		const reading = {
+			kind: "reading" as const,
+			topic: "k8s-networking",
+			pageVersion: 1,
+			block: "quote",
+			props: {},
+			source: null,
+			why: [],
+			done: [],
+		};
+		const state = startSession(
+			{ ...session, items: [clip, ...session.items, playlist, reading] },
+			"s-1",
+			NOW,
+		);
+		expect(state.items.map((i) => i.kind)).toEqual([
+			"clip",
+			"card",
+			"check",
+			"check",
+			"playlist",
+			"reading",
+		]);
+		expect(state.results).toHaveLength(6);
+		expect(keyItem(playlist)).toEqual({ kind: "plain" });
+		expect(keyItem({ ...playlist, part: { mode: "stops" } })).toEqual({
+			kind: "stops",
+		});
+		expect(keyItem(reading)).toEqual({ kind: "reading" });
+	});
+
+	test("the parts answered in a playlist or reading item survive a reload, and moving on clears them", () => {
+		const storage = new MemoryStorage();
+		let state = startSession(drillSession, "s-1", NOW);
+		state = setParts(state, ["inject", "export"], ["export"]);
+		saveSession(storage, state);
+		const resumed = loadSession(storage, new Date(NOW.getTime() + 60_000));
+		expect(resumed?.parts).toEqual(["inject", "export"]);
+		expect(resumed?.partsRight).toEqual(["export"]);
+		expect(advance(state, NOW).parts).toBeUndefined();
+		expect(advance(state, NOW).partsRight).toBeUndefined();
+		// A broken parts list is not a stored session.
+		storage.setItem(SESSION_KEY, JSON.stringify({ ...state, parts: "inject" }));
+		expect(loadSession(storage, NOW)).toBeNull();
+	});
+
+	test("keyAction for stops: Space plays, letters answer, Enter checks then continues", () => {
+		const stops = { kind: "stops" } as const;
+		expect(keyAction(stops, "ask", " ")).toEqual({ type: "play" });
+		expect(keyAction(stops, "ask", "b")).toEqual({ type: "choose", index: 1 });
+		expect(keyAction(stops, "ask", "6")).toEqual({ type: "choose", index: 5 });
+		expect(keyAction(stops, "ask", "Enter")).toEqual({ type: "check" });
+		expect(keyAction(stops, "answered", "b")).toBeNull();
+		expect(keyAction(stops, "answered", "Enter")).toEqual({
+			type: "continue",
+		});
+		expect(keyAction(stops, "ask", "f")).toEqual({ type: "flag" });
+		expect(keyAction({ kind: "per-clip" }, "ask", " ")).toEqual({
+			type: "play",
+		});
+	});
+
+	test("keyAction for a plain item: Space plays, Enter is watched, S skips", () => {
+		const plain = { kind: "plain" } as const;
+		expect(keyAction(plain, "ask", " ")).toEqual({ type: "play" });
+		expect(keyAction(plain, "ask", "Enter")).toEqual({ type: "watched" });
+		expect(keyAction(plain, "ask", "S")).toEqual({ type: "skip" });
+		expect(keyAction({ kind: "clip" }, "ask", " ")).toEqual({ type: "play" });
+	});
+
+	test("keyAction for a reading: no video, so Space does nothing; letters answer", () => {
+		const reading = { kind: "reading" } as const;
+		expect(keyAction(reading, "ask", " ")).toBeNull();
+		expect(keyAction(reading, "ask", "a")).toEqual({
+			type: "choose",
+			index: 0,
+		});
+		expect(keyAction(reading, "answered", "Enter")).toEqual({
+			type: "continue",
+		});
+	});
+
+	test("a reload resumes the drill at its step with the choices so far", () => {
+		const storage = new MemoryStorage();
+		let state = startSession(drillSession, "s-1", NOW);
+		state = { ...state, index: 3 };
+		state = setDrill(state, {
+			choices: [2, 0],
+			step: 1,
+			startedAt: NOW.getTime(),
+		});
+		saveSession(storage, state);
+		const resumed = loadSession(storage, new Date(NOW.getTime() + 60_000));
+		expect(resumed?.index).toBe(3);
+		expect(resumed?.drill).toEqual({
+			choices: [2, 0],
+			step: 1,
+			startedAt: NOW.getTime(),
+		});
+	});
+
+	test("moving on clears the drill run and records its result", () => {
+		let state = startSession(drillSession, "s-1", NOW);
+		state = setDrill(
+			{ ...state, index: 3 },
+			{ choices: [0, 0, 0], step: 3, startedAt: NOW.getTime(), sent: true },
+		);
+		state = record(state, {
+			kind: "drill",
+			score: 4,
+			max: 4,
+			choices: [0, 0, 0],
+			durationMs: 300_000,
+		});
+		state = advance(state, NOW);
+		expect(state.drill).toBeUndefined();
+		expect(isDone(state)).toBe(true);
+		expect(state.results[3]).toMatchObject({ kind: "drill", score: 4 });
+		expect(keyItem(drillSession.items[3] as PlayerItem)).toEqual({
+			kind: "drill",
+		});
+	});
+
+	test("keyAction: A to D or 1 to 4 pick a move; Enter goes on after it", () => {
+		const drill = { kind: "drill" } as const;
+		expect(keyAction(drill, "ask", "a")).toEqual({ type: "choose", index: 0 });
+		expect(keyAction(drill, "ask", "D")).toEqual({ type: "choose", index: 3 });
+		expect(keyAction(drill, "ask", "3")).toEqual({ type: "choose", index: 2 });
+		expect(keyAction(drill, "ask", "e")).toBeNull();
+		expect(keyAction(drill, "ask", "Enter")).toBeNull();
+		expect(keyAction(drill, "answered", "b")).toBeNull();
+		expect(keyAction(drill, "answered", "Enter")).toEqual({
+			type: "continue",
+		});
+		expect(keyAction(drill, "ask", "Escape")).toEqual({ type: "end" });
 	});
 });

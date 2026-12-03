@@ -60,7 +60,13 @@ export type Stage = (typeof STAGES)[number];
 export const SOURCE_TIERS = ["primary", "curated", "anecdotal"] as const;
 export type SourceTier = (typeof SOURCE_TIERS)[number];
 
-export const ATTEMPT_KINDS = ["choice", "numeric", "order", "clip"] as const;
+export const ATTEMPT_KINDS = [
+	"choice",
+	"numeric",
+	"order",
+	"clip",
+	"drill",
+] as const;
 export type AttemptKind = (typeof ATTEMPT_KINDS)[number];
 
 export const FLAG_RESOLUTIONS = [
@@ -318,7 +324,49 @@ export const studyReviews = pgTable(
 	],
 );
 
-/** One answer to a check, or a clip watched or skipped. */
+/** The kinds of dataset: `DATASET_KINDS` in `@exporter/blocks`. ST5 adds `sql` and `shell`. */
+export const DATASET_KINDS = ["series"] as const;
+export type DatasetKind = (typeof DATASET_KINDS)[number];
+
+/** A drill's scenario data (ST4): checked by `checkDataset`, stored as sent. */
+export const studyDatasets = pgTable(
+	"study_datasets",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		/** The upsert key. */
+		name: text("name").notNull().unique(),
+		title: text("title").notNull(),
+		kind: text("kind").$type<DatasetKind>().notNull(),
+		data: jsonb("data").$type<unknown>().notNull(),
+		createdBy: text("created_by").$type<StartedBy>().notNull(),
+		createdAt: at("created_at").notNull().defaultNow(),
+		updatedAt: at("updated_at").notNull().defaultNow(),
+	},
+	(t) => [
+		check(
+			"study_datasets_name_check",
+			sql`${t.name} ~ ${sql.raw(SLUG_SQL)} and char_length(${t.name}) between 3 and 60`,
+		),
+		check(
+			"study_datasets_title_check",
+			sql`char_length(${t.title}) between 1 and 120`,
+		),
+		check(
+			"study_datasets_kind_check",
+			sql`${t.kind} in (${quoted(DATASET_KINDS)})`,
+		),
+		check(
+			"study_datasets_created_by_check",
+			sql`${t.createdBy} in (${quoted(STARTED_BY)})`,
+		),
+	],
+);
+
+/**
+ * One answer to a check, a clip watched or skipped, or a drill run. `item`
+ * names a part of the block (a playlist's stop or check, ST4); '' for a
+ * block answered whole.
+ */
 export const studyAttempts = pgTable(
 	"study_attempts",
 	{
@@ -329,15 +377,17 @@ export const studyAttempts = pgTable(
 		/** The version the answer was graded against. */
 		pageVersion: integer("page_version").notNull(),
 		blockKey: text("block_key").notNull(),
+		/** A part of the block; '' when the block is answered whole. */
+		item: text("item").notNull().default(""),
 		topicId: integer("topic_id")
 			.notNull()
 			.references(() => studyTopics.id, { onDelete: "cascade" }),
 		kind: text("kind").$type<AttemptKind>().notNull(),
-		/** The `Answer`, or `{ watched }` for a clip. */
+		/** The `Answer`, `{ watched }` for a clip, `{ choices }` for a drill. */
 		answer: jsonb("answer").$type<unknown>().notNull(),
-		/** Null for a clip. */
+		/** Null for a clip; for a drill, whether the run scored full. */
 		correct: boolean("correct"),
-		/** The `Verdict`. */
+		/** The `Verdict` or `DrillVerdict`. */
 		detail: jsonb("detail").$type<unknown>(),
 		sessionId: uuid("session_id"),
 		durationMs: integer("duration_ms"),
@@ -351,16 +401,20 @@ export const studyAttempts = pgTable(
 			t.answeredAt,
 		),
 		index("study_attempts_topic_id_idx").on(t.topicId),
-		uniqueIndex("study_attempts_session_id_page_id_block_key_idx")
-			.on(t.sessionId, t.pageId, t.blockKey)
+		uniqueIndex("study_attempts_session_id_page_id_block_key_item_idx")
+			.on(t.sessionId, t.pageId, t.blockKey, t.item)
 			.where(sql`${t.sessionId} is not null`),
+		check(
+			"study_attempts_item_check",
+			sql`${t.item} = '' or (${t.item} ~ ${sql.raw(SLUG_SQL)} and char_length(${t.item}) <= 32)`,
+		),
 		check(
 			"study_attempts_kind_check",
 			sql`${t.kind} in (${quoted(ATTEMPT_KINDS)})`,
 		),
 		check(
 			"study_attempts_duration_ms_check",
-			sql`${t.durationMs} between 0 and 300000`,
+			sql`${t.durationMs} between 0 and 1800000`,
 		),
 		check(
 			"study_attempts_started_by_check",

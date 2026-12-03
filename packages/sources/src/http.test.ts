@@ -3,10 +3,13 @@ import {
 	AccessRefusedError,
 	FEED_USER_AGENT,
 	type FetchLike,
+	FOSDEM_USER_AGENT,
 	feedFetch,
 	firecrawlFetch,
+	fosdemFetch,
 	isLinkedInHost,
 	MAX_FEED_BYTES,
+	MAX_VTT_BYTES,
 	providerFetch,
 } from "./http.ts";
 
@@ -412,5 +415,75 @@ describe("firecrawlFetch", () => {
 				fetch: fake,
 			}),
 		).rejects.toThrow(/firecrawlFetch.*over/);
+	});
+});
+
+describe("fosdemFetch", () => {
+	const vtt = "https://video.fosdem.org/2025/ud2120/talk.vtt";
+	const mp4 = "https://video.fosdem.org/2025/ud2120/talk.av1.webm";
+
+	it.each([
+		["another host", "https://example.com/2025/r/talk.vtt", "GET"],
+		["http", "http://video.fosdem.org/2025/r/talk.vtt", "GET"],
+		["a port", "https://video.fosdem.org:8443/2025/r/talk.vtt", "GET"],
+		["credentials", "https://u:p@video.fosdem.org/2025/r/talk.vtt", "GET"],
+		["a query", "https://video.fosdem.org/2025/r/talk.vtt?x=1", "GET"],
+		["a short path", "https://video.fosdem.org/talk.vtt", "GET"],
+		["POST", vtt, "POST"],
+		["GET on a video", "https://video.fosdem.org/2025/r/talk.mp4", "GET"],
+		["GET on a webm", mp4, "GET"],
+		["HEAD on a vtt", vtt, "HEAD"],
+		["LinkedIn", "https://www.linkedin.com/2025/r/talk.vtt", "GET"],
+	])("refuses %s before any request", async (_name, target, method) => {
+		const { calls, fake } = recorder();
+		await expect(
+			fosdemFetch(target, { method: method as "GET" }, { fetch: fake }),
+		).rejects.toBeInstanceOf(AccessRefusedError);
+		expect(calls).toHaveLength(0);
+	});
+
+	it("returns a redirect without following it", async () => {
+		const { calls, fake } = recorder(
+			() =>
+				new Response(null, {
+					status: 302,
+					headers: { location: "https://mirror.example.org/x.webm" },
+				}),
+		);
+		const answer = await fosdemFetch(mp4, { method: "HEAD" }, { fetch: fake });
+		expect(answer).toEqual({
+			status: 302,
+			location: "https://mirror.example.org/x.webm",
+			body: null,
+		});
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.init?.redirect).toBe("manual");
+		expect(calls[0]?.init?.method).toBe("HEAD");
+	});
+
+	it("returns the body of a GET .vtt and sends the User-Agent", async () => {
+		const { calls, fake } = recorder(() => new Response("WEBVTT\n"));
+		const answer = await fosdemFetch(vtt, { method: "GET" }, { fetch: fake });
+		expect(answer).toEqual({ status: 200, location: null, body: "WEBVTT\n" });
+		expect(new Headers(calls[0]?.init?.headers).get("user-agent")).toBe(
+			FOSDEM_USER_AGENT,
+		);
+		expect(calls[0]?.init?.body).toBeUndefined();
+		expect(calls[0]?.init?.signal).toBeDefined();
+	});
+
+	it("does not read the body of a non-2xx GET", async () => {
+		const { fake } = recorder(() => new Response("nope", { status: 404 }));
+		const answer = await fosdemFetch(vtt, { method: "GET" }, { fetch: fake });
+		expect(answer).toEqual({ status: 404, location: null, body: null });
+	});
+
+	it("throws when the subtitle file is over the cap", async () => {
+		const { fake } = recorder(
+			() => new Response(new Uint8Array(MAX_VTT_BYTES + 1)),
+		);
+		await expect(
+			fosdemFetch(vtt, { method: "GET" }, { fetch: fake }),
+		).rejects.toThrow(/over/);
 	});
 });

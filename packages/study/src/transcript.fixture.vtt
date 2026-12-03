@@ -1,0 +1,609 @@
+WEBVTT
+
+NOTE
+Source: https://video.fosdem.org/2025/ud2120/fosdem-2025-4146-discovering-the-magic-behind-opentelemetry-instrumentation.vtt
+Talk page: https://archive.fosdem.org/2025/schedule/event/fosdem-2025-4146-discovering-the-magic-behind-opentelemetry-instrumentation/
+"Discovering the Magic Behind OpenTelemetry Instrumentation", Israel Blancas and Jose Gomez-Selles, FOSDEM 2025.
+Fetched 2026-12-03, trimmed to the first 200 cues.
+Machine-made subtitles (Whisper) published by FOSDEM.
+FOSDEM recordings are licensed CC BY 2.0 BE: https://creativecommons.org/licenses/by/2.0/be/
+
+00:00.000 --> 00:07.000
+Thank you.
+
+00:07.000 --> 00:13.000
+Thank you.
+
+00:13.000 --> 00:14.000
+Thank you, folks.
+
+00:14.000 --> 00:15.000
+Good morning.
+
+00:15.000 --> 00:18.000
+Thank you for being here so early on Sunday.
+
+00:18.000 --> 00:20.000
+This is maybe it was hard for you.
+
+00:20.000 --> 00:23.000
+It was not that hard for me with this a bit.
+
+00:23.000 --> 00:27.000
+So here we're here to talk about open telemetry instrumentation.
+
+00:27.000 --> 00:31.800
+I was supposed to be giving this talk with my friend Israel, but he cannot come to the
+
+00:31.800 --> 00:37.200
+maybe it's because he went viral a couple of days ago when he got a job offer or from a recruiter
+
+00:37.200 --> 00:42.360
+asking for three years of experience in deep seek, which is pretty weird.
+
+00:42.360 --> 00:45.600
+So now he's famous and he cannot come.
+
+00:45.600 --> 00:51.960
+But yeah, and you are stuck with me and I'm also, I work now as a product leader with
+
+00:51.960 --> 00:52.960
+telemetrics.
+
+00:52.960 --> 00:58.960
+I guess you didn't know there is a cloud product and I also work at the university teaching physics
+
+00:58.960 --> 01:06.440
+to some vet students in Madrid in Spain and yeah, I have a past like everybody does.
+
+01:06.440 --> 01:13.280
+And I also love playing heavy metal and seemed racing so if you do these things and you
+
+01:13.280 --> 01:17.200
+want to talk about them later, there will be super cool as well.
+
+01:17.200 --> 01:22.960
+So we are here to talk about instrumentation and open telemetry.
+
+01:22.960 --> 01:29.080
+So you will be hearing this a lot, so I will try to make it super quick.
+
+01:29.080 --> 01:37.800
+So open telemetry is this project, the superheets and gives you APIs, SDKs and tools to understand
+
+01:37.800 --> 01:42.640
+or create observability and this means metric flux and traces.
+
+01:42.640 --> 01:47.200
+So things start to get a bit complicated and overwhelming because this means that these
+
+01:47.200 --> 01:54.520
+APIs as the case and tools need to produce or ingest and show metric flux and traces.
+
+01:54.520 --> 01:59.200
+And if you think about it, then you need to implement this in a lot of languages.
+
+01:59.200 --> 02:04.720
+So it's like, okay, now it's like this is super overwhelming.
+
+02:04.720 --> 02:10.600
+The good part is that open telemetry said, hey, or this super clever guy said, okay, let's
+
+02:10.600 --> 02:12.120
+establish a protocol.
+
+02:12.120 --> 02:16.280
+So we don't care about what happens in these tools and we have interoperability.
+
+02:16.280 --> 02:21.840
+So the protocol helps to abstract that and, okay, I don't care, with language, you
+
+02:21.840 --> 02:26.600
+are programming your tool or mine, they just talk it's other.
+
+02:26.600 --> 02:29.720
+And also it unifies in the protocol, metric flux and traces.
+
+02:29.720 --> 02:35.520
+So you don't need a separate protocol for each of them, which is really convenient.
+
+02:35.520 --> 02:42.800
+And it also provides instrumentation libraries and out instrumentation for the code.
+
+02:42.800 --> 02:48.400
+So you don't need to think about it or put a lot of different libraries when you go to
+
+02:48.400 --> 02:49.400
+the code.
+
+02:49.400 --> 02:51.960
+So what is this thing about instrumentation?
+
+02:51.960 --> 02:55.200
+Let's start with zero code because it's fancy.
+
+02:55.200 --> 03:02.200
+And so it's something that tells you effortless helps you to create metric flux and traces
+
+03:02.200 --> 03:03.840
+in your code.
+
+03:03.840 --> 03:09.640
+This looks super cool and it's great for your managers and because then you don't need
+
+03:09.640 --> 03:17.160
+to spend money doing this, but it has some inconveniences, as well as we will see.
+
+03:17.160 --> 03:18.880
+It's agent driven.
+
+03:18.880 --> 03:21.620
+This means that just imagine you are in Kubernetes, you would have an operator that
+
+03:21.620 --> 03:28.640
+will inject or activate some observability signals and in your code.
+
+03:28.640 --> 03:29.640
+And how is it done?
+
+03:29.640 --> 03:34.040
+And in three different mechanisms mostly, this monkey patching or byte code manipulations
+
+03:34.040 --> 03:36.240
+if we are talking about Java or a BFF, right?
+
+03:36.240 --> 03:43.120
+Like I'm calling the kernel, sorry, there is an event in the kernel and then I say,
+
+03:43.120 --> 03:48.240
+you want to send a message and then I produce this metric or this span.
+
+03:48.240 --> 03:55.520
+But there are two super interesting calls later to talk later today about these topics.
+
+03:55.520 --> 03:58.040
+So I will let them talk more about that.
+
+03:58.040 --> 04:02.240
+I will be focused more on manual instrumentation.
+
+04:02.240 --> 04:07.400
+However, if you are curious about how this monkey patching works, for example, you can
+
+04:07.400 --> 04:11.600
+look at Wikipedia, super simple, just imagine you are using this.
+
+04:11.600 --> 04:19.120
+This is an example before AI, just imagine you are using a Python library and you want to
+
+04:19.120 --> 04:21.440
+say, hey, what's the number pi, right?
+
+04:21.440 --> 04:22.440
+What's 3.14?
+
+04:22.760 --> 04:28.920
+But then what you can do is, okay, at runtime, I change the behavior of this library.
+
+04:28.920 --> 04:32.920
+So at runtime, I change the value and now it's like 3.2.
+
+04:32.920 --> 04:38.720
+The same as it happens with sensitivity, by the way, but then it doesn't change the library itself.
+
+04:38.720 --> 04:43.920
+So open telemetry or this mechanism helps you to, you have your library that is behaving
+
+04:43.920 --> 04:47.040
+in one way, but also you can at runtime change the behavior.
+
+04:47.040 --> 04:50.360
+So it starts sending metric locks and traces.
+
+04:50.360 --> 04:52.240
+So that's the principle.
+
+04:52.240 --> 04:57.040
+And you do it by configuring libraries and exporters.
+
+04:57.040 --> 05:00.640
+For example, I want to generate metrics and send them to this endpoint.
+
+05:00.640 --> 05:01.640
+I want to generate.
+
+05:01.640 --> 05:05.720
+So this is what you will be doing when you do serial code instrumentation.
+
+05:05.720 --> 05:09.840
+So there's nothing super fancy for the user.
+
+05:09.840 --> 05:13.720
+So it's pretty convenient and it's great for edges and libraries.
+
+05:13.720 --> 05:18.960
+What I mean by this is you have your code, you will be, for example, calling your database.
+
+05:18.960 --> 05:23.440
+And when, and you want to understand what's going on there.
+
+05:23.440 --> 05:28.120
+So the guys, super clever, of that database, they created some instrumentation for you.
+
+05:28.120 --> 05:30.040
+So you can activate or deactivate.
+
+05:30.040 --> 05:36.240
+So you can understand if you have issues in your code or in the database communication itself.
+
+05:36.240 --> 05:40.160
+So this is super good, but at the end of the day, not every language support that.
+
+05:40.160 --> 05:43.760
+I come from the C++ world and this doesn't work there.
+
+05:43.840 --> 05:52.960
+It's also really hard to control the data because you can be generating a lot of signaling.
+
+05:52.960 --> 05:57.560
+And if you don't treat it properly, then you can have a lot of increasing costs.
+
+05:57.560 --> 06:00.880
+And at the end of the day, we want to understand what's going on in our code.
+
+06:00.880 --> 06:06.720
+We want to understand if it's failing because of us and you need to do something.
+
+06:06.720 --> 06:09.320
+So let's talk about manual instrumentation.
+
+06:09.320 --> 06:11.520
+That's why we are here.
+
+06:11.560 --> 06:19.920
+So when you start to include your open telemetry libraries inside your code base, it's kind of hard.
+
+06:19.920 --> 06:26.680
+So actually, that there was this survey a couple of months ago, months ago,
+
+06:26.680 --> 06:32.640
+that people were asking the community, hey, we need more examples.
+
+06:32.640 --> 06:37.680
+We need the documentation to be more thorough.
+
+06:37.680 --> 06:44.680
+So actually, this is why this talk is because when I was using to instrument my code,
+
+06:44.680 --> 06:46.680
+I was using an open telemetry, I had some doubts.
+
+06:46.680 --> 06:49.960
+So the first thing you need to understand, so now this is what we're going to talk about,
+
+06:49.960 --> 06:53.640
+how is this structure, how you can do it.
+
+06:53.640 --> 06:58.520
+The cool thing as every other library, it provides an API and an SDK.
+
+06:58.520 --> 07:02.920
+So the cool part is that it's the couple.
+
+07:02.920 --> 07:08.440
+So you can abstract yourself from, hey, where I'm sending my data.
+
+07:08.440 --> 07:09.680
+I don't carry my code, right?
+
+07:09.680 --> 07:14.520
+When I am processing my request, I don't really care where I'm sending my metrics,
+
+07:14.520 --> 07:17.600
+where I just want to don't pollute my code.
+
+07:17.600 --> 07:24.120
+So this is one of the principles I have my API in which I say, hey, this is my plus one to this metric,
+
+07:24.120 --> 07:27.280
+but I don't care about the rest and then you have the SDK.
+
+07:27.280 --> 07:30.840
+So let's start discussing how you do this for metrics.
+
+07:30.840 --> 07:34.120
+And we will also do it for traces and logs.
+
+07:34.120 --> 07:35.960
+Formatrix, I say what's in.
+
+07:35.960 --> 07:41.640
+You normally have your function in which you want to add an error.
+
+07:41.640 --> 07:46.200
+So at the end of the day, what you want to do is say, okay, I have one more error,
+
+07:46.200 --> 07:51.240
+and then I don't care, I just throw it and someone else will pick it up.
+
+07:51.240 --> 07:56.200
+So you do this by calling your API and when you start really in the documentation,
+
+07:56.200 --> 08:00.600
+it can be, as every documentation, it can be boring.
+
+08:00.600 --> 08:06.520
+And that's why I'm trying to put here some fancy pictures, maybe it's more clear.
+
+08:06.520 --> 08:10.600
+So you have these concepts that are measurements, instruments,
+
+08:10.600 --> 08:16.120
+meter, meter provider, and you have, okay, but I just want to do like plus plus my metric, right?
+
+08:16.120 --> 08:17.080
+My measurement.
+
+08:17.080 --> 08:21.400
+And then you also have the SDK which provides you and reader and a supporter and what is that?
+
+08:21.400 --> 08:24.200
+So this is one I'm trying to explain now.
+
+08:24.200 --> 08:27.640
+So they tell me, okay, we have a meter provider.
+
+08:27.640 --> 08:33.000
+When I want to create a measurement, I need to call a meter provider,
+
+08:33.000 --> 08:37.000
+and a meter provider is this thing that will give me a meter.
+
+08:37.000 --> 08:38.200
+And what is a meter?
+
+08:38.200 --> 08:40.360
+So it's my interface, the meter provider.
+
+08:40.360 --> 08:46.600
+The meter is something that tells me which resource is generating the metrics.
+
+08:46.600 --> 08:49.240
+So it's bound, for example, to a library, right?
+
+08:49.240 --> 08:53.400
+In this case, if I'm using a MongoDB library,
+
+08:53.400 --> 08:58.840
+it will be a meter with this name, right?
+
+08:58.840 --> 09:02.200
+And then I can ask for this meter for an instrument.
+
+09:02.200 --> 09:03.480
+What is an instrument?
+
+09:03.480 --> 09:07.560
+In metrics, you can have different set of kinds of metrics of instruments,
+
+09:07.560 --> 09:12.760
+so a counter or a histogram, so that's a meter.
+
+09:12.760 --> 09:16.520
+So then I'm done, because now I have my counter, right?
+
+09:16.520 --> 09:21.480
+My instrument, and I can tell, okay, I have one more error, and I push it, right?
+
+09:21.480 --> 09:26.120
+So we are now done with our goal.
+
+09:26.120 --> 09:29.320
+We know how to say, okay, give me one more error,
+
+09:29.320 --> 09:32.760
+or I want to report that I had an error.
+
+09:32.760 --> 09:37.720
+Well, just we just need one more thing, which is, if we go just to real code,
+
+09:37.720 --> 09:44.120
+what you will be having is you create, well, this is a plus, of course,
+
+09:44.120 --> 09:49.960
+so lines can get long, but you create a set of labels, hopefully,
+
+09:49.960 --> 09:53.720
+you know, with no high cardinality, and you will say, okay,
+
+09:53.720 --> 10:00.280
+this ID, or this response code, and then I added to my labels to my metric.
+
+10:00.280 --> 10:06.680
+And I also, the number, I just say, okay, just have one more, but you can put them, right?
+
+10:06.680 --> 10:08.200
+So this is it, right?
+
+10:08.200 --> 10:13.560
+So now these concepts, coming again, I have a measurement, which is what I want to add,
+
+10:13.560 --> 10:15.560
+and I added to an instrument, which is my counter.
+
+10:15.560 --> 10:19.160
+And then the other things are for the API.
+
+10:19.160 --> 10:22.600
+So what's, okay, so that's cool, but what happens after that?
+
+10:22.600 --> 10:26.600
+Because I was wondering, like, okay, I just throw this metric and now what, right?
+
+10:26.600 --> 10:30.920
+Well, it gets a stored, you know, into an aggregation store, into a local
+
+10:30.920 --> 10:35.400
+a storage, and then the cool thing, and this is what I love about this project,
+
+10:35.400 --> 10:40.680
+is that it says, okay, now you define a reader, and an expert.
+
+10:40.680 --> 10:45.240
+So from this reader, you are able to say, okay, every second, every five seconds,
+
+10:45.240 --> 10:50.920
+every half a second, you say, now you get this data, you aggregated, and you send it out.
+
+10:50.920 --> 10:55.080
+Where, in this case, okay, to an open-tylometric collector, but wait for it,
+
+10:55.080 --> 10:59.000
+because you can put another reader and say, you know what, leave this metric here,
+
+10:59.000 --> 11:02.360
+because I promise you guys will come and take them.
+
+11:02.360 --> 11:10.040
+So now, I don't really care if I, in my code, if I decided that I would use a
+
+11:10.040 --> 11:15.880
+permission, sorry, if I would use open-tylometric forever, whatever, because now I'm done,
+
+11:15.880 --> 11:20.680
+and how you define this, you define this, for example, in a separate file, or part in your code,
+
+11:20.680 --> 11:24.920
+you will be doing a single tone, or whatever, and this is how you do it.
+
+11:24.920 --> 11:30.920
+So super quick, here, I'm showing you how you define a reader, you know, like,
+
+11:30.920 --> 11:35.080
+this, every second, you get the metrics and you take them out,
+
+11:35.080 --> 11:40.840
+and you will have some, define some parameters that you can do via configuration files.
+
+11:40.840 --> 11:45.640
+For example, hey, I have my open-tylometric collector, or my backend there, so do you define the
+
+11:45.640 --> 11:50.360
+exporter, so this is like configuration file, and yeah, a lot of code, and you know, to make things work,
+
+11:50.360 --> 11:57.960
+so it's a single tone, but that's it, right? So, and of course, I just, this one was an example
+
+11:57.960 --> 12:03.240
+for the open-tylometric exporter, but you will have the similar function for promises,
+
+12:03.240 --> 12:10.520
+if you are, if you want both in my example. So, this is it, right? I have a measurement,
+
+12:10.520 --> 12:15.240
+I will throw it to my instrument, and that's part of the API, and then there will be a store,
+
+12:15.240 --> 12:20.680
+and sense, whatever I want, period, I'm done. So now we know how to instrument our code
+
+12:20.680 --> 12:27.080
+with open-tylometric, in C++, well, no, it's not only C++, because the cool thing about open-tylometric
+
+12:27.080 --> 12:31.720
+is that it gives you this, for it's an specification for every language, so every language
+
+12:31.720 --> 12:37.160
+that implements open-tylometric libraries need to do this. Of course, you will have nuances,
+
+12:37.160 --> 12:42.360
+but that's it. So now you know how to instrument in every language in the world, it's pretty cool.
+
+12:43.400 --> 12:49.800
+Now, traces, we are done with methods, let's go with traces. Normally,
+
+12:50.840 --> 12:56.200
+what I see is that everybody thinks they know traces, but then they have some misconceptions,
+
+12:56.200 --> 13:00.840
+so if you allow me, I will do a super quick introduction to traces, because normally,
+
+13:00.840 --> 13:06.760
+what I see is people thinking, no, this is just a low level log debug, and then I'm done,
+
+13:06.760 --> 13:11.720
+well, no, this is a different thing at this in this notation. So, what is a trace?
+
+13:12.520 --> 13:17.160
+Where will we meet for a second? It's just some spans I put together under a trace ID.
+
+13:18.520 --> 13:25.240
+Nothing else, nothing fancy, spans under the same trace ID. And what is a span?
+
+13:25.320 --> 13:30.040
+It's a representation of an operation, and it has, because every operation happens in time,
+
+13:30.040 --> 13:34.120
+I have this time dimension, which is pretty cool, because it will help me in the end. So,
+
+13:35.320 --> 13:42.280
+and why are this important? Because when I have a distributed system, and a guy is doing some
+
+13:42.280 --> 13:47.800
+stuff in JavaScript, that goes to a go API, and then goes to my database, and then something fails,
+
+13:48.600 --> 13:54.760
+then I cannot save my day by doing QCTL logs, because then you are like, okay, what do I do with all of this, right?
+
+13:54.840 --> 14:01.000
+So, if you have a span, you can track, if you have a trace, you can track, you can trace your call,
+
+14:01.640 --> 14:05.160
+and with this span, it's like, okay, this service call, this function, that's a span,
+
+14:05.160 --> 14:08.840
+and then I have this other function, that's another span, and then I have all the conflicts.
+
+14:08.840 --> 14:14.200
+So, this is this distributed tracing, okay, and at the end of the day, as I was saying,
+
+14:14.200 --> 14:17.240
+you can, you can take it in a gunster, which is a normal visualization.
+
+14:18.200 --> 14:23.800
+Now, let's get to instrumenting fun. Now, we are more experts, so maybe we don't need to go deep
+
+14:23.800 --> 14:29.880
+dive into all of them, but this is even simpler, so I started a spoiler error, I started with the
+
+14:29.880 --> 14:35.160
+most difficult one. Now, tracing is even simpler, because there are no different instruments,
+
+14:35.160 --> 14:40.280
+I was saying, okay, you have metry counters, or histograms, there are different, here we have a span,
+
+14:40.280 --> 14:44.600
+there's no different sets of span, you have a span, and that's it. So, our API gives that
+
+14:44.600 --> 14:51.720
+a trace provider, a tracer, and the span, so I will be reporting a span, and they will go to the
+
+14:51.720 --> 15:00.680
+SDK to export it. So, it's the same kind of representation, and let's start from, from the end
+
+15:00.680 --> 15:05.640
+this time, this is just, okay, I will be defining my resource, this is an important concept in
+
+15:05.640 --> 15:13.480
+open telemetry, because I tell, hey, this instrumentation, or this signaling is coming from this
+
+15:13.480 --> 15:18.360
+resource, in this case my library, or my program, so I have that, so at the end, when I want to
+
+15:18.360 --> 15:25.480
+take the data, I can understand where this is coming from, so I put my resource, I also say my,
+
+15:25.480 --> 15:29.480
+where I want to explore my data, like, okay, I have an open telemetry collector run there,
+
+15:29.480 --> 15:35.240
+and some options like batching, for example, I have processing source, I can process my data,

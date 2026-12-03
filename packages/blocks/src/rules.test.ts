@@ -1,7 +1,15 @@
 import { describe, expect, test } from "vitest";
 import { limits } from "./catalog.ts";
+import { checkDataset } from "./dataset.ts";
+import { drillRules } from "./drill.ts";
 import { checkPage } from "./page.ts";
-import { examplePage, pageWritingRules, writingRules } from "./rules.ts";
+import {
+	exampleDataset,
+	exampleDrill,
+	examplePage,
+	pageWritingRules,
+	writingRules,
+} from "./rules.ts";
 
 describe("writingRules", () => {
 	const text = writingRules();
@@ -73,7 +81,16 @@ describe("pageWritingRules", () => {
 			"source_unknown",
 			"source_not_on_page",
 			"source_tier",
-			"clip_not_youtube",
+			"clip_not_fosdem",
+			"clip_no_subtitles",
+			"stop_outside_clip",
+			"stops_out_of_order",
+			"stops_too_close",
+			"stop_gap_too_long",
+			"playlist_too_long",
+			"reading_host",
+			"reading_source_overused",
+			"too_many_readings",
 			"card_unknown",
 			"card_retired",
 			"card_topic_mismatch",
@@ -86,6 +103,42 @@ describe("pageWritingRules", () => {
 			"tier_not_allowed",
 			"source_in_use",
 			"submission_unknown",
+			"duplicate_key",
+			"drill_next_unknown",
+			"drill_cycle",
+			"drill_unreachable",
+			"drill_path_too_long",
+			"drill_too_many_paths",
+			"drill_step_trivial",
+			"drill_hit_unknown",
+			"drill_rubric_unused",
+			"drill_best_not_full",
+			"drill_no_worse_path",
+			"drill_grade_mismatch",
+			"drill_time_order",
+			"diagram_edge_unknown",
+			"diagram_self_edge",
+			"diagram_orphan",
+			"diagram_cycle",
+			"diagram_back_edge",
+			"diagram_zone",
+			"diagram_zone_order",
+			"diagram_too_deep",
+			"diagram_too_wide",
+			"diagram_crossings",
+			"diagram_steps",
+			"invalid_dataset",
+			"series_length_mismatch",
+			"axis_past_midnight",
+			"marker_outside_axis",
+			"dataset_too_large",
+			"dataset_unknown",
+			"series_unknown",
+			"dataset_no_logs",
+			"dataset_in_use",
+			"item_unknown",
+			"drill_unfinished",
+			"drill_past_end",
 		]) {
 			expect(text, code).toContain(`- ${code}: `);
 		}
@@ -99,19 +152,32 @@ describe("pageWritingRules", () => {
 			"Deck",
 			"Check",
 			"Clip",
+			"Drill",
+			"Diagram",
 		]) {
 			expect(text).toContain(`- ${name} (`);
 		}
 		expect(text).toContain("topic:<slug>/demand");
 		expect(text).toContain("submission:<id>/stage:<id>");
 		expect(text).toContain(
-			"study.putSources (get source IDs), then study.setDemand",
+			"study.putSources (get source IDs), then study.setDemand (creates the topic), then study.putDataset for a drill",
 		);
 		expect(text).not.toContain("Actions:");
 	});
 
-	test("its example passes checkPage", () => {
+	test("its example passes checkPage, with a diagram", () => {
 		expect(checkPage(examplePage).ok).toBe(true);
+		expect(
+			Object.values(examplePage.elements).some((e) => e.type === "Diagram"),
+		).toBe(true);
 		expect(text).toContain(JSON.stringify(examplePage));
+	});
+
+	test("its drill and dataset examples pass their checks, and are printed", () => {
+		expect(checkDataset("series", exampleDataset).ok).toBe(true);
+		expect(drillRules("/drill", exampleDrill)).toEqual([]);
+		expect(text).toContain(JSON.stringify(exampleDataset));
+		expect(text).toContain(JSON.stringify(exampleDrill));
+		expect(text).toContain("study.putDataset");
 	});
 });

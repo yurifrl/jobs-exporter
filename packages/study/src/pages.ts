@@ -4,6 +4,7 @@
 // docs/designs/study-st2.md.
 import {
 	applyPagePatch,
+	attemptKey,
 	checkPage,
 	type PageDocument,
 	type PageProblem,
@@ -11,9 +12,19 @@ import {
 	pageShape,
 	parseRef,
 	problem,
+	READING_SOURCE_PAGE_CHARS,
+	READING_SOURCE_TOTAL_CHARS,
 	type RefusalCode,
+	type SeriesDataset,
+	STOPS_CLIP,
+	type Why,
 } from "@exporter/blocks";
-import { and, count, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import {
+	type DatasetWithUse,
+	datasetsByIds,
+	datasetsWithUse,
+} from "./datasets.ts";
 import { dayBounds } from "./day.ts";
 import type { Db } from "./db.ts";
 import { type TopicRow, topicBySlug } from "./demand.ts";
@@ -24,18 +35,25 @@ import {
 	loadEvidence,
 	resolves,
 } from "./evidence.ts";
+import {
+	type ClipVideo,
+	clipVideo,
+	FOSDEM_SUBTITLES_FROM,
+	fosdemTalk,
+} from "./fosdem.ts";
 import { latestAttempts, topicMastery } from "./mastery.ts";
 import {
+	type Block,
 	changedBlocks,
-	deckCards,
-	deckCardsOf,
 	documentProblems,
 	orderedBlocks,
+	pageCards,
+	pageCardsOf,
 	sameJson,
 	shapedBlocks,
 } from "./page-document.ts";
 import { StudyNotFound, StudyRefusal, VersionConflict } from "./refusal.ts";
-import { type SourceRow, youtubeVideoId } from "./sources.ts";
+import { isReadingTalk, type SourceRow, sourceNeeds } from "./sources.ts";
 import {
 	AI_CALLERS,
 	type StartedBy,
@@ -83,7 +101,7 @@ export async function gatePage(
 		);
 	}
 
-	const cardIds = deckCardsOf(blocks);
+	const cardIds = pageCardsOf(blocks);
 	const cards = cardIds.length
 		? await db
 				.select()
@@ -91,6 +109,10 @@ export async function gatePage(
 				.where(inArray(studyCards.id, [...new Set(cardIds)]))
 		: [];
 	const cardById = new Map(cards.map((c) => [c.id, c]));
+	const datasets = await datasetsByIds(
+		db,
+		blocks.flatMap(([, b]) => (b.type === "Drill" ? [b.props.dataset] : [])),
+	);
 	const evidence = await loadEvidence(db, tracker, {
 		topic: options.topic,
 		document,
@@ -115,84 +137,140 @@ export async function gatePage(
 			});
 			continue;
 		}
-		const ref = parseRef(block.props.why.ref);
-		if (ref?.kind === "source" && known(ref.source) && !onPage(ref.source)) {
-			add(
-				"source_not_on_page",
-				`${at}/why/ref`,
-				`source ${ref.source} is not listed in the Sources block`,
-			);
-		} else if (ref && !resolves(ref, evidence)) {
-			add(
-				"ref_unresolved",
-				`${at}/why/ref`,
-				`"${block.props.why.ref}" ${unresolvedReason(ref.kind, evidence)}`,
-			);
+		const whys: [string, Why][] = [[`${at}/why`, block.props.why]];
+		if (block.type === "Playlist" && block.props.mode !== "stops") {
+			block.props.items.forEach((item, i) => {
+				if (item.why) whys.push([`${at}/items/${i}/why`, item.why]);
+			});
 		}
-		if (block.type === "Check" || block.type === "Clip") {
-			const id = block.props.source;
+		for (const [path, why] of whys) {
+			const ref = parseRef(why.ref);
+			if (ref?.kind === "source" && known(ref.source) && !onPage(ref.source)) {
+				add(
+					"source_not_on_page",
+					`${path}/ref`,
+					`source ${ref.source} is not listed in the Sources block`,
+				);
+			} else if (ref && !resolves(ref, evidence)) {
+				add(
+					"ref_unresolved",
+					`${path}/ref`,
+					`"${why.ref}" ${unresolvedReason(ref.kind, evidence)}`,
+				);
+			}
+		}
+		const what =
+			block.type === "Playlist"
+				? "a playlist"
+				: `a ${block.type.toLowerCase()}`;
+		for (const need of sourceNeeds(block)) {
+			const id = need.source;
+			const path = `${at}/${need.path}`;
 			const source = evidence.sources.get(id);
 			if (!source) {
-				add("source_unknown", `${at}/source`, `no study source with ID ${id}`);
+				add("source_unknown", path, `no study source with ID ${id}`);
 				continue;
 			}
 			if (!onPage(id))
 				add(
 					"source_not_on_page",
-					`${at}/source`,
+					path,
 					`source ${id} is not listed in the Sources block`,
 				);
-			if (block.type === "Check" && source.tier !== "primary") {
+			if (need.needs === "primary" && source.tier !== "primary")
 				add(
 					"source_tier",
-					`${at}/source`,
-					`a check's source must be primary; source ${id} is ${source.tier}`,
+					path,
+					`${what === "a playlist" ? "a playlist check" : what}'s source must be primary; source ${id} is ${source.tier}`,
+				);
+			if (need.needs === "not_anecdotal" && source.tier === "anecdotal")
+				add(
+					"source_tier",
+					path,
+					`${what === "a playlist" ? "a playlist clip" : what}'s source cannot be anecdotal; source ${id} is`,
+				);
+			const isClip =
+				block.type === "Clip" ||
+				(block.type === "Playlist" && need.needs === "not_anecdotal");
+			if (isClip) {
+				const talk = fosdemTalk(source.url);
+				if (!talk)
+					add(
+						"clip_not_fosdem",
+						path,
+						`source ${id} is not a FOSDEM talk page https://archive.fosdem.org/<year>/schedule/event/<slug> (${source.url})`,
+					);
+				else if (talk.year < FOSDEM_SUBTITLES_FROM)
+					add(
+						"clip_no_subtitles",
+						path,
+						`source ${id} is a FOSDEM ${talk.year} talk; FOSDEM publishes subtitles from ${FOSDEM_SUBTITLES_FROM} on, and a clip needs them`,
+					);
+			}
+			if (block.type === "Reading" && !isReadingTalk(source.url))
+				add(
+					"reading_host",
+					path,
+					`source ${id} is not a talk page on a reading host (https://www.infoq.com/presentations/<slug>): ${source.url}`,
+				);
+		}
+		const listed =
+			block.type === "Deck"
+				? block.props.cards
+				: block.type === "Drill"
+					? (block.props.cards ?? [])
+					: [];
+		listed.forEach((id, i) => {
+			const card = cardById.get(id);
+			const path = `${at}/cards/${i}`;
+			if (!card) add("card_unknown", path, `no card with ID ${id}`);
+			else if (card.retiredAt)
+				add(
+					"card_retired",
+					path,
+					`card ${id} is retired${card.replacedBy ? `; use ${card.replacedBy}` : ""}`,
+				);
+			else if (card.topicId !== options.topic.id)
+				add("card_topic_mismatch", path, `card ${id} belongs to another topic`);
+			else if (!onPage(card.sourceId)) {
+				add(
+					"source_not_on_page",
+					path,
+					`card ${id}'s source ${card.sourceId} is not listed in the Sources block`,
 				);
 			}
-			if (block.type === "Clip") {
-				if (source.tier === "anecdotal") {
+		});
+		if (block.type === "Drill") {
+			const row = datasets.get(block.props.dataset);
+			// A drill's panels draw series: a dataset of another kind is none to it.
+			if (row?.kind !== "series") {
+				add(
+					"dataset_unknown",
+					`${at}/dataset`,
+					`no series dataset with ID ${block.props.dataset}; study.putDataset creates one`,
+				);
+			} else {
+				const data = row.data as SeriesDataset;
+				const keys = new Set(data.series.map((s) => s.key));
+				block.props.panels.forEach((panel, i) => {
+					if (!keys.has(panel.series))
+						add(
+							"series_unknown",
+							`${at}/panels/${i}/series`,
+							`dataset "${row.name}" has no series "${panel.series}"; it has ${[...keys].map((k) => `"${k}"`).join(", ")}`,
+						);
+				});
+				if (block.props.log && (data.logs ?? []).length === 0)
 					add(
-						"source_tier",
-						`${at}/source`,
-						`a clip's source cannot be anecdotal; source ${id} is`,
+						"dataset_no_logs",
+						`${at}/log`,
+						`dataset "${row.name}" has no log lines to show`,
 					);
-				}
-				if (youtubeVideoId(source.url) === null) {
-					add(
-						"clip_not_youtube",
-						`${at}/source`,
-						`source ${id} is not a YouTube video address (${source.url})`,
-					);
-				}
 			}
 		}
-		if (block.type === "Deck") {
-			block.props.cards.forEach((id, i) => {
-				const card = cardById.get(id);
-				const path = `${at}/cards/${i}`;
-				if (!card) add("card_unknown", path, `no card with ID ${id}`);
-				else if (card.retiredAt)
-					add(
-						"card_retired",
-						path,
-						`card ${id} is retired${card.replacedBy ? `; use ${card.replacedBy}` : ""}`,
-					);
-				else if (card.topicId !== options.topic.id)
-					add(
-						"card_topic_mismatch",
-						path,
-						`card ${id} belongs to another topic`,
-					);
-				else if (!onPage(card.sourceId)) {
-					add(
-						"source_not_on_page",
-						path,
-						`card ${id}'s source ${card.sourceId} is not listed in the Sources block`,
-					);
-				}
-			});
-		}
 	}
+
+	problems.push(...(await readingProblems(db, blocks, options.topic.id)));
 
 	if (options.isNew && AI_CALLERS.includes(options.startedBy)) {
 		const { start, end } = dayBounds(options.now, options.timeZone);
@@ -213,6 +291,74 @@ export async function gatePage(
 				`AI callers have already created ${PAGE_CAP} new pages today; change an existing page, or wait until tomorrow`,
 			);
 		}
+	}
+	return problems;
+}
+
+/**
+ * L37: at most 2 readings and 2,000 quoted characters per source on a page,
+ * and 3,000 characters per source across every current page (this one as
+ * written, the others as stored; a broken stored page counts as none). Each
+ * cap a source breaks is its own problem, so one refusal lists them all.
+ * The caps count the passage only: a reading's prompts, explanations and
+ * note are the writer's own words (the writing rules say so).
+ */
+async function readingProblems(
+	db: Db,
+	blocks: [string, Block][],
+	topicId: number,
+): Promise<PageProblem[]> {
+	const problems: PageProblem[] = [];
+	const readings = blocks.flatMap(([key, b]) =>
+		b.type === "Reading" ? [{ key, props: b.props }] : [],
+	);
+	if (readings.length === 0) return problems;
+	const others = await db
+		.select({ document: studyPages.document })
+		.from(studyPages)
+		.where(ne(studyPages.topicId, topicId));
+	const elsewhere = new Map<number, number>();
+	for (const page of others) {
+		for (const [, b] of orderedBlocks(page.document)) {
+			if (b.type === "Reading")
+				elsewhere.set(
+					b.props.source,
+					(elsewhere.get(b.props.source) ?? 0) + b.props.passage.length,
+				);
+		}
+	}
+	const bySource = new Map<number, typeof readings>();
+	for (const r of readings)
+		bySource.set(r.props.source, [...(bySource.get(r.props.source) ?? []), r]);
+	for (const [source, list] of bySource) {
+		const chars = list.reduce((n, r) => n + r.props.passage.length, 0);
+		const last = list[list.length - 1] as (typeof list)[number];
+		const at = `/elements/${last.key}/props/source`;
+		const total = chars + (elsewhere.get(source) ?? 0);
+		if (list.length > 2)
+			problems.push(
+				problem(
+					"reading_source_overused",
+					at,
+					`${list.length} readings quote source ${source} on this page; at most 2`,
+				),
+			);
+		if (chars > READING_SOURCE_PAGE_CHARS)
+			problems.push(
+				problem(
+					"reading_source_overused",
+					at,
+					`this page quotes ${chars} characters of source ${source}; at most ${READING_SOURCE_PAGE_CHARS}`,
+				),
+			);
+		if (total > READING_SOURCE_TOTAL_CHARS)
+			problems.push(
+				problem(
+					"reading_source_overused",
+					at,
+					`the pages would quote ${total} characters of source ${source} together; at most ${READING_SOURCE_TOTAL_CHARS}: a quote with a link back, never the talk`,
+				),
+			);
 	}
 	return problems;
 }
@@ -475,11 +621,30 @@ export type StoredPage = {
 	cards: CardRow[];
 	sources: SourceRow[];
 	why: Record<string, Chip>;
-	lastAttempts: Record<string, { correct: boolean | null; at: Date }>;
+	/**
+	 * The newest answer to each block, by `attemptKey`; a drill's carries
+	 * its score.
+	 */
+	lastAttempts: Record<
+		string,
+		{
+			correct: boolean | null;
+			at: Date;
+			score?: { score: number; max: number };
+			/** A clip's or plain item's tick. */
+			watched?: boolean;
+		}
+	>;
+	/** The datasets the page's drills use, by ID. */
+	datasets: Record<number, DatasetWithUse>;
 	/** Block keys added or changed since the previous version. */
 	changed: string[];
-	/** Each clip's YouTube video ID by block key; null when its source is not a video address. */
-	videoIds: Record<string, string | null>;
+	/**
+	 * Each clip's FOSDEM video, by `attemptKey`: the block key for a Clip,
+	 * `<block>#clip` for a stops playlist, `<block>#<item>` for a playlist
+	 * item; null when its source is not a FOSDEM talk page.
+	 */
+	videos: Record<string, ClipVideo | null>;
 	/**
 	 * Why the stored document no longer passes `checkPage`; empty when it
 	 * does. A failing page reads as no blocks: no chips, cards or attempts.
@@ -532,11 +697,12 @@ export async function getPage(
 			why: {},
 			lastAttempts: {},
 			changed: [],
-			videoIds: {},
+			videos: {},
+			datasets: {},
 		};
 	}
 
-	const cardIds = deckCards(document);
+	const cardIds = pageCards(document);
 	const cards = cardIds.length
 		? await db
 				.select()
@@ -551,11 +717,17 @@ export async function getPage(
 		...options,
 	});
 	const why: Record<string, Chip> = {};
-	const videoIds: Record<string, string | null> = {};
+	const videos: Record<string, ClipVideo | null> = {};
+	const video = (clip: { source: number; room: string }) =>
+		clipVideo(evidence.sources.get(clip.source)?.url, clip.room);
 	for (const [key, block] of orderedBlocks(document)) {
-		if (block.type === "Clip") {
-			const source = evidence.sources.get(block.props.source);
-			videoIds[key] = source ? youtubeVideoId(source.url) : null;
+		if (block.type === "Clip") videos[key] = video(block.props);
+		if (block.type === "Playlist") {
+			if (block.props.mode === "stops")
+				videos[attemptKey(key, STOPS_CLIP)] = video(block.props.clip);
+			else
+				for (const item of block.props.items)
+					videos[attemptKey(key, item.key)] = video(item.clip);
 		}
 		if (block.type === "Sources") continue;
 		const chip = chipFor(block.props.why, evidence);
@@ -563,18 +735,27 @@ export async function getPage(
 	}
 	const lastAttempts: StoredPage["lastAttempts"] = {};
 	for (const attempt of await latestAttempts(db, [page.id])) {
-		lastAttempts[attempt.blockKey] = {
+		lastAttempts[attemptKey(attempt.blockKey, attempt.item)] = {
 			correct: attempt.correct,
 			at: attempt.answeredAt,
+			...(attempt.score ? { score: attempt.score } : {}),
+			...(attempt.watched === undefined ? {} : { watched: attempt.watched }),
 		};
 	}
+	const datasets = await datasetsWithUse(
+		db,
+		orderedBlocks(document).flatMap(([, b]) =>
+			b.type === "Drill" ? [b.props.dataset] : [],
+		),
+	);
 	return {
 		...common,
 		cards,
 		sources: [...evidence.sources.values()],
 		why,
 		lastAttempts,
-		videoIds,
+		videos,
+		datasets: Object.fromEntries(datasets),
 		changed: previous
 			? changedBlocks(previous.document, document)
 			: orderedBlocks(document).map(([key]) => key),
@@ -582,8 +763,9 @@ export async function getPage(
 }
 
 /**
- * Takes a card out of its topic's page, or puts `replacement` in its place,
- * as a server-made revision; a deck left empty goes. A replacement's source is
+ * Takes a card out of its topic's page (its decks and drills), or puts
+ * `replacement` in its place, as a server-made revision; a deck left empty
+ * goes, a drill stays. A replacement's source is
  * added to the Sources block when it is not listed. The new version passes
  * the same gates as any write: a problem it would add (a 41st source, say)
  * refuses the change as `retire_breaks_page`; problems the page already had
@@ -599,7 +781,7 @@ export async function rewriteDecks(
 ): Promise<string[]> {
 	await lockPages(tx);
 	const page = await pageOf(tx, card.topicId);
-	if (!page || !deckCards(page.document).includes(card.id)) return [];
+	if (!page || !pageCards(page.document).includes(card.id)) return [];
 	const document = structuredClone(page.document) as PageDocument;
 	const root = document.elements[document.root];
 	for (const [key, block] of shapedBlocks(document)) {
@@ -610,13 +792,17 @@ export async function rewriteDecks(
 		) {
 			block.props.items.push(replacement.sourceId);
 		}
-		if (block.type !== "Deck" || !block.props.cards.includes(card.id)) continue;
-		const cards = block.props.cards;
+		const cards =
+			block.type === "Deck" || block.type === "Drill"
+				? block.props.cards
+				: undefined;
+		if (!cards?.includes(card.id)) continue;
 		const at = cards.indexOf(card.id);
 		if (replacement && !cards.includes(replacement.id))
 			cards[at] = replacement.id;
 		else cards.splice(at, 1);
-		if (cards.length === 0 && root?.type === "Page") {
+		// An emptied deck leaves the page; a drill left with no cards stays.
+		if (block.type === "Deck" && cards.length === 0 && root?.type === "Page") {
 			delete document.elements[key];
 			root.children = root.children.filter((child) => child !== key);
 		}

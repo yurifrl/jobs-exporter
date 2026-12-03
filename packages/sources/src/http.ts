@@ -80,7 +80,17 @@ export function isNonPublicPageHost(hostname: string): boolean {
 	);
 }
 
-for (const host of [...PROVIDER_HOSTS, ...FEED_HOSTS]) {
+/**
+ * Hosts of FOSDEM's video archive (study video, ST4). Exact host names.
+ */
+export const FOSDEM_HOSTS: ReadonlySet<string> = new Set(["video.fosdem.org"]);
+export const FOSDEM_USER_AGENT = "exporter-study-reader/1";
+/** The largest subtitle file read into memory. */
+export const MAX_VTT_BYTES = 2 * 1024 * 1024;
+/** How long one FOSDEM request may take, body included. */
+export const FOSDEM_TIMEOUT_MS = 30_000;
+
+for (const host of [...PROVIDER_HOSTS, ...FEED_HOSTS, ...FOSDEM_HOSTS]) {
 	if (isLinkedInHost(host)) {
 		throw new Error(`http.ts: ${host} is LinkedIn and cannot be on a list`);
 	}
@@ -156,12 +166,13 @@ async function readCapped(
 	url: URL,
 	response: Response,
 	what = "feedFetch",
+	cap = MAX_FEED_BYTES,
 ): Promise<Uint8Array> {
 	const declared = Number(response.headers.get("content-length"));
-	if (Number.isFinite(declared) && declared > MAX_FEED_BYTES) {
+	if (Number.isFinite(declared) && declared > cap) {
 		await response.body?.cancel();
 		throw new Error(
-			`${what}: the answer from ${url.hostname} is over ${MAX_FEED_BYTES} bytes`,
+			`${what}: the answer from ${url.hostname} is over ${cap} bytes`,
 		);
 	}
 	if (response.body === null) return new Uint8Array();
@@ -172,10 +183,10 @@ async function readCapped(
 		const { done, value } = await reader.read();
 		if (done) break;
 		size += value.byteLength;
-		if (size > MAX_FEED_BYTES) {
+		if (size > cap) {
 			await reader.cancel();
 			throw new Error(
-				`${what}: the answer from ${url.hostname} is over ${MAX_FEED_BYTES} bytes`,
+				`${what}: the answer from ${url.hostname} is over ${cap} bytes`,
 			);
 		}
 		chunks.push(value);
@@ -414,5 +425,82 @@ export async function firecrawlFetch(
 		status: response.status,
 		statusText: response.statusText,
 		headers,
+	});
+}
+
+export type FosdemResponse = {
+	status: number;
+	location: string | null;
+	body: string | null;
+};
+
+/**
+ * Sends one request to FOSDEM's video archive: a GET for a subtitle file
+ * (`/<year>/<room>/<file>.vtt`) or a HEAD to see whether a video file
+ * (`.av1.webm`, `.mp4`) exists. Any other method, path or host is refused
+ * before a request is made, so a video is never downloaded. A redirect is
+ * never followed: it comes back as status and location. The body is read
+ * (capped at `MAX_VTT_BYTES`) only for a GET answered 2xx.
+ */
+export async function fosdemFetch(
+	input: string,
+	init: { method: "GET" | "HEAD" },
+	options: { fetch?: FetchLike } = {},
+): Promise<FosdemResponse> {
+	const url = parseTarget(input, "fosdemFetch");
+	if (isLinkedInHost(url.hostname)) {
+		throw new AccessRefusedError(
+			`fosdemFetch: ${url.hostname} is LinkedIn, which is reached only through a provider`,
+		);
+	}
+	if (!FOSDEM_HOSTS.has(url.hostname)) {
+		throw new AccessRefusedError(
+			`fosdemFetch: ${url.hostname} is not on the FOSDEM allow-list`,
+		);
+	}
+	if (url.search !== "" || url.hash !== "") {
+		throw new AccessRefusedError(
+			"fosdemFetch: a query string or fragment is refused",
+		);
+	}
+	if (!/^\/[^/]+\/[^/]+\/[^/]+$/.test(url.pathname)) {
+		throw new AccessRefusedError(
+			`fosdemFetch: only /<year>/<room>/<file>, got ${url.pathname}`,
+		);
+	}
+	const method: string = init.method;
+	const isVtt = url.pathname.endsWith(".vtt");
+	const isVideo =
+		url.pathname.endsWith(".av1.webm") || url.pathname.endsWith(".mp4");
+	if (!((method === "GET" && isVtt) || (method === "HEAD" && isVideo))) {
+		throw new AccessRefusedError(
+			`fosdemFetch: only GET of a .vtt or HEAD of a video file, got ${method} ${url.pathname}`,
+		);
+	}
+	const send = options.fetch ?? globalThis.fetch;
+	const response = await fetchWithFosdemRules(url, method, send);
+	const status = response.status;
+	const location =
+		status >= 300 && status < 400 ? response.headers.get("location") : null;
+	let body: string | null = null;
+	if (method === "GET" && status >= 200 && status < 300) {
+		const bytes = await readCapped(url, response, "fosdemFetch", MAX_VTT_BYTES);
+		body = new TextDecoder().decode(bytes);
+	} else {
+		await response.body?.cancel();
+	}
+	return { status, location, body };
+}
+
+function fetchWithFosdemRules(
+	url: URL,
+	method: string,
+	send: FetchLike,
+): Promise<Response> {
+	return send(url, {
+		method,
+		headers: { "user-agent": FOSDEM_USER_AGENT },
+		signal: AbortSignal.timeout(FOSDEM_TIMEOUT_MS),
+		redirect: "manual",
 	});
 }

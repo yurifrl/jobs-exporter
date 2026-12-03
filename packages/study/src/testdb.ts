@@ -12,12 +12,18 @@ import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach } from "vitest";
 import { addCards } from "./cards.ts";
+import { putDataset } from "./datasets.ts";
 import type { Db } from "./db.ts";
 import { setDemand } from "./demand.ts";
 import {
+	FIXTURE_DATASET,
+	FIXTURE_DRILL_SOURCE,
+	FIXTURE_DRILL_TOPIC,
 	FIXTURE_SOURCES,
 	FIXTURE_TOPICS,
 	fixtureCards,
+	fixtureDrillCards,
+	fixtureDrillPage,
 	fixturePage,
 } from "./fixtures.ts";
 import { putPage } from "./pages.ts";
@@ -25,6 +31,7 @@ import { putSources } from "./sources.ts";
 import {
 	studyAttempts,
 	studyCards,
+	studyDatasets,
 	studyFlags,
 	studyInterviews,
 	studyPageRevisions,
@@ -76,6 +83,7 @@ export function useDatabase() {
 				studyReviews,
 				studyAttempts,
 				studyFlags,
+				studyDatasets,
 			}),
 		);
 		for (const statement of statements) {
@@ -92,7 +100,7 @@ export function useDatabase() {
 
 	beforeEach(async () => {
 		await state.client.unsafe(
-			"truncate study_flags, study_attempts, study_reviews, study_page_revisions, study_pages, study_cards, study_sources, study_interviews, study_topics restart identity cascade",
+			"truncate study_datasets, study_flags, study_attempts, study_reviews, study_page_revisions, study_pages, study_cards, study_sources, study_interviews, study_topics restart identity cascade",
 		);
 	});
 
@@ -160,4 +168,30 @@ export async function seedFixtures(db: Db, tracker: Tracker, now: Date) {
 		k8sCards,
 		document,
 	};
+}
+
+/**
+ * The drill fixtures stored (ST4): its primary source, the incident-response
+ * topic (no demand), the checkout-latency dataset, the two drill cards and
+ * the page with the drill (version 1, by `cli`).
+ */
+export async function seedDrill(db: Db, tracker: Tracker, now: Date) {
+	const options = { startedBy: "cli" as const, now, timeZone: TZ };
+	const [source] = await putSources(db, [FIXTURE_DRILL_SOURCE], now);
+	const sourceId = (source as { id: number }).id;
+	await setDemand(db, tracker, [{ ...FIXTURE_DRILL_TOPIC, demand: [] }], now);
+	const dataset = await putDataset(db, FIXTURE_DATASET, options);
+	const cards = await addCards(db, fixtureDrillCards(sourceId), options);
+	const document = fixtureDrillPage({
+		source: sourceId,
+		dataset: dataset.id,
+		cards: cards.map((c) => c.id),
+	});
+	await putPage(
+		db,
+		tracker,
+		{ topic: FIXTURE_DRILL_TOPIC.slug, document },
+		options,
+	);
+	return { source: sourceId, dataset: dataset.id, cards, document };
 }

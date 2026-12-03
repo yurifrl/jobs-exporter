@@ -2,8 +2,9 @@
 // study tables and the tracker, built by `loadSnapshot`. The functions over
 // it are pure, so the tests call them with literal snapshots. See
 // "4. Scoring and the session" in docs/designs/study-st2.md.
-import type { PageProblem } from "@exporter/blocks";
-import { and, eq, isNull, max, sql } from "drizzle-orm";
+import type { PageProblem, SeriesDataset } from "@exporter/blocks";
+import { eq, isNull, max, sql } from "drizzle-orm";
+import { type DatasetRow, datasetsByIds } from "./datasets.ts";
 import { dayBounds } from "./day.ts";
 import type { Db } from "./db.ts";
 import {
@@ -13,7 +14,13 @@ import {
 	type TopicRow,
 } from "./demand.ts";
 import type { Evidence } from "./evidence.ts";
-import { latestAttempts, masteryOf } from "./mastery.ts";
+import {
+	type BlockResult,
+	latestAttempts,
+	masteryOf,
+	pageResults,
+	resultsOf,
+} from "./mastery.ts";
 import {
 	citedSources,
 	documentProblems,
@@ -29,7 +36,7 @@ import {
 } from "./tables.ts";
 import type { TrackedSubmission, Tracker } from "./tracker.ts";
 
-export type BlockResult = { correct: boolean | null; at: Date };
+export type { BlockResult };
 
 export type SnapshotTopic = {
 	row: TopicRow;
@@ -41,10 +48,13 @@ export type SnapshotTopic = {
 	pageProblems: PageProblem[];
 	/** Live cards of the topic. */
 	cards: CardRow[];
-	/** The newest attempt of each block of its page. */
+	/**
+	 * The newest attempt of each block of its page and of each part of one,
+	 * by `attemptKey`; a clip's or plain item's carries its `watched` tick.
+	 */
 	latest: Map<string, BlockResult>;
-	/** Clip blocks with a `watched: true` attempt. */
-	watched: Set<string>;
+	/** Drill blocks with a finished run by Yuri (only his runs are recorded). */
+	drillsDone: Set<string>;
 	mastery: number | null;
 	/** The newest review or attempt of the topic. */
 	lastStudiedAt: Date | null;
@@ -62,6 +72,8 @@ export type Snapshot = {
 	/** Cards first reviewed today. */
 	introducedToday: number;
 	sources: Map<number, SourceRow>;
+	/** The datasets the pages' drills use, by ID. */
+	datasets: Map<number, DatasetRow>;
 };
 
 /** The chip evidence of one topic, from the snapshot. */
@@ -79,15 +91,13 @@ export function evidenceOf(snapshot: Snapshot, topic: SnapshotTopic): Evidence {
 	};
 }
 
-/** Each check block's latest result, in page order. */
-export function checkResults(
-	page: SnapshotTopic["page"],
-	latest: Map<string, BlockResult>,
-): (boolean | null)[] {
-	if (!page) return [];
-	return orderedBlocks(page.document)
-		.filter(([, block]) => block.type === "Check")
-		.map(([key]) => latest.get(key)?.correct ?? null);
+/** A drill's dataset, as checked when it was stored. */
+export function datasetOf(
+	snapshot: Snapshot,
+	id: number,
+): SeriesDataset | null {
+	const row = snapshot.datasets.get(id);
+	return row?.kind === "series" ? (row.data as SeriesDataset) : null;
 }
 
 export async function loadSnapshot(
@@ -107,18 +117,14 @@ export async function loadSnapshot(
 		db,
 		pages.map((p) => p.id),
 	);
-	const watched = await db
-		.selectDistinct({
-			pageId: studyAttempts.pageId,
-			blockKey: studyAttempts.blockKey,
-		})
-		.from(studyAttempts)
-		.where(
-			and(
-				eq(studyAttempts.kind, "clip"),
-				sql`${studyAttempts.answer}->>'watched' = 'true'`,
+	const datasets = await datasetsByIds(
+		db,
+		pages.flatMap((p) =>
+			orderedBlocks(p.document).flatMap(([, b]) =>
+				b.type === "Drill" ? [b.props.dataset] : [],
 			),
-		);
+		),
+	);
 	const reviewedAt = await db
 		.select({ topicId: studyCards.topicId, at: max(studyReviews.reviewedAt) })
 		.from(studyReviews)
@@ -154,10 +160,12 @@ export async function loadSnapshot(
 
 	const snapshotTopics = topics.map((row): SnapshotTopic => {
 		const page = pages.find((p) => p.topicId === row.id) ?? null;
-		const own = new Map<string, BlockResult>();
-		for (const a of latest)
-			if (page && a.pageId === page.id)
-				own.set(a.blockKey, { correct: a.correct, at: a.answeredAt });
+		const own: Map<string, BlockResult> = page
+			? resultsOf(latest, page.id)
+			: new Map();
+		const results = page
+			? pageResults(page.document, own)
+			: { checks: [], drills: [] };
 		const topicCards = cards.filter((c) => c.topicId === row.id);
 		const times = [
 			reviewedAt.find((r) => r.topicId === row.id)?.at,
@@ -171,12 +179,14 @@ export async function loadSnapshot(
 			pageProblems: page ? documentProblems(page.document) : [],
 			cards: topicCards,
 			latest: own,
-			watched: new Set(
-				watched
-					.filter((w) => page && w.pageId === page.id)
-					.map((w) => w.blockKey),
+			drillsDone: new Set(
+				page
+					? orderedBlocks(page.document)
+							.filter(([key, b]) => b.type === "Drill" && own.get(key)?.score)
+							.map(([key]) => key)
+					: [],
 			),
-			mastery: masteryOf(topicCards, checkResults(page, own), now),
+			mastery: masteryOf(topicCards, results.checks, results.drills, now),
 			lastStudiedAt: times.length
 				? new Date(Math.max(...times.map((t) => t.getTime())))
 				: null,
@@ -191,5 +201,6 @@ export async function loadSnapshot(
 		activeCount,
 		introducedToday: Number(introduced?.n ?? 0),
 		sources: new Map(sources.map((s) => [s.id, s])),
+		datasets,
 	};
 }

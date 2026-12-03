@@ -1,7 +1,7 @@
 import type { InferComponentProps } from "@json-render/core";
 import { describe, expect, expectTypeOf, test } from "vitest";
 import { type CheckProps, checkPage, pageCatalog } from "./page.ts";
-import { examplePage } from "./rules.ts";
+import { exampleDrill, examplePage } from "./rules.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: tests edit arbitrary JSON
 type Json = any;
@@ -129,15 +129,15 @@ describe("checkPage", () => {
 
 	test("clip_bad_range", () => {
 		const doc = page();
-		doc.elements["kube-proxy-clip"].props.end = 752;
+		doc.elements["otel-clip"].props.end = 490;
 		expect(codes(doc)).toEqual(["clip_bad_range"]);
 	});
 
 	test("clip_too_long: 361 seconds refused, 360 accepted", () => {
 		const doc = page();
-		doc.elements["kube-proxy-clip"].props.end = 752 + 360;
+		doc.elements["otel-clip"].props.end = 490 + 360;
 		expect(codes(doc)).toEqual([]);
-		doc.elements["kube-proxy-clip"].props.end = 752 + 361;
+		doc.elements["otel-clip"].props.end = 490 + 361;
 		expect(codes(doc)).toEqual(["clip_too_long"]);
 	});
 
@@ -196,7 +196,7 @@ describe("checkPage", () => {
 	test("collects every problem at once", () => {
 		const doc = page();
 		doc.elements.cards.props.topic = "other-topic";
-		doc.elements["kube-proxy-clip"].props.end = 1;
+		doc.elements["otel-clip"].props.end = 1;
 		expect(codes(doc).sort()).toEqual([
 			"block_topic_mismatch",
 			"clip_bad_range",
@@ -206,5 +206,74 @@ describe("checkPage", () => {
 	test("refuses what is not a page and never throws", () => {
 		expect(codes(null).length).toBeGreaterThan(0);
 		expect(codes("page").length).toBeGreaterThan(0);
+	});
+});
+
+describe("checkPage with drills and diagrams (ST4)", () => {
+	/** The example page with the example drill added as "checkout". */
+	const withDrill = (): Json => {
+		const doc = page();
+		doc.elements.checkout = {
+			type: "Drill",
+			props: {
+				...structuredClone(exampleDrill),
+				topic: T,
+				why: demand,
+				source: 1,
+				cards: [11],
+			},
+		};
+		doc.elements.page.children.splice(1, 0, "checkout");
+		return doc;
+	};
+
+	test("accepts a page with a drill and a diagram, and returns the input itself", () => {
+		const input = withDrill();
+		expect(Object.values(input.elements).map((e: Json) => e.type)).toEqual(
+			expect.arrayContaining(["Drill", "Diagram"]),
+		);
+		const result = checkPage(input);
+		expect(result.ok ? [] : result.problems).toEqual([]);
+		if (result.ok) expect(result.document).toBe(input);
+	});
+
+	test("the drill and diagram rules run inside the page, with paths under the block", () => {
+		const doc = withDrill();
+		doc.elements.checkout.props.steps[2].options[2].next = "triage";
+		doc.elements["pod-to-pod"].props.edges[0].to = "pod-a";
+		const result = checkPage(doc);
+		expect(result.ok).toBe(false);
+		if (!result.ok) {
+			expect(result.problems).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						code: "drill_cycle",
+						path: "/elements/checkout/props/steps",
+					}),
+					expect.objectContaining({ code: "diagram_self_edge" }),
+				]),
+			);
+		}
+	});
+
+	test("block_topic_mismatch and ref_topic_mismatch reach the new blocks", () => {
+		const doc = withDrill();
+		doc.elements.checkout.props.topic = "other-topic";
+		doc.elements["pod-to-pod"].props.why = {
+			kind: "demand",
+			ref: "topic:other-topic/demand",
+		};
+		// The drill's own why still names the page's topic, so it mismatches too.
+		expect(codes(doc).sort()).toEqual([
+			"block_topic_mismatch",
+			"ref_topic_mismatch",
+			"ref_topic_mismatch",
+		]);
+	});
+
+	test("invalid_block: a drill option field the schema does not know", () => {
+		const doc = withDrill();
+		doc.elements.checkout.props.steps[0].options[0].points = 3;
+		expect(codes(doc)).toEqual(["invalid_block"]);
 	});
 });
