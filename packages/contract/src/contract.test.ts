@@ -132,6 +132,28 @@ describe("the contract", () => {
 			"agents.getRun",
 			"agents.listRuns",
 			"agents.cancelRun",
+			"study.catalog",
+			"study.listSources",
+			"study.putSources",
+			"study.setDemand",
+			"study.setInterview",
+			"study.listCards",
+			"study.addCards",
+			"study.retireCard",
+			"study.deleteCard",
+			"study.getPage",
+			"study.putPage",
+			"study.patchPage",
+			"study.deletePage",
+			"study.listTopics",
+			"study.progress",
+			"study.nextSession",
+			"study.grade",
+			"study.answer",
+			"study.flag",
+			"study.listFlags",
+			"study.home",
+			"study.resetProgress",
 		]);
 		expect(procedures.find((p) => p.name === "filters.run")?.path).toEqual([
 			"filters",
@@ -1588,5 +1610,99 @@ describe("applying through the app (SM4, the submitting half)", () => {
 		expect(output.safeParse({ ...running, driver: "puppeteer" }).success).toBe(
 			false,
 		);
+	});
+});
+
+describe("study", () => {
+	const study = procedures.filter((p) => p.path[0] === "study");
+	const input = (name: keyof typeof contract.study) =>
+		zodShape(contract.study[name]["~orpc"].inputSchema);
+
+	it("effects and routes are the design's; only the deletes are attended only", () => {
+		const reads = [
+			"catalog",
+			"listSources",
+			"listCards",
+			"getPage",
+			"listTopics",
+			"progress",
+			"nextSession",
+			"listFlags",
+			"home",
+		];
+		for (const { path, procedure } of study) {
+			expect(effectOf(procedure), path.join(".")).toBe(
+				reads.includes(path[1] as string) ? "read" : "write",
+			);
+		}
+		expect(
+			study
+				.filter((p) => p.procedure["~orpc"].meta.attendedOnly === true)
+				.map((p) => p.name),
+		).toEqual(["study.deleteCard", "study.deletePage", "study.resetProgress"]);
+		expect(contract.study.putPage["~orpc"].route).toMatchObject({
+			method: "PUT",
+			path: "/study/topics/{topic}/page",
+		});
+		expect(contract.study.patchPage["~orpc"].route.method).toBe("PATCH");
+	});
+
+	it("types a page loosely, keeping unknown top-level keys for checkPage", () => {
+		const parsed = input("putPage").parse({
+			topic: "k8s-networking",
+			document: { root: "page", elements: {}, state: { x: 1 } },
+		});
+		expect(parsed).toMatchObject({ document: { state: { x: 1 } } });
+		expect(
+			input("putPage").safeParse({
+				topic: "K8s",
+				document: { root: "page", elements: {} },
+			}).success,
+		).toBe(false);
+	});
+
+	it("a session is 1 to 60 minutes, 12 by default; a flag names a card or a block, not both", () => {
+		expect(input("nextSession").parse({})).toEqual({ minutes: 12 });
+		expect(input("nextSession").parse({ minutes: "30" })).toEqual({
+			minutes: 30,
+		});
+		expect(input("nextSession").safeParse({ minutes: 61 }).success).toBe(false);
+		expect(input("flag").safeParse({ cardId: 3 }).success).toBe(true);
+		expect(
+			input("flag").safeParse({ topic: "k8s-networking", block: "dns" })
+				.success,
+		).toBe(true);
+		expect(input("flag").safeParse({ topic: "k8s-networking" }).success).toBe(
+			false,
+		);
+		expect(
+			input("flag").safeParse({
+				cardId: 3,
+				topic: "k8s-networking",
+				block: "dns",
+			}).success,
+		).toBe(false);
+		expect(z.toJSONSchema(input("flag")).type).toBe("object");
+	});
+
+	it("caps the batches: 50 sources, 20 cards, 50 patch ops", () => {
+		const source = { url: "https://example.com", title: "T", tier: "primary" };
+		expect(
+			input("putSources").safeParse({ sources: Array(50).fill(source) })
+				.success,
+		).toBe(true);
+		expect(
+			input("putSources").safeParse({ sources: Array(51).fill(source) })
+				.success,
+		).toBe(false);
+		const card = { topic: "k8s-networking", front: "Q", back: "A", source: 1 };
+		expect(
+			input("addCards").safeParse({ cards: Array(21).fill(card) }).success,
+		).toBe(false);
+		const op = { op: "test", path: "/elements/a", value: 1 };
+		expect(
+			input("patchPage").safeParse({ topic: "abc", ops: Array(51).fill(op) })
+				.success,
+		).toBe(false);
 	});
 });

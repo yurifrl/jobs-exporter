@@ -20,6 +20,7 @@ export default defineConfig({
 		"../postings/src/tables.ts",
 		"../profile/src/tables.ts",
 		"../runs/src/tables.ts",
+		"../study/src/tables.ts",
 		"../submissions/src/tables.ts",
 	],
 	out: "./drizzle",

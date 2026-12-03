@@ -7,7 +7,8 @@ import { useSyncExternalStore } from "react";
  * `#submission/12`, `#companies`, `#company/5`, `#profile`, `#cv`, `#cv/3`,
  * `#submission/12/cover` (the cover letter tab),
  * `#submission/12/apply` (the approval screen),
- * `#agents`, `#agentrun/7`, `#tools`. No router library.
+ * `#agents`, `#agentrun/7`, `#tools`, `#study`, `#study/topic/k8s-networking`,
+ * `#study/session?minutes=12`. No router library.
  */
 export const VIEWS = [
 	"sources",
@@ -22,6 +23,7 @@ export const VIEWS = [
 	"cv",
 	"agents",
 	"agentrun",
+	"study",
 	"insights",
 	"classifier",
 	"tools",
@@ -32,6 +34,8 @@ export type Route = {
 	view: View;
 	/** The ID after the slash, e.g. 12 in `#posting/12`. */
 	id: number | null;
+	/** The raw second segment, e.g. `topic` in `#study/topic/k8s-networking`. */
+	part: string | null;
 	/** What follows the ID, e.g. `apply` in `#submission/12/apply`. */
 	sub: string | null;
 	params: URLSearchParams;
@@ -57,6 +61,7 @@ export function parseHash(hash: string): Route {
 	return {
 		view: isView(name) ? name : (RENAMED[name] ?? "sources"),
 		id,
+		part: idText === undefined || idText === "" ? null : idText,
 		sub: sub === undefined || sub === "" ? null : sub,
 		params: new URLSearchParams(query),
 	};

@@ -47,6 +47,7 @@ import { schedulesRouter } from "./schedules.ts";
 import { sourcesRouter } from "./sources.ts";
 import { sqlRouter } from "./sql.ts";
 import { statsRouter } from "./stats.ts";
+import { studyRouter } from "./study.ts";
 import { submissionsRouter } from "./submissions.ts";
 
 export type { Admit, ApiContext } from "./base.ts";
@@ -202,6 +203,7 @@ export function createRouter(deps: RouterDeps) {
 			startAgentRun: deps.startAgentRun,
 			cancelAgentRun: deps.cancelAgentRun,
 		}),
+		study: studyRouter({ db, now, timeZone: settings.timeZone }),
 	});
 }
 

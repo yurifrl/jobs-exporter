@@ -8,6 +8,12 @@
 import { z } from "zod";
 import { catalog, limits } from "./catalog.ts";
 import type { Document } from "./check.ts";
+import {
+	CLIP_SECONDS_MAX,
+	PAGE_BLOCKS_MAX,
+	type PageDocument,
+	pageCatalog,
+} from "./page.ts";
 
 /** A worked example, shown to the model; a test checks it passes `check`. */
 export const exampleDocument: Document = {
@@ -45,6 +51,7 @@ type JsonSchema = {
 	enum?: unknown[];
 	const?: unknown;
 	anyOf?: JsonSchema[];
+	oneOf?: JsonSchema[];
 	items?: JsonSchema;
 	properties?: Record<string, JsonSchema>;
 	required?: string[];
@@ -82,9 +89,11 @@ function typeOf(schema: JsonSchema): string {
 	if (schema.enum) return schema.enum.map((v) => JSON.stringify(v)).join(" | ");
 	if (schema.const !== undefined) return JSON.stringify(schema.const);
 	if (schema.anyOf) return schema.anyOf.map(typeOf).join(" | ");
+	if (schema.oneOf) return schema.oneOf.map(typeOf).join(" | ");
 	if (schema.type === "array" && schema.items) {
 		const { items } = schema;
-		const union = items.anyOf || items.enum || Array.isArray(items.type);
+		const union =
+			items.anyOf || items.oneOf || items.enum || Array.isArray(items.type);
 		const count = range(schema.minItems, schema.maxItems);
 		const note = count ? ` (${count} items)` : "";
 		return `${union ? `(${typeOf(items)})` : typeOf(items)}[]${note}`;
@@ -110,9 +119,16 @@ function fieldsOf(schema: JsonSchema): string {
 	return fields.length === 0 ? "{}" : `{ ${fields.join(", ")} }`;
 }
 
-/** The components and actions, one line each: name, props, description. */
-function reference(): string {
-	const { components, actions } = catalog.data;
+type AnyCatalog = typeof catalog | typeof pageCatalog;
+
+/** The components and actions of a catalog, one line each: name, props, description. */
+function reference(of: AnyCatalog): string {
+	const components: Record<
+		string,
+		{ props: z.ZodType; slots: string[]; description: string }
+	> = of.data.components;
+	const actions: Record<string, { params: z.ZodType; description: string }> =
+		of.data.actions;
 	const lines = Object.entries(components).map(([name, def]) => {
 		const props = typeOf(z.toJSONSchema(def.props) as JsonSchema);
 		const kind = def.slots.length > 0 ? "container" : "leaf";
@@ -122,7 +138,9 @@ function reference(): string {
 		([name, def]) =>
 			`- ${name} params ${typeOf(z.toJSONSchema(def.params) as JsonSchema)}. ${def.description}`,
 	);
-	return `Components:\n${lines.join("\n")}\n\nActions:\n${sends.join("\n")}`;
+	const actionList =
+		sends.length > 0 ? `\n\nActions:\n${sends.join("\n")}` : "";
+	return `Components:\n${lines.join("\n")}${actionList}`;
 }
 
 /** The writing rules for a document: its shape, the components, an example. */
@@ -133,8 +151,197 @@ An element is { "type": "<component>", "props": {...}, "children": ["<key>", ...
 
 Write only the components and fields below, with values of the stated types: no other fields, no state, no "$state" or other expressions, no "visible", "repeat" or "watch". A field marked ? may be left out.
 
-${reference()}
+${reference(catalog)}
 
 Example:
 ${JSON.stringify(exampleDocument)}`;
+}
+
+/** A worked study page, shown to the model; a test checks it passes `checkPage`. */
+export const examplePage: PageDocument = {
+	root: "page",
+	elements: {
+		page: {
+			type: "Page",
+			props: { topic: "k8s-networking", title: "Kubernetes networking" },
+			children: [
+				"summary",
+				"cards",
+				"dns-choice",
+				"mtu",
+				"packet-path",
+				"kube-proxy-clip",
+				"sources",
+			],
+		},
+		summary: {
+			type: "Summary",
+			props: {
+				topic: "k8s-networking",
+				why: { kind: "demand", ref: "topic:k8s-networking/demand" },
+				lines: [
+					"Every pod gets its own IP; pods talk without NAT.",
+					"A Service is a stable virtual IP that kube-proxy or eBPF maps to ready pods.",
+				],
+			},
+		},
+		cards: {
+			type: "Deck",
+			props: {
+				topic: "k8s-networking",
+				why: { kind: "source", ref: "source:1" },
+				cards: [11, 12],
+			},
+		},
+		"dns-choice": {
+			type: "Check",
+			props: {
+				topic: "k8s-networking",
+				why: { kind: "weakness", ref: "topic:k8s-networking/mastery" },
+				kind: "choice",
+				prompt: "Which component answers a pod's DNS query for a Service name?",
+				options: ["kube-proxy", "CoreDNS", "the kubelet"],
+				correct: 1,
+				source: 1,
+				explain:
+					"CoreDNS serves cluster DNS; kube-proxy only programs Service routing.",
+			},
+		},
+		mtu: {
+			type: "Check",
+			props: {
+				topic: "k8s-networking",
+				why: { kind: "source", ref: "source:1" },
+				kind: "numeric",
+				prompt: "A VXLAN overlay on a 1500-byte network leaves what pod MTU?",
+				answer: { value: 1450, tolerance: 0, unit: "bytes" },
+				source: 1,
+				explain: "VXLAN adds 50 bytes of headers.",
+			},
+		},
+		"packet-path": {
+			type: "Check",
+			props: {
+				topic: "k8s-networking",
+				why: { kind: "interview", ref: "submission:4/stage:9" },
+				kind: "order",
+				prompt: "Put a request to a ClusterIP Service in order.",
+				items: [
+					"The pod sends to the ClusterIP",
+					"iptables rewrites the destination",
+					"The packet reaches a backend pod",
+				],
+				source: 1,
+				explain: "The rewrite happens on the sending node.",
+			},
+		},
+		"kube-proxy-clip": {
+			type: "Clip",
+			props: {
+				topic: "k8s-networking",
+				why: { kind: "source", ref: "source:2" },
+				title: "How kube-proxy programs iptables",
+				source: 2,
+				start: 752,
+				end: 1002,
+				takeaway:
+					"kube-proxy turns each Service into iptables rules that pick a backend at random.",
+			},
+		},
+		sources: { type: "Sources", props: { items: [1, 2] } },
+	},
+};
+
+/**
+ * Every refusal a study write can answer, with one line each. The one list:
+ * `problem()` takes only these codes, so a code thrown in `packages/blocks`
+ * or `packages/study` is always one `pageWritingRules()` prints.
+ */
+export const PAGE_REFUSALS = {
+	unknown_block: "an element type that is not one of the study blocks",
+	invalid_block:
+		"a field that breaks its block's schema (a why whose kind and ref do not match included)",
+	root_not_found: "root names no element",
+	missing_child: "the page lists a key that is not an element",
+	orphaned_element: "an element the page does not list",
+	shared_element: "a block listed twice",
+	too_deep: "a tree nested deeper than the walk allows",
+	root_not_page: 'the root is not the element "page" of type Page',
+	nested_block: "a block with children, or a second Page",
+	too_many_blocks: `more than ${PAGE_BLOCKS_MAX} blocks`,
+	duplicate_block: "a second Summary or Sources block",
+	block_topic_mismatch: "a block's topic differs from the page's",
+	ref_topic_mismatch:
+		"a demand or mastery ref names another topic than its block",
+	clip_bad_range: "a clip whose end is not after its start",
+	clip_too_long: `a clip longer than ${CLIP_SECONDS_MAX} seconds`,
+	duplicate_options: "two choice options that read the same",
+	duplicate_items: "two order items that read the same",
+	duplicate_item: "a source or card listed twice in one block",
+	tolerance_too_wide:
+		"a numeric tolerance over 10% of the value (0.01 when the value is 0)",
+	reference_fails: "a check whose own right answer is not graded correct",
+	topic_mismatch: "the Page's topic differs from the topic in the call",
+	ref_unresolved:
+		"a why.ref with no evidence behind it: no live demand, a source not on the page, no weak mastery (known and below 70%), or a stage not of that submission",
+	source_unknown: "a source ID that is not a study source",
+	source_not_on_page:
+		"a source used by a check, clip, card or ref that the Sources block does not list",
+	source_tier:
+		"a check or card source that is not primary, or an anecdotal clip source",
+	clip_not_youtube: "a clip source that is not a YouTube video address",
+	card_unknown: "a deck card ID that does not exist",
+	card_retired: "a retired card in a deck, or graded",
+	already_retired: "study.retireCard on a card that is already retired",
+	retire_breaks_page:
+		"a retirement whose server-made page version would fail its checks (a 41st source, say)",
+	card_topic_mismatch: "a deck card of another topic",
+	page_cap: "a fourth new page by an AI caller today",
+	version_conflict: "expectedVersion is not the page's version; read it again",
+	patch_invalid:
+		"a patch op outside /elements/, a path naming __proto__, constructor or prototype, or more than 50 ops",
+	patch_path_missing:
+		"a patch path that does not exist, or a list index past the end",
+	patch_test_failed: "a patch test op whose value differs",
+	unknown_topic: "a card for a topic study.setDemand has not created",
+	duplicate_card: "a card front the topic's live cards already have",
+	card_cap: "the 21st new card by an AI caller today",
+	submission_unknown: "a demand for a submission that does not exist",
+	stage_unknown:
+		"an interview's stageId that is not a stage of that submission",
+	linkedin_refused: "a LinkedIn source URL",
+	tier_not_allowed:
+		"a forum host (reddit, glassdoor, blind) with a tier other than anecdotal",
+	source_in_use:
+		"a tier change on a source that live cards use, or that a stored page's check (primary) or clip (not anecdotal) needs",
+	invalid_url: "a source URL that is not http or https",
+	wrong_kind:
+		"an answer of another kind than its block (a choice to a numeric check, a check answer to a clip)",
+	bad_choice: "a choice index that is not one of the options",
+	not_a_number: "a numeric answer that is not a number in the check's unit",
+	not_a_permutation:
+		"an order answer that does not list every item exactly once",
+} as const satisfies Record<string, string>;
+
+/** A refusal code: a key of `PAGE_REFUSALS`. */
+export type RefusalCode = keyof typeof PAGE_REFUSALS;
+
+/** How to write a study page: its shape, the blocks, the order of calls, the refusals and an example. */
+export function pageWritingRules(): string {
+	const refusals = Object.entries(PAGE_REFUSALS)
+		.map(([code, text]) => `- ${code}: ${text}`)
+		.join("\n");
+	return `A study page is JSON of the form { "root": "page", "elements": { "page": { "type": "Page", "props": { "topic", "title" }, "children": ["<block key>", ...] }, "<block key>": block, ... } }. The tree is flat: the page lists 1 to ${PAGE_BLOCKS_MAX} blocks in order, and a block has no children and no "on". A block's key is its ID (lower case, digits and single hyphens, up to 64 characters); keep keys the same across versions, because answers and flags point at them. At most one Summary and one Sources block. Every block's topic is the page's topic. Only the study blocks below are allowed.
+
+why says what evidence a block stands on; the app writes the chip text from it. Its ref, by kind: demand "topic:<slug>/demand" (the topic has live demand); source "source:<id>" (listed in this page's Sources); weakness "topic:<slug>/mastery" (mastery known and below 70%); interview "submission:<id>/stage:<id>". A demand or weakness ref names the block's own topic.
+
+Order of calls: study.putSources (get source IDs), then study.setDemand (creates the topic), then study.addCards (get card IDs; a card's source is primary), then study.putPage. A card is never edited: add a new one and study.retireCard with replacedBy. To change part of a page, study.patchPage with JSON Patch ops on /elements/... and expectedVersion.
+
+${reference(pageCatalog)}
+
+Refusals (one error lists every problem; fix them all and send again):
+${refusals}
+
+Example:
+${JSON.stringify(examplePage)}`;
 }

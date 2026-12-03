@@ -1,0 +1,209 @@
+// Test helper: literal snapshots for the pure functions (score, session,
+// home, progress). Used by tests only.
+import type { PageDocument } from "@exporter/blocks";
+import type { InterviewRow } from "./demand.ts";
+import { emptyCard } from "./fsrs.ts";
+import type { CardRow } from "./pages.ts";
+import type { BlockResult, Snapshot, SnapshotTopic } from "./snapshot.ts";
+import type { SourceRow } from "./sources.ts";
+import type { Stage } from "./tables.ts";
+import type { TrackedSubmission } from "./tracker.ts";
+
+export const NOW = new Date("2026-12-02T15:00:00Z");
+export const TZ = "America/Sao_Paulo";
+const DAY = 86_400_000;
+export const daysFromNow = (d: number) => new Date(NOW.getTime() + d * DAY);
+
+const why = { kind: "source" as const, ref: "source:1" };
+
+export const PRIMARY: SourceRow = {
+	id: 1,
+	url: "https://kubernetes.io/docs",
+	title: "Docs",
+	tier: "primary",
+	readAt: null,
+	createdAt: NOW,
+	updatedAt: NOW,
+};
+export const VIDEO: SourceRow = {
+	...PRIMARY,
+	id: 2,
+	url: "https://www.youtube.com/watch?v=0Omvgd7Hg1I",
+	title: "Talk",
+	tier: "curated",
+};
+
+let nextCardId = 1;
+
+/** A new card of a topic. */
+export function newCard(topicId: number, id = nextCardId++): CardRow {
+	return {
+		id,
+		topicId,
+		sourceId: 1,
+		front: `Q${id}`,
+		back: `A${id}`,
+		frontKey: `q${id}`,
+		...emptyCard(NOW),
+		retiredAt: null,
+		replacedBy: null,
+		createdBy: "cli",
+		createdAt: NOW,
+	};
+}
+
+/** A Review card due at `due`. */
+export function dueCard(
+	topicId: number,
+	due: Date,
+	id = nextCardId++,
+): CardRow {
+	return {
+		...newCard(topicId, id),
+		due,
+		stability: 5,
+		difficulty: 5,
+		scheduledDays: 5,
+		reps: 3,
+		state: 2,
+		lastReview: new Date(due.getTime() - 5 * DAY),
+	};
+}
+
+export type BlockSpec =
+	| { deck: number[] }
+	| { check: "choice" | "numeric" | "order"; key?: string }
+	| { clip: number; key?: string };
+
+/** A page of these blocks (and a Sources block), keys made from their kind. */
+export function pageOf(slug: string, specs: BlockSpec[]): PageDocument {
+	const elements: PageDocument["elements"] = {};
+	const children: string[] = [];
+	specs.forEach((spec, i) => {
+		const common = { topic: slug, why };
+		if ("deck" in spec) {
+			const key = `deck-${i}`;
+			elements[key] = { type: "Deck", props: { ...common, cards: spec.deck } };
+			children.push(key);
+		} else if ("check" in spec) {
+			const key = spec.key ?? `${spec.check}-${i}`;
+			const base = { ...common, prompt: "?", source: 1, explain: "!" };
+			elements[key] = {
+				type: "Check",
+				props:
+					spec.check === "choice"
+						? { ...base, kind: "choice", options: ["a", "b"], correct: 0 }
+						: spec.check === "numeric"
+							? { ...base, kind: "numeric", answer: { value: 1, tolerance: 0 } }
+							: { ...base, kind: "order", items: ["x", "y", "z"] },
+			};
+			children.push(key);
+		} else {
+			const key = spec.key ?? `clip-${i}`;
+			elements[key] = {
+				type: "Clip",
+				props: {
+					...common,
+					title: "Clip",
+					source: 2,
+					start: 0,
+					end: Math.round((spec.clip - 0.5) * 60),
+					takeaway: "T",
+				},
+			};
+			children.push(key);
+		}
+	});
+	elements.sources = { type: "Sources", props: { items: [1, 2] } };
+	children.push("sources");
+	elements.page = {
+		type: "Page",
+		props: { topic: slug, title: slug },
+		children,
+	};
+	return { root: "page", elements };
+}
+
+let nextTopicId = 1;
+
+export function topicOf(
+	slug: string,
+	options: {
+		demand?: number[];
+		mastery?: number | null;
+		page?: BlockSpec[] | null;
+		cards?: (topicId: number) => CardRow[];
+		latest?: Record<string, BlockResult>;
+		watched?: string[];
+	} = {},
+): SnapshotTopic {
+	const id = nextTopicId++;
+	return {
+		row: {
+			id,
+			slug,
+			title: slug.toUpperCase(),
+			demand: (options.demand ?? []).map((submissionId) => ({
+				submissionId,
+				quote: slug,
+			})),
+			demandSetAt: NOW,
+			createdAt: NOW,
+			updatedAt: NOW,
+		},
+		page: options.page
+			? { id, version: 1, document: pageOf(slug, options.page) }
+			: null,
+		pageProblems: [],
+		cards: options.cards?.(id) ?? [],
+		latest: new Map(Object.entries(options.latest ?? {})),
+		watched: new Set(options.watched ?? []),
+		mastery: options.mastery ?? null,
+		lastStudiedAt: null,
+	};
+}
+
+export function submission(
+	id: number,
+	stage: Stage,
+	companyName = `Company ${id}`,
+): TrackedSubmission {
+	return { id, title: "SRE", companyName, stage, stageIds: [id * 10] };
+}
+
+export function interview(submissionId: number, at: Date): InterviewRow {
+	return {
+		id: submissionId,
+		submissionId,
+		stageId: null,
+		at,
+		setBy: "cli",
+		createdAt: NOW,
+		updatedAt: NOW,
+	};
+}
+
+export function snapshotOf(options: {
+	topics: SnapshotTopic[];
+	submissions?: TrackedSubmission[];
+	interviews?: InterviewRow[];
+	introducedToday?: number;
+	now?: Date;
+}): Snapshot {
+	const submissions = options.submissions ?? [];
+	return {
+		now: options.now ?? NOW,
+		timeZone: TZ,
+		topics: options.topics,
+		submissions: new Map(submissions.map((s) => [s.id, s])),
+		interviews: options.interviews ?? [],
+		activeCount: submissions.filter(
+			(s) => s.stage !== "rejected" && s.stage !== "withdrawn",
+		).length,
+		introducedToday: options.introducedToday ?? 0,
+		sources: new Map([
+			[1, PRIMARY],
+			[2, VIDEO],
+		]),
+	};
+}

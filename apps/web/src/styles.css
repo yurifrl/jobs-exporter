@@ -131,6 +131,37 @@ button:disabled {
 	border-bottom-color: var(--accent);
 }
 
+/* A narrow window: the tabs scroll sideways inside the header, never the page. */
+@media (max-width: 1180px) {
+	.top {
+		flex-wrap: wrap;
+		gap: 8px 16px;
+		padding: 10px 16px 0;
+		padding-inline: max(16px, env(safe-area-inset-left, 0px))
+			max(16px, env(safe-area-inset-right, 0px));
+	}
+
+	.top .tabs {
+		order: 3;
+		flex: 1 0 100%;
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
+		overscroll-behavior-x: contain;
+		padding-bottom: 2px;
+	}
+
+	.tabs .tab {
+		white-space: nowrap;
+		padding: 10px 2px 8px;
+	}
+
+	body main {
+		padding-inline: max(16px, env(safe-area-inset-left, 0px))
+			max(16px, env(safe-area-inset-right, 0px));
+	}
+}
+
 .stack {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);

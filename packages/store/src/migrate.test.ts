@@ -122,6 +122,15 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"run_budget BASE TABLE",
 				"runs BASE TABLE",
 				"sources BASE TABLE",
+				"study_attempts BASE TABLE",
+				"study_cards BASE TABLE",
+				"study_flags BASE TABLE",
+				"study_interviews BASE TABLE",
+				"study_page_revisions BASE TABLE",
+				"study_pages BASE TABLE",
+				"study_reviews BASE TABLE",
+				"study_sources BASE TABLE",
+				"study_topics BASE TABLE",
 				"submission_attempts BASE TABLE",
 				"submission_field_options BASE TABLE",
 				"submission_field_values BASE TABLE",
@@ -252,6 +261,23 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		await expect(
 			readonly`SELECT filter_id FROM filter_postings`,
 		).rejects.toMatchObject({ code: "42501" });
+	});
+
+	it("refuse the read-only role every study table at the grant level", async () => {
+		const study = Object.keys(READONLY_EXCLUDED).filter((t) =>
+			t.startsWith("study_"),
+		);
+		expect(study).toHaveLength(9);
+		for (const table of study) {
+			const [granted] = await owner`
+				SELECT has_table_privilege(${role}, ${table}, 'select') AS whole,
+				       has_any_column_privilege(${role}, ${table}, 'select') AS any`;
+			expect(granted, table).toEqual({ whole: false, any: false });
+			await expect(
+				readonly.unsafe(`SELECT id FROM ${table} LIMIT 1`),
+				table,
+			).rejects.toMatchObject({ code: "42501" });
+		}
 	});
 
 	it("refuse the read-only role the dismissals", async () => {
@@ -409,6 +435,18 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 					from: "agent_run_steps",
 					to: "agent_runs",
 					on_delete: "c",
+				},
+				{
+					name: "study_interviews_submission_id_submissions_id_fk",
+					from: "study_interviews",
+					to: "submissions",
+					on_delete: "c",
+				},
+				{
+					name: "study_interviews_stage_id_submission_stages_id_fk",
+					from: "study_interviews",
+					to: "submission_stages",
+					on_delete: "n",
 				},
 				{
 					name: "agent_run_steps_child_run_id_agent_runs_id_fk",

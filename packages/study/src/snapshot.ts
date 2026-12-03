@@ -1,0 +1,195 @@
+// What scoring, the session, home and progress read: one snapshot of the
+// study tables and the tracker, built by `loadSnapshot`. The functions over
+// it are pure, so the tests call them with literal snapshots. See
+// "4. Scoring and the session" in docs/designs/study-st2.md.
+import type { PageProblem } from "@exporter/blocks";
+import { and, eq, isNull, max, sql } from "drizzle-orm";
+import { dayBounds } from "./day.ts";
+import type { Db } from "./db.ts";
+import {
+	type InterviewRow,
+	listInterviews,
+	listTopicRows,
+	type TopicRow,
+} from "./demand.ts";
+import type { Evidence } from "./evidence.ts";
+import { latestAttempts, masteryOf } from "./mastery.ts";
+import {
+	citedSources,
+	documentProblems,
+	orderedBlocks,
+} from "./page-document.ts";
+import type { CardRow, PageRow } from "./pages.ts";
+import { listSources, type SourceRow } from "./sources.ts";
+import {
+	studyAttempts,
+	studyCards,
+	studyPages,
+	studyReviews,
+} from "./tables.ts";
+import type { TrackedSubmission, Tracker } from "./tracker.ts";
+
+export type BlockResult = { correct: boolean | null; at: Date };
+
+export type SnapshotTopic = {
+	row: TopicRow;
+	page: Pick<PageRow, "id" | "version" | "document"> | null;
+	/**
+	 * Why its stored page no longer passes `checkPage` (empty when it does).
+	 * Such a page reads as no blocks, so it adds nothing to a session.
+	 */
+	pageProblems: PageProblem[];
+	/** Live cards of the topic. */
+	cards: CardRow[];
+	/** The newest attempt of each block of its page. */
+	latest: Map<string, BlockResult>;
+	/** Clip blocks with a `watched: true` attempt. */
+	watched: Set<string>;
+	mastery: number | null;
+	/** The newest review or attempt of the topic. */
+	lastStudiedAt: Date | null;
+};
+
+export type Snapshot = {
+	now: Date;
+	timeZone: string;
+	topics: SnapshotTopic[];
+	/** The submissions named by demand and interviews. */
+	submissions: Map<number, TrackedSubmission>;
+	interviews: InterviewRow[];
+	/** Submissions not rejected or withdrawn. */
+	activeCount: number;
+	/** Cards first reviewed today. */
+	introducedToday: number;
+	sources: Map<number, SourceRow>;
+};
+
+/** The chip evidence of one topic, from the snapshot. */
+export function evidenceOf(snapshot: Snapshot, topic: SnapshotTopic): Evidence {
+	return {
+		topic: topic.row,
+		cited: topic.page ? citedSources(topic.page.document) : new Set(),
+		sources: snapshot.sources,
+		mastery: topic.mastery,
+		tracked: snapshot.submissions,
+		interviews: new Map(snapshot.interviews.map((i) => [i.submissionId, i])),
+		activeCount: snapshot.activeCount,
+		now: snapshot.now,
+		timeZone: snapshot.timeZone,
+	};
+}
+
+/** Each check block's latest result, in page order. */
+export function checkResults(
+	page: SnapshotTopic["page"],
+	latest: Map<string, BlockResult>,
+): (boolean | null)[] {
+	if (!page) return [];
+	return orderedBlocks(page.document)
+		.filter(([, block]) => block.type === "Check")
+		.map(([key]) => latest.get(key)?.correct ?? null);
+}
+
+export async function loadSnapshot(
+	db: Db,
+	tracker: Tracker,
+	options: { now: Date; timeZone: string },
+): Promise<Snapshot> {
+	const { now, timeZone } = options;
+	const [topics, pages, cards, interviews, sources] = await Promise.all([
+		listTopicRows(db),
+		db.select().from(studyPages),
+		db.select().from(studyCards).where(isNull(studyCards.retiredAt)),
+		listInterviews(db),
+		listSources(db),
+	]);
+	const latest = await latestAttempts(
+		db,
+		pages.map((p) => p.id),
+	);
+	const watched = await db
+		.selectDistinct({
+			pageId: studyAttempts.pageId,
+			blockKey: studyAttempts.blockKey,
+		})
+		.from(studyAttempts)
+		.where(
+			and(
+				eq(studyAttempts.kind, "clip"),
+				sql`${studyAttempts.answer}->>'watched' = 'true'`,
+			),
+		);
+	const reviewedAt = await db
+		.select({ topicId: studyCards.topicId, at: max(studyReviews.reviewedAt) })
+		.from(studyReviews)
+		.innerJoin(studyCards, eq(studyCards.id, studyReviews.cardId))
+		.groupBy(studyCards.topicId);
+	const answeredAt = await db
+		.select({
+			topicId: studyAttempts.topicId,
+			at: max(studyAttempts.answeredAt),
+		})
+		.from(studyAttempts)
+		.groupBy(studyAttempts.topicId);
+	const { start, end } = dayBounds(now, timeZone);
+	// Cards whose first review falls today: the new cards introduced today.
+	const [introduced] = await db.execute<{ n: number }>(sql`
+		select count(*)::int as n from (
+			select min(${studyReviews.reviewedAt}) as first
+			from ${studyReviews}
+			group by ${studyReviews.cardId}
+		) firsts
+		where first >= ${start.toISOString()}::timestamptz and first < ${end.toISOString()}::timestamptz`);
+
+	const submissionIds = [
+		...new Set([
+			...topics.flatMap((t) => t.demand.map((d) => d.submissionId)),
+			...interviews.map((i) => i.submissionId),
+		]),
+	];
+	const [tracked, activeCount] = await Promise.all([
+		tracker.submissions(submissionIds),
+		tracker.countActive(),
+	]);
+
+	const snapshotTopics = topics.map((row): SnapshotTopic => {
+		const page = pages.find((p) => p.topicId === row.id) ?? null;
+		const own = new Map<string, BlockResult>();
+		for (const a of latest)
+			if (page && a.pageId === page.id)
+				own.set(a.blockKey, { correct: a.correct, at: a.answeredAt });
+		const topicCards = cards.filter((c) => c.topicId === row.id);
+		const times = [
+			reviewedAt.find((r) => r.topicId === row.id)?.at,
+			answeredAt.find((r) => r.topicId === row.id)?.at,
+		].filter((t): t is Date => t instanceof Date);
+		return {
+			row,
+			page: page
+				? { id: page.id, version: page.version, document: page.document }
+				: null,
+			pageProblems: page ? documentProblems(page.document) : [],
+			cards: topicCards,
+			latest: own,
+			watched: new Set(
+				watched
+					.filter((w) => page && w.pageId === page.id)
+					.map((w) => w.blockKey),
+			),
+			mastery: masteryOf(topicCards, checkResults(page, own), now),
+			lastStudiedAt: times.length
+				? new Date(Math.max(...times.map((t) => t.getTime())))
+				: null,
+		};
+	});
+	return {
+		now,
+		timeZone,
+		topics: snapshotTopics,
+		submissions: new Map(tracked.map((s) => [s.id, s])),
+		interviews,
+		activeCount,
+		introducedToday: Number(introduced?.n ?? 0),
+		sources: new Map(sources.map((s) => [s.id, s])),
+	};
+}

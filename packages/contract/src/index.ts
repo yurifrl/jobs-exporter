@@ -130,12 +130,49 @@ import {
 	SubmitInput,
 	SuggestionsOutput,
 } from "./schemas.ts";
+import {
+	FlagView,
+	StudyAddCardsInput,
+	StudyAnswerInput,
+	StudyAnswerOutput,
+	StudyCardsOutput,
+	StudyCatalogOutput,
+	StudyFlagInput,
+	StudyFlagsOutput,
+	StudyGetPageInput,
+	StudyGradeInput,
+	StudyGradeOutput,
+	StudyHome,
+	StudyListCardsInput,
+	StudyListFlagsInput,
+	StudyListSourcesInput,
+	StudyListTopicsOutput,
+	StudyNextSessionInput,
+	StudyPage,
+	StudyPatchPageInput,
+	StudyProgressInput,
+	StudyProgressOutput,
+	StudyPutPageInput,
+	StudyPutSourcesInput,
+	StudyResetProgressInput,
+	StudyResetProgressOutput,
+	StudyRetireCardInput,
+	StudyRetireCardOutput,
+	StudySession,
+	StudySetDemandInput,
+	StudySetInterviewInput,
+	StudySetInterviewOutput,
+	StudySourcesOutput,
+	StudyTopicInput,
+	StudyTopicsOutput,
+} from "./study.ts";
 
 export * from "./coverLetter.ts";
 export * from "./cron.ts";
 export * from "./effect.ts";
 export * from "./procedures.ts";
 export * from "./schemas.ts";
+export * from "./study.ts";
 export * from "./workflows.ts";
 
 /**
@@ -1176,6 +1213,213 @@ export const contract = {
 			})
 			.input(ById)
 			.output(AgentRun),
+	},
+
+	// The study section (ST2): topic pages of study blocks, sources, cards
+	// with FSRS, demand from the tracker and interview dates. Open to MCP and
+	// the chat (L16) except the deletes and the progress reset.
+	study: {
+		catalog: read
+			.route({
+				method: "GET",
+				path: "/study/catalog",
+				summary:
+					"How to write a study page: the page shape, the five blocks (Summary, Sources, Deck, Check, Clip) and their fields, the why.ref grammar, the order of calls (study.putSources, study.setDemand, study.addCards, study.putPage), every refusal code and an example; with the JSON Schema of a stored page. Read it before writing a page",
+			})
+			.input(NoInput)
+			.output(StudyCatalogOutput),
+		listSources: read
+			.route({
+				method: "GET",
+				path: "/study/sources",
+				summary:
+					"List the study sources (the citations of pages, checks, clips and cards), optionally of one tier: primary (official docs, specs), curated (talks, books, good blogs) or anecdotal (forums)",
+			})
+			.input(StudyListSourcesInput)
+			.output(StudySourcesOutput),
+		putSources: write
+			.route({
+				method: "POST",
+				path: "/study/sources",
+				summary:
+					"Add or update up to 50 study sources by URL (normalized: lower-case host, no fragment, no utm_*, no trailing slash), all or nothing; returns them with their IDs. LinkedIn is refused; reddit, glassdoor and blind can only be anecdotal; a source that live cards use keeps its tier",
+			})
+			.input(StudyPutSourcesInput)
+			.output(StudySourcesOutput),
+		setDemand: write
+			.route({
+				method: "POST",
+				path: "/study/demand",
+				summary:
+					"Create study topics that do not exist and replace each listed topic's demand: the submissions (tracker IDs) that ask for it, each with the line of the posting that does (quote). Up to 50 topics, all or nothing; an unknown submission is refused",
+			})
+			.input(StudySetDemandInput)
+			.output(StudyTopicsOutput),
+		setInterview: write
+			.route({
+				method: "POST",
+				path: "/study/interviews",
+				summary:
+					"Set when a submission's next interview is (at, an ISO time with offset), optionally tied to one of its tracker stages; at null clears it. One upcoming interview per submission; the session puts its topics first in the 14 days before it",
+			})
+			.input(StudySetInterviewInput)
+			.output(StudySetInterviewOutput),
+		listCards: read
+			.route({
+				method: "GET",
+				path: "/study/cards",
+				summary:
+					"List study cards with their FSRS state, of one topic or all; live cards by default (retired: yes for retired ones, all for both)",
+			})
+			.input(StudyListCardsInput)
+			.output(StudyCardsOutput),
+		addCards: write
+			.route({
+				method: "POST",
+				path: "/study/cards",
+				summary:
+					"Create up to 20 flash cards (topic, front, back, a primary source), all or nothing; returns their IDs for a Deck block. A card is never edited: to change one, add a new card and call study.retireCard with replacedBy. AI callers may add 20 cards a day in all",
+			})
+			.input(StudyAddCardsInput)
+			.output(StudyCardsOutput),
+		retireCard: write
+			.route({
+				method: "POST",
+				path: "/study/cards/{id}/retire",
+				summary:
+					"Retire a card. With replacedBy (a live card of the same topic) the new card takes its place in every deck; without it the card leaves its decks (an emptied deck leaves the page). Each changed page gets a new version",
+			})
+			.input(StudyRetireCardInput)
+			.output(StudyRetireCardOutput),
+		deleteCard: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "DELETE",
+				path: "/study/cards/{id}",
+				summary:
+					"Delete a card with its reviews, taking it out of its decks with a new page version; page and CLI only",
+			})
+			.input(ById)
+			.output(NoOutput),
+		getPage: read
+			.route({
+				method: "GET",
+				path: "/study/topics/{topic}/page",
+				summary:
+					"Read a topic's page (or an earlier version) with its cards, sources, the chip each block shows, the last answer to each block and the blocks changed since the previous version",
+			})
+			.input(StudyGetPageInput)
+			.output(StudyPage),
+		putPage: write
+			.route({
+				method: "PUT",
+				path: "/study/topics/{topic}/page",
+				summary:
+					"Write a topic's whole page (see study.catalog). Every rule is checked; a refusal lists every problem at once and the page keeps its last good version. expectedVersion: the version you read (null: the page must be new). AI callers may create 3 new pages a day in all",
+			})
+			.input(StudyPutPageInput)
+			.output(StudyPage),
+		patchPage: write
+			.route({
+				method: "PATCH",
+				path: "/study/topics/{topic}/page",
+				summary:
+					"Change part of a topic's page with JSON Patch ops (add, remove, replace, test) on paths under /elements/, then check the whole page as study.putPage does. A missing path or an index past the end is refused",
+			})
+			.input(StudyPatchPageInput)
+			.output(StudyPage),
+		deletePage: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "DELETE",
+				path: "/study/topics/{topic}/page",
+				summary:
+					"Delete a topic's page with its versions, answers and block flags; page and CLI only",
+			})
+			.input(StudyTopicInput)
+			.output(NoOutput),
+		listTopics: read
+			.route({
+				method: "GET",
+				path: "/study/topics",
+				summary:
+					"List the study topics, highest score first: demand (how many applications in play ask for it, as N of M), mastery (0 to 1, null before any study), score (demand × gap × urgency), page version, live, new and due cards, and the nearest interview",
+			})
+			.input(NoInput)
+			.output(StudyListTopicsOutput),
+		progress: read
+			.route({
+				method: "GET",
+				path: "/study/progress",
+				summary:
+					"Study progress per topic (or one): mastery, live, new and due cards and lapses, the checks whose latest answer was wrong, and when the topic was last studied",
+			})
+			.input(StudyProgressInput)
+			.output(StudyProgressOutput),
+		nextSession: read
+			.route({
+				method: "GET",
+				path: "/study/session",
+				summary:
+					"The next study session for a number of minutes (1 to 60, 12 by default): due cards first (at most 60% of the time when new cards, a clip or checks would fill the rest), then the topics of the nearest interview in 14 days, weakest first, then the rest by score: new cards, a clip, checks. Nothing is stored; the same data and clock give the same items",
+			})
+			.input(StudyNextSessionInput)
+			.output(StudySession),
+		grade: write
+			.route({
+				method: "POST",
+				path: "/study/cards/{id}/grade",
+				summary:
+					"Grade a card again, hard, good or easy; FSRS sets its next due date. With session, a repeated grade of the same pass (0 the first showing, 1 the re-show after Again) records nothing new. Returns next, the due date of each grade for the card as graded. A retired card is refused. An AI caller's grade (chat, MCP, an agent) is not recorded: the card does not move and recorded is false",
+			})
+			.input(StudyGradeInput)
+			.output(StudyGradeOutput),
+		answer: write
+			.route({
+				method: "POST",
+				path: "/study/topics/{topic}/page/blocks/{block}/answers",
+				summary:
+					"Answer a check (choice, numeric or order) or mark a clip watched or skipped; the verdict comes from the check's own checker, against the page version given (or the current one). An answer the check cannot grade is refused as bad_answer and not recorded. An AI caller's answer (chat, MCP, an agent) gets its verdict but is not recorded (recorded is false): it never counts toward mastery, evidence or the score",
+			})
+			.input(StudyAnswerInput)
+			.output(StudyAnswerOutput),
+		flag: write
+			.route({
+				method: "POST",
+				path: "/study/flags",
+				summary:
+					"Flag a card (cardId) or a page block (topic and block) as wrong, with an optional note. A flag resolves itself when the card is retired or the block changes",
+			})
+			.input(StudyFlagInput)
+			.output(z.object({ flag: FlagView })),
+		listFlags: read
+			.route({
+				method: "GET",
+				path: "/study/flags",
+				summary:
+					"List study flags: open ones by default (open: no for resolved ones, all for both), each with its topic, card or block, note and how it was resolved",
+			})
+			.input(StudyListFlagsInput)
+			.output(StudyFlagsOutput),
+		home: read
+			.route({
+				method: "GET",
+				path: "/study/home",
+				summary:
+					"The study home screen: today, the nearest interview, what 5, 12 and 30 minutes would hold, readiness per application, the ranked topics, minutes studied in the last 14 days and the counts",
+			})
+			.input(NoInput)
+			.output(StudyHome),
+		resetProgress: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "POST",
+				path: "/study/progress/reset",
+				summary:
+					"Delete the reviews and answers of a topic (or of all) and put its cards back to new; page and CLI only",
+			})
+			.input(StudyResetProgressInput)
+			.output(StudyResetProgressOutput),
 	},
 };
 

@@ -1,0 +1,63 @@
+// The study package's public surface: what `apps/api` uses (the router, its
+// tests, the test database and the list checks). Everything else stays
+// inside the package.
+export { answer } from "./attempts.ts";
+export {
+	addCards,
+	type CardWithTopic,
+	deleteCard,
+	grade,
+	listCards,
+	resetProgress,
+	retireCard,
+} from "./cards.ts";
+export {
+	type InterviewRow,
+	setDemand,
+	setInterview,
+	type TopicRow,
+} from "./demand.ts";
+export {
+	FIXTURE_SOURCES,
+	FIXTURE_TOPICS,
+	fixtureCards,
+	fixturePage,
+} from "./fixtures.ts";
+export { addFlag, type FlagWithTopic, listFlags } from "./flags.ts";
+export { RATINGS, type RatingName } from "./fsrs.ts";
+export {
+	home,
+	minutesByDay,
+	type TopicSummary,
+	topicSummaries,
+} from "./home.ts";
+export {
+	deletePage,
+	getPage,
+	patchPage,
+	putPage,
+	type StoredPage,
+} from "./pages.ts";
+export { progress } from "./progress.ts";
+export { StudyNotFound, StudyRefusal, VersionConflict } from "./refusal.ts";
+export { nextSession, type Session } from "./session.ts";
+export { loadSnapshot, type Snapshot } from "./snapshot.ts";
+export { listSources, putSources, type SourceRow } from "./sources.ts";
+export {
+	AI_CALLERS,
+	ATTENDED,
+	FLAG_RESOLUTIONS,
+	SOURCE_TIERS,
+	STAGES,
+	STARTED_BY,
+	studyAttempts,
+	studyCards,
+	studyFlags,
+	studyInterviews,
+	studyPageRevisions,
+	studyPages,
+	studyReviews,
+	studySources,
+	studyTopics,
+} from "./tables.ts";
+export type { TrackedSubmission, Tracker } from "./tracker.ts";
