@@ -80,7 +80,7 @@ describe("seed", () => {
 			"study putPage",
 		]);
 		expect(done).toEqual({
-			sources: 6,
+			sources: 7,
 			cards: 14,
 			pageVersion: 1,
 			drillPageVersion: 1,
