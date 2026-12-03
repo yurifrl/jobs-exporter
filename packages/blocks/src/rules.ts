@@ -288,6 +288,8 @@ export const PAGE_REFUSALS: Record<string, string> = {
 	card_unknown: "a deck card ID that does not exist",
 	card_retired: "a retired card in a deck, or graded",
 	already_retired: "study.retireCard on a card that is already retired",
+	retire_breaks_page:
+		"a retirement whose server-made page version would fail its checks (a 41st source, say)",
 	card_topic_mismatch: "a deck card of another topic",
 	page_cap: "a fourth new page by an AI caller today",
 	version_conflict: "expectedVersion is not the page's version; read it again",

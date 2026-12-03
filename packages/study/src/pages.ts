@@ -329,6 +329,29 @@ export async function writeVersion(
 	return written;
 }
 
+/** Every structure and data problem of a whole page. */
+async function pageProblems(
+	db: Db,
+	tracker: Tracker,
+	document: unknown,
+	options: WriteOptions & {
+		topic: TopicRow;
+		routeTopic: string;
+		isNew: boolean;
+	},
+): Promise<PageProblem[]> {
+	const checked = checkPage(document);
+	const problems: PageProblem[] = checked.ok ? [] : [...checked.problems];
+	// The data gates need typed blocks: they run once the strict shape holds,
+	// even when page rules (a clip's range, say) failed.
+	if (pageShape.safeParse(document).success) {
+		problems.push(
+			...(await gatePage(db, tracker, document as PageDocument, options)),
+		);
+	}
+	return problems;
+}
+
 /** Checks a whole page and refuses it with every problem found. */
 async function gateAll(
 	db: Db,
@@ -340,15 +363,7 @@ async function gateAll(
 		isNew: boolean;
 	},
 ): Promise<void> {
-	const checked = checkPage(document);
-	const problems: PageProblem[] = checked.ok ? [] : [...checked.problems];
-	// The data gates need typed blocks: they run once the strict shape holds,
-	// even when page rules (a clip's range, say) failed.
-	if (pageShape.safeParse(document).success) {
-		problems.push(
-			...(await gatePage(db, tracker, document as PageDocument, options)),
-		);
-	}
+	const problems = await pageProblems(db, tracker, document, options);
 	if (problems.length > 0) throw new StudyRefusal("page_refused", problems);
 }
 
@@ -559,22 +574,25 @@ export async function getPage(
 /**
  * Takes a card out of its topic's page, or puts `replacement` in its place,
  * as a server-made revision; a deck left empty goes. A replacement's source is
- * added to the Sources block when it is not listed, so the stored page still
- * passes the gates. Returns the topic slugs whose page changed. Inside a
+ * added to the Sources block when it is not listed. The new version passes
+ * the same gates as any write: a problem it would add (a 41st source, say)
+ * refuses the change as `retire_breaks_page`; problems the page already had
+ * do not block it. Returns the topic slugs whose page changed. Inside a
  * transaction.
  */
 export async function rewriteDecks(
 	tx: Db,
+	tracker: Tracker,
 	card: CardRow,
 	replacement: CardRow | null,
-	options: { startedBy: StartedBy; now: Date; note: string },
+	options: WriteOptions & { note: string },
 ): Promise<string[]> {
 	await lockPages(tx);
 	const page = await pageOf(tx, card.topicId);
 	if (!page || !deckCards(page.document).includes(card.id)) return [];
 	const document = structuredClone(page.document) as PageDocument;
 	const root = document.elements[document.root];
-	for (const [key, block] of orderedBlocks(document)) {
+	for (const [key, block] of shapedBlocks(document)) {
 		if (
 			block.type === "Sources" &&
 			replacement &&
@@ -593,6 +611,32 @@ export async function rewriteDecks(
 			root.children = root.children.filter((child) => child !== key);
 		}
 	}
+	const [topic] = await tx
+		.select()
+		.from(studyTopics)
+		.where(eq(studyTopics.id, card.topicId));
+	if (!topic) return [];
+	const gates = { ...options, topic, routeTopic: topic.slug, isNew: false };
+	const had = new Set(
+		(await pageProblems(tx, tracker, page.document, gates)).map(
+			(p) => `${p.code} ${p.path}`,
+		),
+	);
+	const added = (await pageProblems(tx, tracker, document, gates)).filter(
+		(p) => !had.has(`${p.code} ${p.path}`),
+	);
+	if (added.length > 0) {
+		throw new StudyRefusal(
+			"cards_refused",
+			added.map((p) =>
+				problem(
+					"retire_breaks_page",
+					p.path,
+					`the page of "${topic.slug}" would fail its checks: ${p.message}`,
+				),
+			),
+		);
+	}
 	await writeVersion(tx, {
 		topicId: card.topicId,
 		page,
@@ -601,9 +645,5 @@ export async function rewriteDecks(
 		now: options.now,
 		note: options.note,
 	});
-	const [topic] = await tx
-		.select({ slug: studyTopics.slug })
-		.from(studyTopics)
-		.where(eq(studyTopics.id, card.topicId));
-	return topic ? [topic.slug] : [];
+	return [topic.slug];
 }

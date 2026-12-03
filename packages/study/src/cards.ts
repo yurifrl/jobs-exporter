@@ -42,6 +42,7 @@ import {
 	studySources,
 	studyTopics,
 } from "./tables.ts";
+import type { Tracker } from "./tracker.ts";
 
 /** The most new cards AI callers may create per local day (L24). */
 export const CARD_CAP = 20;
@@ -276,8 +277,9 @@ async function lockCards(tx: Db, ids: number[]): Promise<CardRow[]> {
  */
 export async function retireCard(
 	db: Db,
+	tracker: Tracker,
 	input: { id: number; replacedBy?: number },
-	options: { startedBy: StartedBy; now: Date },
+	options: { startedBy: StartedBy; now: Date; timeZone: string },
 ): Promise<{ card: CardWithTopic; pagesChanged: string[] }> {
 	return db.transaction(async (tx) => {
 		const locked = await lockCards(
@@ -327,7 +329,7 @@ export async function retireCard(
 			]);
 		}
 		await resolveCardFlags(tx, card.id, options.now);
-		const pagesChanged = await rewriteDecks(tx, card, replacement, {
+		const pagesChanged = await rewriteDecks(tx, tracker, card, replacement, {
 			...options,
 			note: replacement
 				? `card ${card.id} replaced by ${replacement.id}`
@@ -341,13 +343,14 @@ export async function retireCard(
 /** Deletes a card with its reviews and flags, taking it out of its decks first. */
 export async function deleteCard(
 	db: Db,
+	tracker: Tracker,
 	id: number,
-	options: { startedBy: StartedBy; now: Date },
+	options: { startedBy: StartedBy; now: Date; timeZone: string },
 ): Promise<void> {
 	await db.transaction(async (tx) => {
 		const [card] = await lockCards(tx, [id]);
 		if (!card) throw new StudyNotFound(`No card with ID ${id}`);
-		await rewriteDecks(tx, card, null, {
+		await rewriteDecks(tx, tracker, card, null, {
 			...options,
 			note: `card ${id} deleted`,
 		});

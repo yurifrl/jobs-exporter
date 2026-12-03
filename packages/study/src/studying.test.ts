@@ -35,7 +35,7 @@ type Json = any;
 const NOW = new Date("2026-12-02T12:00:00Z");
 const DAY = 86_400_000;
 const later = (days: number) => new Date(NOW.getTime() + days * DAY);
-const cli = { startedBy: "cli" as const, now: NOW };
+const cli = { startedBy: "cli" as const, now: NOW, timeZone: TZ };
 
 async function failure(promise: Promise<unknown>): Promise<unknown> {
 	return promise.then(
@@ -168,7 +168,12 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 		expect(reshow.next.good).toEqual(want[Rating.Good].card.due);
 		expect(reshow.next.again).toEqual(want[Rating.Again].card.due);
 
-		await retireCard(state.db, { id: k8sCards[1] as number }, cli);
+		await retireCard(
+			state.db,
+			fakeTracker(),
+			{ id: k8sCards[1] as number },
+			cli,
+		);
 		const refused = await failure(
 			grade(state.db, { id: k8sCards[1] as number, rating: "good" }, cli),
 		);
@@ -419,7 +424,12 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 				addFlag(state.db, { topic: "k8s-networking", block: "nope" }, cli),
 			),
 		).toBeInstanceOf(StudyNotFound);
-		await retireCard(state.db, { id: k8sCards[0] as number }, cli);
+		await retireCard(
+			state.db,
+			fakeTracker(),
+			{ id: k8sCards[0] as number },
+			cli,
+		);
 		expect((await listFlags(state.db)).map((f) => f.id)).toEqual([block.id]);
 		expect((await listFlags(state.db, "no")).map((f) => f.resolution)).toEqual([
 			"card_retired",

@@ -7,8 +7,9 @@ import {
 	retireCard,
 } from "./cards.ts";
 import { orderedBlocks } from "./page-document.ts";
-import { getPage } from "./pages.ts";
+import { getPage, putPage } from "./pages.ts";
 import { StudyRefusal } from "./refusal.ts";
+import { putSources } from "./sources.ts";
 import {
 	databaseUrl,
 	fakeTracker,
@@ -143,8 +144,9 @@ describe.skipIf(!databaseUrl)("cards (Postgres)", () => {
 		const later = new Date("2026-12-02T13:00:00Z");
 		const result = await retireCard(
 			state.db,
+			tracker,
 			{ id: old, replacedBy: fresh?.id },
-			{ startedBy: "mcp", now: later },
+			{ startedBy: "mcp", now: later, timeZone: TZ },
 		);
 		expect(result.card).toMatchObject({
 			id: old,
@@ -181,7 +183,12 @@ describe.skipIf(!databaseUrl)("cards (Postgres)", () => {
 	test("retireCard without replacedBy removes the ID, and an emptied deck leaves the page", async () => {
 		const { k8sCards } = await seedFixtures(state.db, tracker, NOW);
 		for (const id of k8sCards.slice(0, 3))
-			await retireCard(state.db, { id }, { startedBy: "cli", now: NOW });
+			await retireCard(
+				state.db,
+				tracker,
+				{ id },
+				{ startedBy: "cli", now: NOW, timeZone: TZ },
+			);
 		let page = await getPage(
 			state.db,
 			tracker,
@@ -191,8 +198,9 @@ describe.skipIf(!databaseUrl)("cards (Postgres)", () => {
 		expect(page.version).toBe(4);
 		await retireCard(
 			state.db,
+			tracker,
 			{ id: k8sCards[3] as number },
-			{ startedBy: "cli", now: NOW },
+			{ startedBy: "cli", now: NOW, timeZone: TZ },
 		);
 		page = await getPage(
 			state.db,
@@ -214,21 +222,24 @@ describe.skipIf(!databaseUrl)("cards (Postgres)", () => {
 		const error = await refusal(
 			retireCard(
 				state.db,
+				tracker,
 				{ id: k8sCards[0] as number, replacedBy: sqlCard },
-				{ startedBy: "cli", now: NOW },
+				{ startedBy: "cli", now: NOW, timeZone: TZ },
 			),
 		);
 		expect(error.problems.map((p) => p.code)).toEqual(["card_topic_mismatch"]);
 		await retireCard(
 			state.db,
+			tracker,
 			{ id: k8sCards[5] as number },
-			{ startedBy: "cli", now: NOW },
+			{ startedBy: "cli", now: NOW, timeZone: TZ },
 		);
 		const retired = await refusal(
 			retireCard(
 				state.db,
+				tracker,
 				{ id: k8sCards[0] as number, replacedBy: k8sCards[5] },
-				{ startedBy: "cli", now: NOW },
+				{ startedBy: "cli", now: NOW, timeZone: TZ },
 			),
 		);
 		expect(retired.problems.map((p) => p.code)).toEqual(["card_retired"]);
@@ -237,27 +248,29 @@ describe.skipIf(!databaseUrl)("cards (Postgres)", () => {
 	test("retireCard: 1 by 2 then 2 by 1 is refused, a card never replaces itself, a second retire says already_retired", async () => {
 		const { k8sCards } = await seedFixtures(state.db, tracker, NOW);
 		const [one, two] = k8sCards as [number, number];
-		const cli = { startedBy: "cli" as const, now: NOW };
-		await retireCard(state.db, { id: one, replacedBy: two }, cli);
+		const cli = { startedBy: "cli" as const, now: NOW, timeZone: TZ };
+		await retireCard(state.db, tracker, { id: one, replacedBy: two }, cli);
 		const back = await refusal(
-			retireCard(state.db, { id: two, replacedBy: one }, cli),
+			retireCard(state.db, tracker, { id: two, replacedBy: one }, cli),
 		);
 		expect(back.problems.map((p) => p.code)).toEqual(["card_retired"]);
 		const self = await refusal(
-			retireCard(state.db, { id: two, replacedBy: two }, cli),
+			retireCard(state.db, tracker, { id: two, replacedBy: two }, cli),
 		);
 		expect(self.problems.map((p) => p.code)).toEqual(["card_unknown"]);
-		const twice = await refusal(retireCard(state.db, { id: one }, cli));
+		const twice = await refusal(
+			retireCard(state.db, tracker, { id: one }, cli),
+		);
 		expect(twice.problems.map((p) => p.code)).toEqual(["already_retired"]);
 	});
 
 	test("two retires of one card at once: one wins, the other is refused; retire and delete at once do not deadlock", async () => {
 		const { k8sCards } = await seedFixtures(state.db, tracker, NOW);
-		const cli = { startedBy: "cli" as const, now: NOW };
+		const cli = { startedBy: "cli" as const, now: NOW, timeZone: TZ };
 		const [a, b, c, d] = k8sCards as [number, number, number, number];
 		const results = await Promise.allSettled([
-			retireCard(state.db, { id: a, replacedBy: b }, cli),
-			retireCard(state.db, { id: a, replacedBy: c }, cli),
+			retireCard(state.db, tracker, { id: a, replacedBy: b }, cli),
+			retireCard(state.db, tracker, { id: a, replacedBy: c }, cli),
 		]);
 		expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
 		const [rejected] = results.filter((r) => r.status === "rejected");
@@ -267,13 +280,55 @@ describe.skipIf(!databaseUrl)("cards (Postgres)", () => {
 			),
 		).toEqual(["already_retired"]);
 		const crossed = await Promise.allSettled([
-			retireCard(state.db, { id: c, replacedBy: d }, cli),
-			deleteCard(state.db, d, cli),
-			retireCard(state.db, { id: d, replacedBy: c }, cli),
+			retireCard(state.db, tracker, { id: c, replacedBy: d }, cli),
+			deleteCard(state.db, tracker, d, cli),
+			retireCard(state.db, tracker, { id: d, replacedBy: c }, cli),
 		]);
 		for (const r of crossed) {
 			if (r.status === "rejected")
 				expect(String(r.reason)).not.toMatch(/deadlock/);
 		}
+	});
+
+	test("retireCard is refused when the server-made version would break the page: a 41st source", async () => {
+		const { k8sCards, document } = await seedFixtures(state.db, tracker, NOW);
+		const more = await putSources(
+			state.db,
+			Array.from({ length: 39 }, (_, i) => ({
+				url: `https://kubernetes.io/docs/extra-${i}`,
+				title: `Extra ${i}`,
+				tier: "primary" as const,
+			})),
+			NOW,
+		);
+		const d = structuredClone(document) as unknown as {
+			elements: { sources: { props: { items: number[] } } };
+		};
+		d.elements.sources.props.items.push(...more.slice(0, 38).map((s) => s.id));
+		expect(d.elements.sources.props.items).toHaveLength(40);
+		await putPage(
+			state.db,
+			tracker,
+			{ topic: "k8s-networking", document: d },
+			as("cli"),
+		);
+		const outside = more[38]?.id as number;
+		const [fresh] = await addCards(
+			state.db,
+			[{ topic: "k8s-networking", front: "New", back: "A", source: outside }],
+			as("cli"),
+		);
+		const error = await refusal(
+			retireCard(
+				state.db,
+				tracker,
+				{ id: k8sCards[0] as number, replacedBy: fresh?.id },
+				as("cli"),
+			),
+		);
+		expect(error.problems.map((p) => p.code)).toEqual(["retire_breaks_page"]);
+		expect(error.problems[0]?.message).toContain("invalid_block");
+		const [card] = await listCards(state.db, { topic: "k8s-networking" });
+		expect(card?.retiredAt).toBeNull();
 	});
 });

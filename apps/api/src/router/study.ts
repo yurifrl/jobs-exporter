@@ -461,9 +461,10 @@ export function studyRouter({ db, now, timeZone }: StudyDeps) {
 
 		retireCard: os.study.retireCard.handler(({ input, context }) =>
 			answer("study.retireCard", async () => {
-				const { card, pagesChanged } = await retireCard(db, input, {
+				const { card, pagesChanged } = await retireCard(db, tracker, input, {
 					startedBy: context.startedBy,
 					now: now(),
+					timeZone,
 				});
 				return { card: toCardView(card), pagesChanged };
 			}),
@@ -471,9 +472,10 @@ export function studyRouter({ db, now, timeZone }: StudyDeps) {
 
 		deleteCard: os.study.deleteCard.handler(({ input, context }) =>
 			answer("study.deleteCard", async () => {
-				await deleteCard(db, input.id, {
+				await deleteCard(db, tracker, input.id, {
 					startedBy: context.startedBy,
 					now: now(),
+					timeZone,
 				});
 				return {};
 			}),

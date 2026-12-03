@@ -226,8 +226,9 @@ describe.skipIf(!databaseUrl)("pages (Postgres)", () => {
 		const { put, doc, k8sCards } = await seed();
 		await retireCard(
 			state.db,
+			tracker,
 			{ id: k8sCards[0] as number },
-			{ startedBy: "cli", now: NOW },
+			{ startedBy: "cli", now: NOW, timeZone: TZ },
 		);
 		expect(await codesOf(put(doc()))).toEqual(["card_retired"]);
 	});
@@ -470,8 +471,9 @@ describe.skipIf(!databaseUrl)("pages (Postgres)", () => {
 		await put(d);
 		await retireCard(
 			state.db,
+			tracker,
 			{ id: k8sCards[0] as number },
-			{ startedBy: "cli", now: NOW },
+			{ startedBy: "cli", now: NOW, timeZone: TZ },
 		);
 		const flags =
 			await state.client`select block_key, card_id, resolution from study_flags order by id`;
