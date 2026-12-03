@@ -302,7 +302,7 @@ describe("layoutDiagram", () => {
 		);
 		expect(box?.w).toBe(142);
 		expect(box?.label).toEqual(["Packet filtering", "and NAT"]);
-		expect(box?.note).toEqual(["a very long note that", "keeps going"]);
+		expect(box?.note).toEqual(["a very long note", "that keeps going"]);
 		expect(box?.h).toBe(9 + 17 * 2 + 2 + 15 * 2 + 9);
 		expect(
 			[...(box?.label ?? []), ...(box?.note ?? [])].join(" "),

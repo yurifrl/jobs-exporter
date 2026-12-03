@@ -138,7 +138,9 @@ const floorHalf = (value: number) => Math.floor(value * 2) / 2;
 /**
  * An estimate of a text's width in px, on the generous side for the
  * system-ui fonts the page uses (San Francisco, Segoe UI, Roboto), so text
- * laid out by it fits when drawn.
+ * laid out by it fits when drawn. The widths per character class were
+ * checked against San Francisco at 12 and 13 px, where it is widest
+ * (W 0.97 em, m 0.91 em semibold, digits 0.63 em, a hyphen 0.47 em).
  */
 export function diagramTextWidth(
 	text: string,
@@ -147,14 +149,15 @@ export function diagramTextWidth(
 ): number {
 	let em = 0;
 	for (const c of text) {
-		if (c === " ") em += 0.29;
+		if (c === " ") em += 0.3;
 		else if ("iljI.,:;'|!".includes(c)) em += 0.3;
-		else if ('ft()[]{}r-/"`'.includes(c)) em += 0.42;
-		else if ("mwMW@%".includes(c)) em += 0.95;
-		else if (c >= "A" && c <= "Z") em += 0.72;
-		else if (c >= "0" && c <= "9") em += 0.62;
-		else if (c >= "a" && c <= "z") em += 0.58;
-		else em += 0.72;
+		else if ('ft()[]{}r/"`'.includes(c)) em += 0.42;
+		else if (c === "-") em += 0.5;
+		else if ("mwMW@%".includes(c)) em += 1;
+		else if (c >= "A" && c <= "Z") em += 0.74;
+		else if (c >= "0" && c <= "9") em += 0.66;
+		else if (c >= "a" && c <= "z") em += 0.6;
+		else em += 0.95;
 	}
 	return em * size * (bold ? 1.07 : 1);
 }
@@ -778,7 +781,7 @@ export function layoutDiagram(
 		}
 		const boundary =
 			landscape && zoned && p.zoneRange.size > 0 && closesZone(p, g);
-		const edgeRoom = boundary ? ZONE_PAD + CLEAR : 2;
+		const edgeRoom = boundary ? ZONE_PAD + CLEAR : CLEAR;
 		gap.lead = edgeRoom;
 		gap.region =
 			edgeRoom + last.length * STEP_SPACE + (last.length ? CLEAR : 0);
