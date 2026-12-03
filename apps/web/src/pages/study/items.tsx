@@ -311,7 +311,9 @@ export function CardItem({
 							<b>
 								<Kbd>{i + 1}</Kbd> {RATING_LABEL[rating]}
 							</b>
-							<span>{next ? formatInterval(now, next[rating]) : " "}</span>
+							<span className="st-next">
+								{next ? formatInterval(now, next[rating]) : " "}
+							</span>
 						</button>
 					))}
 					<p className="st-swipe-hint">
@@ -600,9 +602,16 @@ export function CheckItem(p: CheckItemProps) {
 			className={`${session ? "st-item" : "st-check"}${answered ? " answered" : ""}`}
 		>
 			<div className="st-item-kind">
-				<span className="st-kind-label">
-					Check <span className="st-faint">·</span> {kindLabel}
-				</span>
+				{session ? (
+					<span className="st-kind-label">
+						Check <span className="st-faint">·</span> {kindLabel}
+					</span>
+				) : (
+					// On a topic page the block label names the kind; its chips sit here.
+					<span className="st-kind-label">
+						<WhyChips chips={p.why} />
+					</span>
+				)}
 				<FlagButton
 					ref={flag}
 					target={{ topic: p.topic, block: p.blockKey }}

@@ -51,11 +51,7 @@ function longDate(day: string): string {
 	const date = new Date(`${day}T12:00:00`);
 	return Number.isNaN(date.getTime())
 		? day
-		: date.toLocaleDateString("en-GB", {
-				weekday: "long",
-				day: "numeric",
-				month: "long",
-			});
+		: `${date.toLocaleDateString("en-GB", { weekday: "long" })}, ${date.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`;
 }
 
 /** Whole days from now until `iso`, at least 0. */
@@ -472,7 +468,9 @@ function Days({ days }: { days: Home["minutesByDay"] }) {
 		>
 			{days.map((d, i) => {
 				const today = i === days.length - 1;
-				const minutes = Math.round(d.minutes);
+				const zero = d.minutes <= 0;
+				const minutes =
+					!zero && d.minutes < 1 ? "<1" : String(Math.round(d.minutes));
 				return (
 					<div
 						key={d.day}
@@ -480,9 +478,9 @@ function Days({ days }: { days: Home["minutesByDay"] }) {
 						title={`${d.day}: ${minutes} min`}
 					>
 						<i
-							className={minutes === 0 ? "st-day zero" : "st-day"}
+							className={zero ? "st-day zero" : "st-day"}
 							style={
-								minutes === 0
+								zero
 									? undefined
 									: { height: `${Math.max(4, (d.minutes / max) * 100)}%` }
 							}

@@ -48,7 +48,7 @@
 
 .st-root a,
 .st-root button,
-.st-root [tabindex] {
+.st-root [tabindex]:not(.st-card-face) {
 	touch-action: manipulation;
 	-webkit-tap-highlight-color: transparent;
 }
@@ -646,6 +646,10 @@
 	color: var(--muted);
 }
 .st-stage {
+	/* a main element: styles.css centres main with auto margins; the stage fills the player */
+	margin: 0;
+	max-width: none;
+	align-self: stretch;
 	flex: 1;
 	display: flex;
 	align-items: center;
@@ -852,6 +856,7 @@
 	flex-direction: column;
 	justify-content: center;
 	cursor: pointer;
+	/* the page scrolls up and down; a sideways swipe is the card's */
 	touch-action: pan-y;
 	user-select: none;
 	-webkit-user-select: none;
@@ -1065,6 +1070,8 @@
 .st-mark {
 	font-weight: 700;
 	font-size: 15px;
+	line-height: 1.5;
+	height: 1.5em;
 	text-align: center;
 }
 .answered .st-choice {
@@ -1495,7 +1502,12 @@
 	min-height: 0;
 }
 .st-check .st-kind-label {
-	visibility: hidden;
+	text-transform: none;
+	letter-spacing: 0;
+	font-weight: 400;
+}
+.st-check .st-kind-label .st-whyrow {
+	margin-top: 0;
 }
 .st-check .st-choices {
 	margin-top: 14px;
@@ -1566,6 +1578,10 @@
 }
 .st-ranked .st-role small {
 	grid-column: 2;
+}
+/* one line per topic at every width: the name keeps its column beside the bar */
+.st-ranked .st-ready-list .st-role {
+	grid-column: auto;
 }
 .st-ranked .st-role a {
 	display: inline-flex;

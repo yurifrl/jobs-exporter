@@ -172,12 +172,11 @@ const components: Components<typeof pageCatalog> = {
 		const last = page.lastAttempts[key];
 		return (
 			<Block blockKey={key} label={`check · ${props.kind}`}>
-				<WhyChips chips={chipsOf(page, key)} />
 				<CheckItem
 					blockKey={key}
 					topic={page.topic}
 					props={props}
-					why={[]}
+					why={chipsOf(page, key)}
 					mode="page"
 					submit={submit}
 				/>
