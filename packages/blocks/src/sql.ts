@@ -442,13 +442,23 @@ export function canonicalCell(oid: number, text: string | null): Cell {
 			return text;
 		case OID.timestamp:
 		case OID.timestamptz:
-			return canonicalTimestamp(text) ?? text.slice(0, CELL_TEXT_MAX);
+			return canonicalTimestamp(text) ?? cut(text);
 		case OID.json:
 		case OID.jsonb:
-			return canonicalJson(text) ?? text.slice(0, CELL_TEXT_MAX);
+			return canonicalJson(text) ?? cut(text);
 		default:
-			return text.slice(0, CELL_TEXT_MAX);
+			return cut(text);
 	}
+}
+
+/**
+ * A long text cut for the verdict, marked with "…" so a cut value never
+ * equals an expected one (which is at most 200 characters).
+ */
+function cut(text: string): string {
+	return text.length > CELL_TEXT_MAX
+		? `${text.slice(0, CELL_TEXT_MAX - 1)}…`
+		: text;
 }
 
 /**
@@ -635,7 +645,7 @@ export function gradeSql(
 		pitfalls: readonly { hint: string }[];
 	},
 	raw: SqlRawResult,
-	pitfalls: readonly SqlRawResult[] = [],
+	pitfalls: readonly (SqlRawResult | null)[] = [],
 ): SqlVerdict {
 	const expected: Rows = {
 		columns: props.expected.columns,
@@ -647,11 +657,16 @@ export function gradeSql(
 		key: props.key,
 		tolerance: props.tolerance,
 	};
-	const comparison = compareRows(expected, got, options);
+	const compared = compareRows(expected, got, options);
+	// A result the engine cut is never right: the rows left out are unknown.
+	const comparison = raw.truncated ? { ...compared, correct: false } : compared;
 	let hint: string | null = null;
 	if (!comparison.correct) {
+		// A pitfall that did not run (null) gives no hint.
 		const index = pitfalls.findIndex(
-			(p) => compareRows(canonical(p), got, { ordered: props.ordered }).correct,
+			(p) =>
+				p !== null &&
+				compareRows(canonical(p), got, { ordered: props.ordered }).correct,
 		);
 		hint = index >= 0 ? (props.pitfalls[index]?.hint ?? null) : null;
 	}

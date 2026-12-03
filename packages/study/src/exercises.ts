@@ -111,13 +111,26 @@ export async function prepareExercises(
 	engines: Engines,
 	candidate: unknown,
 	current: unknown,
-	options: { budgetMs?: number; now?: () => number } = {},
+	options: {
+		budgetMs?: number;
+		now?: () => number;
+		/** Count the evaluations toward the engine's per-minute limit (an AI caller's write). */
+		limited?: boolean;
+	} = {},
 ): Promise<Prepared> {
 	const prepared: Prepared = { problems: [], datasets: new Map() };
 	const checks = sqlChecks(candidate);
 	if (checks.length === 0) return prepared;
 	const add = (code: RefusalCode, path: string, message: string) =>
 		prepared.problems.push(problem(code, path, message));
+	const rows = await datasetsByIds(
+		db,
+		checks.map(([, props]) => props.dataset),
+	);
+	// Every sql dataset as the pre-pass saw it, so the gate can tell one that
+	// appeared or changed since (`dataset_changed`).
+	for (const row of rows.values())
+		if (row.kind === "sql") prepared.datasets.set(row.id, row.updatedAt);
 	const engine = engines.sql;
 	if (!engine) {
 		for (const [key] of checks)
@@ -133,17 +146,12 @@ export async function prepareExercises(
 			? shapedBlocks(current as PageDocument)
 			: [],
 	);
-	const rows = await datasetsByIds(
-		db,
-		checks.map(([, props]) => props.dataset),
-	);
 	const now = options.now ?? (() => performance.now());
 	const deadline = now() + (options.budgetMs ?? PREPASS_MS);
 	for (const [key, props] of checks) {
 		const at = `/elements/${key}/props`;
 		const row = rows.get(props.dataset);
 		if (row?.kind !== "sql") continue;
-		prepared.datasets.set(row.id, row.updatedAt);
 		const before = stored.get(key);
 		if (before?.type === "Check" && sameJson(before.props, props)) continue;
 		if (now() >= deadline) {
@@ -160,7 +168,7 @@ export async function prepareExercises(
 				dataset: datasetKey(row),
 				plan: sqlLoadPlan(row.data as SqlDataset),
 				queries: [props.solution, ...props.pitfalls.map((p) => p.query)],
-				limited: false,
+				limited: options.limited ?? false,
 			});
 		} catch (error) {
 			if (!(error instanceof EngineBusy)) throw error;
@@ -329,13 +337,12 @@ export async function gradeSqlAnswer(
 		...input,
 		queries: props.pitfalls.map((p) => p.query),
 	});
-	// A pitfall that did not run stands in as a result with no columns, which
-	// equals no answer's, so the hints keep their pitfalls' positions.
-	const none: SqlRawResult = { columns: [], rows: [], truncated: false };
+	// A pitfall that did not run stands in as null, so the hints keep their
+	// pitfalls' positions.
 	return gradeSql(
 		props,
 		run.result,
-		pitfalls.map((p) => (p.ok ? p.result : none)),
+		pitfalls.map((p) => (p.ok ? p.result : null)),
 	);
 }
 

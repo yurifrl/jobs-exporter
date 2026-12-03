@@ -208,6 +208,10 @@ async function evaluate(template: Blob, query: string): Promise<QueryOutcome> {
 			};
 		}
 	} finally {
+		// What the query grew the instance to: the host replaces this worker
+		// after the job when it passed the cap (WASM memory is outside the
+		// worker's heap limits).
+		heapBytes = Math.max(heapBytes, heapOf(db));
 		await db.close();
 	}
 }

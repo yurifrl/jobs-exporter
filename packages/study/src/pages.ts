@@ -262,8 +262,13 @@ export async function gatePage(
 					...shellDatasetRules(block.props, row.data as ShellDataset, at),
 				);
 			} else {
+				// The pre-pass must have seen this dataset as it is now: a check
+				// whose dataset appeared or changed meanwhile was never proven.
 				const seen = options.prepared?.datasets.get(row.id);
-				if (seen && seen.getTime() !== row.updatedAt.getTime())
+				if (
+					options.prepared &&
+					(!seen || seen.getTime() !== row.updatedAt.getTime())
+				)
 					add(
 						"dataset_changed",
 						`${at}/dataset`,
@@ -575,20 +580,43 @@ export async function putPage(
 	input: PutPageInput,
 	options: WriteOptions,
 ): Promise<PageRow> {
+	// As patchPage: the pre-pass compares with the page as read, so the write
+	// checks that the locked page is still that version, and starts over once.
+	for (let attempt = 0; ; attempt++) {
+		try {
+			return await putOnce(db, tracker, input, options);
+		} catch (error) {
+			if (!(error instanceof PageMoved)) throw error;
+			if (attempt >= 1)
+				throw new VersionConflict(error.version, input.expectedVersion ?? null);
+		}
+	}
+}
+
+async function putOnce(
+	db: Db,
+	tracker: Tracker,
+	input: PutPageInput,
+	options: WriteOptions,
+): Promise<PageRow> {
 	const document = asStored(input.document);
 	// The engine pre-pass runs before the transaction and the page lock, so
 	// no study write waits behind a sandbox (§2 of the ST5 design).
-	const current = await currentDocument(db, input.topic);
+	const topicRow = await topicBySlug(db, input.topic);
+	const read = topicRow ? await pageOf(db, topicRow.id) : null;
 	const prepared = await prepareExercises(
 		db,
 		options.engines ?? {},
 		document,
-		current,
+		read?.document ?? null,
+		{ limited: AI_CALLERS.includes(options.startedBy) },
 	);
 	return db.transaction(async (tx) => {
 		await lockPages(tx);
 		const topic = await loadTopic(tx, input.topic);
 		const page = await pageOf(tx, topic.id);
+		if ((page?.version ?? 0) !== (read?.version ?? 0))
+			throw new PageMoved(page?.version ?? 0);
 		checkVersion(page, input.expectedVersion);
 		await gateAll(tx, tracker, document, {
 			...options,
@@ -604,13 +632,6 @@ export async function putPage(
 			...options,
 		});
 	});
-}
-
-/** The stored document of a topic's page, read without a lock; null when there is none. */
-async function currentDocument(db: Db, slug: string): Promise<unknown> {
-	const topic = await topicBySlug(db, slug);
-	const page = topic ? await pageOf(db, topic.id) : null;
-	return page?.document ?? null;
 }
 
 export type PatchPageInput = {
@@ -669,6 +690,7 @@ async function patchOnce(
 		options.engines ?? {},
 		document,
 		read.document,
+		{ limited: AI_CALLERS.includes(options.startedBy) },
 	);
 	return db.transaction(async (tx) => {
 		await lockPages(tx);

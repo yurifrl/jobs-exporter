@@ -537,6 +537,27 @@ describe("gradeSql", () => {
 		["search", "1"],
 	]);
 
+	test("a result the engine cut is never correct, even when its rows match", () => {
+		const cut = { ...right, truncated: true };
+		expect(gradeSql(props, cut).correct).toBe(false);
+	});
+
+	test("a pitfall that did not run (null) gives no hint, even to an empty result", () => {
+		const empty: SqlRawResult = { columns: [], rows: [], truncated: false };
+		expect(gradeSql(props, empty, [null]).hint).toBeNull();
+	});
+
+	test("a text longer than 200 characters never equals a 200-character expected value", () => {
+		const long = "x".repeat(200);
+		const check = {
+			...props,
+			expected: { columns: ["service", "n"], rows: [[long, 1]] },
+			key: undefined,
+		};
+		expect(gradeSql(check, raw([[long, "1"]])).correct).toBe(true);
+		expect(gradeSql(check, raw([[`${long}y`, "1"]])).correct).toBe(false);
+	});
+
 	test("the mock's query with WHERE is correct", () => {
 		const verdict = gradeSql(props, right, [noWhere]);
 		expect(verdict).toMatchObject({ kind: "sql", correct: true, hint: null });

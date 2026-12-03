@@ -291,6 +291,49 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 			]);
 		});
 
+		test("a dataset that appears after the pre-pass looked is dataset_changed, so no check is stored unproven", async () => {
+			const { doc, put, engines, shell } = await seed();
+			// The next dataset's ID, created while the first check runs.
+			const late = shell.id + 1;
+			const appearing = fakeEngine(
+				{},
+				{
+					onRun: async () => {
+						await putDataset(
+							state.db,
+							{ ...FIXTURE_SQL_DATASET, name: "incidents-later" },
+							as("cli", engines),
+						);
+					},
+				},
+			);
+			const d = doc();
+			d.elements["per-service-late"] = structuredClone(
+				d.elements["per-service"],
+			);
+			d.elements["per-service-late"].props.dataset = late;
+			d.elements.page.children.splice(1, 0, "per-service-late");
+			const error = await refusal(put(d, "cli", { sql: appearing }));
+			expect(error.problems.map((p) => [p.code, p.path])).toEqual([
+				["dataset_changed", "/elements/per-service-late/props/dataset"],
+			]);
+		});
+
+		test("an AI caller's page write counts its evaluations toward the per-minute limit; Yuri's does not", async () => {
+			const { doc, put, engine } = await seed();
+			const limits: boolean[] = [];
+			const run = engine.run.bind(engine);
+			engine.run = async (input) => {
+				limits.push((input as { limited: boolean }).limited);
+				return run(input);
+			};
+			await put(doc(), "mcp");
+			const d = doc();
+			d.elements["per-service"].props.prompt = "Count per service.";
+			await put(d, "page");
+			expect(limits).toEqual([true, false]);
+		});
+
 		test("checks left when the 20 s budget runs out get engine_timeout", async () => {
 			const { doc, engines } = await seed();
 			const prepared = await prepareExercises(state.db, engines, doc(), null, {

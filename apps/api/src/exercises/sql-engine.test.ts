@@ -270,6 +270,17 @@ describe("the SQL engine's security suite", () => {
 		);
 	}, 30_000);
 
+	it("fails a query past the WASM memory safely and replaces the worker that grew", async () => {
+		const run = await one(
+			"select length(string_agg(repeat('x', 100000000), '')) from generate_series(1, 8)",
+		);
+		expect(failed(run)).toContain("out of memory");
+		// The worker's WASM memory passed the 512 MB cap: it was stopped after
+		// the job, and the next query starts a new one.
+		expect(engine.alive).toBe(false);
+		expect((await one("select 1")).ok).toBe(true);
+	}, 60_000);
+
 	it("cuts a result at 1,000 rows", async () => {
 		const run = await one(
 			"select a, b from generate_series(1, 1000) a, generate_series(1, 1000) b",
