@@ -5,7 +5,16 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
-		"./manifest": "./src/manifest.ts"
+		"./manifest": {
+			"browser": "./src/manifest.browser.ts",
+			"default": "./src/manifest.ts"
+		}
+	},
+	"imports": {
+		"#yaml": {
+			"browser": "./src/yaml-lib.browser.ts",
+			"default": "./src/yaml-lib.ts"
+		}
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit -p .",

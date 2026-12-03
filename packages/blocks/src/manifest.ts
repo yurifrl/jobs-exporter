@@ -9,17 +9,17 @@
  * library's `maxAliasCount` is a `toJS` option, so the walk refuses them
  * itself), non-core tags and documents past the caps are refused.
  */
+import type { Node, Document as YamlDocument } from "yaml";
+import { z } from "zod";
+// The `yaml` package, or in the browser its lazily loaded stand-in (yaml-lib.ts).
 import {
 	isAlias,
 	isMap,
 	isScalar,
 	isSeq,
 	LineCounter,
-	type Node,
 	parseAllDocuments,
-	type Document as YamlDocument,
-} from "yaml";
-import { z } from "zod";
+} from "#yaml";
 import {
 	code,
 	itemKey,
