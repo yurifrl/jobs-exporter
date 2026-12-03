@@ -26,15 +26,26 @@ export {
 	FIXTURE_DATASET,
 	FIXTURE_DRILL_SOURCE,
 	FIXTURE_DRILL_TOPIC,
+	FIXTURE_ROOM,
 	FIXTURE_SOURCES,
+	FIXTURE_SPEAKERS,
 	FIXTURE_TOPICS,
 	fixtureCards,
 	fixtureDiagram,
 	fixtureDrillCards,
 	fixtureDrillPage,
 	fixturePage,
+	fixturePlaylists,
+	fixtureReading,
 } from "./fixtures.ts";
 export { addFlag, type FlagWithTopic, listFlags } from "./flags.ts";
+export {
+	type ClipVideo,
+	FOSDEM_SUBTITLES_FROM,
+	fosdemMedia,
+	fosdemMediaUrl,
+	fosdemTalkUrl,
+} from "./fosdem.ts";
 export { RATINGS, type RatingName } from "./fsrs.ts";
 export {
 	home,
@@ -74,3 +85,10 @@ export {
 	studyTopics,
 } from "./tables.ts";
 export type { TrackedSubmission, Tracker } from "./tracker.ts";
+export {
+	type Cue,
+	parseVtt,
+	TRANSCRIPT_CHARS_MAX,
+	TRANSCRIPT_CUES_MAX,
+	windowCues,
+} from "./transcript.ts";

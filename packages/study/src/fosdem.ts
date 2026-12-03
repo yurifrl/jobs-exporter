@@ -77,7 +77,7 @@ export function isFosdemEventUrl(url: URL): boolean {
 	const host = url.hostname.toLowerCase().replace(/^www\./, "");
 	return (
 		(host === "fosdem.org" || host === FOSDEM_ARCHIVE_HOST) &&
-		/^\/[^/]+\/schedule\/event\//.test(url.pathname)
+		/^\/[^/]+\/schedule\/event(?:\/|$)/.test(url.pathname)
 	);
 }
 

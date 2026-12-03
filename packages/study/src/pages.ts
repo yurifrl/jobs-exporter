@@ -628,6 +628,8 @@ export type StoredPage = {
 			correct: boolean | null;
 			at: Date;
 			score?: { score: number; max: number };
+			/** A clip's or plain item's tick. */
+			watched?: boolean;
 		}
 	>;
 	/** The datasets the page's drills use, by ID. */
@@ -734,6 +736,7 @@ export async function getPage(
 			correct: attempt.correct,
 			at: attempt.answeredAt,
 			...(attempt.score ? { score: attempt.score } : {}),
+			...(attempt.watched === undefined ? {} : { watched: attempt.watched }),
 		};
 	}
 	const datasets = await datasetsWithUse(
