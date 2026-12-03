@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { addCards, CARD_CAP, listCards, retireCard } from "./cards.ts";
+import {
+	addCards,
+	CARD_CAP,
+	deleteCard,
+	listCards,
+	retireCard,
+} from "./cards.ts";
 import { orderedBlocks } from "./page-document.ts";
 import { getPage } from "./pages.ts";
 import { StudyRefusal } from "./refusal.ts";
@@ -226,5 +232,48 @@ describe.skipIf(!databaseUrl)("cards (Postgres)", () => {
 			),
 		);
 		expect(retired.problems.map((p) => p.code)).toEqual(["card_retired"]);
+	});
+
+	test("retireCard: 1 by 2 then 2 by 1 is refused, a card never replaces itself, a second retire says already_retired", async () => {
+		const { k8sCards } = await seedFixtures(state.db, tracker, NOW);
+		const [one, two] = k8sCards as [number, number];
+		const cli = { startedBy: "cli" as const, now: NOW };
+		await retireCard(state.db, { id: one, replacedBy: two }, cli);
+		const back = await refusal(
+			retireCard(state.db, { id: two, replacedBy: one }, cli),
+		);
+		expect(back.problems.map((p) => p.code)).toEqual(["card_retired"]);
+		const self = await refusal(
+			retireCard(state.db, { id: two, replacedBy: two }, cli),
+		);
+		expect(self.problems.map((p) => p.code)).toEqual(["card_unknown"]);
+		const twice = await refusal(retireCard(state.db, { id: one }, cli));
+		expect(twice.problems.map((p) => p.code)).toEqual(["already_retired"]);
+	});
+
+	test("two retires of one card at once: one wins, the other is refused; retire and delete at once do not deadlock", async () => {
+		const { k8sCards } = await seedFixtures(state.db, tracker, NOW);
+		const cli = { startedBy: "cli" as const, now: NOW };
+		const [a, b, c, d] = k8sCards as [number, number, number, number];
+		const results = await Promise.allSettled([
+			retireCard(state.db, { id: a, replacedBy: b }, cli),
+			retireCard(state.db, { id: a, replacedBy: c }, cli),
+		]);
+		expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+		const [rejected] = results.filter((r) => r.status === "rejected");
+		expect(
+			((rejected as PromiseRejectedResult).reason as StudyRefusal).problems.map(
+				(p) => p.code,
+			),
+		).toEqual(["already_retired"]);
+		const crossed = await Promise.allSettled([
+			retireCard(state.db, { id: c, replacedBy: d }, cli),
+			deleteCard(state.db, d, cli),
+			retireCard(state.db, { id: d, replacedBy: c }, cli),
+		]);
+		for (const r of crossed) {
+			if (r.status === "rejected")
+				expect(String(r.reason)).not.toMatch(/deadlock/);
+		}
 	});
 });

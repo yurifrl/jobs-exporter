@@ -287,6 +287,7 @@ export const PAGE_REFUSALS: Record<string, string> = {
 	clip_not_youtube: "a clip source that is not a YouTube video address",
 	card_unknown: "a deck card ID that does not exist",
 	card_retired: "a retired card in a deck, or graded",
+	already_retired: "study.retireCard on a card that is already retired",
 	card_topic_mismatch: "a deck card of another topic",
 	page_cap: "a fourth new page by an AI caller today",
 	version_conflict: "expectedVersion is not the page's version; read it again",

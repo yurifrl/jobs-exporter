@@ -2,6 +2,9 @@
 // optional replacement that takes their place in every deck. The daily cap
 // holds AI callers to 20 new cards (L24).
 import { type PageProblem, problem } from "@exporter/blocks";
+
+type RefusalCode = string;
+
 import {
 	and,
 	asc,
@@ -26,7 +29,7 @@ import {
 	scheduler,
 	toCard,
 } from "./fsrs.ts";
-import { type CardRow, rewriteDecks } from "./pages.ts";
+import { type CardRow, lockPages, rewriteDecks } from "./pages.ts";
 import { StudyNotFound, StudyRefusal } from "./refusal.ts";
 import {
 	AI_CALLERS,
@@ -252,8 +255,24 @@ async function resolveCardFlags(
 }
 
 /**
- * Retires a card. With `replacedBy` (a live card of the same topic) the new
- * card takes its place in every deck; without it the card leaves its decks.
+ * Locks for a change to cards that may rewrite a page: the page lock first,
+ * then the card rows in ID order. `retireCard` and `deleteCard` both take
+ * them this way, so two of them never wait on each other in a cycle.
+ */
+async function lockCards(tx: Db, ids: number[]): Promise<CardRow[]> {
+	await lockPages(tx);
+	return tx
+		.select()
+		.from(studyCards)
+		.where(inArray(studyCards.id, [...new Set(ids)]))
+		.orderBy(asc(studyCards.id))
+		.for("update");
+}
+
+/**
+ * Retires a card. With `replacedBy` (another live card of the same topic) the
+ * new card takes its place in every deck; without it the card leaves its
+ * decks. A card already retired is refused (`already_retired`).
  */
 export async function retireCard(
 	db: Db,
@@ -261,22 +280,34 @@ export async function retireCard(
 	options: { startedBy: StartedBy; now: Date },
 ): Promise<{ card: CardWithTopic; pagesChanged: string[] }> {
 	return db.transaction(async (tx) => {
-		const card = await getCard(tx, input.id);
+		const locked = await lockCards(
+			tx,
+			input.replacedBy === undefined
+				? [input.id]
+				: [input.id, input.replacedBy],
+		);
+		const card = locked.find((c) => c.id === input.id);
 		if (!card) throw new StudyNotFound(`No card with ID ${input.id}`);
 		if (card.retiredAt) {
 			throw new StudyRefusal("cards_refused", [
-				problem("card_retired", "/id", `card ${card.id} is already retired`),
+				problem(
+					"already_retired",
+					"/id",
+					`card ${card.id} is already retired${card.replacedBy ? `, replaced by ${card.replacedBy}` : ""}`,
+				),
 			]);
 		}
 		let replacement: CardRow | null = null;
 		if (input.replacedBy !== undefined) {
-			replacement = await getCard(tx, input.replacedBy);
+			replacement = locked.find((c) => c.id === input.replacedBy) ?? null;
 			const at = "/replacedBy";
-			const refuse = (code: string, message: string) => {
+			const refuse = (code: RefusalCode, message: string) => {
 				throw new StudyRefusal("cards_refused", [problem(code, at, message)]);
 			};
-			if (!replacement || replacement.id === card.id)
-				refuse("card_unknown", `no other card with ID ${input.replacedBy}`);
+			if (input.replacedBy === card.id)
+				refuse("card_unknown", `card ${card.id} cannot replace itself`);
+			else if (!replacement)
+				refuse("card_unknown", `no card with ID ${input.replacedBy}`);
 			else if (replacement.retiredAt)
 				refuse("card_retired", `card ${replacement.id} is retired`);
 			else if (replacement.topicId !== card.topicId)
@@ -288,8 +319,13 @@ export async function retireCard(
 		const [retired] = await tx
 			.update(studyCards)
 			.set({ retiredAt: options.now, replacedBy: replacement?.id ?? null })
-			.where(eq(studyCards.id, card.id))
+			.where(and(eq(studyCards.id, card.id), isNull(studyCards.retiredAt)))
 			.returning();
+		if (!retired) {
+			throw new StudyRefusal("cards_refused", [
+				problem("already_retired", "/id", `card ${card.id} is already retired`),
+			]);
+		}
 		await resolveCardFlags(tx, card.id, options.now);
 		const pagesChanged = await rewriteDecks(tx, card, replacement, {
 			...options,
@@ -297,7 +333,7 @@ export async function retireCard(
 				? `card ${card.id} replaced by ${replacement.id}`
 				: `card ${card.id} retired`,
 		});
-		const [withTopic] = await withTopics(tx, [retired as CardRow]);
+		const [withTopic] = await withTopics(tx, [retired]);
 		return { card: withTopic as CardWithTopic, pagesChanged };
 	});
 }
@@ -309,7 +345,7 @@ export async function deleteCard(
 	options: { startedBy: StartedBy; now: Date },
 ): Promise<void> {
 	await db.transaction(async (tx) => {
-		const card = await getCard(tx, id);
+		const [card] = await lockCards(tx, [id]);
 		if (!card) throw new StudyNotFound(`No card with ID ${id}`);
 		await rewriteDecks(tx, card, null, {
 			...options,

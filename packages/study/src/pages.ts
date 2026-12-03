@@ -362,7 +362,7 @@ function asStored(document: unknown): unknown {
 }
 
 /** Serialises page writes, so the cap and the version check see each other. */
-async function lockPages(tx: Db): Promise<void> {
+export async function lockPages(tx: Db): Promise<void> {
 	await tx.execute(sql`select pg_advisory_xact_lock(hashtext('study_pages'))`);
 }
 
