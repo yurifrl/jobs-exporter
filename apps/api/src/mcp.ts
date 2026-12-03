@@ -70,6 +70,18 @@ export function withCauses(error: unknown): unknown {
 	return new Error(message, { cause: error });
 }
 
+/** An ORPCError's `data` when it is an object with a string `reason`, else null. */
+function reasonData(
+	error: unknown,
+): ({ reason: string } & Record<string, unknown>) | null {
+	if (!(error instanceof ORPCError)) return null;
+	const { data } = error;
+	if (typeof data !== "object" || data === null) return null;
+	const reason = (data as { reason?: unknown }).reason;
+	if (typeof reason !== "string") return null;
+	return { ...(data as Record<string, unknown>), reason };
+}
+
 /**
  * An MCP server with one tool per contract procedure, except `attendedOnly`
  * ones (only a person may call them), registered by hand
@@ -114,13 +126,31 @@ export function createMcpServer(procedures: ImplementedProcedure[]): McpServer {
 				},
 			},
 			async (input: unknown) => {
-				// A thrown error becomes an MCP tool error with its message, plus its causes.
-				const output: unknown = await call(implementation, input, {
-					context,
-					path,
-				}).catch((error: unknown) => {
-					throw withCauses(error);
-				});
+				// A thrown error becomes an MCP tool error with its message, plus its
+				// causes. An error with a reason code in its data (`page_status`,
+				// `page_refused`, ...) is returned, not thrown, so the text can start
+				// with `[reason: <code>]`, and the data (the study refusals' capped
+				// `problems` too) follows as a second JSON text block. Not as
+				// `structuredContent`: the SDK client checks that against the tool's
+				// output schema even on an error, and it never matches.
+				let output: unknown;
+				try {
+					output = await call(implementation, input, { context, path });
+				} catch (error) {
+					const failure = withCauses(error);
+					const data = reasonData(failure);
+					if (data === null) throw failure;
+					return {
+						isError: true,
+						content: [
+							{
+								type: "text" as const,
+								text: `[reason: ${data.reason}] ${(failure as Error).message}`,
+							},
+							{ type: "text" as const, text: JSON.stringify(data) },
+						],
+					};
+				}
 				return {
 					content: [{ type: "text" as const, text: JSON.stringify(output) }],
 					...(structured

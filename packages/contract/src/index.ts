@@ -125,6 +125,7 @@ import {
 	Submission,
 	SubmissionAttempt,
 	SubmissionCreateInput,
+	SubmissionLinked,
 	SubmissionsListInput,
 	SubmissionsListOutput,
 	SubmissionText,
@@ -551,10 +552,10 @@ export const contract = {
 				method: "POST",
 				path: "/submissions",
 				summary:
-					"Create a job application (submission) in stage saved, from a stored posting (postingId, which copies its title, company and form link) or from a title and companyName; optional formUrl, cvText, note. Then call submissions.setFields once with every field of the employer's form",
+					"Create a job application (submission) in stage saved, from a stored posting (postingId, which copies its title, company and form link) or from a title and companyName; optional formUrl, cvText, note. With a formUrl and no postingId, links the stored posting that names the same Greenhouse, Lever or Ashby job when exactly one (postingLinked says so). Then call submissions.setFields once with every field of the employer's form",
 			})
 			.input(SubmissionCreateInput)
-			.output(Submission),
+			.output(SubmissionLinked),
 		get: read
 			.route({
 				method: "GET",
@@ -578,10 +579,10 @@ export const contract = {
 				method: "PATCH",
 				path: "/submissions/{id}",
 				summary:
-					"Change a submission's title, company name, form link, company link (companyId), stored posting (postingId: one postings.findByUrl found, matched by a filter or not; a posting with a submission never expires), CV text or note; null clears where allowed",
+					"Change a submission's title, company name, form link, company link (companyId), stored posting (postingId: one postings.findByUrl found, matched by a filter or not; a posting with a submission never expires), CV text or note; null clears where allowed. A new formUrl on a submission with no posting links the stored posting for that ATS job when exactly one (postingLinked says so)",
 			})
 			.input(SubmissionUpdateInput)
-			.output(Submission),
+			.output(SubmissionLinked),
 		delete: write
 			.route({
 				method: "DELETE",

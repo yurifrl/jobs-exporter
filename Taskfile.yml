@@ -69,7 +69,8 @@ tasks:
     status:
       - docker image inspect exporter-yt-dlp:2026.11.23 >/dev/null 2>&1
     cmds:
-      - docker build -t exporter-yt-dlp:2026.11.23 deploy/docker/yt-dlp
+      # Build output goes to stderr, so stdout of study:transcript is only the transcript.
+      - docker build -t exporter-yt-dlp:2026.11.23 deploy/docker/yt-dlp >&2
 
   study:transcript:
     desc: "Print the English transcript of a YouTube video with timestamps: task study:transcript -- <video id or url>"

@@ -1405,6 +1405,16 @@ export const SubmissionsListOutput = z.object({
 });
 export type SubmissionsListOutput = z.infer<typeof SubmissionsListOutput>;
 
+/**
+ * What `submissions.create` and `submissions.update` return: the submission,
+ * and whether this call linked the stored posting its form link names (a
+ * single ATS job match, never a looser one).
+ */
+export const SubmissionLinked = Submission.extend({
+	postingLinked: z.boolean(),
+});
+export type SubmissionLinked = z.infer<typeof SubmissionLinked>;
+
 export const SubmissionUpdateInput = z.object({
 	id: IdInput,
 	title: NonBlank.optional(),

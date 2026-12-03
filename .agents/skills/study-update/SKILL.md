@@ -27,8 +27,8 @@ Read these beside this file when the step needs them:
 ## Before you start
 
 - The exporter MCP server must answer (`ping`, or any read). If it does not, stop and say so.
-- `pages_read` needs Firecrawl Local. Its error's `data.reason` says what failed: `firecrawl_not_configured` or `firecrawl_failed` (Firecrawl is off or down): tell Yuri to run `task firecrawl` (and set `FIRECRAWL_URL`) and stop, since a run without sources writes nothing. `page_status` (that page answered 403, 404, ...) or `page_refused` (LinkedIn, a private address): skip that page and go on.
-- `task study:transcript` needs `docker` (locally the Apple `container` shim). Without it, write no clips.
+- `pages_read` needs Firecrawl Local. Its error's reason is the `[reason: ...]` prefix of the error text (a second text block holds the error data as JSON, with `problems` for a refusal), and it says what failed: `firecrawl_not_configured` or `firecrawl_failed` (Firecrawl is off or down): tell Yuri to run `task firecrawl` (and set `FIRECRAWL_URL`) and stop, since a run without sources writes nothing. `page_status` (that page answered 403, 404, ...) or `page_refused` (LinkedIn, a private address): skip that page and go on.
+- `task study:transcript` needs `docker` (locally the Apple `container` shim). Without it, write no clips. If it fails with YouTube's "Sign in to confirm you're not a bot", write no clips this run and say so once in the report; do not retry, and never use cookies or a login.
 - Daily caps per AI caller (all of chat, MCP and agents together, per calendar day): **3 new pages and 20 new cards**. A second run on the same day starts with what is left. Plan within them; a `page_cap` or `card_cap` refusal means stop writing and report.
 
 ## The run
@@ -39,7 +39,7 @@ Keep a run log as you go (topics, what was sent, what was dropped and why, what 
 
 - `submissions_list` (all), then `submissions_get` for each one that is not `rejected` or `withdrawn`: title, company, stage, `postingId`, `formUrl`.
 - `study_progress`, `study_listFlags` (open), `study_listTopics`, `study_listSources`.
-- `calendar_upcoming` and, per active submission, `mail_listThreads`: only when they answer. When they say the calendar or mail is off, go on without them and note "calendar off" or "mail off" for the report (L18). There is no debrief operation yet (ST6).
+- `calendar_upcoming` and, per active submission, `mail_listThreads` (it takes the submission's `id`): only when they answer. When they say the calendar or mail is off, go on without them and note "calendar off" or "mail off" for the report (L18). There is no debrief operation yet (ST6).
 
 ### 2. Find the demand
 
@@ -48,6 +48,7 @@ For each active submission:
 1. **Linked posting** (`postingId` set): `postings_get` and read the description.
 2. **No posting, a form address that is not LinkedIn:** `postings_findByUrl` with the `formUrl`. One match whose `matchedBy` is `ats` (or one `url` match of the same company and title): link it with `submissions_update` `{ id, postingId }`, then `postings_get`. It may show `matchesFilter: false`; that is expected (the C6 Bank roles are stored but match no filter). Skip a match that is `expired`. Several plausible matches: link none, list them in the report.
 3. **No posting found**, or a LinkedIn-only address: list it in the report as "no posting, not counted". Do not read its form page instead.
+   A submission with a LinkedIn-only form address but a `postingId` already set is not skipped: its stored posting is read with `postings_get`, which contacts nobody, and it counts like any other (Yuri, 2026-12-03). The LinkedIn address itself is never opened. A LinkedIn-only submission with no `postingId` stays "no posting, not counted".
 
 Read each description into topics and quotes as `demand.md` says, reusing existing slugs from `study_listTopics` and the list in `demand.md`. Then one `study_setDemand` call with every topic touched: `{ topics: [{ slug, title, demand: [{ submissionId, quote }] }] }`. `setDemand` **replaces** a listed topic's demand, so send the full list of submissions for each topic you list, old ones included (read them from `study_listTopics` first).
 
@@ -84,7 +85,7 @@ In this order, per topic:
 
 1. `study_addCards` with the confirmed cards (up to 20 per call, all or nothing). Use the returned IDs.
 2. A new page: `study_putPage { topic, document, expectedVersion: null }`. An existing page: `study_getPage`, then `study_patchPage { topic, ops, expectedVersion }` with the version you read (or `study_putPage` with `expectedVersion` for a rewrite).
-3. **On a refusal**, read every problem in `data.problems` (one refusal lists them all), fix them all, and send again. At most two resends per page or batch. Still refused: drop the block that fails (or the cards), send the rest, and log the code and why. `version_conflict`: read the page again and redo the patch once. `page_cap` or `card_cap`: stop writing for the day and report.
+3. **On a refusal**, read every problem in the error text or the `problems` in that JSON block (one refusal lists them all), fix them all, and send again. At most two resends per page or batch. Still refused: drop the block that fails (or the cards), send the rest, and log the code and why. `version_conflict`: read the page again and redo the patch once. `page_cap` or `card_cap`: stop writing for the day and report.
 
 ### 7. Self-test every check
 
