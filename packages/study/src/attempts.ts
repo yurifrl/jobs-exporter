@@ -13,7 +13,7 @@ import {
 	type RefusalCode,
 	type Verdict,
 } from "@exporter/blocks";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import { topicBySlug } from "./demand.ts";
 import { type Block, orderedBlocks } from "./page-document.ts";
@@ -218,25 +218,43 @@ export async function answer(
 			: input.answer.kind === "drill"
 				? { choices: input.answer.choices }
 				: input.answer;
-	const [row] = await db
-		.insert(studyAttempts)
-		.values({
-			pageId: page.id,
-			pageVersion: version,
-			blockKey: input.block,
-			item,
-			topicId: topic.id,
-			kind,
-			answer: stored,
-			correct: verdict?.correct ?? null,
-			detail: verdict,
-			sessionId: input.session ?? null,
-			durationMs: input.durationMs ?? null,
-			startedBy: options.startedBy,
-			answeredAt: options.now,
-		})
-		.onConflictDoNothing()
-		.returning({ id: studyAttempts.id });
+	const values = {
+		pageId: page.id,
+		pageVersion: version,
+		blockKey: input.block,
+		item,
+		topicId: topic.id,
+		kind,
+		answer: stored,
+		correct: verdict?.correct ?? null,
+		detail: verdict,
+		sessionId: input.session ?? null,
+		durationMs: input.durationMs ?? null,
+		startedBy: options.startedBy,
+		answeredAt: options.now,
+	};
+	// A session records a check and a drill run once; a clip's tick is a
+	// state, so a later tick or untick in the same session replaces it and the
+	// latest is what is stored.
+	const insert = db.insert(studyAttempts).values(values);
+	const [row] = await (input.answer.kind === "clip" && input.session
+		? insert.onConflictDoUpdate({
+				target: [
+					studyAttempts.sessionId,
+					studyAttempts.pageId,
+					studyAttempts.blockKey,
+					studyAttempts.item,
+				],
+				targetWhere: sql`${studyAttempts.sessionId} is not null`,
+				set: {
+					pageVersion: values.pageVersion,
+					answer: values.answer,
+					durationMs: values.durationMs,
+					answeredAt: values.answeredAt,
+				},
+			})
+		: insert.onConflictDoNothing()
+	).returning({ id: studyAttempts.id });
 	if (row) return { verdict, attemptId: row.id, recorded: true };
 	// The same session answered this block already: return what was stored.
 	const [existing] = await db

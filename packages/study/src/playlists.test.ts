@@ -539,6 +539,36 @@ describe.skipIf(!databaseUrl)("playlists and readings (Postgres)", () => {
 			expect(latest).toMatchObject({ item: "intro", watched: false });
 		});
 
+		test("tick, untick, tick in one session: one row that holds the latest tick, each call recorded", async () => {
+			await seedFull();
+			const input = (watched: boolean) => ({
+				...base("otel-watch", "intro"),
+				session: SESSION,
+				answer: { kind: "clip", watched } as const,
+			});
+			const first = await answer(state.db, input(true), page);
+			const off = await answer(state.db, input(false), {
+				startedBy: "page",
+				now: LATER,
+			});
+			expect(off).toMatchObject({ recorded: true, attemptId: first.attemptId });
+			expect(await rows()).toMatchObject([
+				{ item: "intro", kind: "clip", answer: { watched: false } },
+			]);
+			let [latest] = (await latestAttempts(state.db, [1])).filter(
+				(a) => a.blockKey === "otel-watch",
+			);
+			expect(latest).toMatchObject({ item: "intro", watched: false });
+			await answer(state.db, input(true), page);
+			expect(await rows()).toMatchObject([
+				{ item: "intro", kind: "clip", answer: { watched: true } },
+			]);
+			[latest] = (await latestAttempts(state.db, [1])).filter(
+				(a) => a.blockKey === "otel-watch",
+			);
+			expect(latest).toMatchObject({ item: "intro", watched: true });
+		});
+
 		test("a retry in the same session records once; two stops in one session record two rows", async () => {
 			await seedFull();
 			const input = {
