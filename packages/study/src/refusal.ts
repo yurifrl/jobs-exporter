@@ -18,13 +18,20 @@ export class StudyRefusal extends Error {
 	}
 }
 
-/** `expectedVersion` is not the page's version (0: there is no page). */
+/**
+ * `expectedVersion` is not the page's version: `version` is the page's (0:
+ * there is no page), `sent` what the caller expected (null: no page).
+ */
 export class VersionConflict extends Error {
 	readonly version: number;
-	constructor(version: number) {
-		super(`version_conflict: the page is at version ${version}`);
+	readonly sent: number | null;
+	constructor(version: number, sent: number | null) {
+		super(
+			`version_conflict: the page is at version ${version}, not ${sent === null ? "new" : sent}`,
+		);
 		this.name = "VersionConflict";
 		this.version = version;
+		this.sent = sent;
 	}
 }
 

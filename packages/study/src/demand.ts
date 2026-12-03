@@ -5,7 +5,7 @@
 import { type PageProblem, problem } from "@exporter/blocks";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
-import { StudyNotFound, StudyRefusal } from "./refusal.ts";
+import { StudyRefusal } from "./refusal.ts";
 import {
 	type DemandEntry,
 	type StartedBy,
@@ -125,8 +125,15 @@ export async function setInterview(
 	input: InterviewInput,
 ): Promise<InterviewRow | null> {
 	const [submission] = await tracker.submissions([input.submissionId]);
-	if (!submission)
-		throw new StudyNotFound(`No submission with ID ${input.submissionId}`);
+	if (!submission) {
+		throw new StudyRefusal("interview_refused", [
+			problem(
+				"submission_unknown",
+				"/submissionId",
+				`no submission with ID ${input.submissionId}`,
+			),
+		]);
+	}
 	if (input.at === null) {
 		await db
 			.delete(studyInterviews)

@@ -208,6 +208,7 @@ const AGAIN: Record<string, string> = {
 	cards_refused: "the cards",
 	sources_refused: "the sources",
 	demand_refused: "the topics",
+	interview_refused: "the interview",
 };
 
 /** The most problems the message spells out. */
@@ -239,7 +240,7 @@ async function answer<T>(name: string, run: () => Promise<T>): Promise<T> {
 		}
 		if (error instanceof VersionConflict) {
 			throw new ORPCError("CONFLICT", {
-				message: `Refused "${name}": version_conflict: the page is at version ${error.version}, not the one you sent`,
+				message: `Refused "${name}": ${error.message}`,
 				data: { reason: "version_conflict", version: error.version },
 			});
 		}
@@ -430,17 +431,7 @@ export function studyRouter({ db, now, timeZone }: StudyDeps) {
 				});
 				if (!row) return { interview: null };
 				const [submission] = await tracker.submissions([row.submissionId]);
-				return {
-					interview: {
-						submissionId: row.submissionId,
-						stageId: row.stageId,
-						at: row.at.toISOString(),
-						setBy: row.setBy,
-						title: submission?.title ?? "",
-						companyName: submission?.companyName ?? "",
-						stage: submission?.stage ?? "saved",
-					},
-				};
+				return { interview: toInterviewView(row, submission) };
 			}),
 		),
 

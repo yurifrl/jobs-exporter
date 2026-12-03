@@ -256,7 +256,7 @@ function checkVersion(
 	if (expected === undefined) return;
 	const current = page?.version ?? 0;
 	if (expected === null ? page !== null : expected !== current)
-		throw new VersionConflict(current);
+		throw new VersionConflict(current, expected);
 }
 
 /**

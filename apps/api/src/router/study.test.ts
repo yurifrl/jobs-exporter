@@ -289,6 +289,25 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		);
 		expect(error.code).toBe("CONFLICT");
 		expect(error.data).toEqual({ reason: "version_conflict", version: 1 });
+		expect(error.message).toBe(
+			'Refused "study.putPage": version_conflict: the page is at version 1, not 4',
+		);
+	});
+
+	test("setInterview for an unknown submission is a 400 submission_unknown, as setDemand answers", async () => {
+		const { r } = await seed();
+		const error = await failure(
+			call(
+				r.study.setInterview,
+				{ submissionId: 9999, at: "2026-12-05T12:00:00Z" },
+				page,
+			),
+		);
+		expect(error.status).toBe(400);
+		expect(error.data?.reason).toBe("interview_refused");
+		expect(error.data?.problems?.map((p) => p.code)).toEqual([
+			"submission_unknown",
+		]);
 	});
 
 	test("addCards refusals carry cards_refused; putSources refuses LinkedIn", async () => {
