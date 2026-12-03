@@ -491,6 +491,8 @@ export const StudyProgressOutput = z.object({
 					block: z.string(),
 					/** The part of the block, for a check inside one (playlists, later). */
 					item: z.string().optional(),
+					/** The check's kind: choice, numeric, order, sql, manifest or shell. */
+					kind: z.string(),
 					prompt: z.string(),
 					lastAt: Timestamp,
 				}),
@@ -540,6 +542,16 @@ export const SessionItem = z.discriminatedUnion("kind", [
 		source: SourceView.nullable(),
 		why: z.array(Chip),
 		lastCorrect: z.boolean().nullable(),
+		/** A sql or shell check's dataset. */
+		dataset: z
+			.object({
+				id: Id,
+				name: z.string(),
+				title: z.string(),
+				kind: z.enum(["sql", "shell"]),
+				data: z.record(z.string(), z.unknown()),
+			})
+			.optional(),
 	}),
 	z.object({
 		kind: z.literal("clip"),

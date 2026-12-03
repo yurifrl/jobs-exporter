@@ -648,7 +648,19 @@ function toSession(session: Session): StudySession {
 		if (item.kind === "reading")
 			return { kind: "reading", ...common, done: item.done };
 		return item.kind === "check"
-			? { kind: "check", ...common, lastCorrect: item.lastCorrect }
+			? {
+					kind: "check",
+					...common,
+					lastCorrect: item.lastCorrect,
+					...(item.dataset
+						? {
+								dataset: {
+									...item.dataset,
+									data: item.dataset.data as Record<string, unknown>,
+								},
+							}
+						: {}),
+				}
 			: { kind: "clip", ...common, video: item.video };
 	});
 	return {
