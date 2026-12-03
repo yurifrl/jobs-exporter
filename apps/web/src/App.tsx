@@ -56,6 +56,12 @@ export function App() {
 			setToolsOpened(true);
 		}
 	}, [tab]);
+	// On a narrow window the tabs scroll sideways: keep the current one in view.
+	useEffect(() => {
+		document
+			.querySelector(`.tabs a[href="#${tab}"]`)
+			?.scrollIntoView({ block: "nearest", inline: "center" });
+	}, [tab]);
 
 	// The session player is full screen: no header; Esc or ✕ returns to #study.
 	if (route.view === "study" && route.part === "session") {

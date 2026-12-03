@@ -132,7 +132,7 @@ button:disabled {
 }
 
 /* A narrow window: the tabs scroll sideways inside the header, never the page. */
-@media (max-width: 900px) {
+@media (max-width: 1180px) {
 	.top {
 		flex-wrap: wrap;
 		gap: 8px 16px;
