@@ -72,6 +72,15 @@ The design `docs/designs/study-st2.md` found places where the plan could not be 
 | L27 | **No `contract → blocks` edge** (changes L7): the contract types the document loosely and the handler runs the check. The new edges are `study → blocks` and `apps/api → study`. |
 | L28 | **A session leaves room for the interview topic:** due cards take at most 60% of the time when there is other material. Choice checks have exactly one right answer. The topic map is the ranked list at every width in ST2; the scatter comes later. |
 
+## Amendments from the first run and the video investigation (2026-12-03)
+
+| | Amendment | State |
+|---|---|---|
+| L29 | **Video comes from FOSDEM, not YouTube** (changes L12). YouTube refused subtitle fetches from this machine as a bot, and offers no sanctioned way to read what is said in someone else's video; ways around its bot check are not to be tried. FOSDEM publishes each talk as a plain video file with, since 2025, a timestamped subtitle file beside it, says the subtitles may be used for automated analysis, and licenses the video CC BY 2.0 BE (attribution shown). Clips and playlists use FOSDEM's files, played by the browser itself from one second to another, with the subtitle file as the transcript. The subtitles are machine-made: a fact on a card or in a check still needs a primary source, and a question about what is said is fact-checked against the subtitle text. Reading FOSDEM's subtitle files is an allowed outside fetch, to be recorded in `AGENTS.md`. | agreed 2026-12-03 |
+| L30 | **InfoQ talks are reading, not video.** InfoQ publishes full transcripts of its talks with no timestamps and no player that can start and stop at a second. A new `reading` block holds a short passage of a talk's transcript in the speaker's words, with attribution and a link to watch; checks can be written from it. Passages are short quotes with a link back, never a whole talk (InfoQ's terms allow a summary and a link, not reposting a presentation in full). | agreed 2026-12-03 |
+| L31 | **A submission with only a LinkedIn address but a stored posting counts**: its stored description is read; the LinkedIn address is never opened. | agreed 2026-12-03 |
+| L32 | **Drills:** they branch; at most one per session and none in a 5-minute session; a drill finished below full marks returns after 2 days, an aced one after 30; cards listed only by a drill are held back until it has been finished once. Diagrams are drawn by the app in two orientations. | proposed, adopted (design `docs/designs/study-st4.md`); told to Yuri 2026-12-03 |
+
 ## Part 1: the tech
 
 ### json-render (L1, L6)
