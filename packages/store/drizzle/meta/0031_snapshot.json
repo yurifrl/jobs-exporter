@@ -1,6 +1,6 @@
 {
-  "id": "25df3c0b-8bf9-4692-9dc7-b68c5990d689",
-  "prevId": "94e9d488-7ab1-47ac-b0c3-3d73304e7e7b",
+  "id": "b82f2134-38ba-498c-99ec-3d41bf6cb9cd",
+  "prevId": "95ca4202-6908-43ae-b62f-9161921d1604",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4145,6 +4145,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "pass": {
+          "name": "pass",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "duration_ms": {
           "name": "duration_ms",
           "type": "integer",
@@ -4180,8 +4187,8 @@
           "method": "btree",
           "concurrently": false
         },
-        "study_reviews_session_id_card_id_idx": {
-          "name": "study_reviews_session_id_card_id_idx",
+        "study_reviews_session_id_card_id_pass_idx": {
+          "name": "study_reviews_session_id_card_id_pass_idx",
           "columns": [
             {
               "expression": "session_id",
@@ -4191,6 +4198,12 @@
             },
             {
               "expression": "card_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "pass",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4225,6 +4238,10 @@
         "study_reviews_rating_check": {
           "name": "study_reviews_rating_check",
           "value": "\"study_reviews\".\"rating\" between 1 and 4"
+        },
+        "study_reviews_pass_check": {
+          "name": "study_reviews_pass_check",
+          "value": "\"study_reviews\".\"pass\" between 0 and 1"
         },
         "study_reviews_duration_ms_check": {
           "name": "study_reviews_duration_ms_check",

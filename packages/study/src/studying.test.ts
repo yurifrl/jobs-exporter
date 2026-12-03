@@ -13,7 +13,7 @@ import { answer } from "./attempts.ts";
 import { addCards, grade, resetProgress, retireCard } from "./cards.ts";
 import { setDemand, setInterview } from "./demand.ts";
 import { addFlag, listFlags } from "./flags.ts";
-import { fromCard, type RatingName } from "./fsrs.ts";
+import { fromCard, type RatingName, scheduler, toCard } from "./fsrs.ts";
 import { home, minutesByDay } from "./home.ts";
 import { putPage } from "./pages.ts";
 import { progress } from "./progress.ts";
@@ -134,21 +134,39 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 		}
 	});
 
-	test("a repeated grade in the same session records nothing new; a retired card is refused", async () => {
+	test("a repeated grade of the same pass records nothing new; the re-show (pass 1) is recorded; a retired card is refused", async () => {
 		const { k8sCards } = await seedFixtures(state.db, fakeTracker(), NOW);
 		const session = "7a6f1b5e-2b8c-4a7e-9a51-0c9f9c1e2d3f";
 		const id = k8sCards[0] as number;
-		const first = await grade(state.db, { id, rating: "good", session }, cli);
-		const again = await grade(
+		const first = await grade(state.db, { id, rating: "again", session }, cli);
+		const retry = await grade(
 			state.db,
-			{ id, rating: "again", session },
+			{ id, rating: "good", session, pass: 0 },
 			{ ...cli, now: later(1) },
 		);
-		expect(again.review.id).toBe(first.review.id);
-		expect(again.card).toEqual(first.card);
+		expect(retry.review?.id).toBe(first.review?.id);
+		expect(retry.card).toEqual(first.card);
+		const tenMinutes = new Date(NOW.getTime() + 10 * 60_000);
+		const reshow = await grade(
+			state.db,
+			{ id, rating: "good", session, pass: 1 },
+			{ ...cli, now: tenMinutes },
+		);
+		expect(reshow.review?.id).not.toBe(first.review?.id);
+		expect(reshow.card.reps).toBe(first.card.reps + 1);
+		const reshowRetry = await grade(
+			state.db,
+			{ id, rating: "easy", session, pass: 1 },
+			cli,
+		);
+		expect(reshowRetry.review?.id).toBe(reshow.review?.id);
 		expect(
 			(await state.client`select count(*)::int as n from study_reviews`)[0]?.n,
-		).toBe(1);
+		).toBe(2);
+		// The due date each grade would give next, for the card as graded.
+		const want = scheduler.repeat(toCard(reshow.card), tenMinutes);
+		expect(reshow.next.good).toEqual(want[Rating.Good].card.due);
+		expect(reshow.next.again).toEqual(want[Rating.Again].card.due);
 
 		await retireCard(state.db, { id: k8sCards[1] as number }, cli);
 		const refused = await failure(

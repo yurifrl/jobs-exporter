@@ -21,6 +21,7 @@ import {
 	fromCard,
 	fromLog,
 	GRADE_OF,
+	nextDue,
 	type RatingName,
 	scheduler,
 	toCard,
@@ -321,21 +322,30 @@ export type GradeInput = {
 	id: number;
 	rating: RatingName;
 	session?: string;
+	/** 0 for the card's first showing in the session (the default), 1 for its re-show. */
+	pass?: number;
 	durationMs?: number;
 };
 
 export type ReviewRow = typeof studyReviews.$inferSelect;
 
+export type GradeResult = {
+	card: CardWithTopic;
+	review: ReviewRow;
+	/** The due date each grade would give the card next, for a re-show. */
+	next: Record<RatingName, Date>;
+};
+
 /**
  * Grades a card with FSRS: the card takes `f.next(card, now, rating)` and the
- * review log is stored. A repeated grade in the same session returns what was
- * stored and records nothing new.
+ * review log is stored. A repeated grade of the same pass in the same session
+ * returns what was stored and records nothing new.
  */
 export async function grade(
 	db: Db,
 	input: GradeInput,
 	options: { startedBy: StartedBy; now: Date },
-): Promise<{ card: CardWithTopic; review: ReviewRow }> {
+): Promise<GradeResult> {
 	return db.transaction(async (tx) => {
 		const [card] = await tx
 			.select()
@@ -351,11 +361,16 @@ export async function grade(
 					and(
 						eq(studyReviews.sessionId, input.session),
 						eq(studyReviews.cardId, card.id),
+						eq(studyReviews.pass, input.pass ?? 0),
 					),
 				);
 			if (done) {
 				const [withTopic] = await withTopics(tx, [card]);
-				return { card: withTopic as CardWithTopic, review: done };
+				return {
+					card: withTopic as CardWithTopic,
+					review: done,
+					next: nextDue(card, options.now),
+				};
 			}
 		}
 		if (card.retiredAt) {
@@ -383,12 +398,17 @@ export async function grade(
 				cardId: card.id,
 				...fromLog(next.log),
 				sessionId: input.session ?? null,
+				pass: input.pass ?? 0,
 				durationMs: input.durationMs ?? null,
 				startedBy: options.startedBy,
 			})
 			.returning();
 		const [withTopic] = await withTopics(tx, [updated as CardRow]);
-		return { card: withTopic as CardWithTopic, review: review as ReviewRow };
+		return {
+			card: withTopic as CardWithTopic,
+			review: review as ReviewRow,
+			next: nextDue(updated as CardRow, options.now),
+		};
 	});
 }
 

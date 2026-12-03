@@ -422,6 +422,15 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 			page,
 		);
 		expect(repeated.review.id).toBe(graded.review.id);
+		const reshown = await call(
+			r.study.grade,
+			{ id: k8sCards[0] as number, rating: "good", session: id, pass: 1 },
+			page,
+		);
+		expect(reshown.review.id).not.toBe(graded.review.id);
+		expect(Date.parse(reshown.next.easy)).toBeGreaterThan(
+			Date.parse(reshown.next.again),
+		);
 
 		const verdict = await call(
 			r.study.answer,

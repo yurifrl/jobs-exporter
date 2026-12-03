@@ -27,6 +27,7 @@ import {
 	keyItem,
 	loadSession,
 	type Phase,
+	passOf,
 	pct,
 	type Rating,
 	record,
@@ -198,16 +199,14 @@ function Player({
 		setError(null);
 		const durationMs = duration();
 		try {
-			// A re-shown card is graded without the session ID: the session's
-			// unique key (session, card) would return the first grade instead.
-			const reshow = "again" in item;
 			const result = await client.study.grade({
 				id: item.card.id,
 				rating,
 				durationMs,
-				...(reshow ? {} : { session: state.id }),
+				session: state.id,
+				pass: passOf(item),
 			});
-			finish({ kind: "grade", rating, durationMs }, result.card);
+			finish({ kind: "grade", rating, durationMs }, result);
 		} catch (e) {
 			setBusy(false);
 			setError(`The grade was not recorded: ${describeError(e)}`);

@@ -15,14 +15,32 @@ type ServerItem = StudySession["items"][number];
 export type Rating = "again" | "hard" | "good" | "easy";
 export const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
 
+/** The due date each grade would give a card, as the server previews it. */
+export type NextDue = Record<Rating, string>;
+
 /**
  * An item of the player: a session item, or a card graded Again shown once
- * more at the end (no interval previews: the server gives them only in
- * `study.nextSession`).
+ * more at the end, with the interval previews `study.grade` returned (null
+ * in a session stored before they were kept).
  */
 export type PlayerItem =
 	| ServerItem
-	| { kind: "card"; card: CardView; why: Chip[]; next: null; again: true };
+	| {
+			kind: "card";
+			card: CardView;
+			why: Chip[];
+			next: NextDue | null;
+			again: true;
+	  };
+
+/**
+ * The `pass` a grade of this item sends: 0 for a card's first showing in the
+ * session, 1 for its re-show. A retry repeats the pass, so the server records
+ * it once; the re-show is a new pass, so it is recorded too.
+ */
+export function passOf(item: PlayerItem): 0 | 1 {
+	return "again" in item ? 1 : 0;
+}
 
 /** What happened to an item, kept so a reload shows the same thing. */
 export type ItemResult =
@@ -44,7 +62,7 @@ export type StoredSession = {
 	topics: StudySession["topics"];
 	moreDue: number;
 	/** Cards graded Again, waiting until they are due to be shown once more. */
-	pending: { card: CardView; why: Chip[] }[];
+	pending: { card: CardView; why: Chip[]; next?: NextDue | null }[];
 };
 
 export function startSession(
@@ -67,13 +85,13 @@ export function startSession(
 
 /**
  * Records the current item's result. A card graded Again (not already a
- * re-show) waits in `pending` with the card as the server returned it, so
- * its new due date decides when it comes back.
+ * re-show) waits in `pending` with the card and interval previews as the
+ * server returned them, so its new due date decides when it comes back.
  */
 export function record(
 	state: StoredSession,
 	result: ItemResult,
-	card?: CardView,
+	graded?: { card: CardView; next: NextDue },
 ): StoredSession {
 	const item = state.items[state.index];
 	if (item === undefined) return state;
@@ -88,7 +106,14 @@ export function record(
 		...state,
 		results,
 		pending: reshow
-			? [...state.pending, { card: card ?? item.card, why: item.why }]
+			? [
+					...state.pending,
+					{
+						card: graded?.card ?? item.card,
+						why: item.why,
+						next: graded?.next ?? null,
+					},
+				]
 			: state.pending,
 	};
 }
@@ -113,7 +138,7 @@ export function appendDue(state: StoredSession, now: Date): StoredSession {
 		kind: "card",
 		card: entry.card,
 		why: entry.why,
-		next: null,
+		next: entry.next ?? null,
 		again: true,
 	}));
 	return {

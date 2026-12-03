@@ -112,9 +112,11 @@ CREATE TABLE "study_reviews" (
 	"learning_steps" integer NOT NULL,
 	"reviewed_at" timestamp with time zone NOT NULL,
 	"session_id" uuid,
+	"pass" smallint DEFAULT 0 NOT NULL,
 	"duration_ms" integer,
 	"started_by" text NOT NULL,
 	CONSTRAINT "study_reviews_rating_check" CHECK ("study_reviews"."rating" between 1 and 4),
+	CONSTRAINT "study_reviews_pass_check" CHECK ("study_reviews"."pass" between 0 and 1),
 	CONSTRAINT "study_reviews_duration_ms_check" CHECK ("study_reviews"."duration_ms" between 0 and 300000),
 	CONSTRAINT "study_reviews_started_by_check" CHECK ("study_reviews"."started_by" in ('page', 'cli', 'chat', 'mcp', 'schedule', 'agent'))
 );
@@ -165,4 +167,4 @@ CREATE INDEX "study_cards_topic_id_idx" ON "study_cards" USING btree ("topic_id"
 CREATE INDEX "study_flags_card_id_idx" ON "study_flags" USING btree ("card_id");--> statement-breakpoint
 CREATE INDEX "study_flags_page_id_idx" ON "study_flags" USING btree ("page_id");--> statement-breakpoint
 CREATE INDEX "study_reviews_card_id_reviewed_at_idx" ON "study_reviews" USING btree ("card_id","reviewed_at");--> statement-breakpoint
-CREATE UNIQUE INDEX "study_reviews_session_id_card_id_idx" ON "study_reviews" USING btree ("session_id","card_id") WHERE "study_reviews"."session_id" is not null;
+CREATE UNIQUE INDEX "study_reviews_session_id_card_id_pass_idx" ON "study_reviews" USING btree ("session_id","card_id","pass") WHERE "study_reviews"."session_id" is not null;

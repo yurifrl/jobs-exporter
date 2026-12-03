@@ -7,6 +7,8 @@ import {
 	keyAction,
 	loadMinutes,
 	loadSession,
+	type PlayerItem,
+	passOf,
 	RESUME_MS,
 	record,
 	resume,
@@ -143,10 +145,17 @@ describe("the Again re-show", () => {
 	test("a card graded Again comes back once at the end when its new due has passed", () => {
 		let state = startSession(session, "s-1", NOW);
 		const regraded = card(1, "2026-12-02T12:01:00.000Z");
+		const regradedNext = {
+			again: "2026-12-02T12:06:00.000Z",
+			hard: "2026-12-02T12:10:00.000Z",
+			good: "2026-12-02T12:15:00.000Z",
+			easy: "2026-12-04T12:00:00.000Z",
+		};
+		expect(passOf(state.items[0] as PlayerItem)).toBe(0);
 		state = record(
 			state,
 			{ kind: "grade", rating: "again", durationMs: 3000 },
-			regraded,
+			{ card: regraded, next: regradedNext },
 		);
 		expect(state.pending).toHaveLength(1);
 		state = advance(state, NOW);
@@ -164,8 +173,9 @@ describe("the Again re-show", () => {
 		expect(late.items[3]).toMatchObject({
 			kind: "card",
 			again: true,
-			next: null,
+			next: regradedNext,
 		});
+		expect(passOf(late.items[3] as PlayerItem)).toBe(1);
 		expect(late.items[3]?.kind === "card" && late.items[3].card.due).toBe(
 			regraded.due,
 		);

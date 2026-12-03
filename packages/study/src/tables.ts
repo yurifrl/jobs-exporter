@@ -286,15 +286,21 @@ export const studyReviews = pgTable(
 		/** `ReviewLog.review`. */
 		reviewedAt: at("reviewed_at").notNull(),
 		sessionId: uuid("session_id"),
+		/**
+		 * Which showing of the card in the session: 0 the first, 1 the re-show
+		 * after Again. A retry repeats it; a re-show does not.
+		 */
+		pass: smallint("pass").notNull().default(0),
 		durationMs: integer("duration_ms"),
 		startedBy: text("started_by").$type<StartedBy>().notNull(),
 	},
 	(t) => [
 		index("study_reviews_card_id_reviewed_at_idx").on(t.cardId, t.reviewedAt),
-		uniqueIndex("study_reviews_session_id_card_id_idx")
-			.on(t.sessionId, t.cardId)
+		uniqueIndex("study_reviews_session_id_card_id_pass_idx")
+			.on(t.sessionId, t.cardId, t.pass)
 			.where(sql`${t.sessionId} is not null`),
 		check("study_reviews_rating_check", sql`${t.rating} between 1 and 4`),
+		check("study_reviews_pass_check", sql`${t.pass} between 0 and 1`),
 		check(
 			"study_reviews_duration_ms_check",
 			sql`${t.durationMs} between 0 and 300000`,

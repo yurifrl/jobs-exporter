@@ -7,7 +7,7 @@ import type { CheckProps, ClipProps } from "@exporter/blocks";
 import { dayBounds } from "./day.ts";
 import type { InterviewRow } from "./demand.ts";
 import { type Chip, chipFor, interviewText } from "./evidence.ts";
-import { isNew, RATINGS, type RatingName, scheduler, toCard } from "./fsrs.ts";
+import { isNew, nextDue, type RatingName } from "./fsrs.ts";
 import { orderedBlocks } from "./page-document.ts";
 import type { CardRow } from "./pages.ts";
 import { nearestInterview, scoreTopics, URGENCY_DAYS } from "./score.ts";
@@ -139,14 +139,7 @@ function cardItem(
 	card: SessionCard,
 	why: Chip[],
 ): SessionItem {
-	const preview = scheduler.repeat(toCard(card), snapshot.now);
-	const next = Object.fromEntries(
-		RATINGS.map((rating, i) => [
-			rating,
-			preview[(i + 1) as 1 | 2 | 3 | 4].card.due,
-		]),
-	) as Record<RatingName, Date>;
-	return { kind: "card", card, why, next };
+	return { kind: "card", card, why, next: nextDue(card, snapshot.now) };
 }
 
 /** The chips of a block: its own why, and the interview's when the topic is in its demand. */

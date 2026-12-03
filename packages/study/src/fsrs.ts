@@ -67,6 +67,17 @@ export function fromCard(card: Card): CardState {
 	};
 }
 
+/** The due date each grade would give the card at `now`, from `f.repeat`. */
+export function nextDue(card: CardState, now: Date): Record<RatingName, Date> {
+	const preview = scheduler.repeat(toCard(card), now);
+	return {
+		again: preview[Rating.Again].card.due,
+		hard: preview[Rating.Hard].card.due,
+		good: preview[Rating.Good].card.due,
+		easy: preview[Rating.Easy].card.due,
+	};
+}
+
 /** A new card's state. */
 export function emptyCard(now: Date): CardState {
 	return fromCard(createEmptyCard(now));

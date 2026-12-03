@@ -369,6 +369,14 @@ export const StudyNextSessionInput = z.object({
 });
 export type StudyNextSessionInput = z.input<typeof StudyNextSessionInput>;
 
+/** The due date each grade would give a card. */
+const NextDue = z.object({
+	again: Timestamp,
+	hard: Timestamp,
+	good: Timestamp,
+	easy: Timestamp,
+});
+
 /** A block's props as stored (see study.catalog), typed loosely. */
 const BlockProps = z.record(z.string(), z.unknown());
 
@@ -378,12 +386,7 @@ export const SessionItem = z.discriminatedUnion("kind", [
 		card: CardView,
 		why: z.array(Chip),
 		/** The due date each grade would give. */
-		next: z.object({
-			again: Timestamp,
-			hard: Timestamp,
-			good: Timestamp,
-			easy: Timestamp,
-		}),
+		next: NextDue,
 	}),
 	z.object({
 		kind: z.literal("check"),
@@ -431,8 +434,10 @@ export const STUDY_RATINGS = ["again", "hard", "good", "easy"] as const;
 export const StudyGradeInput = z.object({
 	id: IdInput,
 	rating: z.enum(STUDY_RATINGS),
-	/** The session's ID: a repeated grade in it records nothing new. */
+	/** The session's ID: a repeated grade of the same pass in it records nothing new. */
 	session: z.uuid().optional(),
+	/** Which showing in the session: 0 the first (the default), 1 the re-show after Again. */
+	pass: z.number().int().min(0).max(1).optional(),
 	durationMs: DurationMs.optional(),
 });
 export type StudyGradeInput = z.input<typeof StudyGradeInput>;
@@ -440,6 +445,8 @@ export type StudyGradeInput = z.input<typeof StudyGradeInput>;
 export const StudyGradeOutput = z.object({
 	card: CardView,
 	review: z.object({ id: Id, reviewedAt: Timestamp }),
+	/** The due date each grade would give the card next (for its re-show). */
+	next: NextDue,
 });
 
 export const StudyAnswer = z.discriminatedUnion("kind", [

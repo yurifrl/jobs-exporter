@@ -37,6 +37,7 @@ import {
 	progress,
 	putPage,
 	putSources,
+	type RatingName,
 	resetProgress,
 	retireCard,
 	type Session,
@@ -281,6 +282,15 @@ function toTopicSummary(
 				)
 			: null,
 		pageProblems: summary.pageProblems,
+	};
+}
+
+function nextView(next: Record<RatingName, Date>) {
+	return {
+		again: next.again.toISOString(),
+		hard: next.hard.toISOString(),
+		good: next.good.toISOString(),
+		easy: next.easy.toISOString(),
 	};
 }
 
@@ -530,7 +540,7 @@ export function studyRouter({ db, now, timeZone }: StudyDeps) {
 
 		grade: os.study.grade.handler(({ input, context }) =>
 			answer("study.grade", async () => {
-				const { card, review } = await grade(db, input, {
+				const { card, review, next } = await grade(db, input, {
 					startedBy: context.startedBy,
 					now: now(),
 				});
@@ -540,6 +550,7 @@ export function studyRouter({ db, now, timeZone }: StudyDeps) {
 						id: review.id,
 						reviewedAt: review.reviewedAt.toISOString(),
 					},
+					next: nextView(next),
 				};
 			}),
 		),
