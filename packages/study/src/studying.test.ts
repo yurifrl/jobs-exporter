@@ -181,6 +181,20 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 		expect((refused as StudyRefusal).reason).toBe("card_retired");
 	});
 
+	test("a grade with the clock before the card's last review is graded at the last review, not refused", async () => {
+		const { k8sCards } = await seedFixtures(state.db, fakeTracker(), NOW);
+		const id = k8sCards[0] as number;
+		const first = await grade(state.db, { id, rating: "easy" }, cli);
+		const earlier = new Date(NOW.getTime() - 3_600_000);
+		const second = await grade(
+			state.db,
+			{ id, rating: "good" },
+			{ ...cli, now: earlier },
+		);
+		expect(second.review?.reviewedAt).toEqual(NOW);
+		expect(second.card.reps).toBe(first.card.reps + 1);
+	});
+
 	test("an AI caller's grade and answer get their result but record nothing and move no card", async () => {
 		const tracker = fakeTracker();
 		const { k8sCards } = await seedFixtures(state.db, tracker, NOW);

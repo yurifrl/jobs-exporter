@@ -436,11 +436,13 @@ export async function grade(
 				next: nextDue(card, options.now),
 			};
 		}
-		const next = scheduler.next(
-			toCard(card),
-			options.now,
-			GRADE_OF[input.rating],
-		);
+		// A clock behind the card's last review (moved back, another machine)
+		// grades at the last review: FSRS takes no negative elapsed time.
+		const at =
+			card.lastReview && card.lastReview.getTime() > options.now.getTime()
+				? card.lastReview
+				: options.now;
+		const next = scheduler.next(toCard(card), at, GRADE_OF[input.rating]);
 		const [updated] = await tx
 			.update(studyCards)
 			.set(fromCard(next.card))
@@ -462,7 +464,7 @@ export async function grade(
 			card: withTopic as CardWithTopic,
 			review: review as ReviewRow,
 			recorded: true,
-			next: nextDue(updated as CardRow, options.now),
+			next: nextDue(updated as CardRow, at),
 		};
 	});
 }
