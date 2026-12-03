@@ -410,7 +410,7 @@ export const pageCatalog = defineCatalog(documentSchema, {
 			props: readingProps,
 			slots: [],
 			description:
-				"A short verbatim passage (200 to 1200 characters) of a talk transcript published on InfoQ (https://www.infoq.com/presentations/<slug>), with 1 to 3 checks answerable from the passage alone. Its source is that page (curated). At most 3 readings per page, at most 2 per source per page, at most 2000 characters quoted from one source on a page and 3000 across all pages. Reading checks do not count toward mastery.",
+				"A short verbatim passage (200 to 1200 characters) of a talk transcript published on InfoQ (https://www.infoq.com/presentations/<slug>), with 1 to 3 checks answerable from the passage alone. Its source is that page (curated). At most 3 readings per page, at most 2 per source per page, at most 2000 characters quoted from one source on a page and 3000 across all pages. Reading checks do not count toward mastery. The caps count the passage only: the prompts, explanations and note are the writer's own words and never quote the transcript beyond a few words.",
 		},
 		Drill: {
 			props: drillProps,

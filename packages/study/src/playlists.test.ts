@@ -374,6 +374,26 @@ describe.skipIf(!databaseUrl)("playlists and readings (Postgres)", () => {
 			await put(d);
 		});
 
+		test("one refusal lists every cap a source breaks: three readings, over 2,000 on the page and over 3,000 in all", async () => {
+			const { put, doc, ids } = await seed();
+			const d = doc();
+			d.elements.tracing.props.passage = passage(1100);
+			reading(d, "tracing-2", 1100, ids.infoq);
+			reading(d, "tracing-3", 1100, ids.infoq);
+			const error = await put(d).then(
+				() => undefined,
+				(e: unknown) => e as StudyRefusal,
+			);
+			const overused = (error?.problems ?? []).filter(
+				(p) => p.code === "reading_source_overused",
+			);
+			expect(overused.map((p) => p.message)).toEqual([
+				expect.stringContaining("3 readings"),
+				expect.stringContaining("3300 characters"),
+				expect.stringContaining("3300 characters"),
+			]);
+		});
+
 		test("more than 3,000 characters of one source across pages is refused on the second write", async () => {
 			const { put, doc, ids } = await seed();
 			const d = doc();

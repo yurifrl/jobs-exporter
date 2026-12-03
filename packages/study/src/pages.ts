@@ -298,7 +298,10 @@ export async function gatePage(
 /**
  * L37: at most 2 readings and 2,000 quoted characters per source on a page,
  * and 3,000 characters per source across every current page (this one as
- * written, the others as stored; a broken stored page counts as none).
+ * written, the others as stored; a broken stored page counts as none). Each
+ * cap a source breaks is its own problem, so one refusal lists them all.
+ * The caps count the passage only: a reading's prompts, explanations and
+ * note are the writer's own words (the writing rules say so).
  */
 async function readingProblems(
 	db: Db,
@@ -340,7 +343,7 @@ async function readingProblems(
 					`${list.length} readings quote source ${source} on this page; at most 2`,
 				),
 			);
-		else if (chars > READING_SOURCE_PAGE_CHARS)
+		if (chars > READING_SOURCE_PAGE_CHARS)
 			problems.push(
 				problem(
 					"reading_source_overused",
@@ -348,7 +351,7 @@ async function readingProblems(
 					`this page quotes ${chars} characters of source ${source}; at most ${READING_SOURCE_PAGE_CHARS}`,
 				),
 			);
-		else if (total > READING_SOURCE_TOTAL_CHARS)
+		if (total > READING_SOURCE_TOTAL_CHARS)
 			problems.push(
 				problem(
 					"reading_source_overused",
