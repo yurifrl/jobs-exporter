@@ -1777,9 +1777,9 @@ describe("study", () => {
 			input("putDataset").safeParse({ ...dataset, name: "Checkout" }).success,
 		).toBe(false);
 		for (const kind of ["sql", "shell"])
-			expect(
-				input("putDataset").safeParse({ ...dataset, kind }).success,
-			).toBe(true);
+			expect(input("putDataset").safeParse({ ...dataset, kind }).success).toBe(
+				true,
+			);
 		// PromQL's metrics kind is not built yet (ST5 slice 3).
 		expect(
 			input("putDataset").safeParse({ ...dataset, kind: "metrics" }).success,

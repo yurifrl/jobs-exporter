@@ -707,7 +707,11 @@ export const StudyVerdict = z.discriminatedUnion("kind", [
 		marks: z.array(z.enum(["ok", "unexpected", "differs"])),
 		/** Expected values of differing cells, only in rows paired by the check's key. */
 		cells: z.array(
-			z.object({ row: z.number().int(), column: z.string(), expected: SqlCell }),
+			z.object({
+				row: z.number().int(),
+				column: z.string(),
+				expected: SqlCell,
+			}),
 		),
 		missing: z.number().int(),
 		orderWrong: z.boolean(),
