@@ -1,11 +1,11 @@
-# Writing the blocks (ST2, ST4)
+# Writing the blocks (ST2, ST4, ST4 video)
 
 `study_catalog` is the authority on shapes, limits and refusal codes; read it once per run. This file is about writing each block **well**. Everything is in English (L20), short, plain, and true to its source.
 
 ## General
 
-- **One page per topic.** The `Page` has `topic` (the slug) and `title` ("Kubernetes networking"). Blocks are listed in order in `children`; a block's key is its ID and must stay the same across versions (answers and flags point at it). Good keys say what the block is: `summary`, `cards`, `service-types`, `p99-from-histogram`, `kube-proxy-clip`, `sources`.
-- **A good order:** Summary, Deck, checks (easy to hard), Clip, Sources.
+- **One page per topic.** The `Page` has `topic` (the slug) and `title` ("Kubernetes networking"). Blocks are listed in order in `children`; a block's key is its ID and must stay the same across versions (answers and flags point at it). Good keys say what the block is: `summary`, `cards`, `service-types`, `p99-from-histogram`, `kube-proxy-clip`, `sources`. Keys of playlist items, stops and checks, and of a reading's checks, are unique in the block and stay the same across versions.
+- **A good order:** Summary, Deck, checks (easy to hard), Clip or Playlist, Reading, Sources.
 - **`why` is evidence, not prose.** Pick the kind that is true: `demand` (`topic:<slug>/demand`) when submissions ask for it; `source` (`source:<id>`) when the block teaches what that source says; `weakness` (`topic:<slug>/mastery`) only when `study_progress` shows mastery known and below 70%; `interview` (`submission:<id>/stage:<id>`) only for a real interview stage. The app writes the chip text; never write numbers yourself.
 - **Use Yuri's words** where he has them (his CV and notes say "EKS", "Argo CD", "SLO burn"); otherwise the source's words.
 - **Never pad.** Five sharp cards beat twelve vague ones. A topic with no good primary source gets no page this run.
@@ -75,13 +75,41 @@ Bad: items with no single right order ("Monitoring", "Logging", "Tracing").
 
 ## Clip (`Clip` block)
 
-`title`, `source` (the video's study source, `curated` or `primary`), `start` and `end` in whole seconds, `takeaway`: one sentence (up to 240 characters) saying what to take from it.
+A clip is a span of a FOSDEM talk of 2025 or later (`sources.md`, "Clips and transcripts").
 
-- The segment is **six minutes or less** and chosen from the transcript (`task study:transcript`). Start a few seconds before the point; end when it is made.
-- The takeaway says what is said in the segment, not what the whole talk is about.
+- Fields: `title`, `source` (the talk page's study source, `curated`), `room` (copied from `study_transcript`'s answer, lower case letters and digits, never guessed), `speakers` (as the talk page names them: "Israel Blancas, Jose Gomez-Selles"), `start` and `end` in whole seconds, `takeaway`: one sentence (up to 240 characters) saying what to take from it.
+- The app builds the video addresses and the attribution line (`FOSDEM <year> · <speakers> · CC BY 2.0 BE`). Write no address.
+- The segment is **six minutes or less** and chosen from the subtitles (`study_transcript`). Start a few seconds before the point; end when it is made.
+- The takeaway says what the speaker explains, not what the whole talk is about, and not a raw subtitle line.
 - Good takeaway: "Why kube-proxy's iptables mode slows down with thousands of Services, and what IPVS and eBPF change."
-- Bad takeaway: "A great talk about Kubernetes." / "Watch this to learn networking."
-- No transcript, no clip.
+- Bad takeaway: "A great talk about Kubernetes." / "Watch this to learn networking." / a line copied from the subtitles that says "cube cuddle" for `kubectl`.
+- No subtitles, no clip. Refusals: `clip_not_fosdem` (the source is not a FOSDEM talk page), `clip_no_subtitles` (before 2025), `clip_bad_range`, `clip_too_long`, `source_tier`.
+
+## Playlist (`Playlist` block)
+
+Several clips, in one of three modes. Every mode needs subtitles, so every clip follows the Clip rules above (each item has its own `room` and `speakers`). At most 2,700 s in all (`playlist_too_long`). Keys of items, stops and checks are unique in the block (`duplicate_key`). An item may have its own `why`.
+
+| Mode | What it is | Limits |
+|---|---|---|
+| `stops` | One clip, paused at questions | up to 900 s; 1 to 8 stops strictly inside the clip, in order, at least 20 s apart, no more than 360 s without a stop |
+| `per-clip` | 2 to 8 clips, each with checks | each up to 360 s; 1 to 3 checks per clip |
+| `plain` | 2 to 10 clips to watch, no checks | each up to 360 s |
+
+- A stop goes at the second the speaker has just made the point; its question is about what was said. Codes: `stop_outside_clip`, `stops_out_of_order`, `stops_too_close`, `stop_gap_too_long`.
+- Checks in a playlist cite a `primary` source, as any check does. A question about what is said is checked against the subtitle window, and a technical fact also against the primary source.
+- Use `stops` when one talk makes several separate points, `per-clip` for a short run of talks on one topic, `plain` for background viewing with nothing to answer.
+- Bad: a stop at the very start of the clip; a question whose answer is only a number the subtitles may have misheard; a playlist of clips on unrelated topics.
+
+## Reading (`Reading` block)
+
+A short quote from an InfoQ talk, with 1 to 3 questions about it. It is read, not played (`sources.md`, "InfoQ readings").
+
+- Fields: `title` (the talk's title), `source` (the InfoQ presentation page, `curated`), `speakers`, optional `event` ("QCon London 2025"), `section` (the topic heading the passage sits under) and `note` (one line: why this passage), `passage`, `checks`.
+- `passage` is **200 to 1,200 characters, copied verbatim** from what `pages_read` returned, in the speaker's words. Never edited, never joined from two places.
+- Each check has a `key`, a prompt, its answer and an explanation, and **no `source` of its own**. It must be answerable from the passage alone. Its answer is recorded but does not count toward mastery.
+- Limits: at most 3 readings on a page (`too_many_readings`); at most 2 per source on a page, 2,000 characters per source on a page and 3,000 per source across all current pages (`reading_source_overused`); a source on another host is `reading_host`.
+- Good: a passage where the speaker explains why a retry budget beats a fixed retry count, and the question "What does the speaker say a retry budget limits?".
+- Bad: a passage over 1,200 characters; a question whose answer is in the talk but not in the passage; a check that adds a fact from the docs (put that on a card instead, with a primary source).
 
 ## Drill (`Drill` block, and its dataset with `study_putDataset`)
 
@@ -158,10 +186,10 @@ One refusal lists every problem (`problems` in the error data, each with `code`,
 
 - `invalid_block`: a field outside the block's schema, or a `why` kind that does not match its ref.
 - `ref_unresolved`: the evidence is not there (no demand yet, mastery unknown, a source not on the page).
-- `source_tier`: a card, check, drill or diagram source that is not `primary`.
+- `source_tier`: a card, check, drill or diagram source that is not `primary` (a FOSDEM talk or an InfoQ reading is never `primary`: `tier_not_allowed`).
 - `source_not_on_page`: add the source ID to the Sources block.
 - `reference_fails`: the check's own answer is not graded correct (a `correct` index out of range, a tolerance of 0 with a rounded value).
-- `duplicate_card`, `duplicate_options`, `tolerance_too_wide`, `clip_too_long`.
+- `duplicate_card`, `duplicate_options`, `tolerance_too_wide`, `clip_too_long`, `duplicate_key`.
 - `page_cap`, `card_cap`: stop for the day.
 - Drills: `drill_grade_mismatch` (a bad move that costs no rule, or good moves that miss one), `drill_best_not_full`, `drill_unreachable`, `dataset_unknown`, `series_unknown`; datasets: `series_length_mismatch`, `dataset_in_use`.
 - Diagrams: `diagram_crossings` (reorder the nodes), `diagram_orphan`, `diagram_steps`, `diagram_zone`.
