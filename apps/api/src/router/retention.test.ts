@@ -37,6 +37,8 @@ import {
 import { call, ORPCError } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { createApp } from "../app.ts";
+import { allowedHosts } from "../origin.ts";
 import {
 	createTestDatabase,
 	TEST_DATABASE_URL,
@@ -743,6 +745,26 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 			);
 			const again = await call(r.postings.findByUrl, { url: formUrl }, mcp);
 			expect(again.postings[0]?.submissionIds).toEqual([submission]);
+
+			// Over HTTP the static route wins over /postings/{id}.
+			const app = createApp({
+				...testDeps(pong, { db, settings: testSettings, now: () => NOW }),
+				allowedHosts: allowedHosts(4400),
+			});
+			const response = await app.fetch(
+				new Request(
+					`http://localhost:4400/api/postings/by-url?url=${encodeURIComponent(formUrl)}`,
+					{
+						headers: { host: "localhost:4400", "x-exporter-started-by": "cli" },
+					},
+				),
+			);
+			expect(response.status).toBe(200);
+			expect(
+				(
+					(await response.json()) as { postings: { id: number }[] }
+				).postings.map((p) => p.id),
+			).toEqual([posting]);
 
 			// null removes the link.
 			const unlinked = await call(
