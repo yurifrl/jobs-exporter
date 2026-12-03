@@ -2,10 +2,17 @@
 // tracker: `trackerOn` reads `submissions` and `submission_stages` here, so
 // the study package never imports the submissions package. See
 // "5. Operations" in docs/designs/study-st2.md.
-import { pageShape, pageWritingRules } from "@exporter/blocks";
+import {
+	pageShape,
+	pageWritingRules,
+	type SeriesDataset,
+	seriesDataset,
+} from "@exporter/blocks";
 import {
 	CARD_STATES,
 	type CardView,
+	type DatasetSummary,
+	type DatasetView,
 	type FlagView,
 	type InterviewView,
 	type SessionItem as SessionItemView,
@@ -20,6 +27,7 @@ import {
 	addFlag,
 	answer as answerBlock,
 	type CardWithTopic,
+	type DatasetWithUse,
 	deleteCard,
 	deletePage,
 	type FlagWithTopic,
@@ -28,6 +36,7 @@ import {
 	home,
 	type InterviewRow,
 	listCards,
+	listDatasets,
 	listFlags,
 	listSources,
 	loadSnapshot,
@@ -35,6 +44,7 @@ import {
 	nextSession,
 	patchPage,
 	progress,
+	putDataset,
 	putPage,
 	putSources,
 	type RatingName,
@@ -173,6 +183,31 @@ export function toCardView(card: CardWithTopic): CardView {
 	};
 }
 
+export function toDatasetView(row: DatasetWithUse): DatasetView {
+	return {
+		id: row.id,
+		name: row.name,
+		title: row.title,
+		kind: row.kind,
+		data: row.data as DatasetView["data"],
+		createdBy: row.createdBy,
+		createdAt: row.createdAt.toISOString(),
+		updatedAt: row.updatedAt.toISOString(),
+		usedBy: row.usedBy,
+	};
+}
+
+function toDatasetSummary(row: DatasetWithUse): DatasetSummary {
+	const { data, ...view } = toDatasetView(row);
+	const series = data as SeriesDataset;
+	return {
+		...view,
+		points: series.axis.points,
+		series: series.series.map((s) => s.key),
+		logs: series.logs?.length ?? 0,
+	};
+}
+
 function toStudyPage(page: StoredPage, currentVersion: number): StudyPage {
 	return {
 		topic: toTopicView(page.topic, currentVersion),
@@ -193,7 +228,17 @@ function toStudyPage(page: StoredPage, currentVersion: number): StudyPage {
 		lastAttempts: Object.fromEntries(
 			Object.entries(page.lastAttempts).map(([key, a]) => [
 				key,
-				{ correct: a.correct, at: a.at.toISOString() },
+				{
+					correct: a.correct,
+					at: a.at.toISOString(),
+					...(a.score ? { score: a.score } : {}),
+				},
+			]),
+		),
+		datasets: Object.fromEntries(
+			Object.entries(page.datasets).map(([id, row]) => [
+				id,
+				toDatasetView(row),
 			]),
 		),
 		changed: page.changed,
@@ -208,6 +253,7 @@ const AGAIN: Record<string, string> = {
 	cards_refused: "the cards",
 	sources_refused: "the sources",
 	demand_refused: "the topics",
+	dataset_refused: "the dataset",
 	interview_refused: "the interview",
 };
 
@@ -325,6 +371,17 @@ function toSession(session: Session): StudySession {
 			source: item.source ? toSourceView(item.source) : null,
 			why: item.why,
 		};
+		if (item.kind === "drill") {
+			return {
+				kind: "drill",
+				...common,
+				dataset: item.dataset as Record<string, unknown>,
+				cards: item.cards.map(toCardView),
+				last: item.last
+					? { ...item.last, at: item.last.at.toISOString() }
+					: null,
+			};
+		}
 		return item.kind === "check"
 			? { kind: "check", ...common, lastCorrect: item.lastCorrect }
 			: { kind: "clip", ...common, videoId: item.videoId };
@@ -386,6 +443,7 @@ export function studyRouter({ db, now, timeZone }: StudyDeps) {
 		catalog: os.study.catalog.handler(async () => ({
 			rules: pageWritingRules(),
 			schema: z.toJSONSchema(pageShape) as Record<string, unknown>,
+			datasetSchema: z.toJSONSchema(seriesDataset) as Record<string, unknown>,
 		})),
 
 		listSources: os.study.listSources.handler(async ({ input }) => ({
@@ -409,6 +467,23 @@ export function studyRouter({ db, now, timeZone }: StudyDeps) {
 				return { sources: rows.map(toSourceView) };
 			}),
 		),
+
+		putDataset: os.study.putDataset.handler(({ input, context }) =>
+			answer("study.putDataset", async () => ({
+				dataset: toDatasetView(
+					await putDataset(db, input, {
+						startedBy: context.startedBy,
+						now: now(),
+					}),
+				),
+			})),
+		),
+
+		listDatasets: os.study.listDatasets.handler(async ({ input }) => ({
+			datasets: (await listDatasets(db, { kind: input.kind })).map(
+				toDatasetSummary,
+			),
+		})),
 
 		setDemand: os.study.setDemand.handler(({ input }) =>
 			answer("study.setDemand", async () => {

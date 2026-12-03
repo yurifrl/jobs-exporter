@@ -11,9 +11,14 @@ import {
 } from "bun:test";
 import type { StartedBy } from "@exporter/contract";
 import {
+	FIXTURE_DATASET,
+	FIXTURE_DRILL_SOURCE,
+	FIXTURE_DRILL_TOPIC,
 	FIXTURE_SOURCES,
 	FIXTURE_TOPICS,
 	fixtureCards,
+	fixtureDrillCards,
+	fixtureDrillPage,
 	fixturePage,
 } from "@exporter/study";
 import { addStage, createSubmission } from "@exporter/submissions";
@@ -411,6 +416,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 			cards: 0,
 			clips: 0,
 			checks: 0,
+			drills: 0,
 			minutes: 0,
 		});
 		expect(view.minutesByDay).toHaveLength(14);
@@ -613,10 +619,137 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		expect(cards.every((c) => c.state === "new" && c.reps === 0)).toBe(true);
 	});
 
-	test("catalog returns the writing rules and the page schema", async () => {
-		const { rules, schema } = await call(router().study.catalog, {}, mcp);
+	test("catalog returns the writing rules, the page schema and the dataset schema", async () => {
+		const { rules, schema, datasetSchema } = await call(
+			router().study.catalog,
+			{},
+			mcp,
+		);
 		expect(rules).toContain("study.putSources");
+		expect(rules).toContain("study.putDataset");
 		expect(schema).toHaveProperty("properties.elements");
+		expect(datasetSchema).toHaveProperty("properties.axis");
+	});
+
+	test("a drill through the operations: dataset, cards, page, a run from the page and from MCP, session (ST4)", async () => {
+		const r = router();
+		const { sources } = await call(
+			r.study.putSources,
+			{ sources: [FIXTURE_DRILL_SOURCE] },
+			mcp,
+		);
+		const source = (sources[0] as { id: number }).id;
+		await call(
+			r.study.setDemand,
+			{ topics: [{ ...FIXTURE_DRILL_TOPIC, demand: [] }] },
+			mcp,
+		);
+		// A refused dataset: 400, reason dataset_refused, every problem.
+		const broken: Json = structuredClone(FIXTURE_DATASET.data);
+		broken.series[0].values.pop();
+		broken.markers[0].at = "09:00";
+		const refused = await failure(
+			call(r.study.putDataset, { ...FIXTURE_DATASET, data: broken }, mcp),
+		);
+		expect(refused.status).toBe(400);
+		expect(refused.data?.reason).toBe("dataset_refused");
+		expect(refused.data?.problems?.map((p) => p.code).sort()).toEqual([
+			"marker_outside_axis",
+			"series_length_mismatch",
+		]);
+		expect(refused.message).toContain("send the dataset again");
+		const { dataset } = await call(
+			r.study.putDataset,
+			{ ...FIXTURE_DATASET, data: FIXTURE_DATASET.data as Json },
+			mcp,
+		);
+		expect(dataset).toMatchObject({ name: "checkout-latency", usedBy: [] });
+		const { cards } = await call(
+			r.study.addCards,
+			{ cards: fixtureDrillCards(source) },
+			mcp,
+		);
+		const document = fixtureDrillPage({
+			source,
+			dataset: dataset.id,
+			cards: cards.map((c) => c.id),
+		});
+		const stored = await call(
+			r.study.putPage,
+			{ topic: FIXTURE_DRILL_TOPIC.slug, document: document as never },
+			mcp,
+		);
+		expect(stored.problems).toEqual([]);
+		expect(stored.datasets[String(dataset.id)]).toMatchObject({
+			usedBy: [FIXTURE_DRILL_TOPIC.slug],
+		});
+		expect(Object.keys(stored.cards)).toHaveLength(2);
+		const { datasets } = await call(r.study.listDatasets, {}, mcp);
+		expect(datasets).toEqual([
+			expect.objectContaining({
+				name: "checkout-latency",
+				points: 60,
+				series: ["p99", "errors", "pool"],
+				logs: 4,
+				usedBy: [FIXTURE_DRILL_TOPIC.slug],
+			}),
+		]);
+		expect(datasets[0]).not.toHaveProperty("data");
+
+		const session = await call(r.study.nextSession, { minutes: 12 }, page);
+		const drill = session.items.find((i) => i.kind === "drill");
+		expect(drill).toMatchObject({
+			block: "checkout",
+			last: null,
+			dataset: { axis: { points: 60 } },
+		});
+		expect(session.items.filter((i) => i.kind === "card")).toEqual([]);
+
+		const run = {
+			topic: FIXTURE_DRILL_TOPIC.slug,
+			block: "checkout",
+			answer: { kind: "drill" as const, choices: [0, 0, 0] },
+		};
+		const fromMcp = await call(r.study.answer, run, mcp);
+		expect(fromMcp).toMatchObject({
+			recorded: false,
+			attemptId: null,
+			verdict: { kind: "drill", score: 4, max: 4, correct: true },
+		});
+		const fromPage = await call(
+			r.study.answer,
+			{ ...run, durationMs: 420_000 },
+			page,
+		);
+		expect(fromPage.recorded).toBe(true);
+		expect(fromPage.verdict).toEqual(fromMcp.verdict);
+		const read = await call(
+			r.study.getPage,
+			{ topic: FIXTURE_DRILL_TOPIC.slug },
+			mcp,
+		);
+		expect(read.lastAttempts.checkout).toMatchObject({
+			correct: true,
+			score: { score: 4, max: 4 },
+		});
+		const unfinished = await failure(
+			call(
+				r.study.answer,
+				{ ...run, answer: { kind: "drill", choices: [0] } },
+				page,
+			),
+		);
+		expect(unfinished.data?.reason).toBe("bad_answer");
+		expect(unfinished.data?.problems?.[0]?.code).toBe("drill_unfinished");
+
+		// The finished run releases the drill's cards; the drill rests for 30 days.
+		const after = await call(r.study.nextSession, { minutes: 12 }, page);
+		expect(after.items.filter((i) => i.kind === "drill")).toEqual([]);
+		expect(
+			after.items.flatMap((i) => (i.kind === "card" ? [i.card.id] : [])),
+		).toEqual(cards.map((c) => c.id));
+		const view = await call(r.study.home, {}, mcp);
+		expect(view.previews["5"].drills).toBe(0);
 	});
 
 	test("MCP lists the open study tools and hides the attended ones", async () => {
@@ -637,6 +770,8 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 				"study_catalog",
 				"study_listSources",
 				"study_putSources",
+				"study_putDataset",
+				"study_listDatasets",
 				"study_setDemand",
 				"study_setInterview",
 				"study_listCards",

@@ -57,6 +57,7 @@ export { listSources, putSources, type SourceRow } from "./sources.ts";
 export {
 	AI_CALLERS,
 	ATTENDED,
+	DATASET_KINDS,
 	FLAG_RESOLUTIONS,
 	SOURCE_TIERS,
 	STAGES,
