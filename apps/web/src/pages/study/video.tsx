@@ -126,8 +126,12 @@ type Props = {
 	video: ClipVideo | null;
 	clip: ClipSpan;
 	controller?: Ref<VideoController>;
-	/** Every time update, with the current second. */
-	onTime?: (seconds: number) => void;
+	/**
+	 * Every time update, with the current second, before the end is checked.
+	 * Returning true says the caller holds the video there (a stop opened),
+	 * so the clip is not treated as ended.
+	 */
+	onTime?: (seconds: number) => boolean | undefined;
 	/** The span's end was reached and the video paused there. */
 	onEnded?: () => void;
 	/** Play as soon as it mounts ("Play all"); `onRefused` when the browser says no. */
@@ -297,21 +301,25 @@ function Player({
 			v.currentTime = start;
 			return;
 		}
+		// A stop before t is opened first; the clip ends only when none is.
+		if (listeners.current.onTime?.(t) === true) return;
 		if (t >= end - END_SLACK && !ended.current) {
 			ended.current = true;
 			v.pause();
 			v.currentTime = end;
 			setPhase("ended");
 			listeners.current.onEnded?.();
-			return;
 		}
-		listeners.current.onTime?.(t);
 	}
 
+	// A seek outside [start - 1, end] goes back to the nearer edge. The new
+	// time is inside, so the seeking event it fires changes nothing.
 	function onSeeking() {
 		const v = element.current;
-		if (v !== null && started.current && v.currentTime < start - 1)
-			v.currentTime = start;
+		if (v === null || !started.current) return;
+		const t = v.currentTime;
+		if (t < start - 1) v.currentTime = start;
+		else if (t > end) v.currentTime = end;
 	}
 
 	const where = `FOSDEM ${video.year} · ${clip.room}`;

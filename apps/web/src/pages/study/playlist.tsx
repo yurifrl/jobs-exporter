@@ -167,17 +167,23 @@ export function StopsPlayer({
 		);
 	}
 
-	function onTime(t: number) {
+	/**
+	 * At or past the first unanswered stop (also after a jump past several,
+	 * or past the clip's end): pause, go back to that stop, and open it.
+	 * True while a stop holds the video, so the player does not end the clip.
+	 */
+	function onTime(t: number): boolean {
 		setTime(t);
 		const next = stops[front];
 		const c = player.current;
-		if (next === undefined || c === null || c.paused()) return;
-		if (t >= next.at - STOP_SLACK) {
-			c.pause();
-			// Seeked past it: pause at the stop itself.
-			if (t > next.at + 1) c.seek(next.at);
-			open(front);
-		}
+		if (next === undefined || c === null || t < next.at - STOP_SLACK)
+			return false;
+		const playing = !c.paused();
+		if (playing) c.pause();
+		// Seeked past it: pause at the stop itself.
+		if (t > next.at + 1) c.seek(next.at);
+		if (playing || shown !== front) open(front);
+		return true;
 	}
 
 	function proceed() {

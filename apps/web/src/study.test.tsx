@@ -1221,3 +1221,77 @@ describe("a stops part after a reload", () => {
 		await act(async () => root.unmount());
 	});
 });
+
+describe("stops and seeking", () => {
+	async function playingStops() {
+		const document_ = videoPage();
+		const { block, act } = await draw(echo(document_), {
+			document: document_,
+			videos: VIDEOS,
+		});
+		const stops = block("stops");
+		const video = stops.querySelector("video") as HTMLVideoElement;
+		const time = { t: 300 };
+		const media = stubMedia(video, time);
+		await act(async () => {
+			media.playing();
+			video.dispatchEvent(new Event("play"));
+		});
+		const jump = async (t: number, event = "timeupdate") => {
+			time.t = t;
+			await act(async () => {
+				video.dispatchEvent(new Event(event));
+				await new Promise((r) => setTimeout(r, 20));
+			});
+		};
+		const question = stops.querySelector(".st-stops-q") as HTMLElement;
+		return { stops, video, time, media, jump, question };
+	}
+
+	test("a seek past the clip's end opens the first unanswered stop instead of ending the clip", async () => {
+		// The clip runs 300 to 1000 s; the stops are at 600 and 900.
+		const { stops, time, media, jump, question } = await playingStops();
+		await jump(1000.4);
+		expect(media.pause).toHaveBeenCalled();
+		expect(time.t).toBe(600);
+		expect(question.getAttribute("aria-label")).toBe("Stop 1 of 2 · 10:00");
+		expect(stops.textContent).not.toContain("Clip ended");
+	});
+
+	test("a jump past two stops at once (a background tab) opens the earliest unanswered one", async () => {
+		const { time, media, jump, question } = await playingStops();
+		await jump(950);
+		expect(media.pause).toHaveBeenCalledTimes(1);
+		expect(time.t).toBe(600);
+		expect(question.getAttribute("aria-label")).toBe("Stop 1 of 2 · 10:00");
+	});
+
+	test("a seek after the span's end is clamped back to the end, once", async () => {
+		const { block, act } = await draw(echo());
+		const clip = block("kube-proxy");
+		const video = clip.querySelector("video") as HTMLVideoElement;
+		const time = { t: 490 };
+		const media = stubMedia(video, time);
+		await act(async () => {
+			media.playing();
+			video.dispatchEvent(new Event("play"));
+		});
+		let sets = 0;
+		Object.defineProperty(video, "currentTime", {
+			configurable: true,
+			get: () => time.t,
+			set: (value: number) => {
+				sets += 1;
+				time.t = value;
+				// A browser fires seeking again for a seek made in the handler.
+				video.dispatchEvent(new Event("seeking"));
+			},
+		});
+		time.t = 900;
+		await act(async () => {
+			video.dispatchEvent(new Event("seeking"));
+		});
+		expect(time.t).toBe(700);
+		expect(sets).toBe(1);
+	});
+});
