@@ -93,7 +93,26 @@ describe("seed", () => {
 			"incident-response",
 		]);
 		for (const p of pages) expect(checkPage(p.document).ok).toBe(true);
-		expect(pages[0]?.document.elements["pod-to-pod"]?.type).toBe("Diagram");
+		const k8s = pages[0]?.document.elements ?? {};
+		expect(k8s["pod-to-pod"]?.type).toBe("Diagram");
+		// ST4 video: the FOSDEM clip (8:10 to 8:50), a playlist of each mode and an InfoQ reading.
+		const clip = k8s["kube-proxy"];
+		expect(clip?.type === "Clip" && [clip.props.start, clip.props.end]).toEqual(
+			[490, 530],
+		);
+		expect(
+			["otel-stops", "otel-per-clip", "otel-plain"].map((key) => {
+				const element = k8s[key];
+				return element?.type === "Playlist" ? element.props.mode : null;
+			}),
+		).toEqual(["stops", "per-clip", "plain"]);
+		const reading = k8s["tracing-reading"];
+		expect(reading?.type).toBe("Reading");
+		// The reading cites the InfoQ source, which the Sources block lists.
+		const infoq = 6;
+		expect(reading?.type === "Reading" && reading.props.source).toBe(infoq);
+		const listed = k8s.sources;
+		expect(listed?.type === "Sources" && listed.props.items).toContain(infoq);
 		const drill = pages[1]?.document.elements.checkout;
 		expect(drill?.type === "Drill" && drill.props.dataset).toBe(9);
 	});

@@ -1,8 +1,10 @@
 // Loads the study fixtures (packages/study/src/fixtures.ts) into a running
 // API, for the by-hand checks of the study pages on a throwaway database:
-// six sources, three topics, the drill's dataset, 14 cards, the
-// k8s-networking page with its diagram, and the incident-response page with
-// its drill (ST4), in the order the writing rules give. It runs the `jobs` CLI against the given
+// six sources (a 2025 FOSDEM talk and an InfoQ talk among them), three
+// topics, the drill's dataset, 14 cards, the k8s-networking page with its
+// FOSDEM clip, a playlist of each mode, an InfoQ reading and its diagram,
+// and the incident-response page with its drill (ST4), in the order the
+// writing rules give. It runs the `jobs` CLI against the given
 // API (started by `cli`) and never touches a database itself.
 //
 //   bun scripts/study-seed.ts --api http://127.0.0.1:4411
@@ -28,6 +30,8 @@ import {
 	fixtureDrillCards,
 	fixtureDrillPage,
 	fixturePage,
+	fixturePlaylists,
+	fixtureReading,
 } from "../packages/study/src/fixtures.ts";
 
 /** The real local app's port: seeding it needs --i-know. */
@@ -129,6 +133,7 @@ export async function seed(args: SeedArgs, call: Call = cli(args.api)) {
 	const primaryK8s = idOf(FIXTURE_SOURCES[0]?.title);
 	const primarySql = idOf(FIXTURE_SOURCES[1]?.title);
 	const video = idOf(FIXTURE_SOURCES[2]?.title);
+	const infoq = idOf(FIXTURE_SOURCES[5]?.title);
 	const drillSource = idOf(FIXTURE_DRILL_SOURCE.title);
 
 	let submissionId: number | null = null;
@@ -177,15 +182,35 @@ export async function seed(args: SeedArgs, call: Call = cli(args.api)) {
 	const cardsOf = (topic: string) =>
 		cards.filter((c) => c.topic === topic).map((c) => c.id);
 
-	// The k8s-networking page with the diagram before its sources.
+	// The k8s-networking page with, before its sources, the diagram, a
+	// playlist of each mode and the InfoQ reading (ST4 video). The clip plays
+	// 8:10 to 8:50 of the FOSDEM talk, the span the by-hand check plays.
 	const document = fixturePage({
 		primary: primaryK8s,
 		video,
 		cards: cardsOf("k8s-networking"),
 	});
+	const clip = document.elements["kube-proxy"];
+	if (clip?.type === "Clip") clip.props.end = 530;
+	const playlists = fixturePlaylists({ primary: primaryK8s, video });
 	document.elements["pod-to-pod"] = fixtureDiagram(primaryK8s);
+	document.elements["otel-stops"] = playlists.stops;
+	document.elements["otel-per-clip"] = playlists["per-clip"];
+	document.elements["otel-plain"] = playlists.plain;
+	document.elements["tracing-reading"] = fixtureReading({ reading: infoq });
 	const root = document.elements[document.root];
-	if (root?.type === "Page") root.children?.splice(-1, 0, "pod-to-pod");
+	if (root?.type === "Page")
+		root.children?.splice(
+			-1,
+			0,
+			"pod-to-pod",
+			"otel-stops",
+			"otel-per-clip",
+			"otel-plain",
+			"tracing-reading",
+		);
+	const cited = document.elements.sources;
+	if (cited?.type === "Sources") cited.props.items.push(infoq);
 	const page = (await call(["study", "putPage"], {
 		topic: "k8s-networking",
 		document,
