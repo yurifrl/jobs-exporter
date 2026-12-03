@@ -714,6 +714,36 @@ export const PostingKeepInput = z.object({
 export type PostingKeepInput = z.input<typeof PostingKeepInput>;
 
 export const PostingKeepOutput = z.object({ id: Id, keep: z.boolean() });
+
+/** An address to look up among the stored postings. */
+export const PostingsFindByUrlInput = z.object({
+	url: z.string().trim().min(1).max(2048),
+});
+export type PostingsFindByUrlInput = z.input<typeof PostingsFindByUrlInput>;
+
+/** A stored posting found by its address, matched by a filter or not. */
+export const PostingMatch = z.object({
+	id: Id,
+	source: z.string(),
+	title: z.string(),
+	company: z.string(),
+	url: z.string(),
+	applyUrl: z.string().nullable(),
+	/** `ats` when the address names the same Greenhouse, Lever or Ashby job; `url` for the same page address. */
+	matchedBy: z.enum(["ats", "url"]),
+	/** Whether an enabled filter matches it (it is in postings.list). */
+	matchesFilter: z.boolean(),
+	/** True when it expired: its description is gone. */
+	expired: z.boolean(),
+	/** The submissions that already point at it. */
+	submissionIds: z.array(Id),
+});
+export type PostingMatch = z.infer<typeof PostingMatch>;
+
+export const PostingsFindByUrlOutput = z.object({
+	postings: z.array(PostingMatch),
+});
+export type PostingsFindByUrlOutput = z.infer<typeof PostingsFindByUrlOutput>;
 export type PostingKeepOutput = z.infer<typeof PostingKeepOutput>;
 
 export const PostingsClassifyInput = z.object({
@@ -1383,6 +1413,12 @@ export const SubmissionUpdateInput = z.object({
 	formUrl: HttpUrl.nullable().optional(),
 	/** Null removes the link to the company record. */
 	companyId: Id.nullable().optional(),
+	/**
+	 * The stored posting the submission is for, matched by a filter or not
+	 * (postings.findByUrl finds it by the form link); null removes the link.
+	 * An expired posting is refused.
+	 */
+	postingId: Id.nullable().optional(),
 	cvText: z.string().nullable().optional(),
 	note: z.string().nullable().optional(),
 });

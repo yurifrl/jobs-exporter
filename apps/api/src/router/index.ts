@@ -38,6 +38,7 @@ import { cvRouter } from "./cv.ts";
 import { feedsRouter } from "./feeds.ts";
 import { filtersRouter } from "./filters.ts";
 import { calendarRouter, mailRouter } from "./mail.ts";
+import { pagesRouter } from "./pages.ts";
 import { ping } from "./ping.ts";
 import { pluginsRouter, postingsRouter } from "./postings.ts";
 import { profileRouter } from "./profile.ts";
@@ -107,8 +108,8 @@ export type RouterDeps = {
 	 */
 	mail?: { settings: MailSettings; run: Run };
 	/**
-	 * Reading a form's fields (SM4): Firecrawl's address and the HTTP the readers
-	 * use (`formsHttp`). Without it Firecrawl is not configured and no request
+	 * Reading a form's fields (SM4) and a page (`pages.read`, L13): Firecrawl's
+	 * address and the HTTP the readers use (`formsHttp`). Without it Firecrawl is not configured and no request
 	 * is made.
 	 */
 	forms?: { settings: FormSettings; http: Http };
@@ -204,6 +205,7 @@ export function createRouter(deps: RouterDeps) {
 			cancelAgentRun: deps.cancelAgentRun,
 		}),
 		study: studyRouter({ db, now, timeZone: settings.timeZone }),
+		pages: pagesRouter({ forms: formsDeps }),
 	});
 }
 

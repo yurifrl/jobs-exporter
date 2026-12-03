@@ -631,3 +631,27 @@ export const StudyResetProgressOutput = z.object({
 });
 
 export { BlockKey as StudyBlockKey, DurationMs as StudyDurationMs };
+
+// `pages.read` (L13, ST3): one public web page as text, through Firecrawl.
+
+export const PagesReadInput = z.object({
+	url: z.string().trim().min(1).max(2048),
+});
+export type PagesReadInput = z.input<typeof PagesReadInput>;
+
+export const PagesReadOutput = z.object({
+	/** The address asked for. */
+	url: z.string(),
+	/** Where the page ended after redirects. */
+	finalUrl: z.string(),
+	title: z.string().nullable(),
+	/** The page's own HTTP status; null when Firecrawl did not say. */
+	status: z.number().int().nullable(),
+	/** The page as markdown, at most 60,000 characters. */
+	text: z.string(),
+	/** True when the text was cut. */
+	truncated: z.boolean(),
+	/** The whole text's length before any cut. */
+	length: z.number().int().nonnegative(),
+});
+export type PagesReadOutput = z.infer<typeof PagesReadOutput>;

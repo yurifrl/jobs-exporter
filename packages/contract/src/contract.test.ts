@@ -46,6 +46,7 @@ describe("the contract", () => {
 			"postings.list",
 			"postings.get",
 			"postings.keep",
+			"postings.findByUrl",
 			"postings.classify",
 			"retention.get",
 			"retention.update",
@@ -154,6 +155,7 @@ describe("the contract", () => {
 			"study.listFlags",
 			"study.home",
 			"study.resetProgress",
+			"pages.read",
 		]);
 		expect(procedures.find((p) => p.name === "filters.run")?.path).toEqual([
 			"filters",
@@ -1704,5 +1706,42 @@ describe("study", () => {
 			input("patchPage").safeParse({ topic: "abc", ops: Array(51).fill(op) })
 				.success,
 		).toBe(false);
+	});
+});
+
+describe("pages.read and postings.findByUrl (ST3)", () => {
+	it("are reads open to MCP and the chat", () => {
+		for (const procedure of [
+			contract.pages.read,
+			contract.postings.findByUrl,
+		]) {
+			expect(effectOf(procedure)).toBe("read");
+			expect(procedure["~orpc"].meta.attendedOnly).toBeUndefined();
+		}
+		expect(contract.pages.read["~orpc"].route).toMatchObject({
+			method: "POST",
+			path: "/pages/read",
+		});
+		expect(contract.postings.findByUrl["~orpc"].route).toMatchObject({
+			method: "GET",
+			path: "/postings/by-url",
+		});
+	});
+
+	it("submissions.update takes a posting ID or null", () => {
+		const input = contract.submissions.update["~orpc"].inputSchema;
+		expect(
+			input?.["~standard"].validate({ id: 1, postingId: 5 }),
+		).toMatchObject({
+			value: { id: 1, postingId: 5 },
+		});
+		expect(
+			input?.["~standard"].validate({ id: 1, postingId: null }),
+		).toMatchObject({
+			value: { id: 1, postingId: null },
+		});
+		expect(
+			input?.["~standard"].validate({ id: 1, postingId: "fromFormUrl" }),
+		).toHaveProperty("issues");
 	});
 });
