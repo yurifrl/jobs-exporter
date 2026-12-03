@@ -24,12 +24,44 @@ export {
 	type Element,
 } from "./check.ts";
 export {
+	checkDataset,
+	clockSeconds,
+	DATASET_CHARS_MAX,
+	DATASET_KINDS,
+	type DatasetCheckResult,
+	type DatasetKind,
+	type SeriesDataset,
+	seriesDataset,
+} from "./dataset.ts";
+export {
+	type DiagramLayout,
+	layoutDiagram,
+	type Orientation,
+} from "./diagram.ts";
+export {
+	bestPath,
+	DRILL_DECISIONS_MAX,
+	DRILL_PATHS_MAX,
+	type DrillAnswer,
+	type DrillGrade,
+	type DrillInvalid,
+	type DrillVerdict,
+	drillPaths,
+	gradeDrill,
+	longestRun,
+} from "./drill.ts";
+export {
+	attemptKey,
 	blockKey,
 	type CheckProps,
 	CLIP_SECONDS_MAX,
 	type ClipProps,
 	checkPage,
 	type DeckProps,
+	type DiagramProps,
+	type DrillProps,
+	type DrillStep,
+	itemKey,
 	PAGE_BLOCKS_MAX,
 	type PageCheckResult,
 	type PageDocument,
@@ -54,6 +86,8 @@ export {
 	type WhyRef,
 } from "./refs.ts";
 export {
+	exampleDataset,
+	exampleDrill,
 	examplePage,
 	PAGE_REFUSALS,
 	pageWritingRules,

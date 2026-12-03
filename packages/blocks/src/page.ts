@@ -15,6 +15,8 @@ import { z } from "zod";
 import { gradeCheck, referenceAnswer } from "./answers.ts";
 import { documentSchema, limits } from "./catalog.ts";
 import { walk } from "./check.ts";
+import { diagramRules } from "./diagram.ts";
+import { drillRules } from "./drill.ts";
 import {
 	DEMAND_REF,
 	INTERVIEW_REF,
@@ -40,9 +42,22 @@ export const blockKey = z
 	.min(1)
 	.max(64)
 	.regex(/^(?!(?:constructor|prototype)$)[a-z0-9]+(-[a-z0-9]+)*$/);
-/** A row ID: a source or a card. */
-const id = z.number().int().positive();
-const line = (max: number) => z.string().min(1).max(max);
+/**
+ * An item's key inside a block (a drill's step or rubric rule, a diagram's
+ * node or zone): the block key's pattern, at most 32 characters. Stable
+ * across revisions; `attemptKey` joins it to its block with `#`, which is
+ * outside the pattern.
+ */
+export const itemKey = blockKey.max(32);
+/** The key of an answer's target: the block, or `block#item` for a part of one. */
+export function attemptKey(block: string, item?: string): string {
+	return item ? `${block}#${item}` : block;
+}
+/** A row ID: a source, a card or a dataset. */
+export const id = z.number().int().positive();
+export const line = (max: number) => z.string().min(1).max(max);
+/** A time on a scenario's own clock, "14:05"; it has no date. */
+export const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
 export const why = z.discriminatedUnion("kind", [
 	z.strictObject({
@@ -118,6 +133,120 @@ export const clipProps = z.strictObject({
 	takeaway: line(240),
 });
 
+const drillGrade = z.enum(["good", "meh", "bad"]);
+const drillOption = z.strictObject({
+	/** The move, as Yuri would say it. */
+	text: line(200),
+	/** For the timeline: "rolled back to v2.40.3". */
+	short: line(40),
+	/** Drawn as the consequence's colour; tied to the rubric by drill_grade_mismatch. */
+	grade: drillGrade,
+	/** What happens next in the scenario. */
+	consequence: line(600),
+	/** The rubric tags this move earns. */
+	hits: z.array(itemKey).max(3).optional(),
+	/** The next step's key; left out, the drill ends after this move. */
+	next: itemKey.optional(),
+});
+const drillStep = z.strictObject({
+	key: itemKey,
+	at: clock,
+	prompt: line(300),
+	context: line(500).optional(),
+	options: z.array(drillOption).min(2).max(4),
+});
+const drillRule = z.strictObject({
+	key: itemKey,
+	label: line(80),
+	/** Met when every tag here is among the run's hits. */
+	needs: z.array(itemKey).min(1).max(3),
+	yes: line(200),
+	no: line(200),
+});
+const drillPanel = z.strictObject({
+	/** A series key of the drill's dataset. */
+	series: itemKey,
+	label: line(40).optional(),
+	threshold: z
+		.strictObject({
+			value: z.number(),
+			label: line(24),
+			badWhen: z.enum(["above", "below"]),
+		})
+		.optional(),
+});
+/** An incident drill: an alert, panels over a dataset, branching steps and a rubric (ST4). */
+export const drillProps = z.strictObject({
+	...common,
+	title: line(120),
+	/** The primary source of the rubric and the general claims. */
+	source: id,
+	/** A study_datasets row of kind "series". */
+	dataset: id,
+	alert: z.strictObject({
+		name: line(80),
+		severity: z.enum(["page", "ticket"]),
+		summary: line(300),
+		firedAt: clock,
+	}),
+	panels: z.array(drillPanel).min(1).max(4),
+	/** Show the dataset's log lines under the panels. */
+	log: z.boolean().optional(),
+	/** steps[0] is the start. */
+	steps: z.array(drillStep).min(2).max(10),
+	rubric: z.array(drillRule).min(2).max(6),
+	/** Live cards of the page's topic, held out of sessions until the drill is finished once. */
+	cards: z.array(id).max(5).optional(),
+});
+
+/** A flow diagram, laid out by `layoutDiagram` (ST4). */
+export const diagramProps = z.strictObject({
+	...common,
+	title: line(120),
+	/** Primary: it states how a system works. */
+	source: id,
+	/** The one layout in ST4; the field leaves room for "sequence". */
+	layout: z.literal("flow"),
+	zones: z
+		.array(z.strictObject({ key: itemKey, label: line(24) }))
+		.min(2)
+		.max(3)
+		.optional(),
+	nodes: z
+		.array(
+			z.strictObject({
+				key: itemKey,
+				label: line(24),
+				note: line(32).optional(),
+				emphasis: z.boolean().optional(),
+				zone: itemKey.optional(),
+			}),
+		)
+		.min(2)
+		.max(14),
+	edges: z
+		.array(
+			z.strictObject({
+				from: itemKey,
+				to: itemKey,
+				label: line(24).optional(),
+				/** alt: dashed, in the warn colour. */
+				style: z.enum(["main", "alt"]).optional(),
+				/** A numbered marker on the wire. */
+				step: z.number().int().min(1).max(9).optional(),
+				/** A return edge (a loop), left out of the layering. */
+				back: z.boolean().optional(),
+			}),
+		)
+		.min(1)
+		.max(20),
+	/** The text of markers 1..n. */
+	steps: z.array(line(240)).min(1).max(9).optional(),
+	legend: z
+		.strictObject({ main: line(60), alt: line(60).optional() })
+		.optional(),
+});
+
 export type PageProps = z.infer<typeof pageProps>;
 export type SummaryProps = z.infer<typeof summaryProps>;
 export type SourcesProps = z.infer<typeof sourcesProps>;
@@ -125,6 +254,9 @@ export type DeckProps = z.infer<typeof deckProps>;
 export type CheckProps = z.infer<typeof checkProps>;
 export type ClipProps = z.infer<typeof clipProps>;
 export type Why = z.infer<typeof why>;
+export type DrillProps = z.infer<typeof drillProps>;
+export type DrillStep = z.infer<typeof drillStep>;
+export type DiagramProps = z.infer<typeof diagramProps>;
 
 export const pageCatalog = defineCatalog(documentSchema, {
 	components: {
@@ -164,6 +296,18 @@ export const pageCatalog = defineCatalog(documentSchema, {
 			description:
 				"A span of a YouTube video (start and end in whole seconds, at most 6 minutes) with a one-sentence takeaway. Its source is a YouTube video, not anecdotal.",
 		},
+		Drill: {
+			props: drillProps,
+			slots: [],
+			description:
+				"An incident drill: an alert, 1 to 4 panels drawing series of a dataset (study.putDataset first), and steps of 2 to 4 options each. An option's next names the following step; left out, the drill ends. A run's hits are the union of its options' hits; a rubric rule is met when all its needs are hit, and the score is the rules met. Every run from steps[0] ends within 6 decisions; the best run scores full and at least one scores less; good moves earn every rule and a bad move costs one. Its cards are live cards of the topic, held out of sessions until the drill is finished once. Its source is primary.",
+		},
+		Diagram: {
+			props: diagramProps,
+			slots: [],
+			description:
+				'A flow diagram the app lays out (layout "flow"): nodes in reading order, edges between them (back: a return edge, at most 2), optional zones (2 or 3, in flow order, every node in one), step markers 1..n with a steps line each. At most 6 layers, 3 nodes per layer and 2 crossings; every node has an edge. Its source is primary.',
+		},
 	},
 	actions: {},
 });
@@ -193,6 +337,8 @@ export const pageElementSchema = z.discriminatedUnion("type", [
 	blockElement("Deck", deckProps),
 	blockElement("Check", checkProps),
 	blockElement("Clip", clipProps),
+	blockElement("Drill", drillProps),
+	blockElement("Diagram", diagramProps),
 ]);
 
 /** The stored shape of a study page; `study.catalog` returns its JSON Schema. */
@@ -399,6 +545,12 @@ function pageRules(document: PageDocument): PageProblem[] {
 			}
 			case "Check":
 				problems.push(...checkRules(key, element.props));
+				break;
+			case "Drill":
+				problems.push(...drillRules(`${at}/props`, element.props));
+				break;
+			case "Diagram":
+				problems.push(...diagramRules(`${at}/props`, element.props));
 				break;
 		}
 	}
