@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { exampleDataset, exampleDrill } from "@exporter/blocks";
 import type { CardView, StudySession } from "@exporter/contract";
 import {
 	advance,
 	formatInterval,
 	isDone,
 	keyAction,
+	keyItem,
 	loadMinutes,
 	loadSession,
 	type PlayerItem,
@@ -15,6 +17,7 @@ import {
 	SESSION_KEY,
 	saveSession,
 	sessionMinutes,
+	setDrill,
 	startSession,
 } from "./session.ts";
 
@@ -275,5 +278,92 @@ describe("formatInterval", () => {
 		expect(formatInterval(NOW, "2026-12-03T12:00:00.000Z")).toBe("1 day");
 		expect(formatInterval(NOW, "2026-12-10T12:00:00.000Z")).toBe("8 days");
 		expect(formatInterval(NOW, "2027-03-02T12:00:00.000Z")).toBe("3 mo");
+	});
+});
+
+describe("drills in the session (ST4)", () => {
+	const drillSession: StudySession = {
+		...session,
+		items: [
+			...session.items,
+			{
+				kind: "drill",
+				topic: "incident-response",
+				pageVersion: 1,
+				block: "checkout",
+				props: exampleDrill,
+				dataset: exampleDataset,
+				cards: [card(7)],
+				source: null,
+				why: [],
+				last: null,
+			},
+		],
+	};
+
+	test("a drill item is kept, not left out", () => {
+		const state = startSession(drillSession, "s-1", NOW);
+		expect(state.items.map((i) => i.kind)).toEqual([
+			"card",
+			"check",
+			"clip",
+			"drill",
+		]);
+		expect(state.results).toHaveLength(4);
+	});
+
+	test("a reload resumes the drill at its step with the choices so far", () => {
+		const storage = new MemoryStorage();
+		let state = startSession(drillSession, "s-1", NOW);
+		state = { ...state, index: 3 };
+		state = setDrill(state, {
+			choices: [2, 0],
+			step: 1,
+			startedAt: NOW.getTime(),
+		});
+		saveSession(storage, state);
+		const resumed = loadSession(storage, new Date(NOW.getTime() + 60_000));
+		expect(resumed?.index).toBe(3);
+		expect(resumed?.drill).toEqual({
+			choices: [2, 0],
+			step: 1,
+			startedAt: NOW.getTime(),
+		});
+	});
+
+	test("moving on clears the drill run and records its result", () => {
+		let state = startSession(drillSession, "s-1", NOW);
+		state = setDrill(
+			{ ...state, index: 3 },
+			{ choices: [0, 0, 0], step: 3, startedAt: NOW.getTime(), sent: true },
+		);
+		state = record(state, {
+			kind: "drill",
+			score: 4,
+			max: 4,
+			choices: [0, 0, 0],
+			durationMs: 300_000,
+		});
+		state = advance(state, NOW);
+		expect(state.drill).toBeUndefined();
+		expect(isDone(state)).toBe(true);
+		expect(state.results[3]).toMatchObject({ kind: "drill", score: 4 });
+		expect(keyItem(drillSession.items[3] as PlayerItem)).toEqual({
+			kind: "drill",
+		});
+	});
+
+	test("keyAction: A to D or 1 to 4 pick a move; Enter goes on after it", () => {
+		const drill = { kind: "drill" } as const;
+		expect(keyAction(drill, "ask", "a")).toEqual({ type: "choose", index: 0 });
+		expect(keyAction(drill, "ask", "D")).toEqual({ type: "choose", index: 3 });
+		expect(keyAction(drill, "ask", "3")).toEqual({ type: "choose", index: 2 });
+		expect(keyAction(drill, "ask", "e")).toBeNull();
+		expect(keyAction(drill, "ask", "Enter")).toBeNull();
+		expect(keyAction(drill, "answered", "b")).toBeNull();
+		expect(keyAction(drill, "answered", "Enter")).toEqual({
+			type: "continue",
+		});
+		expect(keyAction(drill, "ask", "Escape")).toEqual({ type: "end" });
 	});
 });

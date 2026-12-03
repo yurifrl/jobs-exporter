@@ -11,18 +11,8 @@ export const MINUTES_KEY = "exporter.study.minutes";
 export const RESUME_MS = 6 * 60 * 60 * 1000;
 export const LENGTHS = [5, 12, 30] as const;
 
-/**
- * A session item the player draws. Drills (ST4) come from the server but are
- * drawn in ST4's web slice; until then the player leaves them out.
- */
-type ServerItem = Exclude<StudySession["items"][number], { kind: "drill" }>;
-
-/** Whether the player draws this session item. */
-export function playable(
-	item: StudySession["items"][number],
-): item is ServerItem {
-	return item.kind !== "drill";
-}
+/** A session item as the server sends it: a card, a check, a clip or a drill. */
+type ServerItem = StudySession["items"][number];
 export type Rating = "again" | "hard" | "good" | "easy";
 export const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
 
@@ -57,7 +47,29 @@ export function passOf(item: PlayerItem): 0 | 1 {
 export type ItemResult =
 	| { kind: "grade"; rating: Rating; durationMs: number }
 	| { kind: "check"; correct: boolean; durationMs: number }
-	| { kind: "clip"; watched: boolean; durationMs: number };
+	| { kind: "clip"; watched: boolean; durationMs: number }
+	| {
+			kind: "drill";
+			score: number;
+			max: number;
+			choices: number[];
+			durationMs: number;
+	  };
+
+/**
+ * Where a drill run is (ST4): the option picked on each step so far, and the
+ * step on screen, an index into the steps visited (`choices.length - 1` while
+ * a consequence shows, `choices.length` for the next decision or, once the
+ * run has ended, the debrief). Kept in the stored session, so a reload
+ * resumes at the same decision; `sent` once the run is recorded.
+ */
+export type DrillProgress = {
+	choices: number[];
+	step: number;
+	/** Epoch ms the run started, for its duration. */
+	startedAt: number;
+	sent?: boolean;
+};
 
 export type StoredSession = {
 	id: string;
@@ -74,6 +86,8 @@ export type StoredSession = {
 	moreDue: number;
 	/** Cards graded Again, waiting until they are due to be shown once more. */
 	pending: { card: CardView; why: Chip[]; next?: NextDue | null }[];
+	/** The run of the drill on screen; cleared when the player moves on. */
+	drill?: DrillProgress;
 };
 
 export function startSession(
@@ -85,9 +99,9 @@ export function startSession(
 		id,
 		minutes: session.minutes,
 		startedAt: now.toISOString(),
-		items: session.items.filter(playable),
+		items: session.items,
 		index: 0,
-		results: session.items.filter(playable).map(() => null),
+		results: session.items.map(() => null),
 		topics: session.topics,
 		moreDue: session.moreDue,
 		pending: [],
@@ -135,8 +149,17 @@ export function record(
  */
 export function advance(state: StoredSession, now: Date): StoredSession {
 	const index = Math.min(state.index + 1, state.items.length);
-	if (index < state.items.length) return { ...state, index };
-	return appendDue({ ...state, index }, now);
+	const { drill: _done, ...rest } = state;
+	if (index < state.items.length) return { ...rest, index };
+	return appendDue({ ...rest, index }, now);
+}
+
+/** Keeps the drill run on screen, so a reload resumes it. */
+export function setDrill(
+	state: StoredSession,
+	drill: DrillProgress,
+): StoredSession {
+	return { ...state, drill };
 }
 
 /** Appends the pending Again cards that are due by `now`. */
@@ -178,7 +201,12 @@ function isStored(value: unknown): value is StoredSession {
 		typeof v.index === "number" &&
 		Number.isInteger(v.index) &&
 		v.index >= 0 &&
-		v.results.length === v.items.length
+		v.results.length === v.items.length &&
+		(v.drill === undefined ||
+			(typeof v.drill === "object" &&
+				v.drill !== null &&
+				Array.isArray(v.drill.choices) &&
+				typeof v.drill.step === "number"))
 	);
 }
 
@@ -251,6 +279,7 @@ export type KeyAction =
 type KeyItem =
 	| { kind: "card" }
 	| { kind: "clip" }
+	| { kind: "drill" }
 	| { kind: "check"; check: "choice" | "numeric" | "order"; options?: number };
 
 /**
@@ -275,6 +304,15 @@ export function keyAction(
 	if (item.kind === "clip") {
 		if (key === "Enter") return { type: "watched" };
 		return lower === "s" ? { type: "skip" } : null;
+	}
+	if (item.kind === "drill") {
+		// A to D or 1 to 4 pick a move; Enter goes on once its consequence shows.
+		if (key === "Enter")
+			return phase === "answered" ? { type: "continue" } : null;
+		if (phase !== "ask" || key.length !== 1) return null;
+		const letter = "abcd".indexOf(lower);
+		const index = letter >= 0 ? letter : "1234".indexOf(key);
+		return index >= 0 ? { type: "choose", index } : null;
 	}
 	if (key === "Enter") {
 		return phase === "answered"
