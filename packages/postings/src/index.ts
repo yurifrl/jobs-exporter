@@ -1,5 +1,11 @@
 export { backfillDerived, type Derived, derive } from "./derive.ts";
 export {
+	FIND_BY_LINK_LIMIT,
+	findByLink,
+	type LinkMatch,
+	pageKey,
+} from "./find.ts";
+export {
 	ATS_SYSTEMS,
 	type AtsJob,
 	type AtsSystem,

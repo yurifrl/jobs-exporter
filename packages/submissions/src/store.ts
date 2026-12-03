@@ -330,6 +330,8 @@ export type SubmissionChanges = {
 	companyName?: string;
 	formUrl?: string | null;
 	companyId?: number | null;
+	/** The stored posting (`raw_postings.id`); the router checks it exists. */
+	postingId?: number | null;
 	cvText?: string | null;
 	/** The `@exporter/cv` revision attached; the router sets it, with `cvText`. */
 	cvRevisionId?: number | null;
@@ -362,6 +364,7 @@ export async function updateSubmission(
 	for (const key of [
 		"formUrl",
 		"companyId",
+		"postingId",
 		"cvText",
 		"cvRevisionId",
 		"note",

@@ -25,7 +25,7 @@ import {
 	versionOfRevision,
 } from "@exporter/cv";
 import { FormReadError, type Http, labelKey, readForm } from "@exporter/forms";
-import { postings } from "@exporter/postings";
+import { postings, rawPostings } from "@exporter/postings";
 import {
 	copyValue,
 	getEntryByKey,
@@ -501,6 +501,21 @@ export function submissionsRouter({
 			if (typeof changes.companyId === "number") {
 				if (!(await getCompany(db, changes.companyId))) {
 					throw notFound("company", changes.companyId);
+				}
+			}
+			// Any stored posting, matched by a filter or not (L17); not an
+			// expired one, whose description is gone. Pointing at it is what keeps
+			// it from expiring (`notInASubmission`, retention.ts).
+			if (typeof changes.postingId === "number") {
+				const [posting] = await db
+					.select({ expiredAt: rawPostings.expiredAt })
+					.from(rawPostings)
+					.where(eq(rawPostings.id, changes.postingId));
+				if (!posting) throw notFound("posting", changes.postingId);
+				if (posting.expiredAt !== null) {
+					throw new ORPCError("BAD_REQUEST", {
+						message: `Posting ${changes.postingId} expired: its description is gone, so it is not linked`,
+					});
 				}
 			}
 			const updated = await updateSubmission(db, id, changes, now());
