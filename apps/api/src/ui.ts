@@ -7,7 +7,13 @@
 // for the page to draw. A button in a drawn UI sends its action back to the
 // chat as the next user message (`actionMessage`).
 
-import { check, documentShape, writingRules } from "@exporter/blocks";
+import {
+	check,
+	documentShape,
+	type StudyRefProps,
+	studyRefsOf,
+	writingRules,
+} from "@exporter/blocks";
 import { jsonSchema, tool } from "ai";
 import { z } from "zod";
 
@@ -28,8 +34,17 @@ Use UI when it makes data easier to scan (more than three postings, comparisons,
 ${writingRules()}`;
 }
 
-/** The `render_ui` chat tool. */
-export function renderUiTool() {
+/**
+ * Whether a StudyRef names a stored item (L19): null when it does, else why
+ * not, in a few words for the model.
+ */
+export type StudyRefResolver = (ref: StudyRefProps) => Promise<string | null>;
+
+/**
+ * The `render_ui` chat tool. `resolveStudyRef` checks each StudyRef against
+ * the stored study data; without it a document with a StudyRef is refused.
+ */
+export function renderUiTool(resolveStudyRef?: StudyRefResolver) {
 	return tool({
 		description:
 			"Show the person an interface in the chat: a json-render document (see 'Showing UI' in your instructions). Draws it on the page and returns a short note, or an error saying what to fix.",
@@ -43,15 +58,39 @@ export function renderUiTool() {
 		toModelOutput: () => ({ type: "text", value: "drawn" }),
 		execute: async (input) => {
 			const result = check(input);
-			if (result.ok) return result.document;
-			const shown = result.errors.slice(0, MAX_ERRORS_SENT);
+			const errors = result.ok
+				? await unresolvedRefs(result.document, resolveStudyRef)
+				: result.errors;
+			if (result.ok && errors.length === 0) return result.document;
+			const shown = errors.slice(0, MAX_ERRORS_SENT);
 			const lines = shown.map((e) => `${e.path}: ${e.message}`);
-			if (result.errors.length > shown.length) {
-				lines.push(`and ${result.errors.length - shown.length} more`);
+			if (errors.length > shown.length) {
+				lines.push(`and ${errors.length - shown.length} more`);
 			}
 			throw new Error(
 				`The document was not drawn. Fix these and call ${RENDER_UI_TOOL} again:\n${lines.join("\n")}`,
 			);
 		},
 	});
+}
+
+/** The StudyRefs of a checked document that name nothing stored. */
+async function unresolvedRefs(
+	document: Parameters<typeof studyRefsOf>[0],
+	resolve: StudyRefResolver | undefined,
+): Promise<{ path: string; message: string }[]> {
+	const errors: { path: string; message: string }[] = [];
+	for (const { key, ref } of studyRefsOf(document)) {
+		const why =
+			resolve === undefined
+				? "study references cannot be checked here"
+				: await resolve(ref);
+		if (why !== null) {
+			errors.push({
+				path: `/elements/${key}/props`,
+				message: `study_ref_unresolved: ${why}`,
+			});
+		}
+	}
+	return errors;
 }

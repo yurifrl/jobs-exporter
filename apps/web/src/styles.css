@@ -1582,6 +1582,38 @@ fieldset.sm-field-parts {
 	margin: 4px 0;
 }
 
+.ui-study-ref {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 8px;
+	justify-self: start;
+	max-width: 100%;
+	padding: 8px 12px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--panel);
+	color: inherit;
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+
+.ui-study-ref:hover,
+.ui-study-ref:focus-visible {
+	border-color: var(--accent);
+}
+
+.ui-study-ref-kind {
+	font-size: 12px;
+	font-weight: 600;
+	text-transform: uppercase;
+	color: var(--accent);
+}
+
+.ui-study-ref-topic {
+	font-weight: 600;
+}
+
 /* Sources page (D72) ------------------------------------------------------- */
 
 .end {

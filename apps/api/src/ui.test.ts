@@ -4,7 +4,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { createApp } from "./app.ts";
 import { allowedHosts } from "./origin.ts";
 import { testDeps } from "./test-deps.ts";
-import { RENDER_UI_TOOL, uiInstructions } from "./ui.ts";
+import { RENDER_UI_TOOL, renderUiTool, uiInstructions } from "./ui.ts";
 
 const BASE = "http://localhost:4400";
 const HOST = { host: "localhost:4400" };
@@ -217,5 +217,42 @@ describe("render_ui (L1: json-render)", () => {
 		expect(text).toContain("open_posting");
 		expect(text).toContain('UI action "<name>": <context JSON>');
 		expect(text).toContain(writingRules());
+	});
+});
+
+describe("render_ui and StudyRef (L19)", () => {
+	const withRef = {
+		root: "root",
+		elements: {
+			root: { type: "Stack", props: {}, children: ["ref"] },
+			ref: { type: "StudyRef", props: { topic: "k8s-networking", card: 3 } },
+		},
+	};
+	const options = { toolCallId: "1", messages: [], context: {} };
+
+	test("draws a reference the resolver confirms and passes it the props", async () => {
+		const seen: unknown[] = [];
+		const tool = renderUiTool(async (ref) => {
+			seen.push(ref);
+			return null;
+		});
+		expect(await tool.execute?.(withRef as never, options)).toBe(
+			withRef as never,
+		);
+		expect(seen).toEqual([{ topic: "k8s-networking", card: 3 }]);
+	});
+
+	test("refuses a reference that does not resolve, or any reference without a resolver", async () => {
+		const missing = renderUiTool(async () => "the topic has no live card 3");
+		await expect(missing.execute?.(withRef, options)).rejects.toThrow(
+			"/elements/ref/props: study_ref_unresolved: the topic has no live card 3",
+		);
+		await expect(renderUiTool().execute?.(withRef, options)).rejects.toThrow(
+			"study_ref_unresolved",
+		);
+	});
+
+	test("the instructions teach the StudyRef block", () => {
+		expect(uiInstructions()).toContain("StudyRef");
 	});
 });

@@ -1,6 +1,7 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import type { OperationMeta } from "@exporter/contract";
 import { createTool } from "@orpc/ai-sdk";
+import { call } from "@orpc/server";
 import {
 	convertToModelMessages,
 	isStepCount,
@@ -17,7 +18,12 @@ import {
 } from "./config.ts";
 import { errorResponse } from "./errors.ts";
 import type { ApiContext, ImplementedProcedure } from "./router/index.ts";
-import { RENDER_UI_TOOL, renderUiTool, uiInstructions } from "./ui.ts";
+import {
+	RENDER_UI_TOOL,
+	renderUiTool,
+	type StudyRefResolver,
+	uiInstructions,
+} from "./ui.ts";
 
 /** A question may take at most this many tool-calling steps. */
 export const MAX_CHAT_STEPS = 8;
@@ -95,6 +101,50 @@ export function chatTools(procedures: ImplementedProcedure[]): ToolSet {
 	return tools;
 }
 
+/**
+ * Resolves a StudyRef (L19) through the study operations the chat may call
+ * anyway: `study.getPage` for a page or a block on it, `study.listCards` for
+ * a live card of the topic.
+ */
+export function studyRefResolver(
+	procedures: ImplementedProcedure[],
+): StudyRefResolver {
+	const find = (name: string) => {
+		const found = procedures.find((p) => p.name === name);
+		if (!found) throw new Error(`${name} is not implemented`);
+		return found;
+	};
+	const getPage = find("study.getPage");
+	const listCards = find("study.listCards");
+	return async (ref) => {
+		if (ref.card !== undefined) {
+			const { cards } = (await call(
+				listCards.implementation,
+				{ topic: ref.topic },
+				{ context, path: listCards.path },
+			)) as { cards: { id: number }[] };
+			return cards.some((card) => card.id === ref.card)
+				? null
+				: `the topic "${ref.topic}" has no live card ${ref.card}`;
+		}
+		let page: { document: { root: string; elements: Record<string, unknown> } };
+		try {
+			page = (await call(
+				getPage.implementation,
+				{ topic: ref.topic },
+				{ context, path: getPage.path },
+			)) as typeof page;
+		} catch {
+			return `the topic "${ref.topic}" has no page`;
+		}
+		if (ref.block === undefined) return null;
+		return ref.block !== page.document.root &&
+			Object.hasOwn(page.document.elements, ref.block)
+			? null
+			: `the page "${ref.topic}" has no block "${ref.block}"`;
+	};
+}
+
 /** The Anthropic model named by the environment. */
 export function anthropicModel(env: Env = process.env): LanguageModel {
 	const config: ChatConfig = readChatConfig(env);
@@ -161,7 +211,7 @@ export async function handleChat(
 
 	const tools: ToolSet = {
 		...chatTools(options.procedures),
-		[RENDER_UI_TOOL]: renderUiTool(),
+		[RENDER_UI_TOOL]: renderUiTool(studyRefResolver(options.procedures)),
 	};
 	const log = options.log ?? ((entry) => console.log(JSON.stringify(entry)));
 

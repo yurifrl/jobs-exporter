@@ -45,7 +45,10 @@ const document_: Document = {
 	},
 };
 
-async function draw(onAction: (params: SendParams) => void) {
+async function draw(
+	onAction: (params: SendParams) => void,
+	document__: Document = document_,
+) {
 	const { act } = await import("react");
 	const { createRoot } = await import("react-dom/client");
 	const { Blocks } = await import("./Blocks.tsx");
@@ -53,7 +56,7 @@ async function draw(onAction: (params: SendParams) => void) {
 	document.body.append(host);
 	const root = createRoot(host);
 	await act(async () => {
-		root.render(<Blocks document={document_} onAction={onAction} />);
+		root.render(<Blocks document={document__} onAction={onAction} />);
 	});
 	const click = async (element: Element) => {
 		await act(async () => {
@@ -88,6 +91,28 @@ describe("Blocks", () => {
 		expect(onAction.mock.calls).toEqual([
 			[{ name: "open_posting", context: { id: 1207 } }],
 		]);
+	});
+});
+
+describe("StudyRef (L19)", () => {
+	test("is a link to the topic page naming the block or card", async () => {
+		const { host } = await draw(() => undefined, {
+			root: "main",
+			elements: {
+				main: { type: "Stack", props: {}, children: ["page", "card"] },
+				page: { type: "StudyRef", props: { topic: "k8s-networking" } },
+				card: { type: "StudyRef", props: { topic: "sql-indexes", card: 12 } },
+			},
+		});
+		const links = [
+			...host.querySelectorAll("a.ui-study-ref"),
+		] as HTMLAnchorElement[];
+		expect(links.map((a) => a.getAttribute("href"))).toEqual([
+			"#study/topic/k8s-networking",
+			"#study/topic/sql-indexes",
+		]);
+		expect(links[0]?.textContent).toBe("Studyk8s-networking");
+		expect(links[1]?.textContent).toBe("Studysql-indexescard 12");
 	});
 });
 
