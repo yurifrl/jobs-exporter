@@ -2,6 +2,8 @@
 
 Status: design, written 2026-12-03 from the approved plan `.agents/plans/2026-12-02_study-section.md` (L1 to L28, the catalog table, the ST4 row of "Phases") and the mocks `playlist.html`, `drill.html`, `topic.html` (the diagram) and `catalog.html`. Not built. It extends ST2 (`docs/designs/study-st2.md`, including "Built differently") and ST3 (`docs/designs/study-st3.md`), both merged into main at `59e6e97`. Anything that is not a plan decision is marked **proposed**. Acceptance is ST4's row in "Phases": "Tests: the three playlist modes, and a three-decision drill whose debrief adds its cards and scores against its rubric. Screenshots match the mocks' layouts at the three widths."
 
+Video and playlists: see `docs/designs/study-st4-video.md` (FOSDEM clips, playlists in three modes, InfoQ readings). Built on the server (slices A to C); the web slice D is not built.
+
 ST4 keeps everything ST2 settled and changes none of it:
 
 - the gates in `putPage` and `patchPage`, with one refusal listing every problem;
