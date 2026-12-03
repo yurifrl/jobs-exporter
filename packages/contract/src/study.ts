@@ -849,7 +849,7 @@ export const StudyTranscriptInput = z.object({
 	 * (2025 or later).
 	 */
 	url: z.string().max(400),
-	/** Whole seconds; only cues overlapping [from, to) come back. Left out: the whole talk. */
+	/** Whole seconds; only cues that start in [from, to) come back (a cue running at `from` came back in the window before). Left out: the whole talk. */
 	from: z.number().int().min(0).max(86_400).optional(),
 	to: z.number().int().min(1).max(86_400).optional(),
 });
@@ -872,9 +872,14 @@ export const StudyTranscriptOutput = z.object({
 	),
 	from: z.number(),
 	to: z.number(),
-	/** True when the answer was cut at 1,500 cues or 60,000 characters; call again from nextFrom. */
+	/**
+	 * True when the answer was cut at 1,500 cues or 60,000 characters; call
+	 * again with `from: nextFrom` and the same `to`. Paging returns every cue
+	 * once. A single cue longer than the cap comes back cut, ending " [cut]".
+	 */
 	truncated: z.boolean(),
-	nextFrom: z.number().nullable(),
+	/** Whole seconds, where the next call starts; null when nothing is left before `to`. */
+	nextFrom: z.number().int().nullable(),
 	total: z.object({ cues: z.number().int(), seconds: z.number() }),
 });
 export type StudyTranscriptOutput = z.infer<typeof StudyTranscriptOutput>;

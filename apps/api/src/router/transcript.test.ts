@@ -1,6 +1,7 @@
 // study.transcript's reader (L34) with an injected HTTP: no network.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { StudyTranscriptInput } from "@exporter/contract";
 import { ORPCError } from "@orpc/server";
 import { TRANSCRIPT_CACHE_MS, transcriptReader } from "./study.ts";
 
@@ -52,7 +53,7 @@ async function failure(promise: Promise<unknown>) {
 }
 
 describe("study.transcript", () => {
-	test("a window of the real FOSDEM file: only cues overlapping [from, to), the talk and its media", async () => {
+	test("a window of the real FOSDEM file: only cues that start in [from, to), the talk and its media", async () => {
 		const { http, requests } = fakeHttp();
 		const read = transcriptReader(http);
 		const out = await read({ url: `${BASE}.av1.webm`, from: 20, to: 30 });
@@ -93,20 +94,40 @@ describe("study.transcript", () => {
 		expect(requests).toHaveLength(6);
 	});
 
-	test("the whole talk is cut at the caps with nextFrom", async () => {
+	test("the whole talk is cut at the caps, and paging from nextFrom (a valid input) returns every cue once", async () => {
+		// Cues start between whole seconds (0.4, 1.7, 3.0, ...) and run to the end.
+		const time = (t: number) => {
+			const ms = Math.round(t * 1000);
+			const h = Math.floor(ms / 3_600_000);
+			const m = Math.floor(ms / 60_000) % 60;
+			const sec = (ms % 60_000) / 1000;
+			return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${sec.toFixed(3).padStart(6, "0")}`;
+		};
 		const many = Array.from(
 			{ length: 1600 },
-			(_, i) =>
-				`${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}.000 --> ${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}.900\ncue ${i}`,
+			(_, i) => `${time(i * 1.3 + 0.4)} --> 23:00:00.000\ncue ${i}`,
 		).join("\n\n");
 		const { http } = fakeHttp({
 			vtt: { status: 200, body: `WEBVTT\n\n${many}\n` },
 		});
-		const out = await transcriptReader(http)({ url: `${BASE}.vtt` });
+		const read = transcriptReader(http);
+		const out = await read({ url: `${BASE}.vtt` });
 		expect(out.cues).toHaveLength(1500);
 		expect(out.truncated).toBe(true);
-		expect(out.nextFrom).toBe(1500);
 		expect(out.total.cues).toBe(1600);
+		const seen = out.cues.map((c) => c.text);
+		let next = out.nextFrom;
+		let calls = 1;
+		while (next !== null) {
+			const input = { url: `${BASE}.vtt`, from: next };
+			expect(StudyTranscriptInput.safeParse(input).success).toBe(true);
+			const page = await read(input);
+			seen.push(...page.cues.map((c) => c.text));
+			next = page.nextFrom;
+			calls += 1;
+			expect(calls).toBeLessThan(10);
+		}
+		expect(seen).toEqual(Array.from({ length: 1600 }, (_, i) => `cue ${i}`));
 	});
 
 	test("media from the HEADs: a redirect with a location is there, a 404 is not", async () => {

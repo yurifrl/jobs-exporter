@@ -83,10 +83,23 @@ export function parseVtt(text: string): Cue[] | null {
 	}));
 }
 
+/** Ends a cue cut to fit the character cap. */
+export const TRANSCRIPT_CUT_MARK = " [cut]";
+
 /**
- * The cues overlapping [from, to), in order, stopped before a cue that would
- * pass the caps. When stopped early, `nextFrom` is the start of the first cue
- * left out.
+ * The cues that start in [from, to), in order, stopped before a cue that
+ * would pass the caps. A cue belongs to the window it starts in, so a cue
+ * still running at `from` came back in the window before, and paging from
+ * `nextFrom` returns every cue exactly once.
+ *
+ * When stopped early, `nextFrom` is the whole second the first cue left out
+ * starts in (`from` is whole seconds), and the cues kept from that second on
+ * are left for the next call. When every cue kept starts in that same second
+ * as `from`, the call still moves on: `nextFrom` is the second after, a
+ * single cue longer than the character cap comes back cut to it with
+ * TRANSCRIPT_CUT_MARK, and the rest of that one second is left out (only
+ * when one second holds more than the caps). `nextFrom` is null when the
+ * next second is not before `to`.
  */
 export function windowCues(
 	cues: readonly Cue[],
@@ -99,13 +112,29 @@ export function windowCues(
 ): { cues: Cue[]; truncated: boolean; nextFrom: number | null } {
 	const kept: Cue[] = [];
 	let chars = 0;
+	const stop = (keep: Cue[], next: number) => ({
+		cues: keep,
+		truncated: true,
+		nextFrom: next < to ? next : null,
+	});
 	for (const cue of cues) {
-		if (!(cue.end > from && cue.start < to)) continue;
-		if (kept.length + 1 > caps.cues || chars + cue.text.length > caps.chars) {
-			return { cues: kept, truncated: true, nextFrom: cue.start };
+		if (!(cue.start >= from && cue.start < to)) continue;
+		if (kept.length < caps.cues && chars + cue.text.length <= caps.chars) {
+			kept.push(cue);
+			chars += cue.text.length;
+			continue;
 		}
-		kept.push(cue);
-		chars += cue.text.length;
+		const second = Math.floor(cue.start);
+		if (kept.length === 0) {
+			const room = Math.max(0, caps.chars - TRANSCRIPT_CUT_MARK.length);
+			const cut = {
+				...cue,
+				text: cue.text.slice(0, room) + TRANSCRIPT_CUT_MARK,
+			};
+			return stop([cut], second + 1);
+		}
+		const before = kept.filter((c) => c.start < second);
+		return before.length > 0 ? stop(before, second) : stop(kept, second + 1);
 	}
 	return { cues: kept, truncated: false, nextFrom: null };
 }

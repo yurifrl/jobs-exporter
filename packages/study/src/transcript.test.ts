@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { type Cue, parseVtt, windowCues } from "./transcript.ts";
+import {
+	type Cue,
+	parseVtt,
+	TRANSCRIPT_CUT_MARK,
+	windowCues,
+} from "./transcript.ts";
 
 const cue = (start: number, end: number, text: string): Cue => ({
 	start,
@@ -111,13 +116,13 @@ describe("parseVtt", () => {
 describe("windowCues", () => {
 	const cues = [cue(0, 10, "aaaa"), cue(10, 20, "bbbb"), cue(20, 30, "cccc")];
 
-	it("keeps cues that overlap [from, to)", () => {
+	it("keeps the cues that start in [from, to)", () => {
 		expect(windowCues(cues, 10, 20)).toEqual({
 			cues: [cue(10, 20, "bbbb")],
 			truncated: false,
 			nextFrom: null,
 		});
-		expect(windowCues(cues, 5, 25).cues).toHaveLength(3);
+		expect(windowCues(cues, 5, 25).cues).toEqual([cues[1], cues[2]]);
 		expect(windowCues(cues, 30, 40).cues).toEqual([]);
 	});
 
@@ -141,5 +146,56 @@ describe("windowCues", () => {
 		expect(windowCues(cues, 0, 100, { cues: 3, chars: 12 }).truncated).toBe(
 			false,
 		);
+	});
+
+	/** Calls windowCues from 0, then from each nextFrom, until the end. */
+	function pageAll(all: readonly Cue[], caps: { cues: number; chars: number }) {
+		const seen: string[] = [];
+		const froms: number[] = [];
+		let from: number | null = 0;
+		while (from !== null) {
+			expect(froms.length).toBeLessThan(10_000);
+			froms.push(from);
+			const page = windowCues(all, from, 86_400, caps);
+			seen.push(...page.cues.map((c) => c.text));
+			if (page.nextFrom !== null) {
+				expect(Number.isInteger(page.nextFrom)).toBe(true);
+				expect(page.nextFrom).toBeGreaterThan(from);
+			}
+			from = page.nextFrom;
+		}
+		return { seen, froms };
+	}
+
+	it("pages cues that start between whole seconds to the end, every cue exactly once", () => {
+		// Starts at 0.4, 1.7, 3.0, 4.3, ...; every cue lasts to the end of the talk.
+		const many = Array.from({ length: 400 }, (_, i) =>
+			cue(Math.round((i * 1.3 + 0.4) * 10) / 10, 86_000, `cue ${i}`),
+		);
+		const expected = many.map((c) => c.text);
+		for (const caps of [
+			{ cues: 7, chars: 100_000 },
+			{ cues: 1000, chars: 40 },
+			{ cues: 1, chars: 100_000 },
+		]) {
+			const { seen } = pageAll(many, caps);
+			expect(seen, JSON.stringify(caps)).toEqual(expected);
+		}
+	});
+
+	it("a single cue longer than the character cap comes back cut, with a marker, and the next call moves on", () => {
+		const all = [cue(1, 2, "x".repeat(100)), cue(3, 4, "next")];
+		const first = windowCues(all, 0, 100, { cues: 10, chars: 20 });
+		expect(first.truncated).toBe(true);
+		expect(first.cues).toHaveLength(1);
+		expect(first.cues[0]?.text.length).toBeLessThanOrEqual(20);
+		expect(first.cues[0]?.text.endsWith(TRANSCRIPT_CUT_MARK)).toBe(true);
+		expect(first.nextFrom).toBe(2);
+		expect(windowCues(all, 2, 100, { cues: 10, chars: 20 })).toEqual({
+			cues: [all[1]],
+			truncated: false,
+			nextFrom: null,
+		});
+		expect(pageAll(all, { cues: 10, chars: 20 }).froms).toEqual([0, 2]);
 	});
 });
