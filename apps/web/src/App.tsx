@@ -15,7 +15,10 @@ import { Runs } from "./pages/Runs.tsx";
 import { Sources } from "./pages/Sources.tsx";
 import { SubmissionDetail } from "./pages/SubmissionDetail.tsx";
 import { Submissions } from "./pages/Submissions.tsx";
-import { parseHash, useHash, type View } from "./route.ts";
+import { StudyHome } from "./pages/study/StudyHome.tsx";
+import { StudySession } from "./pages/study/StudySession.tsx";
+import { StudyTopic } from "./pages/study/StudyTopic.tsx";
+import { intParam, parseHash, useHash, type View } from "./route.ts";
 import { Status } from "./Status.tsx";
 
 const TEMPORAL_UI = "http://localhost:8233";
@@ -28,6 +31,7 @@ const TABS: { view: View; label: string }[] = [
 	{ view: "companies", label: "Companies" },
 	{ view: "profile", label: "Profile" },
 	{ view: "cv", label: "CV" },
+	{ view: "study", label: "Study" },
 	{ view: "agents", label: "Agents" },
 	{ view: "insights", label: "Insights" },
 	{ view: "classifier", label: "Classifier" },
@@ -52,6 +56,15 @@ export function App() {
 			setToolsOpened(true);
 		}
 	}, [tab]);
+
+	// The session player is full screen: no header; Esc or ✕ returns to #study.
+	if (route.view === "study" && route.part === "session") {
+		return (
+			<StudySession
+				minutes={Math.min(60, intParam(route.params, "minutes") ?? 12)}
+			/>
+		);
+	}
 
 	return (
 		<>
@@ -95,6 +108,12 @@ export function App() {
 				{route.view === "cv" && (
 					<CvPage id={route.id} sub={route.sub} params={route.params} />
 				)}
+				{route.view === "study" &&
+					(route.part === "topic" && route.sub !== null ? (
+						<StudyTopic key={route.sub} slug={route.sub} />
+					) : (
+						<StudyHome />
+					))}
 				{route.view === "agents" && <Agents />}
 				{route.view === "agentrun" && (
 					<AgentRunDetail key={route.id} id={route.id} />
