@@ -128,8 +128,8 @@ export function StopsPlayer({
 	mode: Mode;
 	submit: PartSubmit;
 	why?: readonly Chip[];
-	/** The session's: a stop's answer was recorded. */
-	onPart?: (item: string) => void;
+	/** The session's: a stop's answer was recorded, right or not. */
+	onPart?: (item: string, correct: boolean) => void;
 	/** The session's: every stop is answered and Yuri goes on. */
 	onFinish?: (tally: { answered: number; right: number }) => void;
 	onPhase?: (phase: Phase) => void;
@@ -145,7 +145,13 @@ export function StopsPlayer({
 	const player = useRef<VideoController>(null);
 	const question = useRef<HTMLDivElement>(null);
 	const inner = useRef<ItemHandle>(null);
-	const tally = useRef({ answered: 0, right: 0 });
+	// The session's tally: the stops answered in this session, before a
+	// reload too (their result is known, true or false); a stop answered in
+	// an earlier session is null.
+	const tally = useRef({
+		answered: stops.filter((s) => typeof before[s.key] === "boolean").length,
+		right: stops.filter((s) => before[s.key] === true).length,
+	});
 	const session = mode === "session";
 	const span = length(clip);
 	const at = (second: number) =>
@@ -192,6 +198,11 @@ export function StopsPlayer({
 			if (action.type === "play") {
 				const c = player.current;
 				if (c) void (c.paused() ? c.play() : c.pause());
+				return;
+			}
+			if (stops[shown] === undefined) {
+				if (action.type === "continue" || action.type === "check")
+					onFinish?.(tally.current);
 				return;
 			}
 			inner.current?.act(action);
@@ -323,7 +334,7 @@ export function StopsPlayer({
 									answered: tally.current.answered + 1,
 									right: tally.current.right + (verdict.correct ? 1 : 0),
 								};
-								onPart?.(stop.key);
+								onPart?.(stop.key, verdict.correct);
 							}}
 							onContinue={proceed}
 						/>
@@ -347,6 +358,18 @@ export function StopsPlayer({
 							</div>
 						)}
 					</>
+				) : session ? (
+					<div className="st-actions st-dock">
+						<span className="st-keyhint">All stops answered.</span>
+						<span className="st-spacer" />
+						<button
+							type="button"
+							className="st-btn primary"
+							onClick={() => onFinish?.(tally.current)}
+						>
+							Continue
+						</button>
+					</div>
 				) : (
 					<div className="st-result pass">
 						<b className="st-num">{right}</b> of {stops.length} right
@@ -635,6 +658,7 @@ type PlaylistItem = Extract<SessionItem, { kind: "playlist" }>;
 export function PlaylistPart({
 	item,
 	done,
+	kept = { parts: [], right: [] },
 	submit,
 	onPart,
 	onFinish,
@@ -647,8 +671,10 @@ export function PlaylistPart({
 	item: PlaylistItem;
 	/** Stop or check keys already answered (the server's, and this session's before a reload). */
 	done: readonly string[];
+	/** The parts answered in this session (kept through a reload), and those answered right. */
+	kept?: { parts: readonly string[]; right: readonly string[] };
 	submit: PartSubmit;
-	onPart: (key: string) => void;
+	onPart: (key: string, correct: boolean) => void;
 	onFinish: (tally: { answered: number; right: number }) => void;
 	/** A plain clip: "I watched it" or Skip. */
 	onWatched: (watched: boolean) => void;
@@ -667,7 +693,12 @@ export function PlaylistPart({
 				blockKey={item.block}
 				props={props}
 				video={item.videos[attemptKey(item.block, STOPS_CLIP)] ?? null}
-				results={Object.fromEntries(done.map((k) => [k, null]))}
+				results={Object.fromEntries(
+					done.map((k) => [
+						k,
+						kept.parts.includes(k) ? kept.right.includes(k) : null,
+					]),
+				)}
 				mode="session"
 				submit={submit}
 				why={item.why}
@@ -724,6 +755,7 @@ export function PlaylistPart({
 			video={video}
 			label={label}
 			done={done}
+			kept={kept}
 			submit={submit}
 			onPart={onPart}
 			onFinish={onFinish}
@@ -739,6 +771,7 @@ function PerClipPart({
 	video,
 	label,
 	done,
+	kept,
 	submit,
 	onPart,
 	onFinish,
@@ -751,8 +784,9 @@ function PerClipPart({
 	video: ClipVideo | null;
 	label: string;
 	done: readonly string[];
+	kept: { parts: readonly string[]; right: readonly string[] };
 	submit: PartSubmit;
-	onPart: (key: string) => void;
+	onPart: (key: string, correct: boolean) => void;
 	onFinish: (tally: { answered: number; right: number }) => void;
 	onPhase: (phase: Phase) => void;
 	ref?: Ref<ItemHandle>;
@@ -790,6 +824,7 @@ function PerClipPart({
 				blockKey={item.block}
 				checks={checks}
 				skip={done}
+				kept={kept}
 				label="Question"
 				submit={submit}
 				onPart={onPart}

@@ -280,10 +280,17 @@ function Player({
 	}
 
 	const keepPart = useCallback(
-		(part: string) => {
+		(part: string, correct: boolean) => {
 			const parts = latest.current.parts ?? [];
+			const right = latest.current.partsRight ?? [];
 			if (!parts.includes(part))
-				update(setParts(latest.current, [...parts, part]));
+				update(
+					setParts(
+						latest.current,
+						[...parts, part],
+						correct ? [...right, part] : right,
+					),
+				);
 		},
 		[update],
 	);
@@ -462,6 +469,7 @@ function Player({
 					ref={handle}
 					item={item}
 					done={[...item.done, ...(state.parts ?? [])]}
+					kept={{ parts: state.parts ?? [], right: state.partsRight ?? [] }}
 					submit={answerPart}
 					onPart={keepPart}
 					onFinish={(tally) => finishParts("playlist", tally)}
@@ -477,6 +485,7 @@ function Player({
 					ref={handle}
 					item={item}
 					done={[...item.done, ...(state.parts ?? [])]}
+					kept={{ parts: state.parts ?? [], right: state.partsRight ?? [] }}
 					submit={answerPart}
 					onPart={keepPart}
 					onFinish={(tally) => finishParts("reading", tally)}

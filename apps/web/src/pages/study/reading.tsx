@@ -115,6 +115,7 @@ type ReadingSessionItem = Extract<SessionItem, { kind: "reading" }>;
 export function ReadingItem({
 	item,
 	done,
+	kept = { parts: [], right: [] },
 	submit,
 	onPart,
 	onFinish,
@@ -124,8 +125,10 @@ export function ReadingItem({
 	item: ReadingSessionItem;
 	/** Check keys already answered. */
 	done: readonly string[];
+	/** The checks answered in this session (kept through a reload), and those answered right. */
+	kept?: { parts: readonly string[]; right: readonly string[] };
 	submit: PartSubmit;
-	onPart: (key: string) => void;
+	onPart: (key: string, correct: boolean) => void;
 	onFinish: (tally: { answered: number; right: number }) => void;
 	onPhase: (phase: Phase) => void;
 	ref?: Ref<ItemHandle>;
@@ -152,6 +155,7 @@ export function ReadingItem({
 				blockKey={item.block}
 				checks={props.checks}
 				skip={done}
+				kept={kept}
 				label="Question"
 				submit={submit}
 				onPart={onPart}

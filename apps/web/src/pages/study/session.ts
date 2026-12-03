@@ -101,6 +101,8 @@ export type StoredSession = {
 	 * the player moves on.
 	 */
 	parts?: string[];
+	/** Of `parts`, the ones answered right, so the item's tally survives a reload. */
+	partsRight?: string[];
 };
 
 export function startSession(
@@ -162,7 +164,12 @@ export function record(
  */
 export function advance(state: StoredSession, now: Date): StoredSession {
 	const index = Math.min(state.index + 1, state.items.length);
-	const { drill: _done, parts: _parts, ...rest } = state;
+	const {
+		drill: _done,
+		parts: _parts,
+		partsRight: _partsRight,
+		...rest
+	} = state;
 	if (index < state.items.length) return { ...rest, index };
 	return appendDue({ ...rest, index }, now);
 }
@@ -175,9 +182,13 @@ export function setDrill(
 	return { ...state, drill };
 }
 
-/** Keeps the parts answered in the item on screen, so a reload skips them. */
-export function setParts(state: StoredSession, parts: string[]): StoredSession {
-	return { ...state, parts };
+/** Keeps the parts answered in the item on screen, and those right, so a reload skips them and keeps the tally. */
+export function setParts(
+	state: StoredSession,
+	parts: string[],
+	partsRight: string[] = state.partsRight ?? [],
+): StoredSession {
+	return { ...state, parts, partsRight };
 }
 
 /** Appends the pending Again cards that are due by `now`. */
@@ -226,7 +237,11 @@ function isStored(value: unknown): value is StoredSession {
 				Array.isArray(v.drill.choices) &&
 				typeof v.drill.step === "number")) &&
 		(v.parts === undefined ||
-			(Array.isArray(v.parts) && v.parts.every((p) => typeof p === "string")))
+			(Array.isArray(v.parts) &&
+				v.parts.every((p) => typeof p === "string"))) &&
+		(v.partsRight === undefined ||
+			(Array.isArray(v.partsRight) &&
+				v.partsRight.every((p) => typeof p === "string")))
 	);
 }
 

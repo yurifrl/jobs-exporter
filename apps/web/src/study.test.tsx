@@ -1154,3 +1154,70 @@ describe("a run of checks in the session", () => {
 		await act(async () => root.unmount());
 	});
 });
+
+describe("a stops part after a reload", () => {
+	async function drawPart(kept: { parts: string[]; right: string[] }) {
+		const { act } = await import("react");
+		const { createRoot } = await import("react-dom/client");
+		const { PlaylistPart } = await import("./pages/study/playlist.tsx");
+		const lists = fixturePlaylists({ primary: 1, video: 3 });
+		if (lists.stops.type !== "Playlist") throw new Error("no stops");
+		const props = lists.stops.props;
+		if (props.mode !== "stops") throw new Error("no stops");
+		const keys = props.stops.map((s) => s.key);
+		const finished = mock((_: { answered: number; right: number }) => {});
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		await act(async () => {
+			root.render(
+				<PlaylistPart
+					item={{
+						kind: "playlist",
+						topic: "k8s-networking",
+						pageVersion: 1,
+						block: "stops",
+						props,
+						part: { mode: "stops" },
+						videos: { "stops#clip": fosdem() },
+						sources: [],
+						why: [],
+						done: [],
+					}}
+					done={kept.parts}
+					kept={kept}
+					submit={async () => null}
+					onPart={() => {}}
+					onFinish={finished}
+					onWatched={() => {}}
+					onPhase={() => {}}
+					busy={false}
+					error={null}
+				/>,
+			);
+		});
+		return { host, keys, finished, act, root };
+	}
+
+	test("every stop answered before the reload: shown as answered, 'All stops answered' and Continue with the whole tally", async () => {
+		const lists = fixturePlaylists({ primary: 1, video: 3 });
+		const props = lists.stops.props as { stops: { key: string }[] };
+		const keys = props.stops.map((s) => s.key);
+		const { host, finished, act, root } = await drawPart({
+			parts: keys,
+			right: keys.slice(0, 1),
+		});
+		const dots = [...host.querySelectorAll("button.st-stop")];
+		expect(dots.every((d) => d.classList.contains("done"))).toBe(true);
+		expect(host.textContent).toContain("All stops answered");
+		const go = [...host.querySelectorAll("button")].find((b) =>
+			b.textContent?.startsWith("Continue"),
+		);
+		expect(go).toBeDefined();
+		await act(async () => {
+			go?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+		});
+		expect(finished).toHaveBeenCalledWith({ answered: keys.length, right: 1 });
+		await act(async () => root.unmount());
+	});
+});

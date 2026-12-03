@@ -972,6 +972,7 @@ export function CheckSequence({
 	blockKey,
 	checks,
 	skip,
+	kept = { parts: [], right: [] },
 	label,
 	submit,
 	onPart,
@@ -983,11 +984,13 @@ export function CheckSequence({
 	blockKey: string;
 	checks: readonly KeyedCheck[];
 	skip: readonly string[];
+	/** The checks answered in this session before a reload, and those right: the tally starts from them. */
+	kept?: { parts: readonly string[]; right: readonly string[] };
 	/** "Question", "Check": the label reads "Question 1 of 2". */
 	label: string;
 	submit: (item: string, answer: Answer) => Promise<Verdict | null>;
 	/** The server recorded this check's answer. */
-	onPart?: (item: string) => void;
+	onPart?: (item: string, correct: boolean) => void;
 	onFinish: (tally: { answered: number; right: number }) => void;
 	onPhase?: (phase: Phase) => void;
 	ref?: Ref<ItemHandle>;
@@ -996,7 +999,11 @@ export function CheckSequence({
 	// a reload) and must stay on screen with its explanation.
 	const [todo] = useState(() => checks.filter((c) => !skip.includes(c.key)));
 	const [index, setIndex] = useState(0);
-	const tally = useRef({ answered: 0, right: 0 });
+	const keys = checks.map((c) => c.key);
+	const tally = useRef({
+		answered: kept.parts.filter((k) => keys.includes(k)).length,
+		right: kept.right.filter((k) => keys.includes(k)).length,
+	});
 	const inner = useRef<ItemHandle>(null);
 	const current = todo[index];
 	useImperativeHandle(ref, () => ({
@@ -1044,7 +1051,7 @@ export function CheckSequence({
 					answered: tally.current.answered + 1,
 					right: tally.current.right + (verdict.correct ? 1 : 0),
 				};
-				onPart?.(current.key);
+				onPart?.(current.key, verdict.correct);
 			}}
 			onContinue={() => {
 				if (last) {

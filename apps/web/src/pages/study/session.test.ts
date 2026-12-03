@@ -370,11 +370,13 @@ describe("drills in the session (ST4)", () => {
 	test("the parts answered in a playlist or reading item survive a reload, and moving on clears them", () => {
 		const storage = new MemoryStorage();
 		let state = startSession(drillSession, "s-1", NOW);
-		state = setParts(state, ["inject"]);
+		state = setParts(state, ["inject", "export"], ["export"]);
 		saveSession(storage, state);
 		const resumed = loadSession(storage, new Date(NOW.getTime() + 60_000));
-		expect(resumed?.parts).toEqual(["inject"]);
+		expect(resumed?.parts).toEqual(["inject", "export"]);
+		expect(resumed?.partsRight).toEqual(["export"]);
 		expect(advance(state, NOW).parts).toBeUndefined();
+		expect(advance(state, NOW).partsRight).toBeUndefined();
 		// A broken parts list is not a stored session.
 		storage.setItem(SESSION_KEY, JSON.stringify({ ...state, parts: "inject" }));
 		expect(loadSession(storage, NOW)).toBeNull();
