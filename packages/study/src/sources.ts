@@ -1,12 +1,18 @@
 // Study sources: the citations a page, check, clip or card stands on.
 // `putSources` upserts by normalized URL, refuses LinkedIn, holds forum hosts
 // to the anecdotal tier, and will not change the tier of a source that live
-// cards use. See "Data" under "3. The gates" in docs/designs/study-st2.md.
+// cards use, or that a stored page's check or clip needs. See "Data" under "3. The gates" in docs/designs/study-st2.md.
 import { type PageProblem, problem } from "@exporter/blocks";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
+import { orderedBlocks } from "./page-document.ts";
 import { StudyRefusal } from "./refusal.ts";
-import { type SourceTier, studyCards, studySources } from "./tables.ts";
+import {
+	type SourceTier,
+	studyCards,
+	studyPages,
+	studySources,
+} from "./tables.ts";
 
 export type SourceRow = typeof studySources.$inferSelect;
 
@@ -209,6 +215,41 @@ export async function putSources(
 						`source ${row.id} is ${row.tier} and live cards use it; its tier cannot change`,
 					),
 				);
+			}
+			// A stored page's check needs a primary source and its clip one that
+			// is not anecdotal. The page lock keeps a page write from adding such
+			// a use between this read and the change.
+			await tx.execute(
+				sql`select pg_advisory_xact_lock(hashtext('study_pages'))`,
+			);
+			const pages = await tx
+				.select({ topicId: studyPages.topicId, document: studyPages.document })
+				.from(studyPages);
+			for (const row of changedTier) {
+				if (inUse.some((u) => u.sourceId === row.id)) continue;
+				const i = urls.indexOf(row.url);
+				const tier = items[i]?.tier as SourceTier;
+				const use = pages
+					.flatMap((page) => orderedBlocks(page.document))
+					.find(
+						([, block]) =>
+							(block.type === "Check" &&
+								block.props.source === row.id &&
+								tier !== "primary") ||
+							(block.type === "Clip" &&
+								block.props.source === row.id &&
+								tier === "anecdotal"),
+					);
+				if (use) {
+					const [key, block] = use;
+					problems.push(
+						problem(
+							"source_in_use",
+							`/sources/${i}/tier`,
+							`source ${row.id} backs the ${block.type.toLowerCase()} "${key}" on a stored page, which needs ${block.type === "Check" ? "a primary source" : "a source that is not anecdotal"}; it cannot become ${tier}`,
+						),
+					);
+				}
 			}
 			if (problems.length > 0)
 				throw new StudyRefusal("sources_refused", problems);

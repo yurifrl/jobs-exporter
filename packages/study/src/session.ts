@@ -14,7 +14,7 @@ import { nearestInterview, scoreTopics, URGENCY_DAYS } from "./score.ts";
 import { evidenceOf, type Snapshot, type SnapshotTopic } from "./snapshot.ts";
 import type { SourceRow } from "./sources.ts";
 import { youtubeVideoId } from "./sources.ts";
-import type { TrackedSubmission } from "./tracker.ts";
+import { isClosed, type TrackedSubmission } from "./tracker.ts";
 
 /** Minutes each item is planned to take. */
 export const MINUTES = {
@@ -95,12 +95,20 @@ export function dueCards(snapshot: Snapshot): SessionCard[] {
 		.sort((a, b) => a.due.getTime() - b.due.getTime() || a.id - b.id);
 }
 
-/** The nearest interview in the next 14 days (ties: earlier, then lower submission ID). */
+/**
+ * The nearest interview in the next 14 days of an application still in play
+ * (ties: earlier, then lower submission ID).
+ */
 export function sessionInterview(snapshot: Snapshot): SessionInterview | null {
 	const horizon = new Date(snapshot.now.getTime() + URGENCY_DAYS * DAY_MS);
+	// An application that is over (rejected, withdrawn) has no interview to prepare.
+	const open = snapshot.interviews.filter((i) => {
+		const submission = snapshot.submissions.get(i.submissionId);
+		return submission !== undefined && !isClosed(submission.stage);
+	});
 	const near = nearestInterview(
-		snapshot.interviews.filter((i) => i.at.getTime() <= horizon.getTime()),
-		new Set(snapshot.interviews.map((i) => i.submissionId)),
+		open.filter((i) => i.at.getTime() <= horizon.getTime()),
+		new Set(open.map((i) => i.submissionId)),
 		snapshot.now,
 	);
 	const submission = near
@@ -149,7 +157,8 @@ function chipsOf(
 	why: Parameters<typeof chipFor>[0],
 	interview: SessionInterview | null,
 ): Chip[] {
-	const chips = [chipFor(why, evidenceOf(snapshot, topic))];
+	const own = chipFor(why, evidenceOf(snapshot, topic));
+	const chips = own ? [own] : [];
 	if (
 		interview &&
 		why.kind !== "interview" &&

@@ -137,40 +137,40 @@ export function interviewText(
 	now: Date,
 	timeZone: string,
 ): string {
-	if (interview && interview.at.getTime() >= now.getTime()) {
+	if (
+		interview &&
+		interview.at.getTime() >= now.getTime() &&
+		!isClosed(submission.stage)
+	) {
 		const days = daysBetween(now, interview.at, timeZone);
 		return `${submission.companyName} ${submission.title} interview ${inDays(days)}`;
 	}
 	return `${submission.companyName} · ${submission.stage}`;
 }
 
-/** The chip a block's why shows, written from the data its ref resolves to. */
-export function chipFor(why: Why, evidence: Evidence): Chip {
+/**
+ * The chip a block's why shows, written from the data its ref resolves to;
+ * null when the ref no longer resolves (the demand ended, the topic got
+ * strong, the source went), so no chip ever states what is not true.
+ */
+export function chipFor(why: Why, evidence: Evidence): Chip | null {
 	const ref = parseRef(why.ref);
+	if (!ref || !resolves(ref, evidence)) return null;
 	const text = (): string => {
-		switch (ref?.kind) {
+		switch (ref.kind) {
 			case "demand":
 				return `in ${liveDemand(evidence)} of ${evidence.activeCount} of your postings`;
 			case "weakness":
-				return evidence.mastery === null
-					? "your mastery: not started"
-					: `your mastery ${Math.round(evidence.mastery * 100)}%`;
-			case "source": {
-				const source = evidence.sources.get(ref.source);
-				return source ? `source: ${source.title}` : "source: no longer exists";
-			}
-			case "interview": {
-				const submission = evidence.tracked.get(ref.submission);
-				if (!submission) return "the application no longer exists";
+				return `your mastery ${Math.round((evidence.mastery as number) * 100)}%`;
+			case "source":
+				return `source: ${evidence.sources.get(ref.source)?.title}`;
+			case "interview":
 				return interviewText(
-					submission,
+					evidence.tracked.get(ref.submission) as TrackedSubmission,
 					evidence.interviews.get(ref.submission),
 					evidence.now,
 					evidence.timeZone,
 				);
-			}
-			default:
-				return why.ref;
 		}
 	};
 	return { kind: why.kind, text: text() };

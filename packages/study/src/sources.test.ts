@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { addCards } from "./cards.ts";
 import { setDemand } from "./demand.ts";
+import { putPage } from "./pages.ts";
 import { StudyRefusal } from "./refusal.ts";
 import {
 	listSources,
@@ -8,7 +9,17 @@ import {
 	putSources,
 	youtubeVideoId,
 } from "./sources.ts";
-import { databaseUrl, fakeTracker, TZ, useDatabase } from "./testdb.ts";
+import type { SourceTier } from "./tables.ts";
+import {
+	databaseUrl,
+	fakeTracker,
+	seedFixtures,
+	TZ,
+	useDatabase,
+} from "./testdb.ts";
+
+// biome-ignore lint/suspicious/noExplicitAny: tests edit arbitrary JSON
+type Json = any;
 
 const NOW = new Date("2026-12-02T12:00:00Z");
 
@@ -175,5 +186,44 @@ describe.skipIf(!databaseUrl)("putSources (Postgres)", () => {
 			NOW,
 		);
 		expect(renamed?.title).toBe("K2");
+	});
+
+	test("source_in_use: a source a stored page's check or clip uses keeps the tier that page needs", async () => {
+		const tracker = fakeTracker();
+		const { document, sources } = await seedFixtures(state.db, tracker, NOW);
+		const [extra] = await putSources(
+			state.db,
+			[{ url: "https://kubernetes.io/b", title: "B", tier: "primary" }],
+			NOW,
+		);
+		const id = extra?.id as number;
+		const d = structuredClone(document) as Json;
+		d.elements.dns.props.source = id;
+		d.elements.sources.props.items.push(id);
+		await putPage(
+			state.db,
+			tracker,
+			{ topic: "k8s-networking", document: d },
+			{ startedBy: "cli", now: NOW, timeZone: TZ },
+		);
+		const tier = (url: string, t: SourceTier, title = "B") =>
+			putSources(state.db, [{ url, title, tier: t }], NOW);
+		// A check needs a primary source: no other tier.
+		const check = await refusal(tier("https://kubernetes.io/b", "curated"));
+		expect(check.problems.map((p) => p.code)).toEqual(["source_in_use"]);
+		// A clip's source may be anything but anecdotal.
+		const [video] = await listSources(state.db, {}).then((all) =>
+			all.filter((s) => s.id === sources.video),
+		);
+		const clip = await refusal(
+			tier(video?.url as string, "anecdotal", video?.title),
+		);
+		expect(clip.problems.map((p) => p.code)).toEqual(["source_in_use"]);
+		const [promoted] = await tier(
+			video?.url as string,
+			"primary",
+			video?.title,
+		);
+		expect(promoted?.tier).toBe("primary");
 	});
 });

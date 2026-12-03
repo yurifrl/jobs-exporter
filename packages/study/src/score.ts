@@ -31,7 +31,7 @@ export type TopicScore = {
 	mastery: number | null;
 	/** Demand submissions still in play (the N of "N of M"). */
 	inPlay: number;
-	/** The nearest future interview of a submission in the topic's demand. */
+	/** The nearest future interview of a submission in the topic's demand that is still in play. */
 	interview: InterviewRow | null;
 };
 
@@ -97,9 +97,10 @@ export function scoreTopics(snapshot: Snapshot): TopicScore[] {
 		const demand = !anyDemand ? 1 : top > 0 ? (raws[i] as number) / top : 0;
 		const gap = 1 - (topic.mastery ?? 0);
 		const inDemand = demandSubmissions(topic, snapshot.submissions);
+		const open = inDemand.filter((s) => !isClosed(s.stage));
 		const interview = nearestInterview(
 			snapshot.interviews,
-			new Set(inDemand.map((s) => s.id)),
+			new Set(open.map((s) => s.id)),
 			snapshot.now,
 		);
 		const urgency = urgencyOf(interview?.at ?? null, snapshot.now);
@@ -110,7 +111,7 @@ export function scoreTopics(snapshot: Snapshot): TopicScore[] {
 			urgency,
 			score: demand * gap * urgency,
 			mastery: topic.mastery,
-			inPlay: inDemand.filter((s) => !isClosed(s.stage)).length,
+			inPlay: open.length,
 			interview,
 		};
 	});

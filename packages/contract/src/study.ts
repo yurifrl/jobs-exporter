@@ -246,7 +246,7 @@ export const StudyPage = z.object({
 	cards: z.record(z.string(), CardView),
 	/** Every source the page names, by ID. */
 	sources: z.record(z.string(), SourceView),
-	/** Each block's chip, by block key. */
+	/** Each block's chip, by block key; a block whose why no longer resolves has none. */
 	why: z.record(z.string(), Chip),
 	lastAttempts: z.record(
 		z.string(),

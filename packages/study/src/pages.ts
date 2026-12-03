@@ -533,7 +533,9 @@ export async function getPage(
 	});
 	const why: Record<string, Chip> = {};
 	for (const [key, block] of orderedBlocks(document)) {
-		if (block.type !== "Sources") why[key] = chipFor(block.props.why, evidence);
+		if (block.type === "Sources") continue;
+		const chip = chipFor(block.props.why, evidence);
+		if (chip) why[key] = chip;
 	}
 	const lastAttempts: StoredPage["lastAttempts"] = {};
 	for (const attempt of await latestAttempts(db, [page.id])) {

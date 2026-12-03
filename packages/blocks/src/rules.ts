@@ -304,7 +304,8 @@ export const PAGE_REFUSALS: Record<string, string> = {
 	linkedin_refused: "a LinkedIn source URL",
 	tier_not_allowed:
 		"a forum host (reddit, glassdoor, blind) with a tier other than anecdotal",
-	source_in_use: "a tier change on a source that live cards use",
+	source_in_use:
+		"a tier change on a source that live cards use, or that a stored page's check (primary) or clip (not anecdotal) needs",
 	invalid_url: "a source URL that is not http or https",
 };
 

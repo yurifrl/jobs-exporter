@@ -1,5 +1,8 @@
 import { describe, expect, test } from "vitest";
+import { home } from "./home.ts";
+import { scoreTopics } from "./score.ts";
 import { itemMinutes, nextSession, type SessionItem } from "./session.ts";
+import type { Stage } from "./tables.ts";
 import {
 	daysFromNow,
 	dueCard,
@@ -26,7 +29,7 @@ const shape = (item: SessionItem) =>
  * interview is in 3 days. Mastery: A null, B 0.30, C 0.60. Three of C's
  * cards were due yesterday.
  */
-function scenario(withInterview = true) {
+function scenario(withInterview = true, s1Stage: Stage = "interviewing") {
 	const yesterday = daysFromNow(-1);
 	const a = topicOf("topic-a", {
 		demand: [1],
@@ -64,7 +67,7 @@ function scenario(withInterview = true) {
 	return snapshotOf({
 		topics: [a, b, c, d],
 		submissions: [
-			submission(1, "interviewing", "C6 Bank"),
+			submission(1, s1Stage, "C6 Bank"),
 			submission(2, "saved"),
 			submission(3, "saved"),
 			submission(4, "saved"),
@@ -132,6 +135,27 @@ describe("nextSession: the plan's scenario", () => {
 			"choice:topic-d",
 			"card:topic-a",
 		]);
+	});
+
+	test("an interview of a rejected or withdrawn submission orders nothing, adds no urgency, no chip and no countdown", () => {
+		for (const stage of ["rejected", "withdrawn"] as const) {
+			const snapshot = scenario(true, stage);
+			const session = nextSession(12, snapshot);
+			expect(session.interview, stage).toBeNull();
+			expect(
+				session.items
+					.flatMap((i) => i.why)
+					.filter((c) => c.kind === "interview"),
+			).toEqual([]);
+			expect(session.items.slice(3).map(shape)).toEqual(
+				nextSession(12, scenario(false, stage)).items.slice(3).map(shape),
+			);
+			expect(scoreTopics(snapshot).every((s) => s.urgency === 1)).toBe(true);
+			expect(scoreTopics(snapshot).every((s) => s.interview === null)).toBe(
+				true,
+			);
+			expect(home(snapshot, []).interview).toBeNull();
+		}
 	});
 
 	test("the same snapshot and clock give the same items", () => {
