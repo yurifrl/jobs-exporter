@@ -701,6 +701,7 @@ export const StudyAnswerInput = z.object({
 	}),
 	/** The page version the answer was given on; left out: the current one. */
 	version: z.number().int().min(1).optional(),
+	/** The session's ID: a check or drill answered again in it records nothing new; a clip's tick replaces its earlier tick. */
 	session: z.uuid().optional(),
 	durationMs: AnswerDurationMs.optional(),
 });
