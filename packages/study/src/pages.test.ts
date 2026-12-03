@@ -396,6 +396,61 @@ describe.skipIf(!databaseUrl)("pages (Postgres)", () => {
 		).toBeInstanceOf(VersionConflict);
 	});
 
+	test("patchPage refuses a path through __proto__, so a page never loses a field it was checked with", async () => {
+		await seed();
+		const why = { kind: "source", ref: "source:1" };
+		expect(
+			await codesOf(
+				patchPage(
+					state.db,
+					tracker,
+					{
+						topic: T,
+						ops: [
+							{ op: "remove", path: "/elements/summary/props/why" },
+							{
+								op: "add",
+								path: "/elements/summary/props/__proto__",
+								value: { why },
+							},
+						],
+					},
+					cli,
+				),
+			),
+		).toEqual(["patch_invalid"]);
+		const [row] = await state.client`select version, document from study_pages`;
+		expect(row?.version).toBe(1);
+		expect(row?.document.elements.summary.props.why).toBeDefined();
+	});
+
+	test("putPage checks the document as it will be stored: a field only on a prototype is not there", async () => {
+		const { put, doc } = await seed();
+		const d = doc();
+		const { why, ...rest } = d.elements.summary.props;
+		d.elements.summary.props = Object.assign(Object.create({ why }), rest);
+		expect(await codesOf(put(d))).toContain("invalid_block");
+		const [row] = await state.client`select version from study_pages`;
+		expect(row?.version).toBe(1);
+	});
+
+	test("getPage of a stored page that no longer passes returns it with its problems", async () => {
+		const { doc } = await seed();
+		const d = doc();
+		delete d.elements.summary.props.why;
+		await state.client`update study_pages set document = ${JSON.stringify(d)}::jsonb`;
+		await state.client`update study_page_revisions set document = ${JSON.stringify(d)}::jsonb`;
+		const page = await getPage(
+			state.db,
+			tracker,
+			{ topic: T },
+			{ now: NOW, timeZone: TZ },
+		);
+		expect(page.document).toEqual(d);
+		expect(page.problems.map((p) => p.code)).toEqual(["invalid_block"]);
+		expect(page.why).toEqual({});
+	});
+
 	test("flags on blocks resolve themselves when the block changes or goes; card flags when the card retires", async () => {
 		const { put, doc, k8sCards } = await seed();
 		const [{ id: pageId }] =

@@ -2,6 +2,7 @@
 // study tables and the tracker, built by `loadSnapshot`. The functions over
 // it are pure, so the tests call them with literal snapshots. See
 // "4. Scoring and the session" in docs/designs/study-st2.md.
+import type { PageProblem } from "@exporter/blocks";
 import { and, eq, isNull, max, sql } from "drizzle-orm";
 import { dayBounds } from "./day.ts";
 import type { Db } from "./db.ts";
@@ -13,7 +14,11 @@ import {
 } from "./demand.ts";
 import type { Evidence } from "./evidence.ts";
 import { latestAttempts, masteryOf } from "./mastery.ts";
-import { citedSources, orderedBlocks } from "./page-document.ts";
+import {
+	citedSources,
+	documentProblems,
+	orderedBlocks,
+} from "./page-document.ts";
 import type { CardRow, PageRow } from "./pages.ts";
 import { listSources, type SourceRow } from "./sources.ts";
 import {
@@ -29,6 +34,11 @@ export type BlockResult = { correct: boolean | null; at: Date };
 export type SnapshotTopic = {
 	row: TopicRow;
 	page: Pick<PageRow, "id" | "version" | "document"> | null;
+	/**
+	 * Why its stored page no longer passes `checkPage` (empty when it does).
+	 * Such a page reads as no blocks, so it adds nothing to a session.
+	 */
+	pageProblems: PageProblem[];
 	/** Live cards of the topic. */
 	cards: CardRow[];
 	/** The newest attempt of each block of its page. */
@@ -158,6 +168,7 @@ export async function loadSnapshot(
 			page: page
 				? { id: page.id, version: page.version, document: page.document }
 				: null,
+			pageProblems: page ? documentProblems(page.document) : [],
 			cards: topicCards,
 			latest: own,
 			watched: new Set(

@@ -221,6 +221,14 @@ export const PageDocumentInput = z.looseObject({
 	elements: z.record(z.string(), z.unknown()),
 });
 
+/** One problem a page has: its code (the first word of the message), a JSON pointer and the message. */
+export const StudyProblem = z.object({
+	code: z.string(),
+	path: z.string(),
+	message: z.string(),
+});
+export type StudyProblem = z.infer<typeof StudyProblem>;
+
 export const Chip = z.object({
 	kind: z.enum(WHY_KINDS),
 	/** Written by the app from the data, e.g. "in 7 of 11 of your postings". */
@@ -246,6 +254,12 @@ export const StudyPage = z.object({
 	),
 	/** Block keys added or changed since the previous version. */
 	changed: z.array(z.string()),
+	/**
+	 * Why the stored page no longer passes its checks; empty when it does.
+	 * A page with problems comes without cards, chips or attempts, and is
+	 * left out of sessions until it is written again.
+	 */
+	problems: z.array(StudyProblem),
 });
 export type StudyPage = z.infer<typeof StudyPage>;
 
@@ -316,6 +330,8 @@ export const TopicSummary = TopicView.extend({
 		due: z.number().int(),
 	}),
 	nearestInterview: InterviewView.nullable(),
+	/** Why its stored page no longer passes its checks (left out of sessions); empty when it does. */
+	pageProblems: z.array(StudyProblem),
 });
 export type TopicSummary = z.infer<typeof TopicSummary>;
 

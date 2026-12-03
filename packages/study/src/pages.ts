@@ -27,8 +27,11 @@ import { latestAttempts, topicMastery } from "./mastery.ts";
 import {
 	changedBlocks,
 	deckCards,
+	deckCardsOf,
+	documentProblems,
 	orderedBlocks,
 	sameJson,
+	shapedBlocks,
 } from "./page-document.ts";
 import { StudyNotFound, StudyRefusal, VersionConflict } from "./refusal.ts";
 import { type SourceRow, youtubeVideoId } from "./sources.ts";
@@ -69,7 +72,7 @@ export async function gatePage(
 	const problems: PageProblem[] = [];
 	const add = (code: string, path: string, message: string) =>
 		problems.push(problem(code, path, message));
-	const blocks = orderedBlocks(document);
+	const blocks = shapedBlocks(document);
 	const root = document.elements[document.root];
 	if (root?.type === "Page" && root.props.topic !== options.routeTopic) {
 		add(
@@ -79,7 +82,7 @@ export async function gatePage(
 		);
 	}
 
-	const cardIds = deckCards(document);
+	const cardIds = deckCardsOf(blocks);
 	const cards = cardIds.length
 		? await db
 				.select()
@@ -349,6 +352,15 @@ async function gateAll(
 	if (problems.length > 0) throw new StudyRefusal("page_refused", problems);
 }
 
+/**
+ * The document exactly as the jsonb column will hold it: the gates check this
+ * copy, so a field reachable only through a prototype (or anything else
+ * `JSON.stringify` drops) is not checked as present and then lost.
+ */
+function asStored(document: unknown): unknown {
+	return JSON.parse(JSON.stringify(document ?? null));
+}
+
 /** Serialises page writes, so the cap and the version check see each other. */
 async function lockPages(tx: Db): Promise<void> {
 	await tx.execute(sql`select pg_advisory_xact_lock(hashtext('study_pages'))`);
@@ -372,7 +384,8 @@ export async function putPage(
 		const topic = await loadTopic(tx, input.topic);
 		const page = await pageOf(tx, topic.id);
 		checkVersion(page, input.expectedVersion);
-		await gateAll(tx, tracker, input.document, {
+		const document = asStored(input.document);
+		await gateAll(tx, tracker, document, {
 			...options,
 			topic,
 			routeTopic: input.topic,
@@ -381,7 +394,7 @@ export async function putPage(
 		return writeVersion(tx, {
 			topicId: topic.id,
 			page,
-			document: input.document,
+			document,
 			...options,
 		});
 	});
@@ -410,7 +423,8 @@ export async function patchPage(
 		checkVersion(page, input.expectedVersion);
 		const patched = applyPagePatch(page.document, input.ops);
 		if (!patched.ok) throw new StudyRefusal("page_refused", patched.problems);
-		await gateAll(tx, tracker, patched.document, {
+		const document = asStored(patched.document);
+		await gateAll(tx, tracker, document, {
 			...options,
 			topic,
 			routeTopic: input.topic,
@@ -419,7 +433,7 @@ export async function patchPage(
 		return writeVersion(tx, {
 			topicId: topic.id,
 			page,
-			document: patched.document,
+			document,
 			...options,
 		});
 	});
@@ -448,6 +462,11 @@ export type StoredPage = {
 	lastAttempts: Record<string, { correct: boolean | null; at: Date }>;
 	/** Block keys added or changed since the previous version. */
 	changed: string[];
+	/**
+	 * Why the stored document no longer passes `checkPage`; empty when it
+	 * does. A failing page reads as no blocks: no chips, cards or attempts.
+	 */
+	problems: PageProblem[];
 };
 
 /** A topic's page (or one of its versions) with what it refers to. */
@@ -478,6 +497,25 @@ export async function getPage(
 		);
 	const previous = revisions.find((r) => r.version === version - 1);
 	const document = current.document;
+	const problems = documentProblems(document);
+	const common = {
+		topic,
+		version,
+		writtenBy: current.writtenBy,
+		updatedAt: current.writtenAt,
+		document,
+		problems,
+	};
+	if (problems.length > 0) {
+		return {
+			...common,
+			cards: [],
+			sources: [],
+			why: {},
+			lastAttempts: {},
+			changed: [],
+		};
+	}
 
 	const cardIds = deckCards(document);
 	const cards = cardIds.length
@@ -488,7 +526,7 @@ export async function getPage(
 		: [];
 	const evidence = await loadEvidence(db, tracker, {
 		topic,
-		document,
+		document: document as PageDocument,
 		mastery: await topicMastery(db, topic.id, options.now),
 		moreSources: cards.map((c) => c.sourceId),
 		...options,
@@ -505,11 +543,7 @@ export async function getPage(
 		};
 	}
 	return {
-		topic,
-		version,
-		writtenBy: current.writtenBy,
-		updatedAt: current.writtenAt,
-		document,
+		...common,
 		cards,
 		sources: [...evidence.sources.values()],
 		why,

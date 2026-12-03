@@ -1,11 +1,16 @@
 // What a block's `why.ref` stands on, and the chip text the app writes from
 // it (Problem 4: the agent sends no numbers). See "How each why.ref
 // resolves" in docs/designs/study-st2.md.
-import { parseRef, type Why, type WhyRef } from "@exporter/blocks";
+import {
+	type PageDocument,
+	parseRef,
+	type Why,
+	type WhyRef,
+} from "@exporter/blocks";
 import { daysBetween } from "./day.ts";
 import type { Db } from "./db.ts";
 import { type InterviewRow, interviewsFor, type TopicRow } from "./demand.ts";
-import { orderedBlocks } from "./page-document.ts";
+import { type Block, shapedBlocks } from "./page-document.ts";
 import { type SourceRow, sourcesByIds } from "./sources.ts";
 import { isClosed, type TrackedSubmission, type Tracker } from "./tracker.ts";
 
@@ -31,10 +36,10 @@ export type Evidence = {
 };
 
 /** Every source ID and submission ID a page's refs and blocks name. */
-function namedIds(document: unknown) {
+function namedIds(blocks: [string, Block][]) {
 	const sources: number[] = [];
 	const submissions: number[] = [];
-	for (const [, block] of orderedBlocks(document)) {
+	for (const [, block] of blocks) {
 		if (block.type === "Sources") sources.push(...block.props.items);
 		if (block.type === "Check" || block.type === "Clip")
 			sources.push(block.props.source);
@@ -51,7 +56,8 @@ export async function loadEvidence(
 	tracker: Tracker,
 	options: {
 		topic: TopicRow;
-		document: unknown;
+		/** Its strict shape holds (`pageShape`). */
+		document: PageDocument;
 		mastery: number | null;
 		/** More source IDs to load (a deck's card sources). */
 		moreSources?: readonly number[];
@@ -59,7 +65,8 @@ export async function loadEvidence(
 		timeZone: string;
 	},
 ): Promise<Evidence> {
-	const named = namedIds(options.document);
+	const blocks = shapedBlocks(options.document);
+	const named = namedIds(blocks);
 	const submissionIds = [
 		...new Set([
 			...options.topic.demand.map((d) => d.submissionId),
@@ -73,7 +80,7 @@ export async function loadEvidence(
 		sourcesByIds(db, [...named.sources, ...(options.moreSources ?? [])]),
 	]);
 	const cited = new Set<number>();
-	for (const [, block] of orderedBlocks(options.document)) {
+	for (const [, block] of blocks) {
 		if (block.type === "Sources")
 			for (const id of block.props.items) cited.add(id);
 	}

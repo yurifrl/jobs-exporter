@@ -20,6 +20,7 @@ import { addStage, createSubmission } from "@exporter/submissions";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { call, ORPCError } from "@orpc/server";
+import { sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { createApp } from "../app.ts";
 import { allowedHosts } from "../origin.ts";
@@ -326,6 +327,33 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		expect(
 			await call(r.study.deletePage, { topic: "k8s-networking" }, cli),
 		).toEqual({});
+	});
+
+	test("a stored page that no longer passes does not take down the reads; getPage returns it with its problems", async () => {
+		const { r, document } = await seed();
+		await call(r.study.putPage, { topic: "k8s-networking", document }, page);
+		const broken = structuredClone(document) as Json;
+		delete broken.elements.summary.props.why;
+		await db.execute(
+			sql`update study_pages set document = ${JSON.stringify(broken)}::jsonb`,
+		);
+		await db.execute(
+			sql`update study_page_revisions set document = ${JSON.stringify(broken)}::jsonb`,
+		);
+		const home = await call(r.study.home, {}, page);
+		const k8s = home.topics.find((t) => t.slug === "k8s-networking");
+		expect(k8s?.pageProblems.map((p) => p.code)).toEqual(["invalid_block"]);
+		const { topics } = await call(r.study.listTopics, {}, page);
+		expect(topics).toHaveLength(2);
+		const session = await call(r.study.nextSession, { minutes: 12 }, page);
+		expect(
+			session.items.filter(
+				(i) => i.kind !== "card" && i.topic === "k8s-networking",
+			),
+		).toEqual([]);
+		const read = await call(r.study.getPage, { topic: "k8s-networking" }, page);
+		expect(read.problems.map((p) => p.code)).toEqual(["invalid_block"]);
+		expect(read.document).toEqual(broken);
 	});
 
 	test("home with an empty database: zero counts and no interview", async () => {

@@ -1,14 +1,43 @@
-// Reading a stored page document. A stored page always passed `checkPage`,
-// so its shape is trusted here.
-import type { PageDocument, PageElement } from "@exporter/blocks";
+// Reading a stored page document. Every write passes `checkPage`, but a
+// stored page can still fail it later (an older rule, a hand edit), so each
+// document is checked once when read and a failing one reads as no blocks:
+// one broken page never takes down the reads of the others.
+import {
+	checkPage,
+	type PageDocument,
+	type PageElement,
+	type PageProblem,
+} from "@exporter/blocks";
 
 export type Block = Exclude<PageElement, { type: "Page" }>;
 
-/** The page's blocks in page order, with their keys. */
+const checked = new WeakMap<object, PageProblem[]>();
+
+/** What is wrong with a stored document; empty when it passes `checkPage`. */
+export function documentProblems(document: unknown): PageProblem[] {
+	const cacheable = typeof document === "object" && document !== null;
+	const cached = cacheable ? checked.get(document) : undefined;
+	if (cached) return cached;
+	const result = checkPage(document);
+	const problems = result.ok ? [] : result.problems;
+	if (cacheable) checked.set(document, problems);
+	return problems;
+}
+
+/** The page's blocks in page order, with their keys; none when the document does not pass `checkPage`. */
 export function orderedBlocks(
 	document: unknown,
 ): [key: string, block: Block][] {
-	const doc = document as PageDocument;
+	if (documentProblems(document).length > 0) return [];
+	return shapedBlocks(document as PageDocument);
+}
+
+/**
+ * The blocks of a document whose strict shape holds, even when a page rule
+ * failed: the write gates read them to report data problems with structure
+ * ones in one refusal.
+ */
+export function shapedBlocks(doc: PageDocument): [key: string, block: Block][] {
 	const root = doc.elements[doc.root];
 	if (root?.type !== "Page") return [];
 	return root.children.flatMap((key) => {
@@ -29,7 +58,11 @@ export function citedSources(document: unknown): Set<number> {
 
 /** Every card ID the page's decks list. */
 export function deckCards(document: unknown): number[] {
-	return orderedBlocks(document).flatMap(([, block]) =>
+	return deckCardsOf(orderedBlocks(document));
+}
+
+export function deckCardsOf(blocks: [string, Block][]): number[] {
+	return blocks.flatMap(([, block]) =>
 		block.type === "Deck" ? block.props.cards : [],
 	);
 }

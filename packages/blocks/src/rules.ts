@@ -290,7 +290,8 @@ export const PAGE_REFUSALS: Record<string, string> = {
 	card_topic_mismatch: "a deck card of another topic",
 	page_cap: "a fourth new page by an AI caller today",
 	version_conflict: "expectedVersion is not the page's version; read it again",
-	patch_invalid: "a patch op outside /elements/, or more than 50 ops",
+	patch_invalid:
+		"a patch op outside /elements/, a path naming __proto__, constructor or prototype, or more than 50 ops",
 	patch_path_missing:
 		"a patch path that does not exist, or a list index past the end",
 	patch_test_failed: "a patch test op whose value differs",

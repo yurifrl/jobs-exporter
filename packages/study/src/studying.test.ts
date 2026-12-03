@@ -379,6 +379,63 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 		});
 	});
 
+	test("a stored page that no longer passes is left out of the session and flagged, and the other reads still work", async () => {
+		const tracker = fakeTracker();
+		const { document, cards } = await seedFixtures(state.db, tracker, NOW);
+		// A healthy second page, so there is something left to study.
+		const sqlCard = cards.find((c) => c.topic === "sql-indexes")?.id as number;
+		const sqlSource = cards.find((c) => c.topic === "sql-indexes")
+			?.sourceId as number;
+		const why = { kind: "source", ref: `source:${sqlSource}` };
+		await putPage(
+			state.db,
+			tracker,
+			{
+				topic: "sql-indexes",
+				document: {
+					root: "page",
+					elements: {
+						page: {
+							type: "Page",
+							props: { topic: "sql-indexes", title: "SQL indexes" },
+							children: ["deck", "sources"],
+						},
+						deck: {
+							type: "Deck",
+							props: { topic: "sql-indexes", why, cards: [sqlCard] },
+						},
+						sources: { type: "Sources", props: { items: [sqlSource] } },
+					},
+				},
+			},
+			{ ...cli, timeZone: TZ },
+		);
+		const broken = structuredClone(document) as Json;
+		delete broken.elements.summary.props.why;
+		await state.client`update study_pages set document = ${JSON.stringify(broken)}::jsonb where version = 1 and topic_id = (select id from study_topics where slug = 'k8s-networking')`;
+
+		const snapshot = await loadSnapshot(state.db, tracker, {
+			now: NOW,
+			timeZone: TZ,
+		});
+		const view = home(
+			snapshot,
+			await minutesByDay(state.db, { now: NOW, timeZone: TZ }),
+		);
+		const k8s = view.topics.find((t) => t.slug === "k8s-networking");
+		expect(k8s?.pageProblems.map((p) => p.code)).toEqual(["invalid_block"]);
+		expect(
+			view.topics.find((t) => t.slug === "sql-indexes")?.pageProblems,
+		).toEqual([]);
+		const session = nextSession(30, snapshot);
+		const topics = session.items.map((i) =>
+			i.kind === "card" ? i.card.topic : i.topic,
+		);
+		expect(topics).toContain("sql-indexes");
+		expect(topics).not.toContain("k8s-networking");
+		expect(progress(snapshot)).toHaveLength(2);
+	});
+
 	test("home with an empty database: zero counts, no interview, 14 days of zeros", async () => {
 		const snapshot = await loadSnapshot(state.db, fakeTracker(), {
 			now: NOW,

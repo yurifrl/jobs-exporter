@@ -48,6 +48,18 @@ describe("checkPage", () => {
 		expect(codes(doc)).toEqual(["unknown_block"]);
 	});
 
+	test("invalid_block: an element key that is constructor or prototype", () => {
+		for (const key of ["constructor", "prototype"]) {
+			const doc = page();
+			doc.elements[key] = doc.elements.summary;
+			delete doc.elements.summary;
+			doc.elements.page.children = doc.elements.page.children.map(
+				(child: string) => (child === "summary" ? key : child),
+			);
+			expect(codes(doc), key).toContain("invalid_block");
+		}
+	});
+
 	test("invalid_block: a why whose kind does not match its ref", () => {
 		const doc = page();
 		doc.elements.summary.props.why = {

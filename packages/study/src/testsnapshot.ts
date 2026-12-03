@@ -154,6 +154,7 @@ export function topicOf(
 		page: options.page
 			? { id, version: 1, document: pageOf(slug, options.page) }
 			: null,
+		pageProblems: [],
 		cards: options.cards?.(id) ?? [],
 		latest: new Map(Object.entries(options.latest ?? {})),
 		watched: new Set(options.watched ?? []),

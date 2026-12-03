@@ -98,4 +98,24 @@ describe("applyPagePatch", () => {
 		}));
 		expect(codes(applyPagePatch(examplePage, ops))).toEqual(["patch_invalid"]);
 	});
+
+	test("a path through __proto__, constructor or prototype is refused, never followed or set", () => {
+		const why = { kind: "source", ref: "source:1" };
+		for (const token of ["__proto__", "constructor", "prototype"]) {
+			const result = applyPagePatch(examplePage, [
+				{ op: "remove", path: "/elements/summary/props/why" },
+				{ op: "add", path: `/elements/summary/props/${token}`, value: { why } },
+			]);
+			expect(codes(result), token).toEqual(["patch_invalid"]);
+			expect(
+				codes(
+					applyPagePatch(examplePage, [
+						{ op: "replace", path: `/elements/${token}/props`, value: {} },
+					]),
+				),
+				token,
+			).toEqual(["patch_invalid"]);
+		}
+		expect(Object.prototype).not.toHaveProperty("why");
+	});
 });

@@ -30,8 +30,15 @@ export const CLIP_SECONDS_MAX = 360;
 
 const slugPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const slug = z.string().min(3).max(60).regex(slugPattern);
-/** A block's key, which is its ID: stable across revisions. */
-export const blockKey = z.string().min(1).max(64).regex(slugPattern);
+/**
+ * A block's key, which is its ID: stable across revisions. Never
+ * `constructor` or `prototype`, which name an object's own machinery.
+ */
+export const blockKey = z
+	.string()
+	.min(1)
+	.max(64)
+	.regex(/^(?!(?:constructor|prototype)$)[a-z0-9]+(-[a-z0-9]+)*$/);
 /** A row ID: a source or a card. */
 const id = z.number().int().positive();
 const line = (max: number) => z.string().min(1).max(max);

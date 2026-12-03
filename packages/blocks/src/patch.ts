@@ -15,6 +15,9 @@ export type PatchOp = {
 
 export const PATCH_OPS_MAX = 50;
 
+/** Tokens a path may never name: following or setting them reaches an object's prototype. */
+const FORBIDDEN_TOKENS = new Set(["__proto__", "constructor", "prototype"]);
+
 type Container = Record<string, unknown> | unknown[];
 
 function isContainer(value: unknown): value is Container {
@@ -80,6 +83,14 @@ export function applyPagePatch(
 			);
 		}
 		const parts = tokens(path);
+		const forbidden = parts.find((t) => FORBIDDEN_TOKENS.has(t));
+		if (forbidden !== undefined) {
+			return refuse(
+				"patch_invalid",
+				path,
+				`${at}: a path never names "${forbidden}"`,
+			);
+		}
 		const last = parts.pop() as string;
 		let parent: unknown = copy;
 		for (const token of parts) {

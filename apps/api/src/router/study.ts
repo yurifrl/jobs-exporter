@@ -196,6 +196,7 @@ function toStudyPage(page: StoredPage, currentVersion: number): StudyPage {
 			]),
 		),
 		changed: page.changed,
+		problems: page.problems,
 	};
 }
 
@@ -279,6 +280,7 @@ function toTopicSummary(
 					snapshot.submissions.get(summary.interview.submissionId),
 				)
 			: null,
+		pageProblems: summary.pageProblems,
 	};
 }
 

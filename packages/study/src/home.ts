@@ -40,6 +40,8 @@ export type Readiness = {
 export type TopicSummary = TopicScore & {
 	row: Snapshot["topics"][number]["row"];
 	pageVersion: number | null;
+	/** Why its stored page no longer passes `checkPage`; empty when it does. */
+	pageProblems: Snapshot["topics"][number]["pageProblems"];
 	cards: { live: number; new: number; due: number };
 };
 
@@ -64,6 +66,7 @@ export function topicSummaries(snapshot: Snapshot): TopicSummary[] {
 			...score,
 			row: topic.row,
 			pageVersion: topic.page?.version ?? null,
+			pageProblems: topic.pageProblems,
 			cards: {
 				live: topic.cards.length,
 				new: topic.cards.filter(isNew).length,
