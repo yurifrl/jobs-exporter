@@ -11,8 +11,24 @@ export const MINUTES_KEY = "exporter.study.minutes";
 export const RESUME_MS = 6 * 60 * 60 * 1000;
 export const LENGTHS = [5, 12, 30] as const;
 
-/** A session item as the server sends it: a card, a check, a clip or a drill. */
-type ServerItem = StudySession["items"][number];
+/**
+ * A session item the player draws: a card, a check or a drill. Video items
+ * (a FOSDEM clip, a playlist part) and readings come from the server but are
+ * drawn in ST4's video web slice; until then the player leaves them out.
+ */
+type ServerItem = Exclude<
+	StudySession["items"][number],
+	{ kind: "clip" | "playlist" | "reading" }
+>;
+
+/** Whether the player draws this session item. */
+export function playable(
+	item: StudySession["items"][number],
+): item is ServerItem {
+	return (
+		item.kind !== "clip" && item.kind !== "playlist" && item.kind !== "reading"
+	);
+}
 export type Rating = "again" | "hard" | "good" | "easy";
 export const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
 
@@ -99,9 +115,9 @@ export function startSession(
 		id,
 		minutes: session.minutes,
 		startedAt: now.toISOString(),
-		items: session.items,
+		items: session.items.filter(playable),
 		index: 0,
-		results: session.items.map(() => null),
+		results: session.items.filter(playable).map(() => null),
 		topics: session.topics,
 		moreDue: session.moreDue,
 		pending: [],

@@ -72,14 +72,14 @@ const session: StudySession = {
 			lastCorrect: null,
 		},
 		{
-			kind: "clip",
+			kind: "check",
 			topic: "k8s-networking",
 			pageVersion: 1,
-			block: "kube-proxy",
-			props: { start: 1, end: 61 },
-			videoId: "abc",
+			block: "mtu",
+			props: { kind: "numeric", answer: { value: 1450, tolerance: 0 } },
 			source: null,
 			why: [],
+			lastCorrect: null,
 		},
 	],
 };
@@ -164,7 +164,7 @@ describe("the Again re-show", () => {
 		state = advance(state, NOW);
 		state = record(state, { kind: "check", correct: true, durationMs: 1 });
 		state = advance(state, NOW);
-		state = record(state, { kind: "clip", watched: true, durationMs: 1 });
+		state = record(state, { kind: "check", correct: false, durationMs: 1 });
 		// The end, before the card is due: it stays pending.
 		const early = advance(state, NOW);
 		expect(isDone(early)).toBe(true);
@@ -306,10 +306,52 @@ describe("drills in the session (ST4)", () => {
 		expect(state.items.map((i) => i.kind)).toEqual([
 			"card",
 			"check",
-			"clip",
+			"check",
 			"drill",
 		]);
 		expect(state.results).toHaveLength(4);
+	});
+
+	test("clip, playlist and reading items are left out until the video web slice draws them", () => {
+		const clip = {
+			kind: "clip" as const,
+			topic: "k8s-networking",
+			pageVersion: 1,
+			block: "otel",
+			props: { start: 490, end: 700 },
+			video: null,
+			source: null,
+			why: [],
+		};
+		const playlist = {
+			kind: "playlist" as const,
+			topic: "k8s-networking",
+			pageVersion: 1,
+			block: "tour",
+			props: { mode: "plain" },
+			part: { mode: "plain" as const, item: "intro" },
+			videos: { "tour#intro": null },
+			sources: [],
+			why: [],
+			done: [],
+		};
+		const reading = {
+			kind: "reading" as const,
+			topic: "k8s-networking",
+			pageVersion: 1,
+			block: "quote",
+			props: {},
+			source: null,
+			why: [],
+			done: [],
+		};
+		const state = startSession(
+			{ ...session, items: [clip, ...session.items, playlist, reading] },
+			"s-1",
+			NOW,
+		);
+		expect(state.items.map((i) => i.kind)).toEqual(["card", "check", "check"]);
+		expect(state.results).toHaveLength(3);
 	});
 
 	test("a reload resumes the drill at its step with the choices so far", () => {

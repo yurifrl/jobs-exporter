@@ -253,7 +253,7 @@ describe("LinkedIn is reached only through a provider", () => {
 		expect(text).not.toMatch(/(?<![A-Za-z0-9_$.])import\s*\(/);
 		expect(text).not.toMatch(/\brequire\s*\(/);
 		// The network is reached through `globalThis.fetch`, once in each fetcher.
-		expect(text.match(/globalThis\s*\.\s*fetch/g)).toHaveLength(4);
+		expect(text.match(/globalThis\s*\.\s*fetch/g)).toHaveLength(5);
 		expect(text).not.toMatch(/(?<![A-Za-z0-9_$.])fetch\s*\(/);
 		const fetchers = [
 			...text.matchAll(/export\s+async\s+function\s+(\w+)/g),
@@ -270,10 +270,8 @@ describe("LinkedIn is reached only through a provider", () => {
 				text.indexOf(`function ${name}`),
 				text.indexOf("\n}\n", text.indexOf(`function ${name}`)),
 			);
-			// fosdemFetch has no global fetch of its own: the caller injects one.
-			const expected = name === "fosdemFetch" ? 0 : 1;
 			expect(body.match(/globalThis\s*\.\s*fetch/g) ?? [], name).toHaveLength(
-				expected,
+				1,
 			);
 		}
 		const functions = [...text.matchAll(/export\s+function\s+(\w+)/g)].map(

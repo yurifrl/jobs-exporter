@@ -89,6 +89,10 @@ export function testDeps(
 ): RouterDeps {
 	return {
 		runPing,
+		// No test reaches FOSDEM: a test of study.transcript injects its own.
+		fosdemHttp: async () => {
+			throw new Error("tests make no request to video.fosdem.org");
+		},
 		db: unreachableDb,
 		settings: testSettings,
 		startSearchRun: recordingStarter(),

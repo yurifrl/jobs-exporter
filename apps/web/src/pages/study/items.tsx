@@ -12,7 +12,7 @@ import {
 	shuffledOrder,
 	type Verdict,
 } from "@exporter/blocks";
-import type { CardView, Chip, SourceView } from "@exporter/contract";
+import type { CardView, Chip, ClipVideo, SourceView } from "@exporter/contract";
 import {
 	type KeyboardEvent,
 	type ReactNode,
@@ -940,46 +940,28 @@ function OrderList({
 
 // Clip -------------------------------------------------------------------
 
-/** The embed address: no autoplay, so Yuri presses play. */
-export function embedUrl(videoId: string, start: number, end: number): string {
-	return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?start=${start}&end=${end}&rel=0&playsinline=1`;
-}
-
-function ClipFrame({
-	videoId,
-	props,
-}: {
-	videoId: string | null;
-	props: ClipProps;
-}) {
+/**
+ * Where a clip's FOSDEM video will play: one line until ST4's video web
+ * slice draws the player (`video.tsx`).
+ */
+function ClipFrame({ video }: { video: ClipVideo | null }) {
 	return (
-		<div className="st-frame">
-			{videoId === null ? (
-				<p className="st-frame-missing">
-					This clip's video address is not a YouTube video.
-				</p>
-			) : (
-				<iframe
-					src={embedUrl(videoId, props.start, props.end)}
-					title={props.title}
-					loading="lazy"
-					allow="encrypted-media; picture-in-picture; fullscreen"
-					referrerPolicy="strict-origin-when-cross-origin"
-					allowFullScreen
-				/>
-			)}
-		</div>
+		<p className="st-frame-missing st-muted">
+			{video === null
+				? "This clip's video is not a FOSDEM talk."
+				: `A FOSDEM ${video.year} talk; the player comes in a later update.`}
+		</p>
 	);
 }
 
 /**
- * A clip: the span of one YouTube video. In the player, "I watched it"
+ * A clip: a span of one FOSDEM talk. In the player, "I watched it"
  * records `watched: true` (Yuri's word) and Skip `watched: false`; on a
  * topic page it plays and records nothing.
  */
 export function ClipItem({
 	props,
-	videoId,
+	video,
 	source,
 	why,
 	mode,
@@ -989,7 +971,7 @@ export function ClipItem({
 	ref,
 }: {
 	props: ClipProps;
-	videoId: string | null;
+	video: ClipVideo | null;
 	source: SourceView | null;
 	why: readonly Chip[];
 	mode: Mode;
@@ -1009,7 +991,7 @@ export function ClipItem({
 	if (mode === "page") {
 		return (
 			<>
-				<ClipFrame videoId={videoId} props={props} />
+				<ClipFrame video={video} />
 				<p className="st-clip-note">
 					{props.takeaway}{" "}
 					<span className="st-muted">
@@ -1030,7 +1012,7 @@ export function ClipItem({
 			</div>
 			<h2>{props.title}</h2>
 			<WhyChips chips={why} />
-			<ClipFrame videoId={videoId} props={props} />
+			<ClipFrame video={video} />
 			<p className="st-lead">{props.takeaway}</p>
 			{source && <p className="st-source-line">{source.title}</p>}
 			<div className="st-actions st-dock">

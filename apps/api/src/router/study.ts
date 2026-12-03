@@ -85,8 +85,8 @@ export type StudyDeps = {
 	db: PostgresJsDatabase;
 	now: () => Date;
 	timeZone: string;
-	/** The HTTP `study.transcript` goes through, always via `fosdemFetch`; injected by tests. */
-	fosdemHttp: FetchLike;
+	/** The HTTP under `fosdemFetch` for `study.transcript`; left out, the global fetch. */
+	fosdemHttp?: FetchLike;
 };
 
 /** How long `study.transcript` keeps a talk's cues, and how many talks. */
@@ -113,7 +113,7 @@ function transcriptError(
  * download), parsed, kept in a small cache, and cut to a window.
  */
 export function transcriptReader(
-	http: FetchLike,
+	http: FetchLike | undefined,
 	clock: () => number = Date.now,
 ) {
 	const cache = new Map<string, CachedTalk>();
@@ -128,7 +128,11 @@ export function transcriptReader(
 		const media = fosdemMedia(talk, talk.room);
 		let vtt: Awaited<ReturnType<typeof fosdemFetch>>;
 		try {
-			vtt = await fosdemFetch(media.vtt, { method: "GET" }, { fetch: http });
+			vtt = await fosdemFetch(
+				media.vtt,
+				{ method: "GET" },
+				http ? { fetch: http } : {},
+			);
 		} catch (error) {
 			throw transcriptError(
 				"BAD_GATEWAY",
@@ -159,7 +163,11 @@ export function transcriptReader(
 		// Location means the file is there (V3).
 		const exists = async (url: string) => {
 			try {
-				const r = await fosdemFetch(url, { method: "HEAD" }, { fetch: http });
+				const r = await fosdemFetch(
+					url,
+					{ method: "HEAD" },
+					http ? { fetch: http } : {},
+				);
 				return (
 					r.status === 200 ||
 					(r.status >= 300 && r.status < 400 && r.location !== null)

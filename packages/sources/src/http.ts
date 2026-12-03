@@ -445,7 +445,7 @@ export type FosdemResponse = {
 export async function fosdemFetch(
 	input: string,
 	init: { method: "GET" | "HEAD" },
-	deps: { fetch: FetchLike },
+	options: { fetch?: FetchLike } = {},
 ): Promise<FosdemResponse> {
 	const url = parseTarget(input, "fosdemFetch");
 	if (isLinkedInHost(url.hostname)) {
@@ -477,7 +477,8 @@ export async function fosdemFetch(
 			`fosdemFetch: only GET of a .vtt or HEAD of a video file, got ${method} ${url.pathname}`,
 		);
 	}
-	const response = await fetchWithFosdemRules(url, method, deps.fetch);
+	const send = options.fetch ?? globalThis.fetch;
+	const response = await fetchWithFosdemRules(url, method, send);
 	const status = response.status;
 	const location =
 		status >= 300 && status < 400 ? response.headers.get("location") : null;

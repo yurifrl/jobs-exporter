@@ -29,8 +29,8 @@ import {
 import { parseHash } from "./route.ts";
 
 // The page is drawn in a fake DOM, registered before React is loaded. The
-// fake DOM loads no iframe page and says so on the console for every clip;
-// that one line is dropped.
+// fake DOM loads no iframe page and says so on the console for every
+// iframe; that one line is dropped.
 const consoleError = console.error;
 beforeAll(() => {
 	console.error = (...args: unknown[]) => {
@@ -122,7 +122,16 @@ async function draw(
 					},
 					changed: [],
 					lastAttempts: options.lastAttempts ?? {},
-					videoIds: { "kube-proxy": "0Omvgd7Hg1I" },
+					videos: {
+						"kube-proxy": {
+							year: 2025,
+							talkUrl:
+								"https://archive.fosdem.org/2025/schedule/event/fosdem-2025-4146-discovering-the-magic-behind-opentelemetry-instrumentation",
+							webm: "https://video.fosdem.org/2025/ud2120/fosdem-2025-4146-discovering-the-magic-behind-opentelemetry-instrumentation.av1.webm",
+							mp4: "https://video.fosdem.org/2025/ud2120/fosdem-2025-4146-discovering-the-magic-behind-opentelemetry-instrumentation.mp4",
+							vtt: "https://video.fosdem.org/2025/ud2120/fosdem-2025-4146-discovering-the-magic-behind-opentelemetry-instrumentation.vtt",
+						},
+					},
 					datasets: {},
 					now: NOW,
 					answer,
@@ -259,24 +268,11 @@ describe("the topic page", () => {
 		expect(rows).not.toEqual([...items]);
 	});
 
-	test("a clip is a youtube-nocookie embed of its span, with no autoplay", async () => {
+	test("a clip shows one line about its FOSDEM talk and loads nothing, until the video web slice", async () => {
 		const { block } = await draw(echo());
-		const frame = block("kube-proxy").querySelector(
-			"iframe",
-		) as HTMLIFrameElement;
-		const src = frame.getAttribute("src") ?? "";
-		expect(
-			src.startsWith("https://www.youtube-nocookie.com/embed/0Omvgd7Hg1I?"),
-		).toBe(true);
-		expect(src).toContain("start=752");
-		expect(src).toContain("end=1002");
-		expect(src).not.toContain("autoplay");
-		expect(frame.getAttribute("referrerpolicy")).toBe(
-			"strict-origin-when-cross-origin",
-		);
-		expect(frame.getAttribute("title")).toBe(
-			"How kube-proxy programs iptables",
-		);
+		const clip = block("kube-proxy");
+		expect(clip.querySelector("iframe, video")).toBeNull();
+		expect(clip.textContent).toContain("A FOSDEM 2025 talk");
 	});
 });
 

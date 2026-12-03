@@ -6,7 +6,6 @@
 
 import type {
 	CheckProps,
-	ClipProps,
 	DrillProps,
 	DrillVerdict,
 	SeriesDataset,
@@ -24,7 +23,7 @@ import { client, describeError } from "../../client.ts";
 import { ErrorNote, useLoad } from "../../components/ui.tsx";
 import { navigate } from "../../route.ts";
 import { DrillRun } from "./drill.tsx";
-import { CardItem, CheckItem, ClipItem, type ItemHandle } from "./items.tsx";
+import { CardItem, CheckItem, type ItemHandle } from "./items.tsx";
 import {
 	advance,
 	appendDue,
@@ -225,27 +224,6 @@ function Player({
 		}
 	}
 
-	async function clipDone(watched: boolean) {
-		if (item?.kind !== "clip" || busy) return;
-		setBusy(true);
-		setError(null);
-		const durationMs = duration();
-		try {
-			await client.study.answer({
-				topic: item.topic,
-				block: item.block,
-				answer: { kind: "clip", watched },
-				version: item.pageVersion,
-				session: state.id,
-				durationMs,
-			});
-			finish({ kind: "clip", watched, durationMs });
-		} catch (e) {
-			setBusy(false);
-			setError(`Not recorded: ${describeError(e)}`);
-		}
-	}
-
 	const checkDuration = useRef(0);
 	const onAnswered = useCallback(() => {
 		checkDuration.current = Math.min(
@@ -431,20 +409,6 @@ function Player({
 							),
 						})
 					}
-				/>
-			)}
-			{item.kind === "clip" && (
-				<ClipItem
-					key={key}
-					ref={handle}
-					props={item.props as ClipProps}
-					videoId={item.videoId}
-					source={item.source}
-					why={item.why}
-					mode="session"
-					busy={busy}
-					error={error}
-					onDone={(watched) => void clipDone(watched)}
 				/>
 			)}
 		</PlayerShell>

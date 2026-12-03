@@ -37,7 +37,7 @@ export type PageData = Pick<
 	| "why"
 	| "changed"
 	| "lastAttempts"
-	| "videoIds"
+	| "videos"
 	| "datasets"
 > & {
 	topic: string;
@@ -118,6 +118,18 @@ function usesOf(document: PageDocument, page: PageData): Map<number, string[]> {
 		if (element.type === "Clip") add(element.props.source, "clip");
 		if (element.type === "Drill") add(element.props.source, "drill");
 		if (element.type === "Diagram") add(element.props.source, "diagram");
+		if (element.type === "Reading") add(element.props.source, "reading");
+		if (element.type === "Playlist") {
+			const p = element.props;
+			const parts =
+				p.mode === "stops"
+					? [p.clip.source, ...p.stops.map((s) => s.source)]
+					: p.items.flatMap((i) => [
+							i.clip.source,
+							...("checks" in i ? i.checks.map((c) => c.source) : []),
+						]);
+			for (const id of parts) add(id, "playlist");
+		}
 		if (element.type === "Deck") {
 			for (const id of element.props.cards) {
 				const card = page.cards[String(id)];
@@ -215,7 +227,7 @@ const components: Components<typeof pageCatalog> = {
 				</h3>
 				<ClipItem
 					props={props}
-					videoId={page.videoIds[key] ?? null}
+					video={page.videos[key] ?? null}
 					source={source}
 					why={[]}
 					mode="page"
@@ -251,6 +263,37 @@ const components: Components<typeof pageCatalog> = {
 					<WhyChips chips={chipsOf(page, key)} />
 				</h3>
 				<DiagramBlock props={props} />
+			</Block>
+		);
+	},
+	// Drawn in ST4's video web slice; one line until then.
+	Playlist: ({ props }) => {
+		const page = usePage();
+		const key = keyOf(props);
+		return (
+			<Block blockKey={key} label={`playlist · ${props.mode}`}>
+				<h3>
+					{props.title}
+					<WhyChips chips={chipsOf(page, key)} />
+				</h3>
+				<p className="st-muted">
+					A playlist of FOSDEM clips; it plays here in a later update.
+				</p>
+			</Block>
+		);
+	},
+	Reading: ({ props }) => {
+		const page = usePage();
+		const key = keyOf(props);
+		return (
+			<Block blockKey={key} label="reading">
+				<h3>
+					{props.title}
+					<WhyChips chips={chipsOf(page, key)} />
+				</h3>
+				<p className="st-muted">
+					A passage of {props.speakers}'s talk; it shows here in a later update.
+				</p>
 			</Block>
 		);
 	},

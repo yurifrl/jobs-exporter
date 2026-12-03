@@ -115,9 +115,9 @@ export type RouterDeps = {
 	 */
 	forms?: { settings: FormSettings; http: Http };
 	/**
-	 * The HTTP `study.transcript` uses, only ever through `fosdemFetch`
-	 * (video.fosdem.org: GET of a `.vtt`, HEAD of a video). Without it no
-	 * request is made and the operation answers transcript_failed.
+	 * The HTTP under `fosdemFetch` for `study.transcript` (video.fosdem.org:
+	 * GET of a `.vtt`, HEAD of a video). Left out, `fosdemFetch` uses the
+	 * global fetch; tests inject one (`testDeps` refuses every request).
 	 */
 	fosdemHttp?: FetchLike;
 };
@@ -215,11 +215,7 @@ export function createRouter(deps: RouterDeps) {
 			db,
 			now,
 			timeZone: settings.timeZone,
-			fosdemHttp:
-				deps.fosdemHttp ??
-				(async () => {
-					throw new Error("no HTTP is configured for FOSDEM");
-				}),
+			fosdemHttp: deps.fosdemHttp,
 		}),
 		pages: pagesRouter({ forms: formsDeps }),
 	});
