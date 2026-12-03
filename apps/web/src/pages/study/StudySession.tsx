@@ -503,13 +503,7 @@ function Player({
 					cards={item.cards}
 					why={item.why}
 					mode="session"
-					progress={
-						state.drill ?? {
-							choices: [],
-							step: 0,
-							startedAt: shownAt.current,
-						}
-					}
+					progress={state.drill ?? { choices: [], step: 0 }}
 					onProgress={(progress) => update(setDrill(latest.current, progress))}
 					onPhase={setPhase}
 					submit={async (choices, durationMs) => {

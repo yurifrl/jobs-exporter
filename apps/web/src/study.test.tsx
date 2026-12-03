@@ -1295,3 +1295,81 @@ describe("stops and seeking", () => {
 		expect(sets).toBe(1);
 	});
 });
+
+describe("a session drill's clock", () => {
+	test("starts when the drill is shown, not when the item before it was", async () => {
+		const { act } = await import("react");
+		const { createRoot } = await import("react-dom/client");
+		const { StudySession } = await import("./pages/study/StudySession.tsx");
+		const lists = fixturePlaylists({ primary: 1, video: 3 });
+		const realNow = Date.now;
+		let now = realNow();
+		Date.now = () => now;
+		const t0 = now;
+		try {
+			const stored: StoredSession = {
+				id: "8a5c3f9e-2b7d-4c1e-9f6a-0d2b4c6e8f11",
+				minutes: 12,
+				startedAt: new Date(t0).toISOString(),
+				items: [
+					{
+						// A part no longer on the page: its Continue moves on with no request.
+						kind: "playlist",
+						topic: "k8s-networking",
+						pageVersion: 1,
+						block: "plain",
+						props: lists.plain.props,
+						part: { mode: "plain", item: "gone" },
+						videos: {},
+						sources: [],
+						why: [],
+						done: [],
+					},
+					{
+						kind: "drill",
+						topic: "incident-response",
+						pageVersion: 1,
+						block: "checkout",
+						props: DRILL,
+						dataset: exampleDataset,
+						cards: [],
+						source: null,
+						why: [],
+						last: null,
+					},
+				],
+				index: 0,
+				results: [null, null],
+				topics: [],
+				moreDue: 0,
+				pending: [],
+			};
+			localStorage.setItem(SESSION_KEY, JSON.stringify(stored));
+			const host = document.createElement("div");
+			document.body.append(host);
+			const root = createRoot(host);
+			await act(async () => {
+				root.render(<StudySession minutes={12} />);
+			});
+			now = t0 + 10 * 60_000;
+			const go = [...host.querySelectorAll("button")].find((b) =>
+				b.textContent?.startsWith("Continue"),
+			);
+			await act(async () => {
+				go?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+			});
+			expect(host.querySelector(".st-drill")).not.toBeNull();
+			now = t0 + 11 * 60_000;
+			await act(async () => {
+				document.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+			});
+			const kept = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "{}");
+			expect(kept.drill.choices).toEqual([0]);
+			expect(kept.drill.startedAt).toBe(t0 + 10 * 60_000);
+			await act(async () => root.unmount());
+		} finally {
+			Date.now = realNow;
+			localStorage.removeItem(SESSION_KEY);
+		}
+	});
+});

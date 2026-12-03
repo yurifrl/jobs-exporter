@@ -73,8 +73,8 @@ export type ItemResult =
 export type DrillProgress = {
 	choices: number[];
 	step: number;
-	/** Epoch ms the run started, for its duration. */
-	startedAt: number;
+	/** Epoch ms the run started, for its duration; left out until the first move, then the drill's mount time. */
+	startedAt?: number;
 	sent?: boolean;
 };
 
