@@ -1,4 +1,4 @@
-# Writing the blocks (ST2)
+# Writing the blocks (ST2, ST4)
 
 `study_catalog` is the authority on shapes, limits and refusal codes; read it once per run. This file is about writing each block **well**. Everything is in English (L20), short, plain, and true to its source.
 
@@ -83,9 +83,70 @@ Bad: items with no single right order ("Monitoring", "Logging", "Tracing").
 - Bad takeaway: "A great talk about Kubernetes." / "Watch this to learn networking."
 - No transcript, no clip.
 
+## Drill (`Drill` block, and its dataset with `study_putDataset`)
+
+An incident scenario Yuri plays through: an alert fires, panels show the data, and at each step he picks a move. The app scores his run against a rubric. `study_catalog` prints a full example drill and its dataset; copy their shape.
+
+**Where a scenario comes from.**
+
+- The incident chapters of the Google SRE books: *Site Reliability Engineering* ch. 12 "Effective Troubleshooting", ch. 13 "Emergency Response", ch. 14 "Managing Incidents" (its worked incident is a good model of roles and communication), ch. 15 "Postmortem Culture"; *The Site Reliability Workbook* ch. 5 "Alerting on SLOs" (burn rates such as 14.4) and ch. 9 "Incident Response" (its case studies).
+- Or a published postmortem on a company's own engineering blog, which is primary under `sources.md`.
+- Cite it as the drill's `source` (primary, listed in the Sources block).
+- The story may change names and numbers. The mechanism (what fails, why a move helps or hurts) must be the source's.
+
+**Alert and data.**
+
+- Write the alert as a real page: a rule name (`CheckoutLatencySLOBurn`), a burn rate, and the SLO in one sentence.
+- Build the dataset so it tells the same story: series of 30 to 120 points around the incident (`axis: { start: "13:30", stepSeconds: 60, points: 60 }`, each series exactly `points` values long), a marker at the change that caused it, and log lines a responder would really see (pod names, a timeout with a duration). The clock has no dates: the axis may not run past 23:59:59.
+- The panels' last values must match what the alert and the steps say. Check it before sending.
+- Put the dataset first with `study_putDataset` and use its `id`. Panels name series by `key`; `log: true` needs log lines.
+
+**Decisions.**
+
+- 3 or 4 decisions on the main run. Branch (an option's `next` names another step) only where a bad move really changes what happens next, such as a restart that causes its own outage. An option with no `next` ends the drill.
+- 2 to 4 options per step, each a move real engineers make under pressure (dig into traces, scale up, restart the database, roll back, wait). Never a joke option.
+- Every step has at least one `good` option and at least one that is not.
+- At most 6 decisions on any run and at most 256 runs in all; no step can be reached twice on one run.
+- Step times (`at`) never go back along a run, and the alert fires (`firedAt`) at or before the first step.
+
+**Consequences.**
+
+- Say what happens next, with the mechanism and its cost: "Worse. Six pods open more connections to a pool already at 100 of 100; queueing grows and p99 climbs to 1.4 s."
+- Not a verdict ("Wrong, you should have rolled back.") and not a lecture.
+- Grades: `good` (the source's recommended move), `meh` (reasonable but slow or incomplete), `bad` (it makes things worse).
+
+**Rubric.**
+
+- 3 to 5 rules taken from the source's own principles: mitigate before you diagnose; declare and communicate; check recent changes; roll back when you can; confirm recovery against the SLI before closing.
+- Each rule `needs` the tags (1 to 3) of the moves that show it, and options earn tags with `hits`. A rule is met when every tag it needs was hit on the run.
+- A `bad` move must cost a rule, and the good moves must earn every rule (`drill_grade_mismatch` otherwise). At least one run must score full and at least one less.
+- `yes` and `no` say what Yuri did, in one sentence each.
+
+**Cards.** At most 5 in `cards`: facts the drill teaches, from the primary source, added with `study_addCards` first, of the page's topic. A card only the drill lists reaches Yuri's reviews after he finishes the drill once. Good: "At a 14.4x burn rate, what share of a 30-day budget goes in one hour?"
+
+**Bad:**
+
+- every option leading to the same consequence;
+- a rubric rule no move can meet;
+- a dataset whose numbers contradict the alert;
+- a scenario invented with no source.
+
+## Diagram (`Diagram` block)
+
+`title`, `source` (primary), `layout: "flow"`, `nodes`, `edges`, and optionally `zones`, `steps` and `legend`. The app lays it out itself, as columns on a wide screen and rows on a phone, so you only give the parts and their order.
+
+- Use one when the order of parts matters: a packet path, a request through services, a pipeline, a reconcile loop. Not for lists or hierarchies.
+- Labels of at most 24 characters in the system's own names (`kube-proxy`, `cni0 bridge`). A `note` (32 characters) for an address or a port.
+- At most 6 layers and 3 nodes per layer. **List nodes in reading order**: the layout keeps that order where it can, so the order you list them in decides how the wires run. More than 2 crossing wires is refused (`diagram_crossings`): list the nodes in another order, or split the diagram.
+- Every node has an edge. Edges go forward; a loop back is an edge with `back: true` (at most 2).
+- `zones` (2 or 3) for hosts, nodes or regions, in flow order: every node then names its zone, and no edge goes from a later zone to an earlier one.
+- `style: "alt"` for "what the client thinks" against the real path, with a `legend` that names both.
+- Step markers: `step` 1, 2, ... n on the edges, each used once, and a `steps` list of exactly n lines written from the source.
+- Bad: a node with no edge; one box per paragraph of text; a diagram that repeats the summary.
+
 ## Sources block
 
-`items`: the IDs of every source the page cites (cards' sources included); 1 to 40, no repeats. It carries no topic and no why. Every source used by a check, a clip, a card in a deck or a `source:` ref must be listed (`source_not_on_page`).
+`items`: the IDs of every source the page cites (cards' sources included); 1 to 40, no repeats. It carries no topic and no why. Every source used by a check, a clip, a drill, a diagram, a card in a deck or a drill, or a `source:` ref must be listed (`source_not_on_page`).
 
 ## Patching an existing page
 
@@ -97,8 +158,10 @@ One refusal lists every problem (`problems` in the error data, each with `code`,
 
 - `invalid_block`: a field outside the block's schema, or a `why` kind that does not match its ref.
 - `ref_unresolved`: the evidence is not there (no demand yet, mastery unknown, a source not on the page).
-- `source_tier`: a card or check source that is not `primary`.
+- `source_tier`: a card, check, drill or diagram source that is not `primary`.
 - `source_not_on_page`: add the source ID to the Sources block.
 - `reference_fails`: the check's own answer is not graded correct (a `correct` index out of range, a tolerance of 0 with a rounded value).
 - `duplicate_card`, `duplicate_options`, `tolerance_too_wide`, `clip_too_long`.
 - `page_cap`, `card_cap`: stop for the day.
+- Drills: `drill_grade_mismatch` (a bad move that costs no rule, or good moves that miss one), `drill_best_not_full`, `drill_unreachable`, `dataset_unknown`, `series_unknown`; datasets: `series_length_mismatch`, `dataset_in_use`.
+- Diagrams: `diagram_crossings` (reorder the nodes), `diagram_orphan`, `diagram_steps`, `diagram_zone`.
