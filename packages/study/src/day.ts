@@ -52,7 +52,18 @@ export function startOfDay(day: string, timeZone: string): Date {
 	// Two passes: the offset at the guess, then at the corrected instant (DST).
 	let start = midnightUtc - offsetAt(timeZone, new Date(midnightUtc));
 	start = midnightUtc - offsetAt(timeZone, new Date(start));
-	return new Date(start);
+	if (dayOf(new Date(start), timeZone) === day) return new Date(start);
+	// Local midnight does not exist (DST starts at 00:00, as in Brazil until
+	// 2019 or Chile): the day starts at the jump, the first second that is on
+	// `day`. `start` is still the day before; three hours later is on `day`.
+	let before = start;
+	let on = start + 3 * 3_600_000;
+	while (on - before > 1000) {
+		const mid = before + Math.floor((on - before) / 2000) * 1000;
+		if (dayOf(new Date(mid), timeZone) === day) on = mid;
+		else before = mid;
+	}
+	return new Date(on);
 }
 
 /** The local date `n` days after `day`. */
