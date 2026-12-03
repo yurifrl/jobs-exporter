@@ -27,7 +27,9 @@ import type { CardRow } from "./pages.ts";
 import { nearestInterview, scoreTopics, URGENCY_DAYS } from "./score.ts";
 import {
 	datasetOf,
+	type ExerciseDataset,
 	evidenceOf,
+	exerciseDataset,
 	type Snapshot,
 	type SnapshotTopic,
 } from "./snapshot.ts";
@@ -40,7 +42,14 @@ export const MINUTES = {
 	choice: 1,
 	numeric: 1.5,
 	order: 1.5,
+	sql: 4,
+	manifest: 4,
+	shell: 3,
 } as const;
+/** The check kinds done by hand (L41): they share one place per 12 minutes. */
+export const HANDS_ON_KINDS = ["sql", "manifest", "shell"] as const;
+/** Minutes of session per hands-on check. */
+export const HANDS_ON_EVERY_MINUTES = 12;
 /** Due cards take at most this share of a session whose rest topic material would fill. */
 export const DUE_SHARE = 0.6;
 /** New cards: at most per session and per day. */
@@ -115,6 +124,8 @@ export type SessionItem =
 			source: SourceRow | null;
 			why: Chip[];
 			lastCorrect: boolean | null;
+			/** A `sql` or `shell` check's dataset. */
+			dataset?: ExerciseDataset;
 	  }
 	| {
 			kind: "clip";
@@ -379,7 +390,7 @@ function playlistItem(
 /**
  * Every item a topic could add, in its order: new deck cards, new cards that
  * only a finished drill lists, a drill, video items (clips and playlist
- * parts) in page order, a reading, then checks.
+ * parts) in page order, a reading, then hands-on checks, then the quick checks.
  */
 function topicMaterial(
 	snapshot: Snapshot,
@@ -396,9 +407,18 @@ function topicMaterial(
 	const drills: SessionItem[] = [];
 	const clips: SessionItem[] = [];
 	const readings: SessionItem[] = [];
-	const wrong: SessionItem[] = [];
-	const untried: SessionItem[] = [];
-	const stale: SessionItem[] = [];
+	// Hands-on checks come as their own group before the quick checks, each
+	// group wrong first, then untried, then stale (ST2's order).
+	const handsOn = {
+		wrong: [] as SessionItem[],
+		untried: [] as SessionItem[],
+		stale: [] as SessionItem[],
+	};
+	const quick = {
+		wrong: [] as SessionItem[],
+		untried: [] as SessionItem[],
+		stale: [] as SessionItem[],
+	};
 	const recently = snapshot.now.getTime() - RIGHT_RECENTLY_DAYS * DAY_MS;
 	const inDeck = new Set(
 		blocks.flatMap(([, b]) => (b.type === "Deck" ? b.props.cards : [])),
@@ -482,19 +502,28 @@ function topicMaterial(
 				});
 		} else if (block.type === "Check") {
 			const last = topic.latest.get(key);
+			const props = block.props;
+			const dataset =
+				props.kind === "sql" || props.kind === "shell"
+					? exerciseDataset(snapshot, props.dataset, props.kind)
+					: undefined;
+			// A hands-on check whose dataset is missing cannot be done.
+			if (dataset === null) continue;
 			const item: SessionItem = {
 				kind: "check",
 				topic: slug,
 				pageVersion: page.version,
 				block: key,
-				props: block.props,
-				source: snapshot.sources.get(block.props.source) ?? null,
-				why: chipsOf(snapshot, topic, block.props.why, interview),
+				props,
+				source: snapshot.sources.get(props.source) ?? null,
+				why: chipsOf(snapshot, topic, props.why, interview),
 				lastCorrect: last?.correct ?? null,
+				...(dataset ? { dataset } : {}),
 			};
-			if (!last || last.correct === null) untried.push(item);
-			else if (!last.correct) wrong.push(item);
-			else if (last.at.getTime() < recently) stale.push(item);
+			const group = isHandsOn(item) ? handsOn : quick;
+			if (!last || last.correct === null) group.untried.push(item);
+			else if (!last.correct) group.wrong.push(item);
+			else if (last.at.getTime() < recently) group.stale.push(item);
 		}
 	}
 	return [
@@ -503,9 +532,12 @@ function topicMaterial(
 		...drills,
 		...clips,
 		...readings,
-		...wrong,
-		...untried,
-		...stale,
+		...handsOn.wrong,
+		...handsOn.untried,
+		...handsOn.stale,
+		...quick.wrong,
+		...quick.untried,
+		...quick.stale,
 	];
 }
 
@@ -515,7 +547,17 @@ type Allowance = {
 	clips: number;
 	drills: number;
 	readings: number;
+	/** Hands-on checks (sql, manifest, shell). */
+	handsOn: number;
 };
+
+/** Whether an item is a hands-on check (L41). */
+function isHandsOn(item: SessionItem): boolean {
+	return (
+		item.kind === "check" &&
+		(HANDS_ON_KINDS as readonly string[]).includes(item.props.kind)
+	);
+}
 
 /**
  * Takes topic material in order, greedily, within `budget` minutes and the
@@ -543,6 +585,7 @@ function pickMaterial(
 				continue;
 			if (item.kind === "reading" && allowance.readings === 0) continue;
 			if (item.kind === "drill" && allowance.drills === 0) continue;
+			if (isHandsOn(item) && allowance.handsOn === 0) continue;
 			const cost = itemMinutes(item);
 			if (cost > left + 1e-9) continue;
 			picked.push(item);
@@ -555,6 +598,7 @@ function pickMaterial(
 				allowance.clips -= 1;
 			if (item.kind === "reading") allowance.readings -= 1;
 			if (item.kind === "drill") allowance.drills -= 1;
+			if (isHandsOn(item)) allowance.handsOn -= 1;
 		}
 	}
 	return picked;
@@ -575,6 +619,7 @@ export function nextSession(minutes: number, snapshot: Snapshot): Session {
 		clips: Math.floor(minutes / 12),
 		drills: minutes >= DRILL_MIN_MINUTES ? 1 : 0,
 		readings: minutes >= READING_MIN_MINUTES ? 1 : 0,
+		handsOn: Math.floor(minutes / HANDS_ON_EVERY_MINUTES),
 	});
 	// Due cards leave 40% of the time to topic material only when that time
 	// would really hold some: the material step, run alone on that 40% with

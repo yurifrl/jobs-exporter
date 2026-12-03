@@ -7,10 +7,13 @@ import {
 	type DatasetKind,
 	type PageProblem,
 	problem,
+	type SqlDataset,
+	sqlLoadPlan,
 } from "@exporter/blocks";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
-import { blocksEachShaped } from "./page-document.ts";
+import type { Engines } from "./exercises.ts";
+import { blockDatasets, blocksEachShaped } from "./page-document.ts";
 import { StudyRefusal } from "./refusal.ts";
 import {
 	type StartedBy,
@@ -20,7 +23,7 @@ import {
 } from "./tables.ts";
 
 export type DatasetRow = typeof studyDatasets.$inferSelect;
-/** A dataset with the topic slugs whose current page's drills use it. */
+/** A dataset with the topic slugs whose current page's drills or exercise checks use it. */
 export type DatasetWithUse = DatasetRow & { usedBy: string[] };
 
 export type DatasetInput = {
@@ -30,7 +33,7 @@ export type DatasetInput = {
 	data: unknown;
 };
 
-/** Each dataset ID the current pages' drills use, with the topic slugs that use it. */
+/** Each dataset ID the current pages' drills and `sql` and `shell` checks use, with the topic slugs that use it. */
 async function datasetUses(db: Db): Promise<Map<number, string[]>> {
 	const pages = await db
 		.select({ slug: studyTopics.slug, document: studyPages.document })
@@ -40,13 +43,12 @@ async function datasetUses(db: Db): Promise<Map<number, string[]>> {
 	const uses = new Map<number, string[]>();
 	for (const page of pages) {
 		// A stored page that no longer passes its checks still protects the
-		// datasets its drills name: each drill that has its own shape counts,
-		// whatever is wrong with its sibling blocks.
-		for (const [, block] of blocksEachShaped(page.document)) {
-			if (block.type !== "Drill") continue;
-			const slugs = uses.get(block.props.dataset) ?? [];
+		// datasets its blocks name: each drill or exercise check that has its
+		// own shape counts, whatever is wrong with its sibling blocks.
+		for (const id of blockDatasets(blocksEachShaped(page.document))) {
+			const slugs = uses.get(id) ?? [];
 			if (!slugs.includes(page.slug)) slugs.push(page.slug);
-			uses.set(block.props.dataset, slugs);
+			uses.set(id, slugs);
 		}
 	}
 	return uses;
@@ -98,12 +100,36 @@ export async function listDatasets(
 export async function putDataset(
 	db: Db,
 	input: DatasetInput,
-	options: { startedBy: StartedBy; now: Date },
+	options: { startedBy: StartedBy; now: Date; engines?: Engines },
 ): Promise<DatasetWithUse> {
 	// Checked as the jsonb column will hold it, as pages are.
 	const data: unknown = JSON.parse(JSON.stringify(input.data ?? null));
 	const checked = checkDataset(input.kind, data);
 	const problems: PageProblem[] = checked.ok ? [] : [...checked.problems];
+	// A sql dataset must load into Postgres: tried in a fresh database before
+	// the transaction and the lock, as a page's exercises are.
+	if (checked.ok && input.kind === "sql") {
+		const engine = options.engines?.sql;
+		const message = engine
+			? await engine.load(sqlLoadPlan(data as SqlDataset))
+			: null;
+		if (!engine)
+			problems.push(
+				problem(
+					"engine_unavailable",
+					"/kind",
+					"this server runs no SQL engine (SQL_EXERCISES is off), so a sql dataset cannot be checked",
+				),
+			);
+		else if (message !== null)
+			problems.push(
+				problem(
+					"sql_dataset_load_failed",
+					"/data",
+					`Postgres refused the dataset: ${message}`,
+				),
+			);
+	}
 	return db.transaction(async (tx) => {
 		// The page lock (the order every study write takes): a page write
 		// cannot start using this dataset between the check and the change.
@@ -131,7 +157,7 @@ export async function putDataset(
 					problem(
 						"dataset_in_use",
 						"/name",
-						`the dataset "${input.name}" (ID ${existing.id}) is used by the drills of ${usedBy.map((s) => `"${s}"`).join(", ")}; put it under a new name and point the drill at it`,
+						`the dataset "${input.name}" (ID ${existing.id}) is used by the pages of ${usedBy.map((s) => `"${s}"`).join(", ")}; put it under a new name and point the drill or check at it`,
 					),
 				);
 		}

@@ -22,6 +22,7 @@ import {
 	resultsOf,
 } from "./mastery.ts";
 import {
+	blockDatasets,
 	citedSources,
 	documentProblems,
 	orderedBlocks,
@@ -72,7 +73,7 @@ export type Snapshot = {
 	/** Cards first reviewed today. */
 	introducedToday: number;
 	sources: Map<number, SourceRow>;
-	/** The datasets the pages' drills use, by ID. */
+	/** The datasets the pages' drills and exercise checks use, by ID. */
 	datasets: Map<number, DatasetRow>;
 };
 
@@ -89,6 +90,27 @@ export function evidenceOf(snapshot: Snapshot, topic: SnapshotTopic): Evidence {
 		now: snapshot.now,
 		timeZone: snapshot.timeZone,
 	};
+}
+
+/** What a session item shows of an exercise check's dataset. */
+export type ExerciseDataset = {
+	id: number;
+	name: string;
+	title: string;
+	kind: "sql" | "shell";
+	data: unknown;
+};
+
+/** An exercise check's dataset of its kind, as checked when it was stored; null when missing. */
+export function exerciseDataset(
+	snapshot: Snapshot,
+	id: number,
+	kind: "sql" | "shell",
+): ExerciseDataset | null {
+	const row = snapshot.datasets.get(id);
+	return row?.kind === kind
+		? { id: row.id, name: row.name, title: row.title, kind, data: row.data }
+		: null;
 }
 
 /** A drill's dataset, as checked when it was stored. */
@@ -119,11 +141,7 @@ export async function loadSnapshot(
 	);
 	const datasets = await datasetsByIds(
 		db,
-		pages.flatMap((p) =>
-			orderedBlocks(p.document).flatMap(([, b]) =>
-				b.type === "Drill" ? [b.props.dataset] : [],
-			),
-		),
+		pages.flatMap((p) => blockDatasets(orderedBlocks(p.document))),
 	);
 	const reviewedAt = await db
 		.select({ topicId: studyCards.topicId, at: max(studyReviews.reviewedAt) })

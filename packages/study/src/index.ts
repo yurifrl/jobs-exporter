@@ -1,7 +1,7 @@
 // The study package's public surface: what `apps/api` uses (the router, its
 // tests, the test database and the list checks). Everything else stays
 // inside the package.
-export { answer } from "./attempts.ts";
+export { answer, runExercise } from "./attempts.ts";
 export {
 	addCards,
 	type CardWithTopic,
@@ -23,17 +23,29 @@ export {
 	type TopicRow,
 } from "./demand.ts";
 export {
+	EngineBusy,
+	type Engines,
+	type ExerciseRun,
+	prepareExercises,
+	type SqlEngine,
+	type SqlRun,
+	type SqlStatement,
+} from "./exercises.ts";
+export {
 	FIXTURE_DATASET,
 	FIXTURE_DRILL_SOURCE,
 	FIXTURE_DRILL_TOPIC,
 	FIXTURE_ROOM,
+	FIXTURE_SHELL_DATASET,
 	FIXTURE_SOURCES,
 	FIXTURE_SPEAKERS,
+	FIXTURE_SQL_DATASET,
 	FIXTURE_TOPICS,
 	fixtureCards,
 	fixtureDiagram,
 	fixtureDrillCards,
 	fixtureDrillPage,
+	fixtureExercisePage,
 	fixturePage,
 	fixturePlaylists,
 	fixtureReading,

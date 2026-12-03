@@ -16,10 +16,17 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import { topicBySlug } from "./demand.ts";
+import {
+	type Engines,
+	type ExerciseRun,
+	gradeSqlAnswer,
+	runSqlExercise,
+} from "./exercises.ts";
 import { type Block, orderedBlocks } from "./page-document.ts";
 import { StudyNotFound, StudyRefusal } from "./refusal.ts";
 import {
 	ATTENDED,
+	type AttemptKind,
 	type StartedBy,
 	studyAttempts,
 	studyPageRevisions,
@@ -85,11 +92,11 @@ function partNames(block: Block): string {
 			: "check";
 }
 
-export async function answer(
+/** The page, version and block an answer is for. */
+async function answerTarget(
 	db: Db,
-	input: AnswerInput,
-	options: { startedBy: StartedBy; now: Date },
-): Promise<AnswerResult> {
+	input: { topic: string; block: string; version?: number },
+) {
 	const topic = await topicBySlug(db, input.topic);
 	const [page] = topic
 		? await db.select().from(studyPages).where(eq(studyPages.topicId, topic.id))
@@ -121,7 +128,15 @@ export async function answer(
 		throw new StudyNotFound(
 			`Version ${version} of "${input.topic}" has no block "${input.block}"`,
 		);
+	return { block, page, topic, version };
+}
 
+export async function answer(
+	db: Db,
+	input: AnswerInput,
+	options: { startedBy: StartedBy; now: Date; engines?: Engines },
+): Promise<AnswerResult> {
+	const { block, page, topic, version } = await answerTarget(db, input);
 	const item = input.item ?? "";
 	if (
 		item !== "" &&
@@ -136,20 +151,31 @@ export async function answer(
 		);
 
 	let verdict: Verdict | DrillVerdict | null = null;
-	let kind: "choice" | "numeric" | "order" | "clip" | "drill";
+	let kind: AttemptKind;
 	if (block.type === "Check") {
 		if (input.answer.kind === "clip" || input.answer.kind === "drill")
 			throw badAnswer(
 				"wrong_kind",
 				`"${input.block}" is a check, not a ${input.answer.kind}`,
 			);
-		const graded = gradeCheck(block.props, input.answer);
-		if ("invalid" in graded)
-			throw badAnswer(
-				graded.invalid,
-				`the answer is not one "${input.block}" can grade`,
+		if (block.props.kind === "sql" && input.answer.kind === "sql") {
+			// Graded on the server only: the engine runs the query (L38).
+			verdict = await gradeSqlAnswer(
+				db,
+				options.engines ?? {},
+				input.block,
+				block.props,
+				input.answer.query,
 			);
-		verdict = graded;
+		} else {
+			const graded = gradeCheck(block.props, input.answer);
+			if ("invalid" in graded)
+				throw badAnswer(
+					graded.invalid,
+					graded.message ?? `the answer is not one "${input.block}" can grade`,
+				);
+			verdict = graded;
+		}
 		kind = block.props.kind;
 	} else if (block.type === "Clip") {
 		if (input.answer.kind !== "clip")
@@ -274,4 +300,29 @@ export async function answer(
 		attemptId: existing.id,
 		recorded: true,
 	};
+}
+
+/**
+ * Runs Yuri's query on a `sql` check's dataset (`study.runExercise`): his
+ * own rows, not compared and not recorded. Ungraded and unlimited but for
+ * the engine's per-minute limit (L38).
+ */
+export async function runExercise(
+	db: Db,
+	input: { topic: string; block: string; version?: number; query: string },
+	options: { engines?: Engines },
+): Promise<ExerciseRun> {
+	const { block } = await answerTarget(db, input);
+	if (block.type !== "Check" || block.props.kind !== "sql")
+		throw badAnswer(
+			"wrong_kind",
+			`"${input.block}" is not a sql check; only a sql check's query can be run`,
+		);
+	return runSqlExercise(
+		db,
+		options.engines ?? {},
+		input.block,
+		block.props,
+		input.query,
+	);
 }

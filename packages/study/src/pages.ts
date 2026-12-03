@@ -16,7 +16,9 @@ import {
 	READING_SOURCE_TOTAL_CHARS,
 	type RefusalCode,
 	type SeriesDataset,
+	type ShellDataset,
 	STOPS_CLIP,
+	shellDatasetRules,
 	type Why,
 } from "@exporter/blocks";
 import { and, count, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
@@ -35,6 +37,7 @@ import {
 	loadEvidence,
 	resolves,
 } from "./evidence.ts";
+import { type Engines, type Prepared, prepareExercises } from "./exercises.ts";
 import {
 	type ClipVideo,
 	clipVideo,
@@ -44,6 +47,7 @@ import {
 import { latestAttempts, topicMastery } from "./mastery.ts";
 import {
 	type Block,
+	blockDatasets,
 	changedBlocks,
 	documentProblems,
 	orderedBlocks,
@@ -75,6 +79,8 @@ export type WriteOptions = {
 	startedBy: StartedBy;
 	now: Date;
 	timeZone: string;
+	/** The exercise engines; left out, a page with a `sql` check is refused. */
+	engines?: Engines;
 };
 
 /** The data gates of a structurally valid page. */
@@ -86,6 +92,8 @@ export async function gatePage(
 		topic: TopicRow;
 		routeTopic: string;
 		isNew: boolean;
+		/** The engine pre-pass's outcome, for a write; left out, no engine problems. */
+		prepared?: Prepared;
 	},
 ): Promise<PageProblem[]> {
 	const problems: PageProblem[] = [];
@@ -109,10 +117,7 @@ export async function gatePage(
 				.where(inArray(studyCards.id, [...new Set(cardIds)]))
 		: [];
 	const cardById = new Map(cards.map((c) => [c.id, c]));
-	const datasets = await datasetsByIds(
-		db,
-		blocks.flatMap(([, b]) => (b.type === "Drill" ? [b.props.dataset] : [])),
-	);
+	const datasets = await datasetsByIds(db, blockDatasets(blocks));
 	const evidence = await loadEvidence(db, tracker, {
 		topic: options.topic,
 		document,
@@ -240,6 +245,32 @@ export async function gatePage(
 				);
 			}
 		});
+		if (
+			block.type === "Check" &&
+			(block.props.kind === "sql" || block.props.kind === "shell")
+		) {
+			const kind = block.props.kind;
+			const row = datasets.get(block.props.dataset);
+			if (row?.kind !== kind) {
+				add(
+					"dataset_unknown",
+					`${at}/dataset`,
+					`no ${kind} dataset with ID ${block.props.dataset}; study.putDataset creates one`,
+				);
+			} else if (block.props.kind === "shell") {
+				problems.push(
+					...shellDatasetRules(block.props, row.data as ShellDataset, at),
+				);
+			} else {
+				const seen = options.prepared?.datasets.get(row.id);
+				if (seen && seen.getTime() !== row.updatedAt.getTime())
+					add(
+						"dataset_changed",
+						`${at}/dataset`,
+						`dataset ${row.id} changed while the page was being checked; send the page again`,
+					);
+			}
+		}
 		if (block.type === "Drill") {
 			const row = datasets.get(block.props.dataset);
 			// A drill's panels draw series: a dataset of another kind is none to it.
@@ -271,6 +302,7 @@ export async function gatePage(
 	}
 
 	problems.push(...(await readingProblems(db, blocks, options.topic.id)));
+	problems.push(...(options.prepared?.problems ?? []));
 
 	if (options.isNew && AI_CALLERS.includes(options.startedBy)) {
 		const { start, end } = dayBounds(options.now, options.timeZone);
@@ -485,6 +517,7 @@ async function pageProblems(
 		topic: TopicRow;
 		routeTopic: string;
 		isNew: boolean;
+		prepared?: Prepared;
 	},
 ): Promise<PageProblem[]> {
 	const checked = checkPage(document);
@@ -508,6 +541,7 @@ async function gateAll(
 		topic: TopicRow;
 		routeTopic: string;
 		isNew: boolean;
+		prepared?: Prepared;
 	},
 ): Promise<void> {
 	const problems = await pageProblems(db, tracker, document, options);
@@ -541,17 +575,27 @@ export async function putPage(
 	input: PutPageInput,
 	options: WriteOptions,
 ): Promise<PageRow> {
+	const document = asStored(input.document);
+	// The engine pre-pass runs before the transaction and the page lock, so
+	// no study write waits behind a sandbox (§2 of the ST5 design).
+	const current = await currentDocument(db, input.topic);
+	const prepared = await prepareExercises(
+		db,
+		options.engines ?? {},
+		document,
+		current,
+	);
 	return db.transaction(async (tx) => {
 		await lockPages(tx);
 		const topic = await loadTopic(tx, input.topic);
 		const page = await pageOf(tx, topic.id);
 		checkVersion(page, input.expectedVersion);
-		const document = asStored(input.document);
 		await gateAll(tx, tracker, document, {
 			...options,
 			topic,
 			routeTopic: input.topic,
 			isNew: page === null,
+			prepared,
 		});
 		return writeVersion(tx, {
 			topicId: topic.id,
@@ -562,11 +606,27 @@ export async function putPage(
 	});
 }
 
+/** The stored document of a topic's page, read without a lock; null when there is none. */
+async function currentDocument(db: Db, slug: string): Promise<unknown> {
+	const topic = await topicBySlug(db, slug);
+	const page = topic ? await pageOf(db, topic.id) : null;
+	return page?.document ?? null;
+}
+
 export type PatchPageInput = {
 	topic: string;
 	ops: PatchOp[];
 	expectedVersion?: number;
 };
+
+/** The page changed between the pre-pass's read and the locked write. */
+class PageMoved extends Error {
+	readonly version: number;
+	constructor(version: number) {
+		super(`the page moved to version ${version}`);
+		this.version = version;
+	}
+}
 
 export async function patchPage(
 	db: Db,
@@ -574,23 +634,56 @@ export async function patchPage(
 	input: PatchPageInput,
 	options: WriteOptions,
 ): Promise<PageRow> {
+	// The pre-pass needs the patched page, so it reads the page without a
+	// lock and patches a copy; the write then checks that the locked page is
+	// still the version that was read, and starts over once when it is not.
+	for (let attempt = 0; ; attempt++) {
+		try {
+			return await patchOnce(db, tracker, input, options);
+		} catch (error) {
+			if (!(error instanceof PageMoved)) throw error;
+			if (attempt >= 1)
+				throw new VersionConflict(error.version, input.expectedVersion ?? null);
+		}
+	}
+}
+
+async function patchOnce(
+	db: Db,
+	tracker: Tracker,
+	input: PatchPageInput,
+	options: WriteOptions,
+): Promise<PageRow> {
+	const topic = await loadTopic(db, input.topic);
+	const read = await pageOf(db, topic.id);
+	if (!read)
+		throw new StudyNotFound(
+			`The topic "${input.topic}" has no page yet; study.putPage writes one`,
+		);
+	checkVersion(read, input.expectedVersion);
+	const patched = applyPagePatch(read.document, input.ops);
+	if (!patched.ok) throw new StudyRefusal("page_refused", patched.problems);
+	const document = asStored(patched.document);
+	const prepared = await prepareExercises(
+		db,
+		options.engines ?? {},
+		document,
+		read.document,
+	);
 	return db.transaction(async (tx) => {
 		await lockPages(tx);
-		const topic = await loadTopic(tx, input.topic);
 		const page = await pageOf(tx, topic.id);
 		if (!page)
 			throw new StudyNotFound(
 				`The topic "${input.topic}" has no page yet; study.putPage writes one`,
 			);
-		checkVersion(page, input.expectedVersion);
-		const patched = applyPagePatch(page.document, input.ops);
-		if (!patched.ok) throw new StudyRefusal("page_refused", patched.problems);
-		const document = asStored(patched.document);
+		if (page.version !== read.version) throw new PageMoved(page.version);
 		await gateAll(tx, tracker, document, {
 			...options,
 			topic,
 			routeTopic: input.topic,
 			isNew: false,
+			prepared,
 		});
 		return writeVersion(tx, {
 			topicId: topic.id,
@@ -635,7 +728,7 @@ export type StoredPage = {
 			watched?: boolean;
 		}
 	>;
-	/** The datasets the page's drills use, by ID. */
+	/** The datasets the page's drills and exercise checks use, by ID. */
 	datasets: Record<number, DatasetWithUse>;
 	/** Block keys added or changed since the previous version. */
 	changed: string[];
@@ -744,9 +837,7 @@ export async function getPage(
 	}
 	const datasets = await datasetsWithUse(
 		db,
-		orderedBlocks(document).flatMap(([, b]) =>
-			b.type === "Drill" ? [b.props.dataset] : [],
-		),
+		blockDatasets(orderedBlocks(document)),
 	);
 	return {
 		...common,
