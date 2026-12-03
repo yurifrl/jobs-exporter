@@ -5,8 +5,8 @@
 //   { url, formats: [...], waitFor: 3000 }
 //   -> { success: true, data: { rawHtml?, markdown?, metadata: { statusCode, url, title } } }
 //
-// No connection is made here: `http` is the API's checked fetch (the access
-// rule in `packages/sources/src/http.ts`), which refuses LinkedIn and
+// No connection is made here: `http` is the API's checked request function
+// (the access rule in `packages/sources/src/http.ts`), which refuses LinkedIn and
 // non-public pages a second time.
 
 import { isLinkedIn } from "./linkedin.ts";

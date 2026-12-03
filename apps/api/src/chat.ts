@@ -109,14 +109,11 @@ export function chatTools(procedures: ImplementedProcedure[]): ToolSet {
 export function studyRefResolver(
 	procedures: ImplementedProcedure[],
 ): StudyRefResolver {
-	const find = (name: string) => {
-		const found = procedures.find((p) => p.name === name);
-		if (!found) throw new Error(`${name} is not implemented`);
-		return found;
-	};
-	const getPage = find("study.getPage");
-	const listCards = find("study.listCards");
+	const getPage = procedures.find((p) => p.name === "study.getPage");
+	const listCards = procedures.find((p) => p.name === "study.listCards");
 	return async (ref) => {
+		if (!getPage || !listCards)
+			return "study references cannot be checked here";
 		if (ref.card !== undefined) {
 			const { cards } = (await call(
 				listCards.implementation,
