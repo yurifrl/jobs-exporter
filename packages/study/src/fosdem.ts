@@ -74,7 +74,10 @@ export function fosdemTalkUrl(talk: FosdemTalk): string {
  * first and refuses one that does not parse.
  */
 export function isFosdemEventUrl(url: URL): boolean {
-	const host = url.hostname.toLowerCase().replace(/^www\./, "");
+	const host = url.hostname
+		.toLowerCase()
+		.replace(/\.+$/, "")
+		.replace(/^www\./, "");
 	return (
 		(host === "fosdem.org" || host === FOSDEM_ARCHIVE_HOST) &&
 		/^\/[^/]+\/schedule\/event(?:\/|$)/.test(url.pathname)

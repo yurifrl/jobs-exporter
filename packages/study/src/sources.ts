@@ -58,8 +58,9 @@ export function isLinkedInHost(host: string): boolean {
 }
 
 /**
- * The stored form of a URL: lower-case host, no fragment, no `utm_*`
- * parameters, no trailing `/`. Null when it is not an http or https URL.
+ * The stored form of a URL: lower-case host with no trailing dot, no
+ * fragment, no `utm_*` parameters, no trailing `/`. Null when it is not an
+ * http or https URL.
  */
 export function normalizeUrl(input: string): string | null {
 	let url: URL;
@@ -74,7 +75,9 @@ export function normalizeUrl(input: string): string | null {
 	}
 	const path = url.pathname.replace(/\/+$/, "");
 	const search = url.searchParams.size > 0 ? `?${url.searchParams}` : "";
-	return `${url.protocol}//${url.host.toLowerCase()}${path}${search}`;
+	const host = url.hostname.toLowerCase().replace(/\.+$/, "");
+	const port = url.port ? `:${url.port}` : "";
+	return `${url.protocol}//${host}${port}${path}${search}`;
 }
 
 /**
@@ -102,8 +105,9 @@ export function isReadingTalk(url: string): boolean {
 
 /**
  * Whether a stored URL is a talk whose words are a transcript (a FOSDEM talk
- * page, an InfoQ presentation): curated at most (L35), since a talk is not
- * official documentation and FOSDEM's subtitles are machine-made.
+ * page or one of its files on video.fosdem.org, an InfoQ presentation in any
+ * case and under a locale such as `/br/`): curated at most (L35), since a
+ * talk is not official documentation and FOSDEM's subtitles are machine-made.
  */
 export function isTalkPage(url: string): boolean {
 	let u: URL;
@@ -112,9 +116,12 @@ export function isTalkPage(url: string): boolean {
 	} catch {
 		return false;
 	}
+	const host = hostOf(u);
 	return (
 		isFosdemEventUrl(u) ||
-		(hostOf(u) === "infoq.com" && u.pathname.startsWith("/presentations/"))
+		host === "video.fosdem.org" ||
+		(host === "infoq.com" &&
+			/^\/(?:[a-z]{2}\/)?presentations\//i.test(u.pathname))
 	);
 }
 

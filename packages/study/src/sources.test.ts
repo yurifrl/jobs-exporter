@@ -3,7 +3,12 @@ import { addCards } from "./cards.ts";
 import { setDemand } from "./demand.ts";
 import { putPage } from "./pages.ts";
 import { StudyRefusal } from "./refusal.ts";
-import { listSources, normalizeUrl, putSources } from "./sources.ts";
+import {
+	isTalkPage,
+	listSources,
+	normalizeUrl,
+	putSources,
+} from "./sources.ts";
 import type { SourceTier } from "./tables.ts";
 import {
 	databaseUrl,
@@ -35,6 +40,35 @@ describe("normalizeUrl", () => {
 		expect(normalizeUrl("https://example.com/")).toBe("https://example.com");
 		expect(normalizeUrl("ftp://example.com/x")).toBeNull();
 		expect(normalizeUrl("not a url")).toBeNull();
+	});
+
+	test("drops a trailing dot from the host", () => {
+		expect(normalizeUrl("https://fosdem.org./2025/schedule/event/x")).toBe(
+			"https://fosdem.org/2025/schedule/event/x",
+		);
+		expect(normalizeUrl("https://Kubernetes.IO.:443/docs")).toBe(
+			"https://kubernetes.io/docs",
+		);
+	});
+});
+
+describe("isTalkPage", () => {
+	test("a FOSDEM video file, a FOSDEM page with a trailing dot, and InfoQ presentations in any case or locale are talks", () => {
+		for (const url of [
+			"https://video.fosdem.org/2025/ud2120/x.av1.webm",
+			"https://fosdem.org./2025/schedule/event/x",
+			"https://www.infoq.com/Presentations/x",
+			"https://www.infoq.com/br/presentations/x",
+			"https://archive.fosdem.org/2025/schedule/event/x",
+			"https://www.infoq.com/presentations/x",
+		])
+			expect(isTalkPage(url), url).toBe(true);
+		for (const url of [
+			"https://www.infoq.com/articles/x",
+			"https://kubernetes.io/docs/x",
+			"https://www.infoq.com/brx/presentations/x",
+		])
+			expect(isTalkPage(url), url).toBe(false);
 	});
 });
 
@@ -95,6 +129,25 @@ describe.skipIf(!databaseUrl)("putSources (Postgres)", () => {
 			"linkedin_refused",
 		]);
 		expect(await listSources(state.db)).toEqual([]);
+	});
+
+	test("a talk is never primary, through any of its addresses", async () => {
+		const urls = [
+			"https://video.fosdem.org/2025/ud2120/x.av1.webm",
+			"https://fosdem.org./2025/schedule/event/x",
+			"https://www.infoq.com/Presentations/x",
+			"https://www.infoq.com/br/presentations/x",
+		];
+		const error = await refusal(
+			putSources(
+				state.db,
+				urls.map((url, i) => ({ url, title: `T${i}`, tier: "primary" })),
+				NOW,
+			),
+		);
+		expect(error.problems.map((p) => [p.code, p.path])).toEqual(
+			urls.map((_, i) => ["tier_not_allowed", `/sources/${i}/tier`]),
+		);
 	});
 
 	test("holds forum hosts to the anecdotal tier", async () => {
