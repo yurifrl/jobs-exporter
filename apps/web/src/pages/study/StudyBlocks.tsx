@@ -7,6 +7,7 @@
 import {
 	type Answer,
 	type PageDocument,
+	type PartResult,
 	pageCatalog,
 	type Verdict,
 } from "@exporter/blocks";
@@ -29,6 +30,8 @@ import {
 	type Submit,
 	WhyChips,
 } from "./items.tsx";
+import { type PartAnswer, PlaylistBlock } from "./playlist.tsx";
+import { ReadingBlock } from "./reading.tsx";
 
 export type PageData = Pick<
 	StudyPage,
@@ -42,8 +45,16 @@ export type PageData = Pick<
 > & {
 	topic: string;
 	now: Date;
-	/** Sends a topic page answer (no session); resolves to the recorded verdict. */
-	answer: (block: string, answer: Answer) => Promise<Verdict | null>;
+	/**
+	 * Sends a topic page answer (no session); resolves to the recorded
+	 * verdict. `item` is the part of a block: a stop, a playlist or reading
+	 * check, or a plain playlist item (with a clip answer).
+	 */
+	answer: (
+		block: string,
+		answer: Answer | PartAnswer,
+		item?: string,
+	) => Promise<Verdict | null>;
 };
 
 const PageContext = createContext<PageData | null>(null);
@@ -91,6 +102,20 @@ function Block({
 			{children}
 		</section>
 	);
+}
+
+/** The latest answers to a block's parts, by item key (`<block>#<item>` in lastAttempts). */
+function partsOf(page: PageData, block: string): Record<string, PartResult> {
+	const prefix = `${block}#`;
+	const parts: Record<string, PartResult> = {};
+	for (const [key, attempt] of Object.entries(page.lastAttempts)) {
+		if (!key.startsWith(prefix)) continue;
+		parts[key.slice(prefix.length)] =
+			attempt.watched === undefined
+				? { correct: attempt.correct }
+				: { correct: attempt.correct, watched: attempt.watched };
+	}
+	return parts;
 }
 
 function chipsOf(page: PageData, key: string) {
@@ -266,19 +291,34 @@ const components: Components<typeof pageCatalog> = {
 			</Block>
 		);
 	},
-	// Drawn in ST4's video web slice; one line until then.
 	Playlist: ({ props }) => {
 		const page = usePage();
 		const key = keyOf(props);
+		const seconds =
+			props.mode === "stops"
+				? props.clip.end - props.clip.start
+				: props.items.reduce((sum, i) => sum + i.clip.end - i.clip.start, 0);
+		const count =
+			props.mode === "stops"
+				? `${props.stops.length} ${props.stops.length === 1 ? "stop" : "stops"}`
+				: `${props.items.length} clips`;
 		return (
 			<Block blockKey={key} label={`playlist · ${props.mode}`}>
 				<h3>
 					{props.title}
+					<span className="st-count">
+						{count}, {Math.max(1, Math.round(seconds / 60))} min
+					</span>
 					<WhyChips chips={chipsOf(page, key)} />
 				</h3>
-				<p className="st-muted">
-					A playlist of FOSDEM clips; it plays here in a later update.
-				</p>
+				<PlaylistBlock
+					topic={page.topic}
+					blockKey={key}
+					props={props}
+					videos={page.videos}
+					latest={partsOf(page, key)}
+					submit={(item, answer) => page.answer(key, answer, item)}
+				/>
 			</Block>
 		);
 	},
@@ -291,9 +331,13 @@ const components: Components<typeof pageCatalog> = {
 					{props.title}
 					<WhyChips chips={chipsOf(page, key)} />
 				</h3>
-				<p className="st-muted">
-					A passage of {props.speakers}'s talk; it shows here in a later update.
-				</p>
+				<ReadingBlock
+					topic={page.topic}
+					blockKey={key}
+					props={props}
+					source={page.sources[String(props.source)] ?? null}
+					submit={(item, answer) => page.answer(key, answer, item)}
+				/>
 			</Block>
 		);
 	},
