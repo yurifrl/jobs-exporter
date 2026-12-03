@@ -649,10 +649,14 @@ describe("the MCP endpoint", () => {
 	const failing = {
 		fail: read
 			.route({ method: "POST", path: "/fail", summary: "Fail (test only)" })
-			.input(z.object({ kind: z.enum(["wrapped", "orpc", "plain", "secret"]) }))
+			.input(
+				z.object({
+					kind: z.enum(["wrapped", "orpc", "plain", "secret", "reason"]),
+				}),
+			)
 			.output(z.object({})),
 	};
-	async function failWith(kind: string) {
+	async function failResult(kind: string) {
 		const t = implement(failing).$context<ApiContext>();
 		const router = t.router({
 			fail: t.fail.handler(({ input }) => {
@@ -664,6 +668,16 @@ describe("the MCP endpoint", () => {
 					throw new ORPCError("BAD_REQUEST", {
 						message: "The query failed",
 						cause: reason,
+					});
+				}
+				if (input.kind === "reason") {
+					throw new ORPCError("BAD_REQUEST", {
+						message: 'Refused "fail": 1 problem',
+						data: {
+							reason: "page_refused",
+							problems: [{ path: "title", message: "too long" }],
+							more: 0,
+						},
 					});
 				}
 				if (input.kind === "secret") {
@@ -684,8 +698,32 @@ describe("the MCP endpoint", () => {
 			arguments: { kind },
 		});
 		await client.close();
-		return JSON.stringify(result.content);
+		return result;
 	}
+	async function failWith(kind: string) {
+		return JSON.stringify((await failResult(kind)).content);
+	}
+
+	test("a tool error with a reason code starts its text with [reason: ...] and carries data as structured content", async () => {
+		const result = await failResult("reason");
+		expect(result.isError).toBe(true);
+		const [first] = result.content as { type: string; text: string }[];
+		expect(first?.text).toBe(
+			'[reason: page_refused] Refused "fail": 1 problem',
+		);
+		expect(result.structuredContent).toEqual({
+			reason: "page_refused",
+			problems: [{ path: "title", message: "too long" }],
+			more: 0,
+		});
+	});
+
+	test("a tool error with no reason code has plain text and no structured content", async () => {
+		const result = await failResult("plain");
+		expect(result.isError).toBe(true);
+		expect(JSON.stringify(result.content)).not.toContain("[reason");
+		expect(result.structuredContent).toBeUndefined();
+	});
 
 	test("a tool error carries the cause chain, without connection strings", async () => {
 		expect(await failWith("wrapped")).toContain(
