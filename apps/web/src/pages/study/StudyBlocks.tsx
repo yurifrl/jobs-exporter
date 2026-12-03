@@ -1,0 +1,271 @@
+// Draws a stored study page with json-render (ST2), as Blocks.tsx draws a
+// chat document: a registry over `pageCatalog`, the provider and the
+// renderer. A json-render component sees only its props, so each block's key
+// is added to its props here, and the page's data (cards, sources, chips,
+// the answer handler) comes through a React context.
+
+import {
+	type Answer,
+	type PageDocument,
+	pageCatalog,
+	type Verdict,
+} from "@exporter/blocks";
+import type { StudyPage } from "@exporter/contract";
+import {
+	type Components,
+	defineRegistry,
+	JSONUIProvider,
+	Renderer,
+} from "@json-render/react";
+import { createContext, type ReactNode, useContext, useMemo } from "react";
+import { ExternalLink } from "../../components/ui.tsx";
+import {
+	CheckItem,
+	ClipItem,
+	MiniCard,
+	type Submit,
+	WhyChips,
+	youtubeId,
+} from "./items.tsx";
+
+export type PageData = Pick<
+	StudyPage,
+	"cards" | "sources" | "why" | "changed" | "lastAttempts"
+> & {
+	topic: string;
+	now: Date;
+	/** Sends a topic page answer (no session); resolves to the recorded verdict. */
+	answer: (block: string, answer: Answer) => Promise<Verdict | null>;
+};
+
+const PageContext = createContext<PageData | null>(null);
+
+function usePage(): PageData {
+	const page = useContext(PageContext);
+	if (page === null) throw new Error("a study block outside its page");
+	return page;
+}
+
+/** The key json-render does not hand a component, put in its props. */
+function keyOf(props: unknown): string {
+	return (props as { blockKey?: string }).blockKey ?? "";
+}
+
+function withKeys(document: PageDocument): PageDocument {
+	const elements: Record<string, unknown> = {};
+	for (const [key, element] of Object.entries(document.elements)) {
+		elements[key] = { ...element, props: { ...element.props, blockKey: key } };
+	}
+	return { ...document, elements } as PageDocument;
+}
+
+/** A block: its faint type label in the margin (on wide screens), then its body. */
+function Block({
+	blockKey,
+	label,
+	children,
+}: {
+	blockKey: string;
+	label: string;
+	children: ReactNode;
+}) {
+	const page = usePage();
+	const changed = page.changed.includes(blockKey);
+	return (
+		<section
+			className="st-block"
+			id={`block-${blockKey}`}
+			data-block={blockKey}
+		>
+			<span className={changed ? "st-block-label changed" : "st-block-label"}>
+				{label}
+			</span>
+			{children}
+		</section>
+	);
+}
+
+function chipsOf(page: PageData, key: string) {
+	const chip = page.why[key];
+	return chip ? [chip] : [];
+}
+
+/** Where each source is used on the page, for the Sources list. */
+function usesOf(document: PageDocument, page: PageData): Map<number, string[]> {
+	const uses = new Map<number, string[]>();
+	const add = (id: number, what: string) => {
+		const list = uses.get(id) ?? [];
+		if (!list.includes(what)) list.push(what);
+		uses.set(id, list);
+	};
+	const root = document.elements[document.root];
+	let checks = 0;
+	for (const key of root?.children ?? []) {
+		const element = document.elements[key];
+		if (element === undefined) continue;
+		if (element.type === "Check") {
+			checks += 1;
+			add(element.props.source, `check ${checks}`);
+		}
+		if (element.type === "Clip") add(element.props.source, "clip");
+		if (element.type === "Deck") {
+			for (const id of element.props.cards) {
+				const card = page.cards[String(id)];
+				if (card) add(card.sourceId, "deck");
+			}
+		}
+	}
+	return uses;
+}
+
+const components: Components<typeof pageCatalog> = {
+	Page: ({ children }) => <div className="st-blocks">{children}</div>,
+	Summary: ({ props }) => {
+		const page = usePage();
+		const key = keyOf(props);
+		return (
+			<Block blockKey={key} label="summary">
+				<h3>
+					{props.title ?? "What an interviewer wants to hear"}
+					<WhyChips chips={chipsOf(page, key)} />
+				</h3>
+				<ul className="st-summary-lines">
+					{props.lines.map((line) => (
+						<li key={line}>{line}</li>
+					))}
+				</ul>
+			</Block>
+		);
+	},
+	Deck: ({ props }) => {
+		const page = usePage();
+		const key = keyOf(props);
+		const cards = props.cards
+			.map((id) => page.cards[String(id)])
+			.filter((card) => card !== undefined);
+		const due = cards.filter(
+			(card) =>
+				card.state !== "new" && Date.parse(card.due) <= page.now.getTime(),
+		).length;
+		return (
+			<Block blockKey={key} label="deck">
+				<h3>
+					{props.title ?? "Cards in this topic"}
+					<span className="st-count">
+						{cards.length} {cards.length === 1 ? "card" : "cards"}
+						{due > 0 ? `, ${due} due` : ""}
+					</span>
+					<WhyChips chips={chipsOf(page, key)} />
+				</h3>
+				<div className="st-deck">
+					{cards.map((card) => (
+						<MiniCard key={card.id} card={card} now={page.now} />
+					))}
+				</div>
+			</Block>
+		);
+	},
+	Check: ({ props }) => {
+		const page = usePage();
+		const key = keyOf(props);
+		const submit: Submit = (answer) => page.answer(key, answer);
+		const last = page.lastAttempts[key];
+		return (
+			<Block blockKey={key} label={`check · ${props.kind}`}>
+				<WhyChips chips={chipsOf(page, key)} />
+				<CheckItem
+					blockKey={key}
+					topic={page.topic}
+					props={props}
+					why={[]}
+					mode="page"
+					submit={submit}
+				/>
+				{last && (
+					<p className="st-last">
+						Last answered {last.correct ? "right" : "wrong"},{" "}
+						{new Date(last.at).toLocaleDateString(undefined, {
+							day: "numeric",
+							month: "short",
+						})}
+						.
+					</p>
+				)}
+			</Block>
+		);
+	},
+	Clip: ({ props }) => {
+		const page = usePage();
+		const key = keyOf(props);
+		const source = page.sources[String(props.source)] ?? null;
+		return (
+			<Block blockKey={key} label="clip">
+				<h3>
+					{props.title}
+					<WhyChips chips={chipsOf(page, key)} />
+				</h3>
+				<ClipItem
+					props={props}
+					videoId={source ? youtubeId(source.url) : null}
+					source={source}
+					why={[]}
+					mode="page"
+				/>
+			</Block>
+		);
+	},
+	Sources: ({ props }) => {
+		const page = usePage();
+		const key = keyOf(props);
+		const document = useContext(DocumentContext);
+		const uses = document ? usesOf(document, page) : new Map();
+		return (
+			<Block blockKey={key} label="sources">
+				<h3>Sources</h3>
+				<ul className="st-sources">
+					{props.items.map((id) => {
+						const source = page.sources[String(id)];
+						return (
+							<li key={id} className="st-source">
+								{source ? (
+									<ExternalLink href={source.url}>{source.title}</ExternalLink>
+								) : (
+									<span className="st-muted">Source {id}</span>
+								)}
+								<span>
+									{[source?.tier, ...(uses.get(id) ?? [])]
+										.filter(Boolean)
+										.join(" · ")}
+								</span>
+							</li>
+						);
+					})}
+				</ul>
+			</Block>
+		);
+	},
+};
+
+const DocumentContext = createContext<PageDocument | null>(null);
+
+const { registry } = defineRegistry(pageCatalog, { components, actions: {} });
+
+/** A checked study page document, drawn block by block. */
+export function StudyBlocks({
+	document,
+	data,
+}: {
+	document: PageDocument;
+	data: PageData;
+}) {
+	const spec = useMemo(() => withKeys(document), [document]);
+	return (
+		<PageContext.Provider value={data}>
+			<DocumentContext.Provider value={document}>
+				<JSONUIProvider registry={registry}>
+					<Renderer spec={spec} registry={registry} />
+				</JSONUIProvider>
+			</DocumentContext.Provider>
+		</PageContext.Provider>
+	);
+}
