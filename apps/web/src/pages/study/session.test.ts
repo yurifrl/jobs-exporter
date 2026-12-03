@@ -18,6 +18,7 @@ import {
 	saveSession,
 	sessionMinutes,
 	setDrill,
+	setParts,
 	startSession,
 } from "./session.ts";
 
@@ -312,7 +313,7 @@ describe("drills in the session (ST4)", () => {
 		expect(state.results).toHaveLength(4);
 	});
 
-	test("clip, playlist and reading items are left out until the video web slice draws them", () => {
+	test("clip, playlist and reading items are kept for the player to draw", () => {
 		const clip = {
 			kind: "clip" as const,
 			topic: "k8s-networking",
@@ -350,8 +351,69 @@ describe("drills in the session (ST4)", () => {
 			"s-1",
 			NOW,
 		);
-		expect(state.items.map((i) => i.kind)).toEqual(["card", "check", "check"]);
-		expect(state.results).toHaveLength(3);
+		expect(state.items.map((i) => i.kind)).toEqual([
+			"clip",
+			"card",
+			"check",
+			"check",
+			"playlist",
+			"reading",
+		]);
+		expect(state.results).toHaveLength(6);
+		expect(keyItem(playlist)).toEqual({ kind: "plain" });
+		expect(keyItem({ ...playlist, part: { mode: "stops" } })).toEqual({
+			kind: "stops",
+		});
+		expect(keyItem(reading)).toEqual({ kind: "reading" });
+	});
+
+	test("the parts answered in a playlist or reading item survive a reload, and moving on clears them", () => {
+		const storage = new MemoryStorage();
+		let state = startSession(drillSession, "s-1", NOW);
+		state = setParts(state, ["inject"]);
+		saveSession(storage, state);
+		const resumed = loadSession(storage, new Date(NOW.getTime() + 60_000));
+		expect(resumed?.parts).toEqual(["inject"]);
+		expect(advance(state, NOW).parts).toBeUndefined();
+		// A broken parts list is not a stored session.
+		storage.setItem(SESSION_KEY, JSON.stringify({ ...state, parts: "inject" }));
+		expect(loadSession(storage, NOW)).toBeNull();
+	});
+
+	test("keyAction for stops: Space plays, letters answer, Enter checks then continues", () => {
+		const stops = { kind: "stops" } as const;
+		expect(keyAction(stops, "ask", " ")).toEqual({ type: "play" });
+		expect(keyAction(stops, "ask", "b")).toEqual({ type: "choose", index: 1 });
+		expect(keyAction(stops, "ask", "6")).toEqual({ type: "choose", index: 5 });
+		expect(keyAction(stops, "ask", "Enter")).toEqual({ type: "check" });
+		expect(keyAction(stops, "answered", "b")).toBeNull();
+		expect(keyAction(stops, "answered", "Enter")).toEqual({
+			type: "continue",
+		});
+		expect(keyAction(stops, "ask", "f")).toEqual({ type: "flag" });
+		expect(keyAction({ kind: "per-clip" }, "ask", " ")).toEqual({
+			type: "play",
+		});
+	});
+
+	test("keyAction for a plain item: Space plays, Enter is watched, S skips", () => {
+		const plain = { kind: "plain" } as const;
+		expect(keyAction(plain, "ask", " ")).toEqual({ type: "play" });
+		expect(keyAction(plain, "ask", "Enter")).toEqual({ type: "watched" });
+		expect(keyAction(plain, "ask", "S")).toEqual({ type: "skip" });
+		expect(keyAction({ kind: "clip" }, "ask", " ")).toEqual({ type: "play" });
+	});
+
+	test("keyAction for a reading: no video, so Space does nothing; letters answer", () => {
+		const reading = { kind: "reading" } as const;
+		expect(keyAction(reading, "ask", " ")).toBeNull();
+		expect(keyAction(reading, "ask", "a")).toEqual({
+			type: "choose",
+			index: 0,
+		});
+		expect(keyAction(reading, "answered", "Enter")).toEqual({
+			type: "continue",
+		});
 	});
 
 	test("a reload resumes the drill at its step with the choices so far", () => {
