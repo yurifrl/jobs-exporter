@@ -244,6 +244,30 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		);
 	});
 
+	test("a refusal carries at most 100 problems, and says how many more there are", async () => {
+		const { r } = await seed();
+		const elements: Record<string, unknown> = {
+			page: {
+				type: "Page",
+				props: { topic: "k8s-networking", title: "K" },
+				children: ["a-0"],
+			},
+		};
+		for (let i = 0; i < 150; i++)
+			elements[`a-${i}`] = { type: "Nope", props: {} };
+		const error = await failure(
+			call(
+				r.study.putPage,
+				{ topic: "k8s-networking", document: { root: "page", elements } },
+				page,
+			),
+		);
+		const data = error.data as { problems: unknown[]; more: number };
+		expect(data.problems).toHaveLength(100);
+		expect(data.more).toBeGreaterThanOrEqual(50);
+		expect(error.message).toContain(`${100 + data.more} problems`);
+	});
+
 	test("a version mismatch is a 409 with the current version", async () => {
 		const { r, document } = await seed();
 		await call(

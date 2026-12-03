@@ -209,8 +209,10 @@ const AGAIN: Record<string, string> = {
 	demand_refused: "the topics",
 };
 
-/** The most problems the message spells out; `data.problems` has them all. */
+/** The most problems the message spells out. */
 const MESSAGE_PROBLEMS = 20;
+/** The most problems `data.problems` carries; `data.more` counts the rest. */
+const DATA_PROBLEMS = 100;
 
 /** Runs a study call, turning the study package's errors into oRPC errors. */
 async function answer<T>(name: string, run: () => Promise<T>): Promise<T> {
@@ -227,7 +229,11 @@ async function answer<T>(name: string, run: () => Promise<T>): Promise<T> {
 			const count = `${problems.length} ${problems.length === 1 ? "problem" : "problems"}`;
 			throw new ORPCError("BAD_REQUEST", {
 				message: `Refused "${name}": ${count}. Fix these and send ${AGAIN[reason] ?? "it"} again:\n${lines.join("\n")}`,
-				data: { reason, problems },
+				data: {
+					reason,
+					problems: problems.slice(0, DATA_PROBLEMS),
+					more: Math.max(0, problems.length - DATA_PROBLEMS),
+				},
 			});
 		}
 		if (error instanceof VersionConflict) {

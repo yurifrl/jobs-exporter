@@ -7,7 +7,7 @@ export {
 	shuffledOrder,
 	type Verdict,
 } from "./answers.ts";
-export { actionMessage, catalog, type SendParams } from "./catalog.ts";
+export { actionMessage, catalog, limits, type SendParams } from "./catalog.ts";
 export {
 	type CheckError,
 	type CheckResult,

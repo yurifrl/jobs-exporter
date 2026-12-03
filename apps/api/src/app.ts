@@ -72,6 +72,40 @@ export function generateOpenApi() {
 	});
 }
 
+/**
+ * The largest request body a study route takes. A page is at most 200
+ * elements of short fields, far below this; the cap keeps a runaway caller
+ * from making the server parse megabytes. The other routes (CV and YAML
+ * imports among them) keep Bun's own limit.
+ */
+export const STUDY_BODY_MAX = 2 * 1024 * 1024;
+const STUDY_PREFIX = `${API_PREFIX}/study/`;
+
+/**
+ * The request with its body read, or null when the body is over `max`
+ * bytes. A Content-Length over the cap is refused unread; otherwise the body
+ * is read only up to the cap, whatever the header claims.
+ */
+async function capBody(request: Request, max: number): Promise<Request | null> {
+	const declared = Number(request.headers.get("content-length") ?? "");
+	if (Number.isFinite(declared) && declared > max) return null;
+	if (!request.body) return request;
+	const reader = request.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		size += value.byteLength;
+		if (size > max) {
+			await reader.cancel();
+			return null;
+		}
+		chunks.push(value);
+	}
+	return new Request(request, { body: Buffer.concat(chunks) });
+}
+
 function notFound(): Response {
 	return errorResponse("NOT_FOUND", "No route here");
 }
@@ -126,6 +160,16 @@ export function createApp(options: AppOptions): App {
 			}
 			openApi ??= generateOpenApi();
 			return Response.json(await openApi);
+		}
+		if (pathname.startsWith(STUDY_PREFIX)) {
+			const capped = await capBody(request, STUDY_BODY_MAX);
+			if (!capped) {
+				return errorResponse(
+					"PAYLOAD_TOO_LARGE",
+					`Refused: a study request body is at most ${STUDY_BODY_MAX} bytes`,
+				);
+			}
+			return (await api(capped)) ?? notFound();
 		}
 		if (pathname === API_PREFIX || pathname.startsWith(`${API_PREFIX}/`)) {
 			return (await api(request)) ?? notFound();

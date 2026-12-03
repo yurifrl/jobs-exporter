@@ -212,13 +212,29 @@ export const StudyRetireCardOutput = z.object({
 
 // Pages -------------------------------------------------------------------
 
+/** The most elements a page document holds: `limits.elements` in `@exporter/blocks`. */
+export const STUDY_PAGE_ELEMENTS_MAX = 200;
+/** The longest JSON pointer a patch op takes. */
+export const STUDY_PATCH_PATH_MAX = 512;
+/** The most characters a patch op's value takes, as JSON. */
+export const STUDY_PATCH_VALUE_MAX = 64_000;
+
 /**
  * A page document, typed loosely: a loose object, so no top-level key is
  * dropped before `checkPage` sees it.
  */
 export const PageDocumentInput = z.looseObject({
-	root: z.string(),
-	elements: z.record(z.string(), z.unknown()),
+	root: z.string().max(64),
+	elements: z
+		.record(z.string().max(64), z.unknown())
+		.refine(
+			(elements) => Object.keys(elements).length <= STUDY_PAGE_ELEMENTS_MAX,
+			{
+				message: `a page has at most ${STUDY_PAGE_ELEMENTS_MAX} elements`,
+				abort: true,
+			},
+		)
+		.meta({ maxProperties: STUDY_PAGE_ELEMENTS_MAX }),
 });
 
 /** One problem a page has: its code (the first word of the message), a JSON pointer and the message. */
@@ -284,8 +300,18 @@ export type StudyPutPageInput = z.input<typeof StudyPutPageInput>;
 export const StudyPatchOp = z.object({
 	op: z.enum(["add", "remove", "replace", "test"]),
 	/** A JSON pointer under /elements/, e.g. /elements/dns/props/explain. */
-	path: z.string(),
-	value: z.unknown().optional(),
+	path: z.string().max(STUDY_PATCH_PATH_MAX),
+	value: z
+		.unknown()
+		.optional()
+		.refine(
+			(value) =>
+				value === undefined ||
+				(JSON.stringify(value)?.length ?? 0) <= STUDY_PATCH_VALUE_MAX,
+			{
+				message: `a value is at most ${STUDY_PATCH_VALUE_MAX} characters of JSON`,
+			},
+		),
 });
 
 export const StudyPatchPageInput = z.object({

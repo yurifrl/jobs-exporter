@@ -3,6 +3,7 @@
 // checks they agree.
 
 import { expect, test } from "bun:test";
+import * as blocks from "@exporter/blocks";
 import * as contract from "@exporter/contract";
 import * as runs from "@exporter/runs";
 import * as study from "@exporter/study";
@@ -17,4 +18,17 @@ test("the study package's callers, stages and tiers are the contract's and the t
 	expect([...study.SOURCE_TIERS]).toEqual([...contract.STUDY_SOURCE_TIERS]);
 	expect([...study.FLAG_RESOLUTIONS]).toEqual([...contract.FLAG_RESOLUTIONS]);
 	expect([...study.RATINGS]).toEqual([...contract.STUDY_RATINGS]);
+});
+
+test("the contract's page element cap is the blocks package's", () => {
+	expect(contract.STUDY_PAGE_ELEMENTS_MAX).toBe(blocks.limits.elements);
+	const op = { op: "test", path: "/elements/page", value: 1 };
+	const ops = (n: number) => ({
+		topic: "k8s-networking",
+		ops: Array.from({ length: n }, () => op),
+	});
+	const parse = (n: number) =>
+		contract.StudyPatchPageInput.safeParse(ops(n)).success;
+	expect(parse(blocks.PATCH_OPS_MAX)).toBe(true);
+	expect(parse(blocks.PATCH_OPS_MAX + 1)).toBe(false);
 });
