@@ -8,6 +8,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 import { answer, runExercise } from "./attempts.ts";
 import { listDatasets, putDataset } from "./datasets.ts";
+import { home } from "./home.ts";
 import {
 	EngineBusy,
 	type Engines,
@@ -684,6 +685,19 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 			expect(row?.failedChecks).toMatchObject([
 				{ block: "per-service", kind: "sql" },
 			]);
+		});
+
+		test("home previews count hands-on checks apart from the quick checks", async () => {
+			const { doc, put } = await seed();
+			await put(doc());
+			await deletePage(state.db, "k8s-networking");
+			const view = home(
+				await loadSnapshot(state.db, tracker, { now: NOW, timeZone: TZ }),
+				[],
+			);
+			expect(view.previews[5]).toMatchObject({ handsOn: 0, checks: 0 });
+			expect(view.previews[12]).toMatchObject({ handsOn: 1, checks: 0 });
+			expect(view.previews[30]).toMatchObject({ handsOn: 2, checks: 0 });
 		});
 
 		test("a hands-on check whose dataset is missing is not offered", async () => {

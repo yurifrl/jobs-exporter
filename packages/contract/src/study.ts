@@ -880,7 +880,10 @@ const Preview = z.object({
 	cards: z.number().int(),
 	/** Video items: clips and playlist parts. */
 	clips: z.number().int(),
+	/** Quick checks (choice, numeric, order). */
 	checks: z.number().int(),
+	/** Hands-on checks (sql, manifest, shell). */
+	handsOn: z.number().int(),
 	drills: z.number().int(),
 	readings: z.number().int(),
 	minutes: z.number(),

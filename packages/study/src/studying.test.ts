@@ -562,6 +562,7 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 			cards: 0,
 			clips: 0,
 			checks: 0,
+			handsOn: 0,
 			drills: 0,
 			readings: 0,
 			minutes: 0,
