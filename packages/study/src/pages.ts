@@ -210,11 +210,12 @@ export async function gatePage(
 		});
 		if (block.type === "Drill") {
 			const row = datasets.get(block.props.dataset);
-			if (!row) {
+			// A drill's panels draw series: a dataset of another kind is none to it.
+			if (row?.kind !== "series") {
 				add(
 					"dataset_unknown",
 					`${at}/dataset`,
-					`no study dataset with ID ${block.props.dataset}; study.putDataset creates one`,
+					`no series dataset with ID ${block.props.dataset}; study.putDataset creates one`,
 				);
 			} else {
 				const data = row.data as SeriesDataset;

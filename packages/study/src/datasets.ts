@@ -5,12 +5,14 @@
 import {
 	checkDataset,
 	type DatasetKind,
+	type PageDocument,
 	type PageProblem,
+	pageShape,
 	problem,
 } from "@exporter/blocks";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
-import { orderedBlocks } from "./page-document.ts";
+import { shapedBlocks } from "./page-document.ts";
 import { StudyRefusal } from "./refusal.ts";
 import {
 	type StartedBy,
@@ -39,7 +41,12 @@ async function datasetUses(db: Db): Promise<Map<number, string[]>> {
 		.orderBy(asc(studyTopics.slug));
 	const uses = new Map<number, string[]>();
 	for (const page of pages) {
-		for (const [, block] of orderedBlocks(page.document)) {
+		// A stored page that no longer passes its checks still protects the
+		// datasets its drills name, as long as its blocks have their shape.
+		const shaped = pageShape.safeParse(page.document).success
+			? shapedBlocks(page.document as PageDocument)
+			: [];
+		for (const [, block] of shaped) {
 			if (block.type !== "Drill") continue;
 			const slugs = uses.get(block.props.dataset) ?? [];
 			if (!slugs.includes(page.slug)) slugs.push(page.slug);

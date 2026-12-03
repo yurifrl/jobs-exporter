@@ -832,7 +832,8 @@ export function diagramRules(at: string, props: DiagramProps): PageProblem[] {
 	try {
 		return collectRules(at, props);
 	} catch {
-		return [];
+		// Never accepted unchecked: what cannot be laid out cannot be drawn.
+		return [problem("invalid_block", at, "the diagram could not be laid out")];
 	}
 }
 
@@ -856,14 +857,25 @@ function collectRules(at: string, props: DiagramProps): PageProblem[] {
 		const edge = props.edges[i] as Edge;
 		const from = p.nodeLayer[index.get(edge.from) as number] as number;
 		const to = p.nodeLayer[index.get(edge.to) as number] as number;
-		if (to > from)
+		if (to >= from)
 			problems.push(
 				problem(
 					"diagram_back_edge",
 					`${at}/edges/${i}`,
-					`${edge.from} → ${edge.to} is marked back but runs forward; a back edge returns to an earlier layer`,
+					`${edge.from} → ${edge.to} is marked back but does not return to an earlier layer`,
 				),
 			);
+		else {
+			const through = backEdgeObstacle(props, i);
+			if (through)
+				problems.push(
+					problem(
+						"diagram_back_edge",
+						`${at}/edges/${i}`,
+						`${edge.from} → ${edge.to} would be drawn through "${through}"; list the nodes so a back edge's ends come first in their layers`,
+					),
+				);
+		}
 	}
 	if (p.layers > DIAGRAM_LAYERS_MAX)
 		problems.push(
@@ -899,6 +911,34 @@ function collectRules(at: string, props: DiagramProps): PageProblem[] {
 		);
 	}
 	return problems;
+}
+
+/**
+ * The first box, other than its own ends, that back edge `i` would be drawn
+ * through in either orientation; null when it runs clear.
+ */
+function backEdgeObstacle(props: DiagramProps, i: number): string | null {
+	const edge = props.edges[i] as Edge;
+	for (const orientation of ["landscape", "portrait"] as const) {
+		const layout = layoutDiagram(props, orientation);
+		const wire = layout.wires.find(
+			(w) => w.back && w.from === edge.from && w.to === edge.to,
+		);
+		if (!wire) continue;
+		for (const box of layout.boxes) {
+			if (box.key === edge.from || box.key === edge.to) continue;
+			for (let k = 1; k < wire.points.length; k++) {
+				const [x1, y1] = wire.points[k - 1] as [number, number];
+				const [x2, y2] = wire.points[k] as [number, number];
+				const crossesX =
+					Math.max(x1, x2) > box.x && Math.min(x1, x2) < box.x + box.w;
+				const crossesY =
+					Math.max(y1, y2) > box.y && Math.min(y1, y2) < box.y + box.h;
+				if (crossesX && crossesY) return box.key;
+			}
+		}
+	}
+	return null;
 }
 
 function stepProblems(at: string, props: DiagramProps): PageProblem[] {

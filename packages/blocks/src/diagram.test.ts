@@ -389,6 +389,26 @@ describe("diagramRules", () => {
 		expect(found?.path).toBe(`${AT}/edges/6`);
 	});
 
+	test("diagram_back_edge: one within a layer, or one drawn through another box", () => {
+		// api → cache and api → db; db is listed after cache, so a back edge
+		// from db would leave db's top through cache in landscape.
+		const through = bare(
+			["web", "api", "cache", "db"],
+			["web>api", "api>cache", "api>db"],
+		);
+		through.edges.push({ from: "db", to: "web", back: true });
+		const found = diagramRules(AT, through).find(
+			(p) => p.code === "diagram_back_edge",
+		);
+		expect(found?.message).toContain('through "cache"');
+		const sameLayer = bare(
+			["web", "api", "cache", "db"],
+			["web>api", "api>cache", "api>db"],
+		);
+		sameLayer.edges.push({ from: "db", to: "cache", back: true });
+		expect(codes(sameLayer)).toContain("diagram_back_edge");
+	});
+
 	test("diagram_zone: a node without a zone, an unknown zone, or a zone without zones", () => {
 		const none = clone((p) => {
 			delete (p.nodes[0] as { zone?: string }).zone;

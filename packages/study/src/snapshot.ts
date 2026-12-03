@@ -95,7 +95,8 @@ export function datasetOf(
 	snapshot: Snapshot,
 	id: number,
 ): SeriesDataset | null {
-	return (snapshot.datasets.get(id)?.data as SeriesDataset | undefined) ?? null;
+	const row = snapshot.datasets.get(id);
+	return row?.kind === "series" ? (row.data as SeriesDataset) : null;
 }
 
 export async function loadSnapshot(
