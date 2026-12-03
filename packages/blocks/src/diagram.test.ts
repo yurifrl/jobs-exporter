@@ -1,6 +1,16 @@
 import { describe, expect, test } from "vitest";
-import { diagramRules, layoutDiagram } from "./diagram.ts";
+import {
+	DIAGRAM_BOX_PAD,
+	DIAGRAM_TEXT,
+	type DiagramLayout,
+	diagramRules,
+	diagramTextWidth,
+	layoutDiagram,
+} from "./diagram.ts";
 import type { DiagramProps } from "./page.ts";
+import realDiagram from "./test-fixtures/diagram-otel.real.json" with {
+	type: "json",
+};
 
 const AT = "/elements/packet-path/props";
 
@@ -82,8 +92,7 @@ describe("layoutDiagram", () => {
 		const portrait = layoutDiagram(fixture, "portrait");
 		expect(landscape.crossings).toBe(0);
 		expect(portrait.crossings).toBe(0);
-		expect(landscape.width).toBe(720);
-		expect(portrait.width).toBe(360);
+		expect(portrait.width).toBe(320);
 		expect(landscape.layers).toBe(6);
 		expect(landscape.widest).toBe(2);
 		expect(landscape.boxes).toHaveLength(6);
@@ -226,21 +235,28 @@ describe("layoutDiagram", () => {
 		expect(extra?.x ?? 0).toBeGreaterThan((host?.x ?? 0) + (host?.w ?? 0));
 	});
 
-	test("portrait box widths follow the formula for 1, 2 and 3 in a row", () => {
+	test("portrait box widths share the row: 1, 2 and 3 in a row", () => {
 		const widthOf = (props: DiagramProps, key: string) =>
 			layoutDiagram(props, "portrait").boxes.find((b) => b.key === key)?.w;
 		expect(widthOf(bare(["a", "b"], ["a>b"]), "a")).toBe(220);
-		expect(widthOf(bare(["a", "b", "c"], ["a>c", "b>c"]), "a")).toBe(157);
+		expect(widthOf(bare(["a", "b", "c"], ["a>c", "b>c"]), "a")).toBe(142);
 		expect(
 			widthOf(bare(["a", "b", "c", "d"], ["a>d", "b>d", "c>d"]), "a"),
-		).toBe(100);
+		).toBe(90.5);
 	});
 
-	test("landscape box width follows the formula for the layer count", () => {
-		const layout = layoutDiagram(fixture, "landscape");
-		expect(layout.boxes[0]?.w).toBe(84.5);
+	test("landscape box widths follow their text, from 84 to 168", () => {
 		const two = layoutDiagram(bare(["a", "b"], ["a>b"]), "landscape");
-		expect(two.boxes[0]?.w).toBe(170);
+		expect(two.boxes[0]?.w).toBe(84);
+		const long = bare(["a", "b"], ["a>b"]);
+		long.nodes[0] = { key: "a", label: "Remote context" };
+		long.nodes[1] = { key: "b", label: "A title far longer than a box" };
+		const [a, b] = layoutDiagram(long, "landscape").boxes;
+		expect(a?.w).toBeGreaterThan(84);
+		expect(a?.w).toBeLessThan(168);
+		expect(a?.label).toEqual(["Remote context"]);
+		expect(b?.w).toBe(168);
+		expect(b?.label).toHaveLength(2);
 	});
 
 	test("a back edge runs outside the drawing and is not counted", () => {
@@ -274,36 +290,33 @@ describe("layoutDiagram", () => {
 		expect(plain.crossings).toBe(landscape.crossings);
 	});
 
-	test("wraps a label to two lines and cuts a long note with an ellipsis", () => {
+	test("wraps a long title and note onto as many lines as they need, and the box grows", () => {
 		const props = bare(["a", "b", "c"], ["a>c", "b>c"]);
 		props.nodes[0] = {
 			key: "a",
 			label: "Packet filtering and NAT",
-			note: "a very long note that keeps going on and on and on until it is cut",
+			note: "a very long note that keeps going",
 		};
 		const box = layoutDiagram(props, "portrait").boxes.find(
 			(b) => b.key === "a",
 		);
-		expect(box?.w).toBe(157);
+		expect(box?.w).toBe(142);
 		expect(box?.label).toEqual(["Packet filtering", "and NAT"]);
-		expect(box?.note).toHaveLength(2);
-		expect(box?.note[1]?.endsWith("…")).toBe(true);
-		expect(box?.h).toBe(22 + 18 * 2 + 15 * 2);
+		expect(box?.note).toEqual(["a very long note", "that keeps going"]);
+		expect(box?.h).toBe(9 + 17 * 2 + 2 + 15 * 2 + 9);
+		expect(
+			[...(box?.label ?? []), ...(box?.note ?? [])].join(" "),
+		).not.toContain("…");
 	});
 
-	test("a label longer than two lines ends with an ellipsis", () => {
-		const props = bare(["a", "b"], ["a>b"]);
-		props.nodes[0] = {
-			key: "a",
-			label: "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj",
-		};
-		props.nodes[1] = { key: "b", label: "b" };
-		const box = layoutDiagram(props, "landscape").boxes.find(
+	test("a word wider than its box breaks between letters", () => {
+		const props = bare(["a", "b", "c", "d"], ["a>d", "b>d", "c>d"]);
+		props.nodes[0] = { key: "a", label: "kube-controller-manager" };
+		const box = layoutDiagram(props, "portrait").boxes.find(
 			(b) => b.key === "a",
 		);
-		expect(box?.label).toHaveLength(2);
-		expect(box?.label[1]?.endsWith("…")).toBe(true);
-		expect(box?.note).toEqual([]);
+		expect(box?.label.length).toBeGreaterThan(1);
+		expect(box?.label.join("")).toBe("kube-controller-manager");
 	});
 });
 
@@ -519,5 +532,239 @@ describe("diagramRules", () => {
 		expect(() => diagramRules(AT, {} as DiagramProps)).not.toThrow();
 		for (const problem of diagramRules(AT, odd))
 			expect(problem.message.startsWith(`${problem.code}:`)).toBe(true);
+	});
+});
+
+// Legibility (the cramped real diagram of 2026-12-03) ----------------------
+
+/** A diagram the study update run wrote, which drew cramped at 1280 px. */
+const otel = realDiagram as DiagramProps;
+
+type Rect = { what: string; x: number; y: number; w: number; h: number };
+
+/** Every rectangle that holds text or is a box: boxes, wire labels, step markers and zone heads. */
+function rectsOf(layout: DiagramLayout): Rect[] {
+	const rects: Rect[] = layout.boxes.map((b) => ({
+		what: `box ${b.key}`,
+		x: b.x,
+		y: b.y,
+		w: b.w,
+		h: b.h,
+	}));
+	for (const wire of layout.wires) {
+		if (wire.label)
+			rects.push({ what: `label ${wire.from}>${wire.to}`, ...wire.label });
+		if (wire.step)
+			rects.push({
+				what: `step ${wire.step.n}`,
+				x: wire.step.x - wire.step.r,
+				y: wire.step.y - wire.step.r,
+				w: 2 * wire.step.r,
+				h: 2 * wire.step.r,
+			});
+	}
+	for (const zone of layout.zones)
+		rects.push({ what: `zone head ${zone.key}`, ...zone.head });
+	return rects;
+}
+
+const overlaps = (a: Rect, b: Rect) =>
+	a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** What a person could not read: overlapping text or boxes, text out of its box or the drawing, cut text. */
+function illegible(props: DiagramProps, layout: DiagramLayout): string[] {
+	const found: string[] = [];
+	const rects = rectsOf(layout);
+	for (let i = 0; i < rects.length; i++) {
+		const a = rects[i] as Rect;
+		if (
+			a.x < 0 ||
+			a.y < 0 ||
+			a.x + a.w > layout.width ||
+			a.y + a.h > layout.height
+		)
+			found.push(`${a.what} leaves the drawing`);
+		for (let j = i + 1; j < rects.length; j++) {
+			const b = rects[j] as Rect;
+			if (overlaps(a, b)) found.push(`${a.what} overlaps ${b.what}`);
+		}
+	}
+	const sizes = Object.values(DIAGRAM_TEXT).map((t) => t.size);
+	if (Math.min(...sizes) < 12) found.push(`text at ${Math.min(...sizes)} px`);
+	const bare = (s: string) => s.replace(/\s+/g, "");
+	const t = DIAGRAM_TEXT;
+	for (const box of layout.boxes) {
+		const node = props.nodes.find((n) => n.key === box.key);
+		if (bare(box.label.join("")) !== bare(node?.label ?? ""))
+			found.push(`box ${box.key} cuts its label`);
+		if (bare(box.note.join("")) !== bare(node?.note ?? ""))
+			found.push(`box ${box.key} cuts its note`);
+		const inner = box.w - 2 * DIAGRAM_BOX_PAD.x;
+		for (const line of box.label)
+			if (diagramTextWidth(line, t.label.size, true) > inner)
+				found.push(`box ${box.key}: "${line}" is wider than the box`);
+		for (const line of box.note)
+			if (diagramTextWidth(line, t.note.size) > inner)
+				found.push(`box ${box.key}: "${line}" is wider than the box`);
+		const tall =
+			box.label.length * t.label.line +
+			(box.note.length
+				? DIAGRAM_BOX_PAD.gap + box.note.length * t.note.line
+				: 0);
+		if (tall + 2 * DIAGRAM_BOX_PAD.y > box.h)
+			found.push(`box ${box.key}'s text is taller than the box`);
+	}
+	for (const wire of layout.wires) {
+		const edge = props.edges.find(
+			(e) => e.from === wire.from && e.to === wire.to,
+		);
+		if (!wire.label) continue;
+		if (bare(wire.label.lines.join("")) !== bare(edge?.label ?? ""))
+			found.push(`label ${wire.from}>${wire.to} is cut`);
+		for (const line of wire.label.lines)
+			if (diagramTextWidth(line, t.wire.size) > wire.label.w)
+				found.push(
+					`label ${wire.from}>${wire.to}: "${line}" is wider than its box`,
+				);
+		if (wire.label.lines.length * t.wire.line > wire.label.h)
+			found.push(`label ${wire.from}>${wire.to} is taller than its box`);
+	}
+	for (const zone of layout.zones) {
+		if (bare(zone.lines.join("")) !== bare(zone.label))
+			found.push(`zone ${zone.key}'s label is cut`);
+		for (const line of zone.lines)
+			if (diagramTextWidth(line, t.zone.size) > zone.head.w)
+				found.push(`zone ${zone.key}: "${line}" is wider than its head`);
+	}
+	return found;
+}
+
+/**
+ * The most a diagram can hold within the gates: 14 nodes in 6 layers, 3 to
+ * a layer and a long edge beside them, 3 zones, a back edge, 9 steps, and
+ * every label, note and zone name at its longest, some with no space to
+ * break at.
+ */
+function worstCase(): DiagramProps {
+	const label = (k: string) =>
+		`${k} kube-controller-mgr`.slice(0, 24).padEnd(24, "x");
+	const note = (k: string) =>
+		`${k} WWWWWWWW waits for the leader`.slice(0, 32).padEnd(32, "W");
+	const keys = [
+		"a0",
+		"b0",
+		"b1",
+		"b2",
+		"c0",
+		"c1",
+		"c2",
+		"d0",
+		"d1",
+		"d2",
+		"e0",
+		"e1",
+		"e2",
+		"f0",
+	];
+	const zoneOf = (k: string) => (k < "c" ? "z1" : k < "e" ? "z2" : "z3");
+	const pairs = [
+		"a0>b0",
+		"a0>b1",
+		"a0>b2",
+		"a0>c0",
+		"b0>c0",
+		"b0>c1",
+		"b1>c1",
+		"b2>c2",
+		"c0>d0",
+		"c1>d1",
+		"c2>d2",
+		"d0>e0",
+		"d1>e1",
+		"d1>e2",
+		"d2>e2",
+		"e0>f0",
+		"e1>f0",
+		"e2>f0",
+	];
+	const edges: DiagramProps["edges"] = pairs.map((pair, i) => {
+		const [from, to] = pair.split(">") as [string, string];
+		return {
+			from,
+			to,
+			label:
+				i % 3 === 0
+					? "WWWWWWWWWWWWWWWWWWWWWWWW"
+					: `${from} sends ${to} the request`.slice(0, 24),
+			...(i < 9 ? { step: i + 1 } : {}),
+			...(i === 7 ? { style: "alt" as const } : {}),
+		};
+	});
+	edges.push({
+		from: "f0",
+		to: "a0",
+		back: true,
+		label: "retries the whole thing",
+	});
+	return {
+		topic: "worst",
+		why: { kind: "source", ref: "source:1" },
+		title: "The most a diagram can hold",
+		source: 1,
+		layout: "flow",
+		zones: [
+			{ key: "z1", label: "THE CONTROL PLANE ZONE X" },
+			{ key: "z2", label: "WWWWWWWWWWWWWWWWWWWWWWWW" },
+			{ key: "z3", label: "the data plane on nodes" },
+		],
+		nodes: keys.map((key, i) => ({
+			key,
+			label: i === 4 ? "WWWWWWWWWWWWWWWWWWWWWWWW" : label(key),
+			note: note(key),
+			zone: zoneOf(key),
+			...(i === 13 ? { emphasis: true } : {}),
+		})),
+		edges,
+		steps: Array.from({ length: 9 }, (_, i) => `Step ${i + 1}.`),
+		legend: { main: "the request", alt: "the shortcut" },
+	};
+}
+
+describe("a legible layout", () => {
+	const cases: [string, DiagramProps][] = [
+		["the real OpenTelemetry diagram", otel],
+		["the packet fixture", fixture],
+		["the most the gates accept", worstCase()],
+	];
+
+	test.each(cases)("%s passes the gates", (_, props) => {
+		expect(diagramRules(AT, props)).toEqual([]);
+	});
+
+	for (const orientation of ["landscape", "portrait"] as const)
+		test.each(cases)(
+			`%s: nothing overlaps or is cut in ${orientation}`,
+			(_, props) => {
+				expect(illegible(props, layoutDiagram(props, orientation))).toEqual([]);
+			},
+		);
+
+	test("the portrait drawing fits a 360 px phone's 326 px column at full size", () => {
+		for (const [, props] of cases)
+			expect(layoutDiagram(props, "portrait").width).toBeLessThanOrEqual(326);
+	});
+
+	test("a five-box chain with long labels is too wide for one row in a 1280 px page's 762 px column", () => {
+		expect(layoutDiagram(otel, "landscape").width).toBeGreaterThan(762);
+	});
+
+	test("a short chain stays in one row in a 768 px page's 698 px column", () => {
+		const short = bare(
+			["client", "proxy", "server"],
+			["client>proxy", "proxy>server"],
+		);
+		short.edges[0] = { from: "client", to: "proxy", label: "TLS", step: 1 };
+		short.steps = ["The client opens TLS to the proxy."];
+		expect(layoutDiagram(short, "landscape").width).toBeLessThanOrEqual(698);
 	});
 });

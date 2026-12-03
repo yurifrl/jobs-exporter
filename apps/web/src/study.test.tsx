@@ -8,6 +8,7 @@ import {
 	exampleDataset,
 	exampleDrill,
 	gradeDrill,
+	layoutDiagram,
 	type PageDocument,
 	shuffledOrder,
 	type Verdict,
@@ -1071,8 +1072,11 @@ describe("the diagram", () => {
 			"landscape",
 			"portrait",
 		]);
-		expect(svgs[0]?.getAttribute("viewBox")).toMatch(/^0 0 720 /);
-		expect(svgs[1]?.getAttribute("viewBox")).toMatch(/^0 0 360 /);
+		const landscape = layoutDiagram(props, "landscape");
+		expect(svgs[0]?.getAttribute("viewBox")).toBe(
+			`0 0 ${landscape.width} ${landscape.height}`,
+		);
+		expect(svgs[1]?.getAttribute("viewBox")).toMatch(/^0 0 320 /);
 		for (const svg of svgs) {
 			const nodes = [...svg.querySelectorAll(".st-node")].map((n) =>
 				n.getAttribute("data-node"),
@@ -1092,6 +1096,45 @@ describe("the diagram", () => {
 		expect(
 			block("pod-to-pod").querySelectorAll(".st-diagram-steps li"),
 		).toHaveLength(3);
+	});
+
+	test("each drawing is never shrunk, and landscape shows only where its column holds it", async () => {
+		const { block } = await draw(echo(), { document: withDiagram });
+		const frame = block("pod-to-pod").querySelector(".st-diagram");
+		const [wide, tall] = [
+			...(frame?.querySelectorAll("svg.st-diagram-svg") ?? []),
+		] as SVGElement[];
+		const landscape = layoutDiagram(props, "landscape");
+		// One viewBox unit is at least one CSS pixel, so 12 px text stays 12 px.
+		expect(wide?.style.maxWidth).toBe(`${landscape.width}px`);
+		expect(wide?.style.minWidth).toBe(`${landscape.width}px`);
+		expect(tall?.style.minWidth).toBe("320px");
+		const id = frame?.getAttribute("data-diagram");
+		expect(id).toBeTruthy();
+		const css = frame?.querySelector("style")?.textContent ?? "";
+		expect(css).toContain(`@container (min-width: ${landscape.width}px)`);
+		expect(css).toContain(`[data-diagram="${id}"]`);
+	});
+
+	test("titles, notes and wire labels are drawn whole, a line per text element, at 12 px or more", async () => {
+		const { block } = await draw(echo(), { document: withDiagram });
+		const svg = block("pod-to-pod").querySelector("svg.portrait");
+		const layout = layoutDiagram(props, "portrait");
+		const words = (s: string) => s.replace(/\s+/g, "");
+		for (const box of layout.boxes) {
+			const node = svg?.querySelector(`[data-node="${box.key}"]`);
+			const lines = [...(node?.querySelectorAll("text") ?? [])].map(
+				(t) => t.textContent ?? "",
+			);
+			expect(lines).toEqual([...box.label, ...box.note]);
+		}
+		const labels = [...(svg?.querySelectorAll(".st-wire-label") ?? [])];
+		expect(labels.map((l) => words(l.textContent ?? "")).sort()).toEqual(
+			props.edges.flatMap((e) => (e.label ? [words(e.label)] : [])).sort(),
+		);
+		for (const text of svg?.querySelectorAll("text") ?? [])
+			expect(Number(text.getAttribute("font-size"))).toBeGreaterThanOrEqual(12);
+		expect(svg?.textContent).not.toContain("…");
 	});
 
 	test("a visually hidden list names every edge", async () => {
@@ -1616,5 +1659,26 @@ describe("web leftovers", () => {
 			await act(async () => root.unmount());
 		});
 		expect(errors.filter((e) => e.includes("same key"))).toEqual([]);
+	});
+});
+
+describe("headings and prompts", () => {
+	test("a short hyphenated token stays on one line; a long one may still break", async () => {
+		const { renderToStaticMarkup } = await import("react-dom/server");
+		const { keepTokens } = await import("./pages/study/items.tsx");
+		const html = renderToStaticMarkup(
+			<h3>
+				{keepTokens(
+					"dc-1 stopped at 14:02 and dc-2 a minute later; kube-controller-manager-leader-election lost us-east-1.",
+				)}
+			</h3>,
+		);
+		expect(html).toContain('<span class="st-nobr">dc-1</span>');
+		expect(html).toContain('<span class="st-nobr">dc-2</span>');
+		expect(html).toContain('<span class="st-nobr">us-east-1.</span>');
+		expect(html).toContain(" kube-controller-manager-leader-election ");
+		expect(html.replace(/<[^>]+>/g, "")).toBe(
+			"dc-1 stopped at 14:02 and dc-2 a minute later; kube-controller-manager-leader-election lost us-east-1.",
+		);
 	});
 });

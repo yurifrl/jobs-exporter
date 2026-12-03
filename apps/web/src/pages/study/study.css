@@ -61,6 +61,11 @@
 	letter-spacing: -0.012em;
 	line-height: 1.25;
 	text-wrap: balance;
+	/* a long string with no space still wraps; a short hyphenated token is kept whole by keepTokens (items.tsx) */
+	overflow-wrap: break-word;
+}
+.st-nobr {
+	white-space: nowrap;
 }
 .st-root h1 {
 	font-size: clamp(26px, 1.2rem + 1.6vw, 30px);
@@ -853,7 +858,7 @@
 	line-height: 1.35;
 	letter-spacing: -0.015em;
 	font-weight: 560;
-	overflow-wrap: anywhere;
+	overflow-wrap: break-word;
 }
 .st-card-face .st-a {
 	margin-top: clamp(18px, 3cqi, 26px);
@@ -1480,6 +1485,7 @@
 .st-check-q {
 	font-size: clamp(16px, 15px + 0.3cqi, 17px);
 	font-weight: 560;
+	overflow-wrap: break-word;
 }
 .st-check .st-item-kind {
 	margin-bottom: 6px;
@@ -2169,11 +2175,17 @@
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	padding: clamp(14px, 3cqi, 22px) clamp(10px, 2.5cqi, 18px) 14px;
+	/* diagram.tsx shows the landscape drawing where this column holds it */
+	container-type: inline-size;
+	/* below 320 px (narrower than any phone) scroll rather than shrink the text */
+	overflow-x: auto;
 }
+/* Each drawing sets its own min and max width (diagram.tsx): never drawn smaller than its viewBox. */
 .st-diagram-svg {
 	width: 100%;
 	height: auto;
 	display: block;
+	margin-inline: auto;
 }
 .st-diagram-svg text {
 	font-family: system-ui, -apple-system, sans-serif;
@@ -2197,19 +2209,13 @@
 	stroke: var(--accent);
 	stroke-width: 1.6;
 }
-.st-zone text {
-	fill: var(--muted);
-	font-size: 11px;
-	letter-spacing: 0.06em;
-}
+/* Font sizes come from DIAGRAM_TEXT, as attributes, so the layout's measures hold. */
 .st-diagram-svg .st-t {
 	fill: var(--text);
-	font-size: 13px;
-	font-weight: 560;
+	font-weight: 600;
 }
 .st-diagram-svg .st-s {
 	fill: var(--muted);
-	font-size: 11px;
 }
 .st-wire {
 	stroke: var(--accent);
@@ -2229,30 +2235,26 @@
 }
 .st-wire-label text {
 	fill: var(--muted);
-	font-size: 11px;
 }
 .st-step circle {
 	fill: var(--accent);
 }
 .st-step text {
 	fill: var(--accent-ink);
-	font-size: 11px;
 	font-weight: 700;
 }
-/* The same diagram drawn top to bottom for a narrow column, so its labels stay full size. */
-.st-diagram-svg.portrait {
+.st-zone-plate {
+	fill: var(--panel);
+}
+.st-zone-name {
+	fill: var(--muted);
+}
+/* Portrait (top to bottom) unless the column holds the landscape drawing whole (diagram.tsx). */
+.st-diagram-svg.landscape {
 	display: none;
-	max-width: 420px;
-	margin-inline: auto;
 }
 @container (max-width: 639px) {
-	.st-diagram-svg.landscape {
-		display: none;
-	}
-	.st-diagram-svg.portrait {
-		display: block;
-	}
-	/* the portrait drawing takes the column's full width, so its 13 px labels stay at 12 px or more */
+	/* a phone's column gives the portrait drawing its full width */
 	.st-diagram {
 		padding-inline: 0;
 	}

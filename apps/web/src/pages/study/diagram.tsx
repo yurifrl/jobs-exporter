@@ -1,10 +1,15 @@
 // A flow diagram (ST4): both orientations computed by `layoutDiagram` from
-// the one set of props, drawn as two inline SVGs; CSS shows the portrait one
-// when the block's own column is narrower than 640 px. Each SVG keeps its
-// viewBox's aspect ratio, so nothing moves after the first paint. A visually
-// hidden list of the edges says the same for a screen reader.
+// the one set of props, drawn as two inline SVGs at their own size (never
+// smaller, so no text is under 12 px). The portrait one shows unless the
+// diagram's own column holds the landscape one whole: a container query
+// written for this diagram, with its landscape width as the threshold. Each
+// SVG keeps its viewBox's aspect ratio, so nothing moves after the first
+// paint. A visually hidden list of the edges says the same for a screen
+// reader.
 
 import {
+	DIAGRAM_BOX_PAD,
+	DIAGRAM_TEXT,
 	type DiagramLayout,
 	type DiagramProps,
 	layoutDiagram,
@@ -28,33 +33,43 @@ export function edgeText(
 	return `${label(edge.from)} → ${label(edge.to)}${parts.length ? `, ${parts.join(", ")}` : ""}`;
 }
 
-/** An estimate of an 11 px label's width, for the box behind a wire's label. */
-function labelWidth(text: string): number {
-	return Math.ceil(text.length * 5.9 + 10);
-}
-
 type Wire = DiagramLayout["wires"][number];
 
-/**
- * Where a wire's label is drawn: the layout's point, unless the wire's step
- * marker (r 10) would cover it, as on a short wire across one gap; then the
- * label moves away from the marker along the flow's cross axis, just clear
- * of it.
- */
-export function labelPoint(wire: Wire): { x: number; y: number } | null {
-	if (!wire.label) return null;
-	const { x, y } = wire.label;
-	if (!wire.step) return { x, y };
-	const halfW = labelWidth(wire.label.text) / 2;
-	const dx = x - wire.step.x;
-	const dy = y - wire.step.y;
-	if (Math.abs(dx) >= halfW + 11 || Math.abs(dy) >= 9 + 11) return { x, y };
-	// Move across the wire's first segment: down when it runs sideways, right when it runs down.
-	const [a, b] = wire.points;
-	const sideways = a && b ? a[1] === b[1] : true;
-	return sideways
-		? { x, y: wire.step.y + (dy < 0 ? -21 : 21) }
-		: { x: wire.step.x + (dx < 0 ? -(halfW + 11) : halfW + 11), y };
+/** How much bigger than its own size a portrait drawing may be drawn in a wide column. */
+const PORTRAIT_GROWTH = 1.25;
+
+/** Lines of text centred in a rectangle, one `<text>` per line. */
+function Lines({
+	lines,
+	x,
+	top,
+	line,
+	size,
+	className,
+	keyPrefix,
+}: {
+	lines: string[];
+	x: number;
+	top: number;
+	line: number;
+	size: number;
+	className?: string;
+	keyPrefix: string;
+}) {
+	return lines.map((text, i) => (
+		<text
+			// biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines in order
+			key={`${keyPrefix}${i}`}
+			className={className}
+			x={x}
+			y={top + line * i + line / 2}
+			fontSize={size}
+			dominantBaseline="central"
+			textAnchor="middle"
+		>
+			{text}
+		</text>
+	));
 }
 
 function Svg({
@@ -66,14 +81,40 @@ function Svg({
 	orientation: Orientation;
 	title: string;
 }) {
-	const id = useId().replace(/:/g, "");
+	const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
 	const main = `${id}-main`;
 	const alt = `${id}-alt`;
+	const T = DIAGRAM_TEXT;
+	// Drawn at its own size or larger, never smaller, so no text is under 12 px.
+	const size =
+		orientation === "landscape"
+			? { minWidth: `${layout.width}px`, maxWidth: `${layout.width}px` }
+			: {
+					minWidth: `${layout.width}px`,
+					maxWidth: `${Math.round(layout.width * PORTRAIT_GROWTH)}px`,
+				};
+	const label = (wire: Wire) => {
+		if (!wire.label) return null;
+		const { x, y, w, h, lines } = wire.label;
+		return (
+			<g key={`${wire.from}>${wire.to}:label`} className="st-wire-label">
+				<rect x={x} y={y} width={w} height={h} rx="5" />
+				<Lines
+					lines={lines}
+					x={x + w / 2}
+					top={y + (h - lines.length * T.wire.line) / 2}
+					line={T.wire.line}
+					size={T.wire.size}
+					keyPrefix="w"
+				/>
+			</g>
+		);
+	};
 	return (
 		<svg
 			className={`st-diagram-svg ${orientation}`}
 			viewBox={`0 0 ${layout.width} ${layout.height}`}
-			style={{ aspectRatio: `${layout.width} / ${layout.height}` }}
+			style={{ aspectRatio: `${layout.width} / ${layout.height}`, ...size }}
 			role="img"
 			aria-label={title}
 			data-orientation={orientation}
@@ -100,13 +141,14 @@ function Svg({
 			{layout.zones.map((zone) => (
 				<g key={zone.key} className="st-zone">
 					<rect x={zone.x} y={zone.y} width={zone.w} height={zone.h} rx="12" />
-					<text x={zone.x + 12} y={zone.y + 15}>
-						{zone.label}
-					</text>
 				</g>
 			))}
 			{layout.boxes.map((box) => {
-				const textHeight = 18 * box.label.length + 15 * box.note.length;
+				const textHeight =
+					T.label.line * box.label.length +
+					(box.note.length
+						? DIAGRAM_BOX_PAD.gap + T.note.line * box.note.length
+						: 0);
 				const top = box.y + (box.h - textHeight) / 2;
 				const cx = box.x + box.w / 2;
 				return (
@@ -116,30 +158,24 @@ function Svg({
 						data-node={box.key}
 					>
 						<rect x={box.x} y={box.y} width={box.w} height={box.h} rx="9" />
-						{box.label.map((line, i) => (
-							<text
-								// biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines in order
-								key={`l${i}`}
-								className="st-t"
-								x={cx}
-								y={top + 18 * i + 13.5}
-								textAnchor="middle"
-							>
-								{line}
-							</text>
-						))}
-						{box.note.map((line, i) => (
-							<text
-								// biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines in order
-								key={`n${i}`}
-								className="st-s"
-								x={cx}
-								y={top + 18 * box.label.length + 15 * i + 11.5}
-								textAnchor="middle"
-							>
-								{line}
-							</text>
-						))}
+						<Lines
+							lines={box.label}
+							className="st-t"
+							x={cx}
+							top={top}
+							line={T.label.line}
+							size={T.label.size}
+							keyPrefix="l"
+						/>
+						<Lines
+							lines={box.note}
+							className="st-s"
+							x={cx}
+							top={top + T.label.line * box.label.length + DIAGRAM_BOX_PAD.gap}
+							line={T.note.line}
+							size={T.note.size}
+							keyPrefix="n"
+						/>
 					</g>
 				);
 			})}
@@ -154,29 +190,49 @@ function Svg({
 					markerEnd={`url(#${wire.style === "alt" ? alt : main})`}
 				/>
 			))}
-			{layout.wires.map((wire) => {
-				const at = labelPoint(wire);
-				if (!wire.label || !at) return null;
-				const w = labelWidth(wire.label.text);
-				return (
-					<g key={`${wire.from}>${wire.to}:label`} className="st-wire-label">
-						<rect x={at.x - w / 2} y={at.y - 9} width={w} height="18" rx="5" />
-						<text x={at.x} y={at.y + 4} textAnchor="middle">
-							{wire.label.text}
-						</text>
-					</g>
-				);
-			})}
+			{layout.wires.map(label)}
 			{layout.wires.map((wire) =>
 				wire.step ? (
 					<g key={`${wire.from}>${wire.to}:step`} className="st-step">
-						<circle cx={wire.step.x} cy={wire.step.y} r="10" />
-						<text x={wire.step.x} y={wire.step.y + 4} textAnchor="middle">
+						<circle cx={wire.step.x} cy={wire.step.y} r={wire.step.r} />
+						<text
+							x={wire.step.x}
+							y={wire.step.y}
+							fontSize={T.step.size}
+							dominantBaseline="central"
+							textAnchor="middle"
+						>
 							{wire.step.n}
 						</text>
 					</g>
 				) : null,
 			)}
+			{/* Zone names last, on the panel colour, so no wire runs through them. */}
+			{layout.zones.map((zone) => (
+				<g key={`${zone.key}:head`} className="st-zone-head">
+					<rect
+						className="st-zone-plate"
+						x={zone.head.x - 4}
+						y={zone.head.y}
+						width={zone.head.w + 8}
+						height={zone.head.h}
+						rx="4"
+					/>
+					{zone.lines.map((line, i) => (
+						<text
+							// biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines in order
+							key={i}
+							className="st-zone-name"
+							x={zone.head.x}
+							y={zone.head.y + T.zone.line * i + T.zone.line / 2}
+							fontSize={T.zone.size}
+							dominantBaseline="central"
+						>
+							{line}
+						</text>
+					))}
+				</g>
+			))}
 		</svg>
 	);
 }
@@ -191,9 +247,16 @@ export function DiagramBlock({ props }: { props: DiagramProps }) {
 		[props],
 	);
 	const hasAlt = props.edges.some((e) => e.style === "alt");
+	// The landscape drawing shows only where the diagram's own column holds
+	// it at full size; the threshold is the drawing's width, so it is set
+	// here, for this diagram, before the first paint.
+	const scope = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+	const sel = `.st-diagram[data-diagram="${scope}"]`;
+	const css = `@container (min-width: ${layouts.landscape.width}px) { ${sel} > .st-diagram-svg.landscape { display: block; } ${sel} > .st-diagram-svg.portrait { display: none; } }`;
 	return (
 		<>
-			<div className="st-diagram">
+			<div className="st-diagram" data-diagram={scope}>
+				<style>{css}</style>
 				<Svg
 					layout={layouts.landscape}
 					orientation="landscape"

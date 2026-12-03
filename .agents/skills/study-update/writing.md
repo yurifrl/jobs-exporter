@@ -153,6 +153,10 @@ An incident scenario Yuri plays through: an alert fires, panels show the data, a
 
 **Cards.** At most 5 in `cards`: facts the drill teaches, from the primary source, added with `study_addCards` first, of the page's topic. A card only the drill lists reaches Yuri's reviews after he finishes the drill once. Good: "At a 14.4x burn rate, what share of a 30-day budget goes in one hour?"
 
+- List in a drill's `cards` only cards that are in no `Deck` on the page: cards made for this drill. A card that is also in a Deck counts as a deck card: it is offered as a new card whether or not Yuri has finished the drill, so listing it in the drill holds nothing back, and the debrief only says "already in your deck".
+
+**Sources.** A drill names one `source`, the one its scenario follows. Its rubric rules may also rest on other primary sources listed on the page (a principle from another SRE chapter, say); say which in the rule's text ("Roll back first (SRE Workbook, ch. 9)").
+
 **Bad:**
 
 - every option leading to the same consequence;
@@ -162,7 +166,7 @@ An incident scenario Yuri plays through: an alert fires, panels show the data, a
 
 ## Diagram (`Diagram` block)
 
-`title`, `source` (primary), `layout: "flow"`, `nodes`, `edges`, and optionally `zones`, `steps` and `legend`. The app lays it out itself, as columns on a wide screen and rows on a phone, so you only give the parts and their order.
+`title`, `source` (primary), `layout: "flow"`, `nodes`, `edges`, and optionally `zones`, `steps` and `legend`. The app lays it out itself, as columns where the page is wide enough to draw them at full size and as rows otherwise (always on a phone), so you only give the parts and their order. Titles, notes and edge labels wrap and are never cut; every edge label widens the gap it sits in, so a chain of 4 or more nodes with labels on every edge is drawn as rows. Label only the edges where the label says something the nodes do not.
 
 - Use one when the order of parts matters: a packet path, a request through services, a pipeline, a reconcile loop. Not for lists or hierarchies.
 - Labels of at most 24 characters in the system's own names (`kube-proxy`, `cni0 bridge`). A `note` (32 characters) for an address or a port.

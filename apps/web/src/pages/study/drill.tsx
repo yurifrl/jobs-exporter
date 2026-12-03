@@ -30,7 +30,7 @@ import {
 	useState,
 } from "react";
 import { describeError } from "../../client.ts";
-import { FlagButton, type ItemHandle, WhyChips } from "./items.tsx";
+import { FlagButton, type ItemHandle, keepTokens, WhyChips } from "./items.tsx";
 import type { DrillProgress, Phase } from "./session.ts";
 
 // Pure parts ---------------------------------------------------------------
@@ -577,7 +577,7 @@ function Step({
 				<span className="st-num">{step.at}</span>
 			</div>
 			<h3 className="st-drill-q" tabIndex={-1}>
-				{step.prompt}
+				{keepTokens(step.prompt)}
 			</h3>
 			{step.context && <p className="st-drill-context">{step.context}</p>}
 			<div className="st-choices">
