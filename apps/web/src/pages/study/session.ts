@@ -1,0 +1,307 @@
+// The session player's pure part (ST2, "Progress through a reload"): the
+// stored session in localStorage, the reducer (start, record, advance,
+// resume), the keyboard map and the interval text under each grade. No React
+// and no DOM here, so the tests call it with literal sessions and clocks.
+
+import type { CardView, Chip, StudySession } from "@exporter/contract";
+
+export const SESSION_KEY = "exporter.study.session";
+export const MINUTES_KEY = "exporter.study.minutes";
+/** A stored session older than this starts over instead of resuming. */
+export const RESUME_MS = 6 * 60 * 60 * 1000;
+export const LENGTHS = [5, 12, 30] as const;
+
+type ServerItem = StudySession["items"][number];
+export type Rating = "again" | "hard" | "good" | "easy";
+export const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
+
+/**
+ * An item of the player: a session item, or a card graded Again shown once
+ * more at the end (no interval previews: the server gives them only in
+ * `study.nextSession`).
+ */
+export type PlayerItem =
+	| ServerItem
+	| { kind: "card"; card: CardView; why: Chip[]; next: null; again: true };
+
+/** What happened to an item, kept so a reload shows the same thing. */
+export type ItemResult =
+	| { kind: "grade"; rating: Rating; durationMs: number }
+	| { kind: "check"; correct: boolean; durationMs: number }
+	| { kind: "clip"; watched: boolean; durationMs: number };
+
+export type StoredSession = {
+	id: string;
+	minutes: number;
+	/** ISO time the session started. */
+	startedAt: string;
+	items: PlayerItem[];
+	/** The item on screen; `items.length` is the end screen. */
+	index: number;
+	/** By item index; null until the item is done. */
+	results: (ItemResult | null)[];
+	/** The session's topics with their mastery at the start, for the end screen. */
+	topics: StudySession["topics"];
+	moreDue: number;
+	/** Cards graded Again, waiting until they are due to be shown once more. */
+	pending: { card: CardView; why: Chip[] }[];
+};
+
+export function startSession(
+	session: StudySession,
+	id: string,
+	now: Date,
+): StoredSession {
+	return {
+		id,
+		minutes: session.minutes,
+		startedAt: now.toISOString(),
+		items: session.items,
+		index: 0,
+		results: session.items.map(() => null),
+		topics: session.topics,
+		moreDue: session.moreDue,
+		pending: [],
+	};
+}
+
+/**
+ * Records the current item's result. A card graded Again (not already a
+ * re-show) waits in `pending` with the card as the server returned it, so
+ * its new due date decides when it comes back.
+ */
+export function record(
+	state: StoredSession,
+	result: ItemResult,
+	card?: CardView,
+): StoredSession {
+	const item = state.items[state.index];
+	if (item === undefined) return state;
+	const results = state.results.slice();
+	results[state.index] = result;
+	const reshow =
+		item.kind === "card" &&
+		result.kind === "grade" &&
+		result.rating === "again" &&
+		!("again" in item);
+	return {
+		...state,
+		results,
+		pending: reshow
+			? [...state.pending, { card: card ?? item.card, why: item.why }]
+			: state.pending,
+	};
+}
+
+/**
+ * Moves to the next item. Past the last one, the cards graded Again whose
+ * due date has passed are appended, each once; the rest stay pending.
+ */
+export function advance(state: StoredSession, now: Date): StoredSession {
+	const index = Math.min(state.index + 1, state.items.length);
+	if (index < state.items.length) return { ...state, index };
+	return appendDue({ ...state, index }, now);
+}
+
+/** Appends the pending Again cards that are due by `now`. */
+export function appendDue(state: StoredSession, now: Date): StoredSession {
+	const due = state.pending.filter(
+		(entry) => Date.parse(entry.card.due) <= now.getTime(),
+	);
+	if (due.length === 0) return state;
+	const added: PlayerItem[] = due.map((entry) => ({
+		kind: "card",
+		card: entry.card,
+		why: entry.why,
+		next: null,
+		again: true,
+	}));
+	return {
+		...state,
+		items: [...state.items, ...added],
+		results: [...state.results, ...added.map(() => null)],
+		pending: state.pending.filter((entry) => !due.includes(entry)),
+	};
+}
+
+export function isDone(state: StoredSession): boolean {
+	return state.index >= state.items.length;
+}
+
+function isStored(value: unknown): value is StoredSession {
+	if (typeof value !== "object" || value === null) return false;
+	const v = value as Partial<StoredSession>;
+	return (
+		typeof v.id === "string" &&
+		typeof v.minutes === "number" &&
+		typeof v.startedAt === "string" &&
+		Array.isArray(v.items) &&
+		Array.isArray(v.results) &&
+		Array.isArray(v.topics) &&
+		Array.isArray(v.pending) &&
+		typeof v.index === "number" &&
+		Number.isInteger(v.index) &&
+		v.index >= 0 &&
+		v.results.length === v.items.length
+	);
+}
+
+/**
+ * The stored session to resume: younger than 6 hours and not finished.
+ * Anything else (missing, broken, old, done) is null.
+ */
+export function resume(stored: unknown, now: Date): StoredSession | null {
+	if (!isStored(stored)) return null;
+	const age = now.getTime() - Date.parse(stored.startedAt);
+	if (!(age >= 0 && age < RESUME_MS)) return null;
+	return stored.index < stored.items.length ? stored : null;
+}
+
+type KeyStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+export function loadSession(
+	storage: KeyStore,
+	now: Date,
+): StoredSession | null {
+	const text = storage.getItem(SESSION_KEY);
+	if (text === null) return null;
+	try {
+		return resume(JSON.parse(text), now);
+	} catch {
+		return null;
+	}
+}
+
+export function saveSession(storage: KeyStore, state: StoredSession): void {
+	try {
+		storage.setItem(SESSION_KEY, JSON.stringify(state));
+	} catch {
+		// A full or blocked storage loses only the resume, not the answers.
+	}
+}
+
+export function clearSession(storage: KeyStore): void {
+	storage.removeItem(SESSION_KEY);
+}
+
+/** The remembered session length, 12 by default. */
+export function loadMinutes(storage: KeyStore): number {
+	const value = Number(storage.getItem(MINUTES_KEY));
+	return (LENGTHS as readonly number[]).includes(value) ? value : 12;
+}
+
+/** How long the session took: the items' own durations, at least a minute. */
+export function sessionMinutes(state: StoredSession): number {
+	const ms = state.results.reduce((sum, r) => sum + (r?.durationMs ?? 0), 0);
+	return Math.max(1, Math.round(ms / 60_000));
+}
+
+// Keyboard ---------------------------------------------------------------
+
+/** Where an item is: not yet answered (card not flipped) or answered. */
+export type Phase = "ask" | "answered";
+
+export type KeyAction =
+	| { type: "flip" }
+	| { type: "grade"; rating: Rating }
+	| { type: "choose"; index: number }
+	| { type: "check" }
+	| { type: "continue" }
+	| { type: "watched" }
+	| { type: "skip" }
+	| { type: "flag" }
+	| { type: "end" };
+
+type KeyItem =
+	| { kind: "card" }
+	| { kind: "clip" }
+	| { kind: "check"; check: "choice" | "numeric" | "order"; options?: number };
+
+/**
+ * What a key does on an item (design, "Keyboard and touch"). The player
+ * ignores keys typed into fields and keys with ⌘ or Ctrl before calling it.
+ */
+export function keyAction(
+	item: KeyItem,
+	phase: Phase,
+	key: string,
+): KeyAction | null {
+	if (key === "Escape") return { type: "end" };
+	const lower = key.toLowerCase();
+	if (lower === "f" && item.kind !== "clip") return { type: "flag" };
+	if (item.kind === "card") {
+		if (phase === "ask") return key === " " ? { type: "flip" } : null;
+		const n = "1234".indexOf(key);
+		return n >= 0 && key.length === 1
+			? { type: "grade", rating: RATINGS[n] as Rating }
+			: null;
+	}
+	if (item.kind === "clip") {
+		if (key === "Enter") return { type: "watched" };
+		return lower === "s" ? { type: "skip" } : null;
+	}
+	if (key === "Enter") {
+		return phase === "answered"
+			? { type: "continue" }
+			: item.check === "choice"
+				? null
+				: { type: "check" };
+	}
+	if (item.check === "choice" && phase === "ask" && key.length === 1) {
+		const options = item.options ?? 6;
+		const letter = "abcdef".indexOf(lower);
+		const digit = "123456".indexOf(key);
+		const index = letter >= 0 ? letter : digit;
+		if (index >= 0 && index < options) return { type: "choose", index };
+	}
+	return null;
+}
+
+/** The key item for a player item. */
+export function keyItem(item: PlayerItem): KeyItem {
+	if (item.kind !== "check") return { kind: item.kind };
+	const kind = item.props.kind;
+	const check = kind === "numeric" || kind === "order" ? kind : "choice";
+	const options = Array.isArray(item.props.options)
+		? item.props.options.length
+		: undefined;
+	return options === undefined
+		? { kind: "check", check }
+		: { kind: "check", check, options };
+}
+
+// Text -------------------------------------------------------------------
+
+/** "1 min", "10 min", "5 h", "3 days", "2 mo", "1 yr": from `now` until `due`. */
+export function formatInterval(now: Date, due: string): string {
+	const ms = Date.parse(due) - now.getTime();
+	const minutes = Math.max(1, Math.round(ms / 60_000));
+	if (minutes < 60) return `${minutes} min`;
+	const hours = Math.round(minutes / 60);
+	if (hours < 24) return `${hours} h`;
+	const days = Math.round(hours / 24);
+	if (days < 31) return days === 1 ? "1 day" : `${days} days`;
+	const months = Math.round(days / 30.4);
+	if (months < 12) return `${months} mo`;
+	const years = Math.round(days / 365);
+	return `${years} yr`;
+}
+
+/** "4:10" from seconds. */
+export function clock(seconds: number): string {
+	const h = Math.floor(seconds / 3600);
+	const m = Math.floor((seconds % 3600) / 60);
+	const s = seconds % 60;
+	const ss = String(s).padStart(2, "0");
+	return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** "4:10, from 12:32 to 16:42". */
+export function clipSpan(start: number, end: number): string {
+	return `${clock(end - start)}, from ${clock(start)} to ${clock(end)}`;
+}
+
+/** "45%", or "not started" for no evidence. */
+export function pct(mastery: number | null): string {
+	return mastery === null ? "not started" : `${Math.round(mastery * 100)}%`;
+}

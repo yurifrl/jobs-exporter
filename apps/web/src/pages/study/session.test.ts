@@ -1,0 +1,269 @@
+import { describe, expect, test } from "bun:test";
+import type { CardView, StudySession } from "@exporter/contract";
+import {
+	advance,
+	formatInterval,
+	isDone,
+	keyAction,
+	loadMinutes,
+	loadSession,
+	RESUME_MS,
+	record,
+	resume,
+	SESSION_KEY,
+	saveSession,
+	sessionMinutes,
+	startSession,
+} from "./session.ts";
+
+const NOW = new Date("2026-12-02T12:00:00.000Z");
+
+function card(id: number, due = NOW.toISOString()): CardView {
+	return {
+		id,
+		topic: "k8s-networking",
+		sourceId: 1,
+		front: `front ${id}`,
+		back: `back ${id}`,
+		state: "new",
+		due,
+		stability: 0,
+		difficulty: 0,
+		reps: 0,
+		lapses: 0,
+		lastReview: null,
+		retiredAt: null,
+		replacedBy: null,
+		createdBy: "cli",
+		createdAt: NOW.toISOString(),
+	};
+}
+
+const next = {
+	again: "2026-12-02T12:01:00.000Z",
+	hard: "2026-12-02T12:06:00.000Z",
+	good: "2026-12-02T12:10:00.000Z",
+	easy: "2026-12-10T12:00:00.000Z",
+};
+
+const session: StudySession = {
+	minutes: 12,
+	plannedMinutes: 3,
+	moreDue: 0,
+	interview: null,
+	topics: [
+		{ slug: "k8s-networking", title: "Kubernetes networking", mastery: null },
+	],
+	items: [
+		{ kind: "card", card: card(1), why: [], next },
+		{
+			kind: "check",
+			topic: "k8s-networking",
+			pageVersion: 1,
+			block: "dns",
+			props: { kind: "choice", options: ["a", "b", "c", "d"], correct: 1 },
+			source: null,
+			why: [],
+			lastCorrect: null,
+		},
+		{
+			kind: "clip",
+			topic: "k8s-networking",
+			pageVersion: 1,
+			block: "kube-proxy",
+			props: { start: 1, end: 61 },
+			videoId: "abc",
+			source: null,
+			why: [],
+		},
+	],
+};
+
+class MemoryStorage {
+	map = new Map<string, string>();
+	getItem(key: string) {
+		return this.map.get(key) ?? null;
+	}
+	setItem(key: string, value: string) {
+		this.map.set(key, value);
+	}
+	removeItem(key: string) {
+		this.map.delete(key);
+	}
+}
+
+describe("the stored session", () => {
+	test("resumes from storage at the same item with its results", () => {
+		const storage = new MemoryStorage();
+		let state = startSession(session, "s-1", NOW);
+		state = record(state, { kind: "grade", rating: "good", durationMs: 4000 });
+		state = advance(state, NOW);
+		saveSession(storage, state);
+		const later = new Date(NOW.getTime() + 60_000);
+		const resumed = loadSession(storage, later);
+		expect(resumed?.index).toBe(1);
+		expect(resumed?.id).toBe("s-1");
+		expect(resumed?.results[0]).toEqual({
+			kind: "grade",
+			rating: "good",
+			durationMs: 4000,
+		});
+	});
+
+	test("expires after 6 hours", () => {
+		const state = startSession(session, "s-1", NOW);
+		expect(
+			resume(state, new Date(NOW.getTime() + RESUME_MS - 1)),
+		).not.toBeNull();
+		expect(resume(state, new Date(NOW.getTime() + RESUME_MS))).toBeNull();
+	});
+
+	test("a finished, broken or missing session does not resume", () => {
+		const storage = new MemoryStorage();
+		expect(loadSession(storage, NOW)).toBeNull();
+		storage.setItem(SESSION_KEY, "{not json");
+		expect(loadSession(storage, NOW)).toBeNull();
+		storage.setItem(SESSION_KEY, JSON.stringify({ id: 3 }));
+		expect(loadSession(storage, NOW)).toBeNull();
+		const done = { ...startSession(session, "s-1", NOW), index: 3 };
+		expect(resume(done, NOW)).toBeNull();
+	});
+
+	test("the length is remembered, 12 by default", () => {
+		const storage = new MemoryStorage();
+		expect(loadMinutes(storage)).toBe(12);
+		storage.setItem("exporter.study.minutes", "30");
+		expect(loadMinutes(storage)).toBe(30);
+		storage.setItem("exporter.study.minutes", "7");
+		expect(loadMinutes(storage)).toBe(12);
+	});
+});
+
+describe("the Again re-show", () => {
+	test("a card graded Again comes back once at the end when its new due has passed", () => {
+		let state = startSession(session, "s-1", NOW);
+		const regraded = card(1, "2026-12-02T12:01:00.000Z");
+		state = record(
+			state,
+			{ kind: "grade", rating: "again", durationMs: 3000 },
+			regraded,
+		);
+		expect(state.pending).toHaveLength(1);
+		state = advance(state, NOW);
+		state = record(state, { kind: "check", correct: true, durationMs: 1 });
+		state = advance(state, NOW);
+		state = record(state, { kind: "clip", watched: true, durationMs: 1 });
+		// The end, before the card is due: it stays pending.
+		const early = advance(state, NOW);
+		expect(isDone(early)).toBe(true);
+		expect(early.pending).toHaveLength(1);
+		// After its due: appended once, as a re-show.
+		const late = advance(state, new Date("2026-12-02T12:02:00.000Z"));
+		expect(isDone(late)).toBe(false);
+		expect(late.items).toHaveLength(4);
+		expect(late.items[3]).toMatchObject({
+			kind: "card",
+			again: true,
+			next: null,
+		});
+		expect(late.items[3]?.kind === "card" && late.items[3].card.due).toBe(
+			regraded.due,
+		);
+		expect(late.pending).toHaveLength(0);
+		// Graded Again again: not queued a second time.
+		const again = record(late, {
+			kind: "grade",
+			rating: "again",
+			durationMs: 1,
+		});
+		expect(again.pending).toHaveLength(0);
+		expect(isDone(advance(again, new Date("2026-12-02T13:00:00.000Z")))).toBe(
+			true,
+		);
+	});
+
+	test("the session's minutes are the items' own durations", () => {
+		let state = startSession(session, "s-1", NOW);
+		state = record(state, {
+			kind: "grade",
+			rating: "good",
+			durationMs: 100_000,
+		});
+		state = advance(state, NOW);
+		state = record(state, {
+			kind: "check",
+			correct: false,
+			durationMs: 80_000,
+		});
+		expect(sessionMinutes(state)).toBe(3);
+	});
+});
+
+describe("keyAction", () => {
+	const cardKey = { kind: "card" } as const;
+	test("card: space flips; 1 to 4 grade only after the flip", () => {
+		expect(keyAction(cardKey, "ask", " ")).toEqual({ type: "flip" });
+		expect(keyAction(cardKey, "ask", "1")).toBeNull();
+		expect(keyAction(cardKey, "answered", "1")).toEqual({
+			type: "grade",
+			rating: "again",
+		});
+		expect(keyAction(cardKey, "answered", "4")).toEqual({
+			type: "grade",
+			rating: "easy",
+		});
+		expect(keyAction(cardKey, "answered", "5")).toBeNull();
+	});
+
+	test("choice: A to F or 1 to 6 answer within the options; Enter continues once answered", () => {
+		const choice = { kind: "check", check: "choice", options: 4 } as const;
+		expect(keyAction(choice, "ask", "b")).toEqual({ type: "choose", index: 1 });
+		expect(keyAction(choice, "ask", "C")).toEqual({ type: "choose", index: 2 });
+		expect(keyAction(choice, "ask", "4")).toEqual({ type: "choose", index: 3 });
+		expect(keyAction(choice, "ask", "e")).toBeNull();
+		expect(keyAction(choice, "ask", "Enter")).toBeNull();
+		expect(keyAction(choice, "answered", "a")).toBeNull();
+		expect(keyAction(choice, "answered", "Enter")).toEqual({
+			type: "continue",
+		});
+	});
+
+	test("numeric and order: Enter checks, then continues", () => {
+		for (const check of ["numeric", "order"] as const) {
+			const item = { kind: "check", check } as const;
+			expect(keyAction(item, "ask", "Enter")).toEqual({ type: "check" });
+			expect(keyAction(item, "answered", "Enter")).toEqual({
+				type: "continue",
+			});
+		}
+	});
+
+	test("clip: Enter is watched, S skips", () => {
+		const clip = { kind: "clip" } as const;
+		expect(keyAction(clip, "ask", "Enter")).toEqual({ type: "watched" });
+		expect(keyAction(clip, "ask", "s")).toEqual({ type: "skip" });
+		expect(keyAction(clip, "ask", "f")).toBeNull();
+	});
+
+	test("Esc ends any item; F flags a card or a check", () => {
+		expect(keyAction(cardKey, "ask", "Escape")).toEqual({ type: "end" });
+		expect(keyAction({ kind: "clip" }, "ask", "Escape")).toEqual({
+			type: "end",
+		});
+		expect(keyAction(cardKey, "answered", "f")).toEqual({ type: "flag" });
+		expect(keyAction({ kind: "check", check: "order" }, "ask", "F")).toEqual({
+			type: "flag",
+		});
+	});
+});
+
+describe("formatInterval", () => {
+	test("minutes, hours, days, months", () => {
+		expect(formatInterval(NOW, "2026-12-02T12:01:00.000Z")).toBe("1 min");
+		expect(formatInterval(NOW, "2026-12-02T12:10:00.000Z")).toBe("10 min");
+		expect(formatInterval(NOW, "2026-12-02T17:00:00.000Z")).toBe("5 h");
+		expect(formatInterval(NOW, "2026-12-03T12:00:00.000Z")).toBe("1 day");
+		expect(formatInterval(NOW, "2026-12-10T12:00:00.000Z")).toBe("8 days");
+		expect(formatInterval(NOW, "2027-03-02T12:00:00.000Z")).toBe("3 mo");
+	});
+});
