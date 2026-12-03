@@ -331,4 +331,31 @@ describe.skipIf(!databaseUrl)("cards (Postgres)", () => {
 		const [card] = await listCards(state.db, { topic: "k8s-networking" });
 		expect(card?.retiredAt).toBeNull();
 	});
+
+	test("deleteCard takes the card out of its deck with a new revision, and its reviews go", async () => {
+		const { k8sCards } = await seedFixtures(state.db, tracker, NOW);
+		const [gone, ...rest] = k8sCards.slice(0, 4) as number[];
+		await state.client`insert into study_reviews (card_id, rating, state, due, stability, difficulty, elapsed_days, last_elapsed_days, scheduled_days, learning_steps, reviewed_at, started_by)
+			values (${gone as number}, 3, 1, ${NOW.toISOString()}, 1, 5, 0, 0, 0, 0, ${NOW.toISOString()}, 'cli')`;
+		await deleteCard(state.db, tracker, gone as number, as("page"));
+		const page = await getPage(
+			state.db,
+			tracker,
+			{ topic: "k8s-networking" },
+			{ now: NOW, timeZone: TZ },
+		);
+		expect(page.version).toBe(2);
+		expect(page.writtenBy).toBe("page");
+		const deck = orderedBlocks(page.document).find(
+			([key]) => key === "cards",
+		)?.[1];
+		expect(deck?.type === "Deck" && deck.props.cards).toEqual(rest);
+		const [revision] =
+			await state.client`select note from study_page_revisions where version = 2`;
+		expect(revision?.note).toBe(`card ${gone} deleted`);
+		const left = await state.client`select
+			(select count(*)::int from study_cards where id = ${gone as number}) as cards,
+			(select count(*)::int from study_reviews) as reviews`;
+		expect(left[0]).toEqual({ cards: 0, reviews: 0 });
+	});
 });

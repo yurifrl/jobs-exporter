@@ -263,6 +263,23 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		).rejects.toMatchObject({ code: "42501" });
 	});
 
+	it("refuse the read-only role every study table at the grant level", async () => {
+		const study = Object.keys(READONLY_EXCLUDED).filter((t) =>
+			t.startsWith("study_"),
+		);
+		expect(study).toHaveLength(9);
+		for (const table of study) {
+			const [granted] = await owner`
+				SELECT has_table_privilege(${role}, ${table}, 'select') AS whole,
+				       has_any_column_privilege(${role}, ${table}, 'select') AS any`;
+			expect(granted, table).toEqual({ whole: false, any: false });
+			await expect(
+				readonly.unsafe(`SELECT id FROM ${table} LIMIT 1`),
+				table,
+			).rejects.toMatchObject({ code: "42501" });
+		}
+	});
+
 	it("refuse the read-only role the dismissals", async () => {
 		await expect(
 			readonly`SELECT filter_id FROM filter_dismissals`,

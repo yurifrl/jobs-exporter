@@ -478,6 +478,7 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"learning_steps",
 		"reviewed_at",
 		"session_id",
+		"pass",
 		"duration_ms",
 		"started_by",
 	],
