@@ -30,7 +30,31 @@ export function edgeText(
 
 /** An estimate of an 11 px label's width, for the box behind a wire's label. */
 function labelWidth(text: string): number {
-	return Math.ceil(text.length * 6.4 + 10);
+	return Math.ceil(text.length * 5.9 + 10);
+}
+
+type Wire = DiagramLayout["wires"][number];
+
+/**
+ * Where a wire's label is drawn: the layout's point, unless the wire's step
+ * marker (r 10) would cover it, as on a short wire across one gap; then the
+ * label moves away from the marker along the flow's cross axis, just clear
+ * of it.
+ */
+export function labelPoint(wire: Wire): { x: number; y: number } | null {
+	if (!wire.label) return null;
+	const { x, y } = wire.label;
+	if (!wire.step) return { x, y };
+	const halfW = labelWidth(wire.label.text) / 2;
+	const dx = x - wire.step.x;
+	const dy = y - wire.step.y;
+	if (Math.abs(dx) >= halfW + 11 || Math.abs(dy) >= 9 + 11) return { x, y };
+	// Move across the wire's first segment: down when it runs sideways, right when it runs down.
+	const [a, b] = wire.points;
+	const sideways = a && b ? a[1] === b[1] : true;
+	return sideways
+		? { x, y: wire.step.y + (dy < 0 ? -21 : 21) }
+		: { x: wire.step.x + (dx < 0 ? -(halfW + 11) : halfW + 11), y };
 }
 
 function Svg({
@@ -130,22 +154,19 @@ function Svg({
 					markerEnd={`url(#${wire.style === "alt" ? alt : main})`}
 				/>
 			))}
-			{layout.wires.map((wire) =>
-				wire.label ? (
+			{layout.wires.map((wire) => {
+				const at = labelPoint(wire);
+				if (!wire.label || !at) return null;
+				const w = labelWidth(wire.label.text);
+				return (
 					<g key={`${wire.from}>${wire.to}:label`} className="st-wire-label">
-						<rect
-							x={wire.label.x - labelWidth(wire.label.text) / 2}
-							y={wire.label.y - 9}
-							width={labelWidth(wire.label.text)}
-							height="18"
-							rx="5"
-						/>
-						<text x={wire.label.x} y={wire.label.y + 4} textAnchor="middle">
+						<rect x={at.x - w / 2} y={at.y - 9} width={w} height="18" rx="5" />
+						<text x={at.x} y={at.y + 4} textAnchor="middle">
 							{wire.label.text}
 						</text>
 					</g>
-				) : null,
-			)}
+				);
+			})}
 			{layout.wires.map((wire) =>
 				wire.step ? (
 					<g key={`${wire.from}>${wire.to}:step`} className="st-step">

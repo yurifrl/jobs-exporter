@@ -234,8 +234,8 @@ function Panel({
 			</svg>
 			<div className="st-axis-t">
 				<span>{dataset.axis.start}</span>
-				<span className="st-axis-marker">
-					{marker ? `${marker.label} ${marker.at}` : ""}
+				<span className="st-axis-marker" title={marker?.at}>
+					{marker?.label ?? ""}
 				</span>
 				<span>{clockOf(dataset, end)}</span>
 			</div>
@@ -611,9 +611,10 @@ function Step({
 					<div
 						// biome-ignore lint/suspicious/noArrayIndexKey: options are in a fixed order
 						key={i}
-						className={`st-consequence ${option.grade}${i === chosen ? " shown" : ""}`}
+						className={i === chosen ? "st-consequence shown" : "st-consequence"}
+						data-grade={option.grade}
 					>
-						<span className={`st-grade ${option.grade}`}>
+						<span className="st-grade" data-grade={option.grade}>
 							{GRADE[option.grade].label}
 						</span>{" "}
 						{option.consequence}
@@ -672,7 +673,8 @@ function Timeline({
 					return (
 						<li
 							key={step.key}
-							className={option ? `st-tl done ${option.grade}` : "st-tl now"}
+							className={option ? "st-tl done" : "st-tl now"}
+							data-grade={option?.grade}
 						>
 							<div className="st-t">{step.at}</div>
 							<div className={option ? "st-v" : "st-v st-muted"}>
