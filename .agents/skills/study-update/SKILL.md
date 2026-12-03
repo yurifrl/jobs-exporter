@@ -27,7 +27,7 @@ Read these beside this file when the step needs them:
 ## Before you start
 
 - The exporter MCP server must answer (`ping`, or any read). If it does not, stop and say so.
-- `pages_read` needs Firecrawl Local: when it answers `PRECONDITION_FAILED` or `BAD_GATEWAY`, tell Yuri to run `task firecrawl` (and set `FIRECRAWL_URL`), and stop: a run without sources writes nothing.
+- `pages_read` needs Firecrawl Local. Its error's `data.reason` says what failed: `firecrawl_not_configured` or `firecrawl_failed` (Firecrawl is off or down): tell Yuri to run `task firecrawl` (and set `FIRECRAWL_URL`) and stop, since a run without sources writes nothing. `page_status` (that page answered 403, 404, ...) or `page_refused` (LinkedIn, a private address): skip that page and go on.
 - `task study:transcript` needs `docker` (locally the Apple `container` shim). Without it, write no clips.
 - Daily caps per AI caller (all of chat, MCP and agents together, per calendar day): **3 new pages and 20 new cards**. A second run on the same day starts with what is left. Plan within them; a `page_cap` or `card_cap` refusal means stop writing and report.
 

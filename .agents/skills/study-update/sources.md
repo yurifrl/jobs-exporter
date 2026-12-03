@@ -52,8 +52,9 @@ For a company in Yuri's tracker (C6 Bank, Supabase, ...), search its engineering
 
 - One page per call; the answer has `title`, `finalUrl`, `text` (markdown), `truncated` and `length`.
 - `truncated: true`: the page is longer than 60,000 characters. Use the section you need, or find the narrower page (docs usually have one page per concept).
-- `BAD_REQUEST` (`page_refused`): LinkedIn, or an address of this machine or its network. Do not try another way.
-- `PRECONDITION_FAILED`: Firecrawl is not configured. `BAD_GATEWAY`: Firecrawl is down or the page failed. Report it; do not fall back to another fetch tool.
+- `page_refused` (`BAD_REQUEST`): LinkedIn, or an address of this machine or its network, before or after a redirect. Do not try another way.
+- `page_status` (`BAD_GATEWAY`): the page itself answered an error (403, 404, 500). Skip it; a 403 or a captcha means the site blocks automated reading: leave it.
+- `firecrawl_not_configured` (`PRECONDITION_FAILED`) or `firecrawl_failed` (`BAD_GATEWAY`): Firecrawl is off or down. Stop the run and report it; never fall back to another fetch tool.
 - Register the page with `study_putSources` using the address you read (`finalUrl` when it redirected), its real title and its tier. `readAt` may be left out.
 
 ## Clips and transcripts (L12)
