@@ -80,6 +80,10 @@ describe("readPage", () => {
 		"https://LINKEDIN.com/in/someone",
 		"https://br.linkedin.com./x",
 		"https://lnkd.in/abc",
+		"https://www.linkedin.com../jobs/view/1",
+		"https://lnkd.in.../abc",
+		"https://www.linkedin.com.%2e/x",
+		"https://example..com/x",
 		"http://127.0.0.1:4400/api/ping",
 		"http://localhost/",
 		"http://[::1]/",
@@ -120,7 +124,7 @@ describe("readPage", () => {
 			ok({ markdown: "x", metadata: { url: "http://169.254.169.254/latest" } }),
 		);
 		const error = await refusal(readPage(page, { http, firecrawl }));
-		expect(error.kind).toBe("failed");
+		expect(error.kind).toBe("refused");
 		expect(error.message).toContain("redirected");
 	});
 
@@ -156,8 +160,10 @@ describe("readPage", () => {
 		const gone = fake(
 			ok({ markdown: "Not found", metadata: { statusCode: 404 } }),
 		);
-		expect(
-			(await refusal(readPage(page, { http: gone.http, firecrawl }))).message,
-		).toContain("HTTP 404");
+		const status = await refusal(
+			readPage(page, { http: gone.http, firecrawl }),
+		);
+		expect(status.kind).toBe("page_status");
+		expect(status.message).toContain("HTTP 404");
 	});
 });

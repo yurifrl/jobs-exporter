@@ -62,7 +62,7 @@ export async function readPage(
 	}
 	if (scraped.status !== null && scraped.status >= 400) {
 		throw new FormReadError(
-			"failed",
+			"page_status",
 			`The page answered HTTP ${scraped.status}`,
 		);
 	}

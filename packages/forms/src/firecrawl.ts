@@ -27,6 +27,7 @@ export function isNonPublicHost(hostname: string): boolean {
 	const host = hostname.toLowerCase().replace(/\.+$/, "");
 	return (
 		host === "" ||
+		hostname.includes("..") ||
 		host.startsWith("[") ||
 		/^[0-9.]+$/.test(host) ||
 		host === "localhost" ||
@@ -133,7 +134,7 @@ export async function scrape(
 		!isLinkedIn(finalUrl)
 	) {
 		throw new FormReadError(
-			"failed",
+			"refused",
 			`The page redirected to ${finalUrl.hostname}, which is not a public address, so it was not read`,
 		);
 	}

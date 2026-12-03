@@ -102,12 +102,20 @@ describe.skipIf(!databaseUrl)("putSources (Postgres)", () => {
 						title: "L",
 						tier: "curated",
 					},
+					{
+						url: "https://www.linkedin.com../pulse/y",
+						title: "L2",
+						tier: "curated",
+					},
 				],
 				NOW,
 			),
 		);
 		expect(error.reason).toBe("sources_refused");
-		expect(error.problems.map((p) => p.code)).toEqual(["linkedin_refused"]);
+		expect(error.problems.map((p) => p.code)).toEqual([
+			"linkedin_refused",
+			"linkedin_refused",
+		]);
 		expect(await listSources(state.db)).toEqual([]);
 	});
 
