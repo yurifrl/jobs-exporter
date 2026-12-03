@@ -25,7 +25,24 @@ import {
 	parseRef,
 	SOURCE_REF,
 } from "./refs.ts";
+import {
+	blockKey,
+	id,
+	itemKey,
+	line,
+	type PageProblem,
+	problem,
+} from "./primitives.ts";
 import type { RefusalCode } from "./rules.ts";
+
+export {
+	blockKey,
+	id,
+	itemKey,
+	line,
+	type PageProblem,
+	problem,
+} from "./primitives.ts";
 
 /** The most blocks a page holds. */
 export const PAGE_BLOCKS_MAX = 24;
@@ -43,29 +60,10 @@ export const READINGS_PER_PAGE_MAX = 3;
 
 const slugPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const slug = z.string().min(3).max(60).regex(slugPattern);
-/**
- * A block's key, which is its ID: stable across revisions. Never
- * `constructor` or `prototype`, which name an object's own machinery.
- */
-export const blockKey = z
-	.string()
-	.min(1)
-	.max(64)
-	.regex(/^(?!(?:constructor|prototype)$)[a-z0-9]+(-[a-z0-9]+)*$/);
-/**
- * An item's key inside a block (a drill's step or rubric rule, a diagram's
- * node or zone): the block key's pattern, at most 32 characters. Stable
- * across revisions; `attemptKey` joins it to its block with `#`, which is
- * outside the pattern.
- */
-export const itemKey = blockKey.max(32);
 /** The key of an answer's target: the block, or `block#item` for a part of one. */
 export function attemptKey(block: string, item?: string): string {
 	return item ? `${block}#${item}` : block;
 }
-/** A row ID: a source, a card or a dataset. */
-export const id = z.number().int().positive();
-export const line = (max: number) => z.string().min(1).max(max);
 /** A time on a scenario's own clock, "14:05"; it has no date. */
 export const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
@@ -473,22 +471,12 @@ export const pageShape = z.strictObject({
 export type PageElement = z.infer<typeof pageElementSchema>;
 export type PageDocument = z.infer<typeof pageShape>;
 
-export type PageProblem = { code: string; path: string; message: string };
 export type PageCheckResult =
 	| { ok: true; document: PageDocument }
 	| { ok: false; problems: PageProblem[] };
 
 function pointer(path: readonly PropertyKey[]): string {
 	return `/${path.map(String).join("/")}`;
-}
-
-/** A problem whose message starts with its code, one of `PAGE_REFUSALS`. */
-export function problem(
-	code: RefusalCode,
-	path: string,
-	message: string,
-): PageProblem {
-	return { code, path, message: `${code}: ${message}` };
 }
 
 /** Checks a study page; never throws. */
