@@ -17,6 +17,7 @@ import {
 	gradeDrill,
 	longestRun,
 	type SeriesDataset,
+	walkDrill,
 } from "@exporter/blocks";
 import type { Chip } from "@exporter/contract";
 import {
@@ -33,32 +34,6 @@ import { FlagButton, type ItemHandle, WhyChips } from "./items.tsx";
 import type { DrillProgress, Phase } from "./session.ts";
 
 // Pure parts ---------------------------------------------------------------
-
-/**
- * The steps a run has visited, from `steps[0]`: one per choice, then the
- * step the last choice leads to (not yet answered). `ended` once the last
- * choice names no next step (or one already visited, as `gradeDrill` reads it).
- */
-export function walkDrill(
-	props: DrillProps,
-	choices: readonly number[],
-): { steps: DrillStep[]; ended: boolean } {
-	const byKey = new Map(props.steps.map((s) => [s.key, s]));
-	const steps: DrillStep[] = [];
-	let step: DrillStep | undefined = props.steps[0];
-	for (const choice of choices) {
-		if (!step) break;
-		steps.push(step);
-		const next: string | undefined = step.options[choice]?.next;
-		const following = next === undefined ? undefined : byKey.get(next);
-		step =
-			following && !steps.some((s) => s.key === following.key)
-				? following
-				: undefined;
-	}
-	if (step) steps.push(step);
-	return { steps, ended: step === undefined };
-}
 
 /** What a run's progress puts on screen. */
 export function drillView(props: DrillProps, progress: DrillProgress) {
@@ -310,10 +285,14 @@ export function LogExcerpt({
 
 const LETTERS = "ABCD";
 
-const GRADE: Record<DrillGrade, { label: string; choice: string }> = {
-	good: { label: "Good move", choice: "right" },
-	meh: { label: "Partly right", choice: "meh" },
-	bad: { label: "Bad move", choice: "wrong" },
+/** Each grade's words, its choice style, and the mark that says it without colour. */
+const GRADE: Record<
+	DrillGrade,
+	{ label: string; choice: string; mark: string }
+> = {
+	good: { label: "Good move", choice: "right", mark: "✓" },
+	meh: { label: "Partly right", choice: "meh", mark: "~" },
+	bad: { label: "Bad move", choice: "wrong", mark: "✗" },
 };
 
 /** A card the debrief lists. */
@@ -357,6 +336,8 @@ export function DrillRun(p: DrillRunProps) {
 	const [error, setError] = useState<string | null>(null);
 	const mountedAt = useRef(Date.now());
 	const stepRef = useRef<HTMLElement>(null);
+	/** Set by Next decision: the new decision's heading takes the focus. */
+	const focusNext = useRef(false);
 	const flag = useRef<{ open: () => void }>(null);
 
 	const local = view.debrief
@@ -414,6 +395,7 @@ export function DrillRun(p: DrillRunProps) {
 			void send();
 			return;
 		}
+		focusNext.current = true;
 		save({ choices: progress.choices, step: view.at + 1 });
 	}
 
@@ -429,12 +411,20 @@ export function DrillRun(p: DrillRunProps) {
 	}, []);
 
 	// A new decision or the debrief: bring its top into view when it is above.
+	// After Next decision, the new decision's heading takes the focus (the
+	// button that had it is gone with the old step).
 	// biome-ignore lint/correctness/useExhaustiveDependencies: runs per step
 	useEffect(() => {
 		const el = stepRef.current;
 		if (!el || progress.choices.length === 0) return;
 		if (el.getBoundingClientRect().top < 0)
 			el.scrollIntoView?.({ block: "start" });
+		if (focusNext.current) {
+			focusNext.current = false;
+			el.querySelector<HTMLElement>(".st-drill-q")?.focus({
+				preventScroll: true,
+			});
+		}
 	}, [view.at, view.debrief]);
 
 	const done =
@@ -586,7 +576,9 @@ function Step({
 				Decision {number} <span className="st-faint">·</span>{" "}
 				<span className="st-num">{step.at}</span>
 			</div>
-			<h3 className="st-drill-q">{step.prompt}</h3>
+			<h3 className="st-drill-q" tabIndex={-1}>
+				{step.prompt}
+			</h3>
 			{step.context && <p className="st-drill-context">{step.context}</p>}
 			<div className="st-choices">
 				{step.options.map((option, i) => (
@@ -682,7 +674,19 @@ function Timeline({
 						>
 							<div className="st-t">{step.at}</div>
 							<div className={option ? "st-v" : "st-v st-muted"}>
-								{option ? option.short : `decision ${i + 1}`}
+								{option ? (
+									<>
+										<b className="st-tl-mark" aria-hidden="true">
+											{GRADE[option.grade].mark}
+										</b>
+										<span className="st-tl-grade st-sr">
+											{GRADE[option.grade].label}
+										</span>
+										{option.short}
+									</>
+								) : (
+									`decision ${i + 1}`
+								)}
 							</div>
 						</li>
 					);

@@ -68,10 +68,19 @@ function stamp(seconds: number): string {
 	return `${pad(h)}:${pad(m)}:${pad(s)}.${pad(ms % 1000, 3)}`;
 }
 
-/** The cues `study.transcript` returned, written back as a WebVTT file. */
+/**
+ * The cues `study.transcript` returned, written back as a WebVTT file. A
+ * cue's text is one line (a blank line would end the cue) with `&`, `<` and
+ * `>` escaped, so no `-->` from the text can read as a timing.
+ */
 export function toVtt(cues: StudyTranscriptOutput["cues"]): string {
 	const escapeText = (text: string) =>
-		text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+		text
+			.replace(/\s+/g, " ")
+			.trim()
+			.replace(/&/g, "&amp;")
+			.replace(/</g, "&lt;")
+			.replace(/>/g, "&gt;");
 	const body = cues
 		.map((c) => `${stamp(c.start)} --> ${stamp(c.end)}\n${escapeText(c.text)}`)
 		.join("\n\n");
@@ -183,6 +192,14 @@ function Player({
 	const transcript = useContext(TranscriptContext);
 	const started = useRef(false);
 	const ended = useRef(false);
+	/** False once unmounted: a subtitle answer that comes later makes no blob. */
+	const mounted = useRef(true);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
 	const listeners = useRef({ onTime, onEnded });
 	listeners.current = { onTime, onEnded };
 	const { start, end } = clip;
@@ -225,6 +242,7 @@ function Player({
 				from: Math.max(0, start - 5),
 				to: Math.min(86_400, end + 5),
 			});
+			if (!mounted.current) return;
 			const blob = new Blob([toVtt(answer.cues)], { type: "text/vtt" });
 			setTrack(URL.createObjectURL(blob));
 			setTrackState("idle");

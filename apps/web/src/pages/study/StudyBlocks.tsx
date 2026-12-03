@@ -6,8 +6,10 @@
 
 import {
 	type Answer,
+	attemptKey,
 	type PageDocument,
 	type PartResult,
+	type PlaylistProps,
 	pageCatalog,
 	type Verdict,
 } from "@exporter/blocks";
@@ -104,13 +106,23 @@ function Block({
 	);
 }
 
-/** The latest answers to a block's parts, by item key (`<block>#<item>` in lastAttempts). */
-function partsOf(page: PageData, block: string): Record<string, PartResult> {
-	const prefix = `${block}#`;
+/** The latest answers to a playlist's parts, by item key (`attemptKey` in lastAttempts): its stops, its per-clip checks or its plain items. */
+function partsOf(
+	page: PageData,
+	block: string,
+	props: PlaylistProps,
+): Record<string, PartResult> {
+	const items =
+		props.mode === "stops"
+			? props.stops.map((s) => s.key)
+			: props.mode === "per-clip"
+				? props.items.flatMap((i) => i.checks.map((c) => c.key))
+				: props.items.map((i) => i.key);
 	const parts: Record<string, PartResult> = {};
-	for (const [key, attempt] of Object.entries(page.lastAttempts)) {
-		if (!key.startsWith(prefix)) continue;
-		parts[key.slice(prefix.length)] =
+	for (const item of items) {
+		const attempt = page.lastAttempts[attemptKey(block, item)];
+		if (attempt === undefined) continue;
+		parts[item] =
 			attempt.watched === undefined
 				? { correct: attempt.correct }
 				: { correct: attempt.correct, watched: attempt.watched };
@@ -316,7 +328,7 @@ const components: Components<typeof pageCatalog> = {
 					blockKey={key}
 					props={props}
 					videos={page.videos}
-					latest={partsOf(page, key)}
+					latest={partsOf(page, key, props)}
 					submit={(item, answer) => page.answer(key, answer, item)}
 				/>
 			</Block>

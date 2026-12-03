@@ -46,8 +46,9 @@ function Passage({
 				</p>
 			)}
 			<blockquote cite={source?.url}>
-				{paragraphs.map((text) => (
-					<p key={text} className="st-reading-p">
+				{paragraphs.map((text, i) => (
+					// biome-ignore lint/suspicious/noArrayIndexKey: the passage's paragraphs are fixed, and two may read the same
+					<p key={i} className="st-reading-p">
 						{text}
 					</p>
 				))}

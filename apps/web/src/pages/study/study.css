@@ -2927,3 +2927,18 @@ button.st-pl-open {
 		--press: 0s;
 	}
 }
+/* The grade's mark beside the move, so the timeline does not rely on colour. */
+.st-tl-mark {
+	display: inline-block;
+	min-width: 1.1em;
+	font-weight: 600;
+}
+.st-tl[data-grade="good"] .st-tl-mark {
+	color: var(--good);
+}
+.st-tl[data-grade="meh"] .st-tl-mark {
+	color: var(--warn);
+}
+.st-tl[data-grade="bad"] .st-tl-mark {
+	color: var(--bad);
+}

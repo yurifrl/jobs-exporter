@@ -882,9 +882,9 @@ describe("the drill", () => {
 			(li) => li.textContent,
 		);
 		expect(timeline).toEqual([
-			"14:05dug into traces",
-			"14:10rolled back to v2.40.3",
-			"14:16declared, updated, watched",
+			"14:05~Partly rightdug into traces",
+			"14:10✓Good moverolled back to v2.40.3",
+			"14:16✓Good movedeclared, updated, watched",
 		]);
 	});
 
@@ -949,8 +949,8 @@ describe("the drill", () => {
 			(li) => li.textContent,
 		);
 		expect(timeline).toEqual([
-			"14:05restarted Postgres",
-			"14:08waited for recovery",
+			"14:05✗Bad moverestarted Postgres",
+			"14:08✓Good movewaited for recovery",
 		]);
 		expect(saved).toHaveLength(0);
 	});
@@ -1461,5 +1461,160 @@ describe("under StrictMode (the dev server)", () => {
 			progress: { choices: [0, 0, 0], step: 3, startedAt: Date.now() },
 		});
 		expect(submit).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("web leftovers", () => {
+	/** Renders, and returns the console.error lines React wrote meanwhile. */
+	async function errorsWhile(render: () => Promise<void>) {
+		const seen: string[] = [];
+		const before = console.error;
+		console.error = (...args: unknown[]) => {
+			seen.push(args.map(String).join(" "));
+		};
+		try {
+			await render();
+		} finally {
+			console.error = before;
+		}
+		return seen;
+	}
+
+	test("toVtt keeps every cue on its own: no line break and no --> from the text", async () => {
+		const { toVtt } = await import("./pages/study/video.tsx");
+		const vtt = toVtt([
+			{ start: 1, end: 2, text: "a\n\n00:00:05.000 --> 00:00:06.000\nb" },
+		]);
+		expect(vtt.split("-->")).toHaveLength(2);
+		expect(vtt).toBe(
+			"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\na 00:00:05.000 --&gt; 00:00:06.000 b\n",
+		);
+	});
+
+	test("the subtitle blob made after the player unmounted is freed", async () => {
+		const { SUBTITLES_KEY, FosdemVideo, TranscriptContext } = await import(
+			"./pages/study/video.tsx"
+		);
+		const { act } = await import("react");
+		const { createRoot } = await import("react-dom/client");
+		localStorage.setItem(SUBTITLES_KEY, "off");
+		let answer: (value: StudyTranscriptOutput) => void = () => {};
+		const transcript = () =>
+			new Promise<StudyTranscriptOutput>((resolve) => {
+				answer = resolve;
+			});
+		const created: string[] = [];
+		const revoked: string[] = [];
+		const { createObjectURL, revokeObjectURL } = URL;
+		URL.createObjectURL = () => {
+			const url = `blob:test/${created.length}`;
+			created.push(url);
+			return url;
+		};
+		URL.revokeObjectURL = (url: string) => {
+			revoked.push(url);
+		};
+		try {
+			const host = document.createElement("div");
+			document.body.append(host);
+			const root = createRoot(host);
+			await act(async () => {
+				root.render(
+					<TranscriptContext.Provider value={transcript}>
+						<FosdemVideo
+							video={fosdem()}
+							clip={{
+								title: "t",
+								room: "ud2120",
+								speakers: "s",
+								start: 10,
+								end: 70,
+							}}
+						/>
+					</TranscriptContext.Provider>,
+				);
+			});
+			await act(async () => {
+				host
+					.querySelector("button.st-cc")
+					?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+			});
+			await act(async () => root.unmount());
+			await act(async () => {
+				answer({
+					talk: { year: 2025, room: "ud2120", slug: SLUG, talkUrl: "" },
+					media: { webm: true, mp4: true },
+					cues: [{ start: 10, end: 12, text: "hi" }],
+					from: 5,
+					to: 75,
+					truncated: false,
+					nextFrom: null,
+					total: { cues: 1, seconds: 12 },
+				});
+				await Promise.resolve();
+			});
+			expect(revoked).toEqual(created);
+		} finally {
+			URL.createObjectURL = createObjectURL;
+			URL.revokeObjectURL = revokeObjectURL;
+			localStorage.removeItem(SUBTITLES_KEY);
+		}
+	});
+
+	test("the drill timeline names each grade in text, not colour alone", async () => {
+		const { host } = await drawDrill({
+			progress: { choices: [2, 0], step: 1, startedAt: Date.now() },
+		});
+		const items = [...host.querySelectorAll(".st-timeline li.done")];
+		expect(
+			items.map((li) => li.querySelector(".st-tl-grade")?.textContent),
+		).toEqual(["Bad move", "Good move"]);
+	});
+
+	test("Next decision moves focus to the new decision's heading", async () => {
+		const { host, click, choices, button } = await drawDrill();
+		await click(choices()[0]);
+		await click(button("Next decision"));
+		const heading = host.querySelector(".st-drill-q");
+		expect(heading?.textContent).toContain("p99 is 1.4 s");
+		expect(document.activeElement).toBe(heading);
+	});
+
+	test("a diagram with two equal steps and a reading with two equal paragraphs draw with unique keys", async () => {
+		const { act } = await import("react");
+		const { createRoot } = await import("react-dom/client");
+		const { DiagramBlock } = await import("./pages/study/diagram.tsx");
+		const { ReadingBlock } = await import("./pages/study/reading.tsx");
+		const diagram = fixtureDiagram(1);
+		const reading = fixtureReading({ reading: 6 });
+		if (diagram.type !== "Diagram" || reading.type !== "Reading")
+			throw new Error("fixtures");
+		const steps = diagram.props.steps ?? ["1. a"];
+		const diagramProps = { ...diagram.props, steps: [steps[0], steps[0]] };
+		const readingProps = {
+			...reading.props,
+			passage: `${reading.props.passage}\n\nAgain.\n\nAgain.`,
+		};
+		const errors = await errorsWhile(async () => {
+			const host = document.createElement("div");
+			document.body.append(host);
+			const root = createRoot(host);
+			await act(async () => {
+				root.render(
+					<>
+						<DiagramBlock props={diagramProps as typeof diagram.props} />
+						<ReadingBlock
+							topic="k8s-networking"
+							blockKey="reading"
+							props={readingProps}
+							source={null}
+							submit={async () => null}
+						/>
+					</>,
+				);
+			});
+			await act(async () => root.unmount());
+		});
+		expect(errors.filter((e) => e.includes("same key"))).toEqual([]);
 	});
 });

@@ -221,8 +221,9 @@ export function DiagramBlock({ props }: { props: DiagramProps }) {
 			</div>
 			{props.steps && (
 				<ol className="st-diagram-steps">
-					{props.steps.map((step) => (
-						<li key={step}>{step}</li>
+					{props.steps.map((step, i) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: the steps are a fixed list, and two may read the same
+						<li key={i}>{step}</li>
 					))}
 				</ol>
 			)}
