@@ -378,6 +378,27 @@ describe("homeParts", () => {
 		]);
 	});
 
+	test("upNext: at most 2 per topic while other topics have entries to show", () => {
+		const t = (slug: string) => ({ slug, title: slug.toUpperCase() });
+		const many = [1, 2, 3, 4, 5].map((n) =>
+			entry(`alpha/c${n}`, { topic: t("alpha"), score: 2, state: "notTried" }),
+		);
+		const others = [
+			entry("beta/c1", { topic: t("beta"), score: 1, state: "notTried" }),
+			entry("gamma/c1", { topic: t("gamma"), score: 0.5, state: "notTried" }),
+		];
+		const parts = homeParts(snapshotOf({ topics: [] }), [...many, ...others]);
+		expect(parts.upNext.map((e) => e.id)).toEqual([
+			"alpha/c1",
+			"alpha/c2",
+			"beta/c1",
+			"gamma/c1",
+			"alpha/c3",
+			"alpha/c4",
+			"alpha/c5",
+		]);
+	});
+
 	test("hot: one entry per topic, five at most, with the topic's score parts", () => {
 		const { parts, snapshot } = build();
 		const slugs = parts.hot.map((h) => h.entry.topic?.slug);

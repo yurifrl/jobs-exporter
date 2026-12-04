@@ -803,6 +803,8 @@ export type HomeParts = {
 };
 
 export const UP_NEXT_MAX = 8;
+/** Up next shows at most this many entries of one topic before the others. */
+export const UP_NEXT_PER_TOPIC = 2;
 export const NEW_MAX = 8;
 export const HOT_MAX = 5;
 
@@ -879,9 +881,25 @@ export function homeParts(
 
 	const next = (e: Entry) =>
 		e.state === "inProgress" ? 0 : e.state === "due" ? 1 : untried(e) ? 2 : 3;
-	const upNext = entries
+	// In each group, at most UP_NEXT_PER_TOPIC per topic first, so one
+	// topic's pieces do not fill the carousel; its others follow at the end
+	// of the group.
+	const ranked = entries
 		.filter((e) => e.group !== "prep" && next(e) < 3)
-		.sort((a, b) => next(a) - next(b) || b.score - a.score || byId(a, b))
+		.sort((a, b) => next(a) - next(b) || b.score - a.score || byId(a, b));
+	const upNext = [0, 1, 2]
+		.flatMap((group) => {
+			const taken = new Map<string, number>();
+			const first: Entry[] = [];
+			const later: Entry[] = [];
+			for (const e of ranked.filter((x) => next(x) === group)) {
+				const topic = e.topic?.slug ?? e.id;
+				const n = taken.get(topic) ?? 0;
+				taken.set(topic, n + 1);
+				(n < UP_NEXT_PER_TOPIC ? first : later).push(e);
+			}
+			return [...first, ...later];
+		})
 		.slice(0, UP_NEXT_MAX);
 
 	const fresh = entries
