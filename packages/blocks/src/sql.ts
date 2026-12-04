@@ -462,11 +462,20 @@ function cut(text: string): string {
 }
 
 /**
- * An expected value in the same canonical form. A cell has no type, so a
- * string is read by its look: a timestamp, or a JSON object or array.
+ * An expected value in the same canonical form, read by the returned
+ * column's type (`oid`): timestamps for timestamp columns, JSON for json
+ * columns, anything else as is. Without a type (`oid` undefined) a string is
+ * read by its look: a timestamp, or a JSON object or array.
  */
-export function canonicalExpected(value: Cell): Cell {
+export function canonicalExpected(value: Cell, oid?: number): Cell {
 	if (typeof value !== "string") return value;
+	if (oid !== undefined) {
+		if (oid === OID.timestamp || oid === OID.timestamptz)
+			return canonicalTimestamp(value) ?? value;
+		if (oid === OID.json || oid === OID.jsonb)
+			return canonicalJson(value) ?? value;
+		return value;
+	}
 	if (TS.test(value) && value.length > 10)
 		return canonicalTimestamp(value) ?? value;
 	if (/^[{[]/.test(value)) return canonicalJson(value) ?? value;
@@ -505,8 +514,11 @@ function sameCell(a: Cell, b: Cell, tolerance: number): boolean {
 
 /**
  * `got` against `expected`, both already canonical. Columns are compared as
- * sets of names, rows as a multiset (a got row takes the first unmatched
- * expected row it equals); `ordered` also demands the expected positions.
+ * sets of names, rows as a multiset: exact matches pair first, then a
+ * maximum bipartite matching pairs the rest within the tolerance, so a
+ * tolerance never lets one row steal another's partner. `ordered` also
+ * demands that each got row paired with the expected row at its position
+ * (else `orderWrong`).
  */
 export function compareRows(
 	expected: Rows,
@@ -552,17 +564,48 @@ export function compareRows(
 	const order = expected.columns.map((name) => got.columns.indexOf(name));
 	const rows = got.rows.map((row) => order.map((i) => row[i] as Cell));
 	const taken = new Array<number>(expected.rows.length).fill(-1);
-	const matchedTo: number[] = [];
+	const matchedTo: number[] = new Array<number>(rows.length).fill(-1);
+	const equal = (want: Cell[], row: Cell[], tol: number) =>
+		want.length === row.length &&
+		want.every((v, c) => sameCell(v, row[c] as Cell, tol));
+	// Exact matches first.
 	rows.forEach((row, i) => {
 		const j = expected.rows.findIndex(
-			(want, w) =>
-				taken[w] === -1 &&
-				want.length === row.length &&
-				want.every((v, c) => sameCell(v, row[c] as Cell, tolerance)),
+			(want, w) => taken[w] === -1 && equal(want, row, 0),
 		);
-		matchedTo.push(j);
-		if (j >= 0) taken[j] = i;
+		if (j >= 0) {
+			matchedTo[i] = j;
+			taken[j] = i;
+		}
 	});
+	// Then a maximum matching (augmenting paths) within the tolerance.
+	if (tolerance > 0) {
+		// Under `ordered`, a row tries the expected row at its own position first.
+		const candidates = (i: number) => {
+			const all = expected.rows.map((_, w) => w);
+			return options.ordered === true && i < all.length
+				? [i, ...all.filter((w) => w !== i)]
+				: all;
+		};
+		const augment = (i: number, visited: Set<number>): boolean => {
+			for (const w of candidates(i)) {
+				if (visited.has(w)) continue;
+				if (!equal(expected.rows[w] as Cell[], rows[i] as Cell[], tolerance))
+					continue;
+				visited.add(w);
+				const other = taken[w] as number;
+				if (other === -1 || augment(other, visited)) {
+					taken[w] = i;
+					matchedTo[i] = w;
+					return true;
+				}
+			}
+			return false;
+		};
+		rows.forEach((_, i) => {
+			if (matchedTo[i] === -1) augment(i, new Set());
+		});
+	}
 	const keyIndexes = (options.key ?? []).map((name) =>
 		expected.columns.indexOf(name),
 	);
@@ -649,7 +692,15 @@ export function gradeSql(
 ): SqlVerdict {
 	const expected: Rows = {
 		columns: props.expected.columns,
-		rows: props.expected.rows.map((row) => row.map(canonicalExpected)),
+		rows: props.expected.rows.map((row) =>
+			row.map((cell, c) =>
+				canonicalExpected(
+					cell,
+					raw.columns.find((col) => col.name === props.expected.columns[c])
+						?.oid,
+				),
+			),
+		),
 	};
 	const got = canonical(raw);
 	const options = {

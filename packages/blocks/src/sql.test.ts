@@ -605,6 +605,65 @@ describe("gradeSql", () => {
 		expect(gradeSql(zoned, result).correct).toBe(true);
 	});
 
+	test("a text column is not read by how its value looks", () => {
+		const text = (value: string, expectedValue: string) =>
+			gradeSql(
+				{
+					expected: { columns: ["v"], rows: [[expectedValue]] },
+					pitfalls: [],
+				},
+				{
+					columns: [{ name: "v", oid: 25 }],
+					rows: [[value]],
+					truncated: false,
+				},
+			).correct;
+		expect(text("2024-01-01 10:00", "2024-01-01 10:00")).toBe(true);
+		expect(text('{"a": 1}', '{"a": 1}')).toBe(true);
+		expect(text('{"a":1}', '{"a": 1}')).toBe(false);
+	});
+
+	test("row pairing under tolerance is a matching, not greedy", () => {
+		const numeric = (rows: number[][]) => ({
+			columns: [{ name: "n", oid: 1700 }],
+			rows: rows.map((r) => r.map(String)),
+			truncated: false,
+		});
+		expect(
+			gradeSql(
+				{
+					expected: { columns: ["n"], rows: [[1.0], [2.0]] },
+					tolerance: 0.6,
+					pitfalls: [],
+				},
+				numeric([[1.5], [1.0]]),
+			).correct,
+		).toBe(true);
+		const ordered = gradeSql(
+			{
+				expected: { columns: ["n"], rows: [[1.0], [1.4]] },
+				tolerance: 0.5,
+				ordered: true,
+				pitfalls: [],
+			},
+			numeric([[1.4], [1.0]]),
+		);
+		expect(ordered.correct).toBe(false);
+		expect(ordered.orderWrong).toBe(true);
+		// Each row within the tolerance of the expected row at its position.
+		expect(
+			gradeSql(
+				{
+					expected: { columns: ["n"], rows: [[1.0], [1.4]] },
+					tolerance: 0.5,
+					ordered: true,
+					pitfalls: [],
+				},
+				numeric([[1.3], [1.1]]),
+			).correct,
+		).toBe(true);
+	});
+
 	test("duplicate returned column names are in the verdict", () => {
 		const dup: SqlRawResult = {
 			columns: [
