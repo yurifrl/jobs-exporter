@@ -898,6 +898,19 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 			demand: [],
 			cv: [{ cvItemId: bullet, quote }],
 		});
+		const unused = await failure(
+			call(
+				r.study.setDemand,
+				{ topics: [topic("Ran Kubernetes clusters")] },
+				mcp,
+			),
+		);
+		expect(codes(unused)).toEqual(["cv_item_unused"]);
+		await call(
+			r.cv.createVersion,
+			{ name: "Main", itemIds: ["acme-sre"], withBullets: "yes" },
+			page,
+		);
 		const bad = await failure(
 			call(r.study.setDemand, { topics: [topic("Ran Nomad clusters")] }, mcp),
 		);
@@ -907,7 +920,12 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 			call(
 				r.study.setDemand,
 				{
-					topics: [{ ...topic("x"), cv: [{ cvItemId: 9999, quote: "x" }] }],
+					topics: [
+						{
+							...topic("x"),
+							cv: [{ cvItemId: 9999, quote: "Ran Kubernetes clusters" }],
+						},
+					],
 				},
 				mcp,
 			),

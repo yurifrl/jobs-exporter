@@ -171,7 +171,15 @@ export const StudySetDemandInput = z.object({
 					.array(
 						z.object({
 							cvItemId: Id,
-							quote: z.string().trim().min(1).max(300),
+							/** At least 15 characters and 3 words: a phrase, not a word. */
+							quote: z
+								.string()
+								.trim()
+								.min(15)
+								.max(300)
+								.refine((q) => q.split(/\s+/).length >= 3, {
+									message: "quote at least 3 words of the CV item",
+								}),
 						}),
 					)
 					.max(10)

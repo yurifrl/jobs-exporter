@@ -1177,7 +1177,7 @@ export const PAGE_REFUSALS = {
 	cv_item_not_yours:
 		"a CV item whose content Claude wrote and Yuri has not accepted (contentBy claude): not his claim",
 	cv_item_unused:
-		"a probe on a CV item no CV picks (a parked rewording or a declined draft)",
+		"a probe or CV evidence on a CV item no CV picks (a parked rewording or a declined draft)",
 	probe_item_full: "a CV item that would have more than 5 live probes",
 	duplicate_probe:
 		"a probe question a live probe of the same item already asks, or one sent twice (lower case, spaces collapsed)",

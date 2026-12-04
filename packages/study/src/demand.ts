@@ -126,6 +126,14 @@ export async function setDemand(
 						`CV item ${line.slug} was written by Claude and Yuri has not accepted it`,
 					),
 				);
+			else if (!line.picked)
+				problems.push(
+					problem(
+						"cv_item_unused",
+						`${at}/cvItemId`,
+						`no CV picks item ${line.slug}; evidence comes from a CV Yuri uses`,
+					),
+				);
 			else if (!evidenceHolds(entry, line))
 				problems.push(
 					problem(

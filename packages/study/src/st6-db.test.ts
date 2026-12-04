@@ -577,6 +577,7 @@ describe.skipIf(!databaseUrl)("ST6 (Postgres)", () => {
 		const cv = cvOf([
 			cvLine(1, { text: "Cut  costs by 37%" }),
 			cvLine(4, { contentBy: "claude" }),
+			cvLine(5, { text: "Ran the on-call rota", picked: false }),
 		]);
 		const demand = (entries?: { cvItemId: number; quote: string }[]) =>
 			setDemand(
@@ -599,10 +600,16 @@ describe.skipIf(!databaseUrl)("ST6 (Postgres)", () => {
 					{ cvItemId: 99, quote: "x" },
 					{ cvItemId: 4, quote: "Cut costs" },
 					{ cvItemId: 1, quote: "Cut costs by 40%" },
+					{ cvItemId: 5, quote: "Ran the on-call rota" },
 				]),
 				"demand_refused",
 			),
-		).toEqual(["cv_item_unknown", "cv_item_not_yours", "cv_quote_mismatch"]);
+		).toEqual([
+			"cv_item_unknown",
+			"cv_item_not_yours",
+			"cv_quote_mismatch",
+			"cv_item_unused",
+		]);
 		await demand([{ cvItemId: 1, quote: "costs by 37%" }]);
 		expect((await topicBySlug(state.db, T))?.cvEvidence).toEqual([
 			{ cvItemId: 1, quote: "costs by 37%" },

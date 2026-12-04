@@ -1956,6 +1956,24 @@ describe("ST6: debriefs, stories, probes and practice", () => {
 		).toBe(false);
 	});
 
+	it("a CV quote in setDemand holds at least 15 characters and 3 words", () => {
+		const demand = (quote: string) =>
+			study("setDemand").safeParse({
+				topics: [
+					{
+						slug: "k8s",
+						title: "K8s",
+						demand: [],
+						cv: [{ cvItemId: 1, quote }],
+					},
+				],
+			}).success;
+		expect(demand("x")).toBe(false);
+		expect(demand("Kubernetes-platform")).toBe(false);
+		expect(demand("Cut costs 37%")).toBe(false);
+		expect(demand("Cut costs by 37%")).toBe(true);
+	});
+
 	it("practice names a story or a probe, never both; a story has 1 to 4 competencies from the list", () => {
 		expect(
 			study("practice").safeParse({
