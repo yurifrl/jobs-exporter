@@ -321,7 +321,7 @@ function LibraryBody({ today }: { today: string }) {
 							New only
 						</button>
 					</div>
-					<fieldset className="st-chips" aria-label="Filter by kind">
+					<fieldset className="st-lib-chips" aria-label="Filter by kind">
 						<span className="st-lbl">Kind</span>
 						<button
 							type="button"
@@ -345,7 +345,7 @@ function LibraryBody({ today }: { today: string }) {
 						))}
 					</fieldset>
 					{topics.length > 0 && (
-						<fieldset className="st-chips" aria-label="Filter by topic">
+						<fieldset className="st-lib-chips" aria-label="Filter by topic">
 							<span className="st-lbl">Topic</span>
 							<button
 								type="button"

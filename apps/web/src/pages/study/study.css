@@ -5351,7 +5351,7 @@ button.st-pl-open {
 	background: var(--panel);
 	color: var(--text);
 }
-.st-root .st-chips {
+.st-root .st-lib-chips {
 	border: 0;
 	margin: 0;
 	padding: 0 0 2px;
@@ -5362,7 +5362,7 @@ button.st-pl-open {
 	overflow-x: auto;
 	scrollbar-width: none;
 }
-.st-root .st-chips::-webkit-scrollbar {
+.st-root .st-lib-chips::-webkit-scrollbar {
 	display: none;
 }
 .st-root .st-chip {
@@ -5416,7 +5416,7 @@ button.st-pl-open {
 }
 /* wide screens: chip rows wrap, so every chip is visible without scrolling */
 @media (min-width: 761px) {
-	.st-root .st-chips {
+	.st-root .st-lib-chips {
 		flex-wrap: wrap;
 		overflow: visible;
 	}
@@ -5874,6 +5874,9 @@ button.st-pl-open {
 	gap: 10px;
 	padding: 12px 22px max(12px, env(safe-area-inset-bottom));
 	border-top: 1px solid var(--hair);
+}
+.st-root .st-sheet-foot .st-btn {
+	min-height: var(--tap);
 }
 .st-root .st-sheet-foot .st-btn.primary {
 	flex: 1;
