@@ -12,7 +12,21 @@ export const RESUME_MS = 6 * 60 * 60 * 1000;
 export const LENGTHS = [5, 12, 30] as const;
 
 /** A session item as the server sends it: a card, a check, a clip, a playlist part, a reading or a drill. */
-type ServerItem = StudySession["items"][number];
+/**
+ * A session item the player draws. Stories and CV probes (ST6) have no
+ * screen yet (the web task of ST6 adds them): `startSession` leaves them out.
+ */
+type ServerItem = Exclude<
+	StudySession["items"][number],
+	{ kind: "story" } | { kind: "probe" }
+>;
+
+/** Whether the player draws a session item (not a story or probe yet). */
+export function playable(
+	item: StudySession["items"][number],
+): item is ServerItem {
+	return item.kind !== "story" && item.kind !== "probe";
+}
 export type Rating = "again" | "hard" | "good" | "easy";
 export const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
 
@@ -129,7 +143,7 @@ export function startSession(
 	id: string,
 	now: Date,
 ): StoredSession {
-	const items = session.items;
+	const items = session.items.filter(playable);
 	return {
 		id,
 		minutes: session.minutes,

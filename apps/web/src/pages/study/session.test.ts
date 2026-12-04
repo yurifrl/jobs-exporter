@@ -11,6 +11,7 @@ import {
 	loadSession,
 	type PlayerItem,
 	passOf,
+	playable,
 	RESUME_MS,
 	record,
 	resume,
@@ -58,6 +59,9 @@ const session: StudySession = {
 	plannedMinutes: 3,
 	moreDue: 0,
 	interview: null,
+	scope: [],
+	preset: null,
+	round: null,
 	topics: [
 		{ slug: "k8s-networking", title: "Kubernetes networking", mastery: null },
 	],
@@ -165,6 +169,46 @@ describe("the stored session", () => {
 		expect(moved.draft).toBeUndefined();
 		// A draft of the wrong shape is a broken session, not a crash.
 		expect(resume({ ...state, draft: { text: 4 } }, NOW)).toBeNull();
+	});
+
+	test("leaves stories and CV probes out until the player draws them (ST6)", () => {
+		const story = {
+			kind: "story" as const,
+			story: {
+				id: 1,
+				title: "Cut the bill",
+				situation: "S",
+				task: "T",
+				action: "A",
+				result: "R",
+				competencies: ["ownership" as const],
+				cvItemId: null,
+				origin: "yuri" as const,
+				originNote: null,
+				reviewed: true,
+				reviewedAt: NOW.toISOString(),
+				createdAt: NOW.toISOString(),
+				updatedAt: NOW.toISOString(),
+			},
+			picked: false,
+			why: [],
+			last: null,
+		};
+		const probe = {
+			kind: "probe" as const,
+			probe: { id: 2, question: "How did you measure it?", points: ["a", "b"] },
+			cvItem: { id: 3, slug: "cut-costs", title: null, text: "Cut costs 37%" },
+			why: [],
+			last: null,
+		};
+		const state = startSession(
+			{ ...session, items: [story, ...session.items, probe] },
+			"s-1",
+			NOW,
+		);
+		expect(state.items).toEqual(session.items.filter(playable));
+		expect(state.items).toHaveLength(session.items.length);
+		expect(state.results).toHaveLength(session.items.length);
 	});
 
 	test("expires after 6 hours", () => {
