@@ -8,7 +8,10 @@ import { useSyncExternalStore } from "react";
  * `#submission/12/cover` (the cover letter tab),
  * `#submission/12/apply` (the approval screen),
  * `#agents`, `#agentrun/7`, `#tools`, `#study`, `#study/topic/k8s-networking`,
- * `#study/session?minutes=12`, `#study/drill/incident-response?block=checkout`.
+ * `#study/session?minutes=12`, `#study/drill/incident-response?block=checkout`,
+ * and ST6's `#study/company/3` (the war room), `#study/debrief/12`,
+ * `#study/stories`, `#study/probes`, `#study/sheet/12` and
+ * `#study/session?minutes=20&submissionId=12&preset=mock&round=technical`.
  * No router library.
  */
 export const VIEWS = [

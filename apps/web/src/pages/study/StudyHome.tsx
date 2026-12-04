@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { client } from "../../client.ts";
 import { LoadGate, useLoad } from "../../components/ui.tsx";
 import { hashOf, navigate } from "../../route.ts";
+import { ROUND_LABEL, roundWords } from "./interview.tsx";
 import {
 	clearSession,
 	LENGTHS,
@@ -115,7 +116,9 @@ function HomeBody({ home }: { home: Home }) {
 		preview.checks +
 		preview.handsOn +
 		preview.drills +
-		preview.readings;
+		preview.readings +
+		preview.stories +
+		preview.probes;
 
 	function choose(value: number) {
 		setMinutes(value);
@@ -167,11 +170,22 @@ function HomeBody({ home }: { home: Home }) {
 						? "Pick up where you left off."
 						: `${words(minutes)} minutes on what matters most.`}
 				</h1>
+				{home.debriefDue.map((due) => (
+					<div key={`${due.submissionId}:${due.at}`}>
+						<a className="st-nudge" href={`#study/debrief/${due.submissionId}`}>
+							How did the {due.companyName} {roundWords(due.kind)} go?{" "}
+							<span className="st-muted">Record what they asked</span>
+						</a>
+					</div>
+				))}
 				{interview && (
 					<div>
 						<span className="st-countdown">
-							{interview.companyName} {interview.title}, interview{" "}
-							{inDays(daysUntil(interview.at, now))}
+							{interview.companyName} {interview.title},{" "}
+							{interview.kind
+								? `${ROUND_LABEL[interview.kind].toLowerCase()} `
+								: ""}
+							interview {inDays(daysUntil(interview.at, now))}
 							{left.length > 0 && weakestLeft ? (
 								<>
 									:{" "}
@@ -183,13 +197,14 @@ function HomeBody({ home }: { home: Home }) {
 								": every topic ready"
 							)}
 						</span>
+						<WarRoomLink submissionId={interview.submissionId} />
 					</div>
 				)}
 				{stored ? (
 					<div className="st-start-row">
 						<a
 							className="st-btn primary big"
-							href={hashOf("study/session", { minutes: stored.minutes })}
+							href={`${hashOf("study/session", { minutes: stored.minutes })}${stored.scope ? `&${stored.scope}` : ""}`}
 						>
 							Continue session (item {stored.index + 1} of {stored.items.length}
 							)
@@ -227,7 +242,7 @@ function HomeBody({ home }: { home: Home }) {
 								? "No demand recorded yet: topics are ordered by your mastery alone."
 								: interview
 									? `Picked for the ${interview.companyName} interview first, then by demand across your ${plural(active, "application")}.`
-									: `Picked by demand across your ${plural(active, "application")}. Set an interview date on the Tools tab (study.setInterview).`}
+									: `Picked by demand across your ${plural(active, "application")}. Set an interview on its application page or war room.`}
 						</p>
 					</>
 				)}
@@ -277,6 +292,17 @@ function HomeBody({ home }: { home: Home }) {
 				</section>
 			</div>
 
+			<nav className="st-home-more" aria-label="Interview practice">
+				<a href="#study/stories">
+					<b>Story bank</b>
+					<span>Your STAR stories, and Claude's drafts to review</span>
+				</a>
+				<a href="#study/probes">
+					<b>CV probes</b>
+					<span>Questions your CV invites, to answer aloud</span>
+				</a>
+			</nav>
+
 			<section className="st-section st-days-section">
 				<div className="st-section-title">
 					<h2>Last 14 days</h2>
@@ -285,6 +311,25 @@ function HomeBody({ home }: { home: Home }) {
 				<Days days={home.minutesByDay} />
 			</section>
 		</>
+	);
+}
+
+/** "War room" for the interview's company, once its submission says which. */
+function WarRoomLink({ submissionId }: { submissionId: number }) {
+	const load = useCallback(
+		() => client.submissions.get({ id: submissionId }),
+		[submissionId],
+	);
+	const submission = useLoad(load);
+	const companyId = submission.data?.companyId ?? null;
+	return (
+		<span className="st-countdown-link">
+			{companyId === null ? (
+				<a href={`#submission/${submissionId}`}>The application</a>
+			) : (
+				<a href={`#study/company/${companyId}`}>War room →</a>
+			)}
+		</span>
 	);
 }
 
@@ -344,6 +389,8 @@ function Contents({ preview }: { preview: Home["previews"]["12"] }) {
 		preview.handsOn > 0 ? plural(preview.handsOn, "hands-on exercise") : null,
 		preview.drills > 0 ? plural(preview.drills, "drill") : null,
 		preview.readings > 0 ? plural(preview.readings, "reading") : null,
+		preview.stories > 0 ? plural(preview.stories, "story", "stories") : null,
+		preview.probes > 0 ? plural(preview.probes, "CV probe") : null,
 	].filter((p): p is string => p !== null);
 	return (
 		<>

@@ -1,3 +1,4 @@
+import { ROUND_KINDS, type RoundKind } from "@exporter/contract";
 import { useEffect, useState } from "react";
 import { Chat } from "./Chat.tsx";
 import { Operations } from "./Operations.tsx";
@@ -15,14 +16,28 @@ import { Runs } from "./pages/Runs.tsx";
 import { Sources } from "./pages/Sources.tsx";
 import { SubmissionDetail } from "./pages/SubmissionDetail.tsx";
 import { Submissions } from "./pages/Submissions.tsx";
+import { StudyCompany } from "./pages/study/StudyCompany.tsx";
+import { StudyDebrief } from "./pages/study/StudyDebrief.tsx";
 import { StudyDrill } from "./pages/study/StudyDrill.tsx";
 import { StudyHome } from "./pages/study/StudyHome.tsx";
+import { StudyProbes } from "./pages/study/StudyProbes.tsx";
 import { StudySession } from "./pages/study/StudySession.tsx";
+import { StudySheet } from "./pages/study/StudySheet.tsx";
+import { StudyStories } from "./pages/study/StudyStories.tsx";
 import { StudyTopic } from "./pages/study/StudyTopic.tsx";
 import { intParam, parseHash, useHash, type View } from "./route.ts";
 import { Status } from "./Status.tsx";
 
 const TEMPORAL_UI = "http://localhost:8233";
+
+/** A whole number in a route segment (`#study/company/3`), or null. */
+function idOf(segment: string | null): number | null {
+	return segment !== null && /^\d+$/.test(segment) ? Number(segment) : null;
+}
+
+function isRoundKind(value: string): value is RoundKind {
+	return (ROUND_KINDS as readonly string[]).includes(value);
+}
 
 const TABS: { view: View; label: string }[] = [
 	{ view: "sources", label: "Sources" },
@@ -66,11 +81,25 @@ export function App() {
 
 	// The session player is full screen: no header; Esc or ✕ returns to #study.
 	if (route.view === "study" && route.part === "session") {
+		const round = route.params.get("round");
 		return (
 			<StudySession
 				minutes={Math.min(60, intParam(route.params, "minutes") ?? 12)}
+				scope={{
+					companyId: intParam(route.params, "companyId"),
+					submissionId: intParam(route.params, "submissionId"),
+					...(route.params.get("preset") === "mock"
+						? { preset: "mock" as const }
+						: {}),
+					...(round !== null && isRoundKind(round) ? { round } : {}),
+				}}
 			/>
 		);
+	}
+	// The night-before sheet prints alone: no header.
+	const studyId = idOf(route.sub);
+	if (route.view === "study" && route.part === "sheet" && studyId !== null) {
+		return <StudySheet key={studyId} submissionId={studyId} />;
 	}
 
 	return (
@@ -116,7 +145,15 @@ export function App() {
 					<CvPage id={route.id} sub={route.sub} params={route.params} />
 				)}
 				{route.view === "study" &&
-					(route.part === "topic" && route.sub !== null ? (
+					(route.part === "company" && studyId !== null ? (
+						<StudyCompany key={studyId} id={studyId} />
+					) : route.part === "debrief" && studyId !== null ? (
+						<StudyDebrief key={studyId} submissionId={studyId} />
+					) : route.part === "stories" ? (
+						<StudyStories />
+					) : route.part === "probes" ? (
+						<StudyProbes />
+					) : route.part === "topic" && route.sub !== null ? (
 						<StudyTopic key={route.sub} slug={route.sub} />
 					) : route.part === "drill" &&
 						route.sub !== null &&
