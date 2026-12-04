@@ -437,6 +437,17 @@ function SqlExercise({
 	const [query, setQuery] = useState(() => draft?.text ?? props.starter ?? "");
 	const [ran, setRan] = useState<Ran>({ state: "idle" });
 	const [view, setView] = useState<"rows" | "verdict">("rows");
+	const resultBox = useRef<HTMLDivElement>(null);
+	/** Brings the result area into view (a phone shows the editor first); the page scrolls, nothing moves. */
+	const reveal = () =>
+		resultBox.current?.scrollIntoView?.({
+			block: "nearest",
+			behavior:
+				typeof matchMedia === "function" &&
+				matchMedia("(prefers-reduced-motion: reduce)").matches
+					? "auto"
+					: "smooth",
+		});
 	/** The query as checked, for the caret under a failed Check. */
 	const checked = useRef("");
 
@@ -448,6 +459,7 @@ function SqlExercise({
 		if (ran.state === "running" || query.trim() === "") return;
 		setRan({ state: "running" });
 		setView("rows");
+		reveal();
 		const text = query;
 		try {
 			setRan({ state: "done", output: await run(text), query: text });
@@ -461,6 +473,7 @@ function SqlExercise({
 		if (query.trim() === "") return;
 		checked.current = query;
 		setView("verdict");
+		reveal();
 		void send({ kind: "sql", query });
 	}
 
@@ -499,6 +512,7 @@ function SqlExercise({
 					)}
 				</div>
 				<div
+					ref={resultBox}
 					className="st-result"
 					aria-live="polite"
 					aria-busy={ran.state === "running" || sent.state === "sending"}
@@ -588,8 +602,8 @@ function SqlTables({ data }: { data: SqlDataset }) {
 						many={data.tables.length > 1}
 					/>
 				))}
-				{data.note && <p className="st-faint st-small">{data.note}</p>}
 			</div>
+			{data.note && <p className="st-dataset-note">{data.note}</p>}
 		</details>
 	);
 }
@@ -1143,7 +1157,10 @@ function ManifestExercise({
 													: ", fails"}
 										</span>
 									</span>
-									<small className="st-test-detail">
+									<small
+										className="st-test-detail"
+										title={r && !r.pass ? r.detail : undefined}
+									>
 										{r === undefined
 											? " "
 											: r.pass
@@ -1164,6 +1181,7 @@ function ManifestExercise({
 								: "Not quite."
 						}
 						explain={props.explain}
+						longest={`Not quite: ${props.assertions.length} of ${props.assertions.length} tests pass.`}
 					/>
 				</div>
 			</div>
@@ -1195,12 +1213,15 @@ function SentBox({
 	right,
 	wrong,
 	explain,
+	longest,
 }: {
 	sent: Sent;
 	placeholder: string;
 	right: string;
 	wrong: (verdict: Verdict) => string;
 	explain: string;
+	/** The longest verdict line: drawn hidden with the explanation, so the box is as tall before the answer as after it. */
+	longest: string;
 }) {
 	const verdict =
 		sent.state === "done"
@@ -1217,6 +1238,9 @@ function SentBox({
 			data-placeholder={placeholder}
 			aria-live="polite"
 		>
+			<p aria-hidden="true">
+				<b>{longest}</b> {explain}
+			</p>
 			<p className="shown">
 				{verdict !== null && (
 					<b className={verdict.correct ? "st-good-text" : "st-bad-text"}>
@@ -1353,6 +1377,7 @@ function ShellExercise({
 						right="Your answer matches."
 						wrong={() => "Your answer does not match."}
 						explain={props.explain}
+						longest="Your answer does not match."
 					/>
 				</div>
 			</div>

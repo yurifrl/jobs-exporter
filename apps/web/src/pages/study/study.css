@@ -2963,13 +2963,20 @@ button.st-pl-open {
 .st-ex-body > * {
 	min-width: 0;
 }
-@container (min-width: 860px) {
+@container (min-width: 700px) {
 	.st-ex-body {
 		grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
 		gap: 28px;
 	}
 	.st-ex-body.shell {
 		grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+	}
+	/* beside the editor the result is as tall as the editor's column; its own size never sets the row */
+	.st-ex-body > .st-result {
+		block-size: auto;
+		min-block-size: 15rem;
+		align-self: stretch;
+		contain: size;
 	}
 }
 .st-ex-label {
@@ -3106,6 +3113,12 @@ button.st-pl-open {
 	overscroll-behavior: contain;
 	padding: 0 14px 12px;
 }
+.st-dataset-note {
+	padding: 6px 14px 10px;
+	border-top: 1px solid var(--hair);
+	color: var(--muted);
+	font-size: 12.5px;
+}
 .st-dataset-table + .st-dataset-table {
 	margin-top: 12px;
 }
@@ -3191,6 +3204,8 @@ button.st-pl-open {
 
 /* the result area: a fixed box, so rows, an error or a verdict move nothing around it */
 .st-result {
+	/* clear of the pinned dock when it is scrolled into view */
+	scroll-margin-block: 16px 120px;
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
@@ -3224,8 +3239,6 @@ button.st-pl-open {
 	color: var(--faint);
 	font-size: 13.5px;
 	padding: 8px;
-	border: 1px dashed var(--border);
-	border-radius: 10px;
 	box-sizing: border-box;
 }
 .st-result-meta {
@@ -3345,7 +3358,13 @@ button.st-pl-open {
 }
 .st-tests .st-test-detail {
 	grid-column: 2;
-	min-height: 1.45em;
+	/* two lines held from the start, so a failing detail moves nothing below it */
+	height: 2.9em;
+	line-height: 1.45;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
 	color: var(--muted);
 	font-size: 13px;
 	font-family: var(--mono);
@@ -3356,7 +3375,6 @@ button.st-pl-open {
 }
 .st-ex-sent {
 	margin-top: 14px;
-	min-height: 5.5rem;
 	font-size: 14.5px;
 }
 
@@ -3442,6 +3460,9 @@ button.st-pl-open {
 	padding: 3px 10px;
 	border-radius: 999px;
 	min-width: 7em;
+	/* as tall empty as with its text, so the verdict moves nothing */
+	min-height: calc(1.55em + 6px);
+	box-sizing: border-box;
 }
 .st-badge:not(.pass):not(.fail) {
 	visibility: hidden;
@@ -3528,4 +3549,26 @@ button.st-pl-open {
 		position: static;
 		background: none;
 	}
+}
+/* Run, Check and Run tests are 44 px targets with a mouse too. */
+.st-ex-actions .st-btn {
+	min-height: var(--tap);
+}
+.st-seg.small button {
+	white-space: nowrap;
+}
+/* A coarse pointer or a phone-wide screen: no key hints on the exercises. */
+@media (pointer: coarse), (max-width: 640px) {
+	.st-root .st-exercise .st-kbd,
+	.st-root .st-exercise .st-keyhint {
+		display: none;
+	}
+}
+/* An exercise is taller than the screen: its Run and Check stay pinned at the bottom at every width. */
+.st-item.st-exercise > .st-dock {
+	position: sticky;
+	bottom: 0;
+	z-index: 2;
+	padding-block: 18px var(--dock-pad);
+	background: linear-gradient(to bottom, transparent, var(--bg) 18px);
 }
