@@ -54,6 +54,14 @@ api:
     # Screenshots of attempts. emptyDir for now: lost on restart and not shared
     # with the worker. Persistent storage is undecided (K6).
     EVIDENCE_DIR: /data/evidence
+    # SQL exercises (study ST5) run PGlite, Postgres compiled to WASM, in a
+    # child process of the API, started on the first SQL run and stopped
+    # after 2 idle minutes. While it lives it holds about 1 GB, and one query
+    # can grow it to PGlite's 2 GB WASM cap plus about 0.5 GB of code before
+    # it is replaced, so the pod would need about 3Gi; at 768Mi the kernel
+    # would kill the API. Off here: study pages show sql exercises as switched
+    # off, and sessions leave them out.
+    SQL_EXERCISES: "off"
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 768Mi}
