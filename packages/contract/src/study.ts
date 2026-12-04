@@ -1191,7 +1191,8 @@ export const StudySetHomeLayoutInput = z.object({
 				pinned: z.boolean().default(false),
 			}),
 		)
-		.max(20),
+		.max(20)
+		.meta({ flag: "json", description: "The components, as a JSON list" }),
 });
 export type StudySetHomeLayoutInput = z.input<typeof StudySetHomeLayoutInput>;
 

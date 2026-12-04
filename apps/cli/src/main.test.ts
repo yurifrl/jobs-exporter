@@ -252,7 +252,6 @@ describe("flags", () => {
 		const unsupported: Record<string, string> = {
 			"submissions.setFields": '"fields"',
 			"profile.set": '"entries"',
-			"study.setHomeLayout": '"components"',
 		};
 		for (const { name, procedure } of listProcedures(realContract)) {
 			const schema = procedure["~orpc"].inputSchema;
