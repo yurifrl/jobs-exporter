@@ -90,6 +90,20 @@ The design `docs/designs/study-st2.md` found places where the plan could not be 
 | L40 | **An engine-backed check states its expected result and its reference query, and 1 to 3 pitfalls.** At save time the reference must give the expected result within 1 s, and each pitfall must run and must not give it, so the dataset can tell a right answer from the wrong ones | proposed, adopted for building |
 | L41 | **Hands-on checks in sessions:** `sql`, `manifest` and `shell` (and `promql` later) share one place per 12 minutes of session (none in 5 minutes, one in 12, two in 30), placed after videos and readings and before the quick checks; each counts as one check toward mastery | proposed, adopted for building |
 
+## Amendments from the ST5 to ST7 designs (2026-12-03)
+
+Yuri asked for ST5, ST6 and ST7 on 2026-12-03 and answered their questions the same day.
+
+| | Amendment | State |
+|---|---|---|
+| L38 to L41 | ST5 (design `docs/designs/study-st5.md`): manifest and shell checks are graded in `packages/blocks` like the simple kinds; SQL runs on PGlite in a worker inside the API; an SQL exercise states its expected result, a reference query and one to three wrong queries, all run before it is accepted; Run is ungraded, only Check counts; one hands-on exercise per 12 minutes of session. | proposed, adopted for building; told to Yuri |
+| L42 | **PromQL:** "pick the right query" choice checks now; real PromQL exercises only if a one-day test of running Prometheus's own engine inside the app passes. | agreed 2026-12-03 |
+| L43 | **C6 Bank:** the company record is renamed "C6 Bank" and the seven C6 Bank applications are linked to it (done 2026-12-03). | agreed 2026-12-03 |
+| L44 | **Debrief:** recording one also moves the application to "interviewing" on that day, by a checkbox ticked by default. Only the page and CLI write a debrief. | agreed 2026-12-03 |
+| L45 | **Stories:** Claude may draft a story for review (at most 5 a day); a draft is never used until Yuri reviews it. | agreed 2026-12-03 |
+| L46 | **No speech model** (replaces L15). Yuri, 2026-12-03: "forget this speech model thing, don't do this". ST7 is not built: no in-browser speech-to-text, no model download, no model scoring of spoken answers. The design `docs/designs/study-st7.md` is kept for reference only. | agreed 2026-12-03 |
+| L47 | ST6 (design `docs/designs/study-st6.md`): the war room is computed from real data only (no predicted rounds, no reported questions from Glassdoor and the like); stories live in `profile_stories`; CV questions are "probes" answered by Yuri and self-graded; the night-before sheet is the last part. | proposed, adopted for building; told to Yuri |
+
 ## Part 1: the tech
 
 ### json-render (L1, L6)

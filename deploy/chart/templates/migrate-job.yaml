@@ -9,6 +9,10 @@ spec:
   backoffLimit: 6
   template:
     spec:
+      # The Services are named `api` and `firecrawl` (the code accepts only
+      # those hosts), so Kubernetes would inject API_PORT=tcp://... and
+      # break the API. No service-link env vars.
+      enableServiceLinks: false
       restartPolicy: OnFailure
       containers:
         - name: migrate

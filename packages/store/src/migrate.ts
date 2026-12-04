@@ -595,16 +595,47 @@ async function ensureReadOnlyRole(
 	await client.begin(async (tx) => {
 		const [existing] = await tx`SELECT 1 FROM pg_roles WHERE rolname = ${role}`;
 		if (!existing) await tx`CREATE ROLE ${tx(role)}`;
-		// ALTER ROLE takes no bind parameters, so the server quotes the values
-		// with format(): %I for the name, %L for the password.
-		const [statement] = await tx<{ sql: string }[]>`
-			SELECT format(
-				'ALTER ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT',
-				${role}::text, ${password}::text
-			) AS sql`;
-		if (!statement) throw new Error("format() returned no row");
-		await tx.unsafe(statement.sql);
-		await tx`ALTER ROLE ${tx(role)} SET default_transaction_read_only = on`;
+		// In the cluster, migrate runs as the database owner with CREATEROLE,
+		// not a superuser. Postgres 16 then refuses NOSUPERUSER, NOCREATEDB,
+		// NOREPLICATION and NOBYPASSRLS (attributes it lacks), and refuses any
+		// ALTER ROLE without ADMIN on the role. The owner gets ADMIN when it
+		// creates the role, but CloudNativePG reconciles the owner's
+		// memberships and takes it away again. So: alter what is allowed,
+		// and when ALTER is not allowed at all, check the role is already
+		// safe instead (its password stays as first set).
+		const [me] = await tx<{ superuser: boolean; admin: boolean }[]>`
+			SELECT r.rolsuper AS superuser,
+				EXISTS (
+					SELECT 1 FROM pg_auth_members m
+					WHERE m.roleid = (SELECT oid FROM pg_roles WHERE rolname = ${role})
+					AND m.member = r.oid AND m.admin_option
+				) AS admin
+			FROM pg_roles r WHERE r.rolname = current_user`;
+		if (me?.superuser || me?.admin) {
+			const attributes = me.superuser
+				? "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
+				: "NOCREATEROLE NOINHERIT";
+			// ALTER ROLE takes no bind parameters, so the server quotes the values
+			// with format(): %I for the name, %L for the password.
+			const [statement] = await tx<{ sql: string }[]>`
+				SELECT format(
+					'ALTER ROLE %I WITH LOGIN PASSWORD %L ' || ${attributes}::text,
+					${role}::text, ${password}::text
+				) AS sql`;
+			if (!statement) throw new Error("format() returned no row");
+			await tx.unsafe(statement.sql);
+			await tx`ALTER ROLE ${tx(role)} SET default_transaction_read_only = on`;
+		}
+		const [state] = await tx<{ safe: boolean; readOnly: boolean }[]>`
+			SELECT NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
+					AND rolcanlogin AND NOT rolinherit AS safe,
+				coalesce('default_transaction_read_only=on' = ANY (rolconfig), false) AS "readOnly"
+			FROM pg_roles WHERE rolname = ${role}`;
+		if (!state?.safe || !state.readOnly) {
+			throw new Error(
+				`role ${role} must be LOGIN NOINHERIT with no SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS, and default_transaction_read_only=on; migrate cannot alter it (no ADMIN on it), so fix it as a superuser`,
+			);
+		}
 
 		const [current] = await tx<
 			{ database: string }[]
