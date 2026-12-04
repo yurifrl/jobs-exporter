@@ -5,9 +5,10 @@
 
 import { readPage, type Verdict } from "@exporter/blocks";
 import type { Chip, StudyPage } from "@exporter/contract";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { client } from "../../client.ts";
 import { LoadGate, useLoad } from "../../components/ui.tsx";
+import { StarButton, StarProvider, useStarStore } from "./home/stars.tsx";
 import { WhyChips } from "./items.tsx";
 import { StudyBlocks } from "./StudyBlocks.tsx";
 import "./study.css";
@@ -44,7 +45,14 @@ function topicChips(why: Record<string, Chip>): Chip[] {
 	return chips;
 }
 
-export function StudyTopic({ slug }: { slug: string }) {
+/** `block`, from `?block=<key>`, is scrolled to and focused once the page is drawn. */
+export function StudyTopic({
+	slug,
+	block = null,
+}: {
+	slug: string;
+	block?: string | null;
+}) {
 	const load = useCallback(() => client.study.getPage({ topic: slug }), [slug]);
 	const page = useLoad(load);
 	return (
@@ -54,15 +62,54 @@ export function StudyTopic({ slug }: { slug: string }) {
 					<a href="#study">← Study</a>
 				</p>
 				<LoadGate loaded={page} what="the topic page">
-					{(data) => <TopicBody page={data} />}
+					{(data) => (
+						<StarProvider>
+							<TopicBody page={data} block={block} />
+						</StarProvider>
+					)}
 				</LoadGate>
 			</div>
 		</div>
 	);
 }
 
-function TopicBody({ page }: { page: StudyPage }) {
+/** Marks the topic's starred entries (its pieces and the page) once; a failure leaves the stars off. */
+function useInitialStars(slug: string) {
+	const store = useStarStore();
+	useEffect(() => {
+		let live = true;
+		Promise.resolve()
+			.then(() =>
+				client.study.library({ topic: slug, starred: "yes", limit: 100 }),
+			)
+			.then(
+				(result) => {
+					if (live) store.seed(result.entries.map((entry) => entry.id));
+				},
+				() => {},
+			);
+		return () => {
+			live = false;
+		};
+	}, [slug, store]);
+}
+
+function TopicBody({
+	page,
+	block: target,
+}: {
+	page: StudyPage;
+	block: string | null;
+}) {
 	const now = useMemo(() => new Date(), []);
+	useInitialStars(page.topic.slug);
+	useEffect(() => {
+		if (target === null) return;
+		const element = document.getElementById(`block-${target}`);
+		if (element === null) return;
+		element.focus({ preventScroll: true });
+		element.scrollIntoView?.({ block: "start" });
+	}, [target]);
 	const checked = useMemo(() => readPage(page.document), [page.document]);
 	const answer = useCallback(
 		async (
@@ -98,7 +145,14 @@ function TopicBody({ page }: { page: StudyPage }) {
 	return (
 		<>
 			<header className="st-topic-head">
-				<div className="st-eyebrow">Topic · version {page.version}</div>
+				<div className="st-topic-bar">
+					<div className="st-eyebrow">Topic · version {page.version}</div>
+					<StarButton
+						entryId={page.topic.slug}
+						title={page.topic.title}
+						starred={false}
+					/>
+				</div>
 				<h1>{page.topic.title}</h1>
 				<WhyChips chips={topicChips(page.why)} />
 				<p className="st-agent-note">
