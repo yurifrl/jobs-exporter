@@ -130,6 +130,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"study_debrief_questions BASE TABLE",
 				"study_debriefs BASE TABLE",
 				"study_flags BASE TABLE",
+				"study_home_layout BASE TABLE",
 				"study_interview_stories BASE TABLE",
 				"study_interviews BASE TABLE",
 				"study_page_revisions BASE TABLE",
@@ -138,6 +139,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"study_probes BASE TABLE",
 				"study_reviews BASE TABLE",
 				"study_sources BASE TABLE",
+				"study_stars BASE TABLE",
 				"study_topics BASE TABLE",
 				"submission_attempts BASE TABLE",
 				"submission_field_options BASE TABLE",
@@ -1654,6 +1656,90 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			await up`DELETE FROM submissions WHERE id = ${submission}`;
 			expect(await count("study_debriefs")).toBe(0);
 			expect(await count("study_debrief_questions")).toBe(0);
+		} finally {
+			await up.end({ timeout: 5 });
+			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
+		}
+	});
+
+	it("add the study stars and the home layout, empty, and keep every study row: data survives 0036", async () => {
+		const upgraded = `${database}_up36`;
+		await admin`CREATE DATABASE ${admin(upgraded)}`;
+		const upUrl = new URL(env.DATABASE_URL as string);
+		upUrl.pathname = `/${upgraded}`;
+		const up = postgres(upUrl.href, { max: 1, onnotice: () => {} });
+		try {
+			const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
+			const journal = JSON.parse(
+				readFileSync(`${folder}/meta/_journal.json`, "utf8"),
+			) as { entries: { tag: string }[] };
+			const apply = async (tag: string) => {
+				const file = readFileSync(`${folder}/${tag}.sql`, "utf8");
+				for (const statement of file.split("--> statement-breakpoint")) {
+					if (statement.trim()) await up.unsafe(statement);
+				}
+			};
+			const tags = journal.entries.map((entry) => entry.tag);
+			const last = tags.indexOf("0036_study_home");
+			expect(last).toBeGreaterThan(0);
+			for (const tag of tags.slice(0, last)) await apply(tag);
+
+			// The 0035 state: topics, a page with two revisions, an interview, a debrief.
+			const submission = one(
+				await up<{ id: number }[]>`
+					INSERT INTO submissions (title, company_name) VALUES ('SRE', 'Acme') RETURNING id`,
+			).id;
+			const stage = one(
+				await up<{ id: number }[]>`
+					INSERT INTO submission_stages (submission_id, stage, set_by)
+					VALUES (${submission}, 'screening', 'yuri') RETURNING id`,
+			).id;
+			const topic = one(
+				await up<{ id: number }[]>`
+					INSERT INTO study_topics (slug, title) VALUES ('incident-response', 'Incident response')
+					RETURNING id`,
+			).id;
+			await up`INSERT INTO study_topics (slug, title) VALUES ('k8s-networking', 'Kubernetes networking')`;
+			const page = one(
+				await up<{ id: number }[]>`
+					INSERT INTO study_pages (topic_id, document, version, written_by, created_by)
+					VALUES (${topic}, '{"root":"page","elements":{}}', 2, 'cli', 'cli') RETURNING id`,
+			).id;
+			await up`
+				INSERT INTO study_page_revisions (page_id, version, document, written_by, written_at)
+				VALUES (${page}, 1, '{"root":"page","elements":{}}', 'cli', now()),
+				(${page}, 2, '{"root":"page","elements":{"a":1}}', 'cli', now())`;
+			await up`
+				INSERT INTO study_interviews (submission_id, stage_id, at, set_by)
+				VALUES (${submission}, ${stage}, now(), 'page')`;
+			await up`
+				INSERT INTO study_debriefs (submission_id, stage_id, kind, held_on, created_by)
+				VALUES (${submission}, ${stage}, 'technical', '2026-12-01', 'page')`;
+
+			await apply("0036_study_home");
+
+			const count = async (table: string) =>
+				one(
+					await up<{ n: number }[]>`
+						SELECT count(*)::int AS n FROM ${up(table)}`,
+				).n;
+			expect(await count("study_topics")).toBe(2);
+			expect(await count("study_pages")).toBe(1);
+			expect(await count("study_page_revisions")).toBe(2);
+			expect(await count("study_interviews")).toBe(1);
+			expect(await count("study_debriefs")).toBe(1);
+			expect(await count("study_stars")).toBe(0);
+			expect(await count("study_home_layout")).toBe(0);
+
+			// What the new tables accept and refuse.
+			await up`INSERT INTO study_stars (entry_id) VALUES ('incident-response')`;
+			await expect(
+				up`INSERT INTO study_stars (entry_id) VALUES ('incident-response')`,
+			).rejects.toMatchObject({ code: "23505" });
+			await up`INSERT INTO study_home_layout (id, layout) VALUES (1, '{"components":[]}'::jsonb)`;
+			await expect(
+				up`INSERT INTO study_home_layout (id, layout) VALUES (2, '{}'::jsonb)`,
+			).rejects.toMatchObject({ code: "23514" });
 		} finally {
 			await up.end({ timeout: 5 });
 			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
