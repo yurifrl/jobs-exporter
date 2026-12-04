@@ -745,6 +745,7 @@ describe.skipIf(!databaseUrl)("playlists and readings (Postgres)", () => {
 				{
 					block: "otel-stops",
 					item: "inject",
+					kind: "choice",
 					prompt: expect.any(String),
 					lastAt: NOW,
 				},

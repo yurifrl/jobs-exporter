@@ -26,6 +26,12 @@ import { hashOf } from "../../route.ts";
 import { DiagramBlock } from "./diagram.tsx";
 import { DrillLauncher } from "./drill.tsx";
 import {
+	ExerciseItem,
+	loadDraft,
+	type RunOutput,
+	saveDraft,
+} from "./exercise.tsx";
+import {
 	CheckItem,
 	ClipItem,
 	MiniCard,
@@ -44,6 +50,7 @@ export type PageData = Pick<
 	| "lastAttempts"
 	| "videos"
 	| "datasets"
+	| "sqlExercises"
 > & {
 	topic: string;
 	now: Date;
@@ -57,6 +64,8 @@ export type PageData = Pick<
 		answer: Answer | PartAnswer,
 		item?: string,
 	) => Promise<Verdict | null>;
+	/** Runs a query on a sql check (`study.runExercise`): Yuri's rows, not graded. */
+	run: (block: string, query: string) => Promise<RunOutput>;
 };
 
 const PageContext = createContext<PageData | null>(null);
@@ -227,8 +236,46 @@ const components: Components<typeof pageCatalog> = {
 	Check: ({ props }) => {
 		const page = usePage();
 		const key = keyOf(props);
-		const submit: Submit = (answer) => page.answer(key, answer);
 		const last = page.lastAttempts[key];
+		const lastLine = last && (
+			<p className="st-last">
+				Last answered {last.correct ? "right" : "wrong"},{" "}
+				{new Date(last.at).toLocaleDateString(undefined, {
+					day: "numeric",
+					month: "short",
+				})}
+				.
+			</p>
+		);
+		if (
+			props.kind === "sql" ||
+			props.kind === "manifest" ||
+			props.kind === "shell"
+		) {
+			const dataset =
+				props.kind === "manifest"
+					? null
+					: (page.datasets[String(props.dataset)]?.data ?? null);
+			return (
+				<Block blockKey={key} label={`exercise · ${props.kind}`}>
+					<ExerciseItem
+						blockKey={key}
+						topic={page.topic}
+						props={props}
+						dataset={dataset}
+						switchedOff={props.kind === "sql" && !page.sqlExercises}
+						why={chipsOf(page, key)}
+						mode="page"
+						draft={loadDraft(localStorage, page.topic, key)}
+						onDraft={(draft) => saveDraft(localStorage, page.topic, key, draft)}
+						submit={(answer) => page.answer(key, answer)}
+						run={(query) => page.run(key, query)}
+					/>
+					{lastLine}
+				</Block>
+			);
+		}
+		const submit: Submit = (answer) => page.answer(key, answer);
 		return (
 			<Block blockKey={key} label={`check · ${props.kind}`}>
 				<CheckItem
@@ -239,16 +286,7 @@ const components: Components<typeof pageCatalog> = {
 					mode="page"
 					submit={submit}
 				/>
-				{last && (
-					<p className="st-last">
-						Last answered {last.correct ? "right" : "wrong"},{" "}
-						{new Date(last.at).toLocaleDateString(undefined, {
-							day: "numeric",
-							month: "short",
-						})}
-						.
-					</p>
-				)}
+				{lastLine}
 			</Block>
 		);
 	},

@@ -66,8 +66,16 @@ export const ATTEMPT_KINDS = [
 	"order",
 	"clip",
 	"drill",
+	"sql",
+	"manifest",
+	"shell",
 ] as const;
 export type AttemptKind = (typeof ATTEMPT_KINDS)[number];
+/**
+ * Kinds the database already allows but the app does not write yet: PromQL
+ * checks (ST5 slice 3), so that slice needs no migration of its own.
+ */
+const RESERVED_ATTEMPT_KINDS = ["promql"] as const;
 
 export const FLAG_RESOLUTIONS = [
 	"card_retired",
@@ -324,9 +332,11 @@ export const studyReviews = pgTable(
 	],
 );
 
-/** The kinds of dataset: `DATASET_KINDS` in `@exporter/blocks`. ST5 adds `sql` and `shell`. */
-export const DATASET_KINDS = ["series"] as const;
+/** The kinds of dataset: `DATASET_KINDS` in `@exporter/blocks`. */
+export const DATASET_KINDS = ["series", "sql", "shell"] as const;
 export type DatasetKind = (typeof DATASET_KINDS)[number];
+/** A kind the database already allows for ST5 slice 3 (PromQL's `metrics`), so it needs no migration. */
+const RESERVED_DATASET_KINDS = ["metrics"] as const;
 
 /** A drill's scenario data (ST4): checked by `checkDataset`, stored as sent. */
 export const studyDatasets = pgTable(
@@ -353,7 +363,7 @@ export const studyDatasets = pgTable(
 		),
 		check(
 			"study_datasets_kind_check",
-			sql`${t.kind} in (${quoted(DATASET_KINDS)})`,
+			sql`${t.kind} in (${quoted([...DATASET_KINDS, ...RESERVED_DATASET_KINDS])})`,
 		),
 		check(
 			"study_datasets_created_by_check",
@@ -410,7 +420,7 @@ export const studyAttempts = pgTable(
 		),
 		check(
 			"study_attempts_kind_check",
-			sql`${t.kind} in (${quoted(ATTEMPT_KINDS)})`,
+			sql`${t.kind} in (${quoted([...ATTEMPT_KINDS, ...RESERVED_ATTEMPT_KINDS])})`,
 		),
 		check(
 			"study_attempts_duration_ms_check",

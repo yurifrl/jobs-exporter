@@ -26,6 +26,7 @@ import {
 	readRunSettings,
 	readServerConfig,
 } from "./config.ts";
+import { createEngines } from "./exercises/engines.ts";
 import { formsHttp } from "./forms.ts";
 import { GWS_TIMEOUT_MS, runGws } from "./gws.ts";
 import { allowedHosts, serverHosts } from "./origin.ts";
@@ -119,6 +120,9 @@ const app = createApp({
 			runGws(args, { timeoutMs: GWS_TIMEOUT_MS, path: mailSettings.gwsPath }),
 	},
 	forms: { settings: formSettings, http: formsHttp(formSettings) },
+	// SQL exercises run in PGlite in a child process, started on first use and
+	// stopped after 2 idle minutes; off with SQL_EXERCISES=off.
+	engines: createEngines(process.env),
 	allowedHosts: allowedHosts(config.port, process.env.ALLOWED_HOSTS),
 	serverHosts: serverHosts(config.port),
 	staticDir: staticDirFromEnv(),

@@ -1,13 +1,19 @@
 // Fixtures for tests and the seed script: two topics, sources of each tier
 // (a FOSDEM talk and an InfoQ talk among them), 12 cards, and a page with a summary, a deck,
 // a check of each kind and a clip; and (ST4) a drill topic with its source,
-// dataset, two cards and page, and a diagram. Data only: the caller creates them in the
+// dataset, two cards and page, and a diagram; and (ST5) a sql and a shell
+// dataset with a page of a sql, a manifest and a shell check. Data only: the caller creates them in the
 // order of calls the writing rules give (sources, topics, cards, page).
 import {
 	exampleDataset,
 	exampleDrill,
+	exampleManifestCheck,
 	examplePage,
 	examplePlaylists,
+	exampleShellCheck,
+	exampleShellDataset,
+	exampleSqlCheck,
+	exampleSqlDataset,
 	type PageDocument,
 	type PageElement,
 	type PlaylistProps,
@@ -376,6 +382,60 @@ export function fixtureDiagram(primary: number): PageElement {
 			...structuredClone(diagram.props),
 			why: { kind: "source", ref: `source:${primary}` },
 			source: primary,
+		},
+	};
+}
+
+/** The mock's incidents table (ST5): `exampleSqlDataset`. */
+export const FIXTURE_SQL_DATASET = {
+	name: "incidents",
+	title: "Incidents of November",
+	kind: "sql",
+	data: exampleSqlDataset,
+} as const;
+
+/** The mock's bastion with the checkout pods (ST5): `exampleShellDataset`. */
+export const FIXTURE_SHELL_DATASET = {
+	name: "checkout-pods",
+	title: "The checkout namespace, one pod restarting",
+	kind: "shell",
+	data: exampleShellDataset,
+} as const;
+
+/**
+ * The exercise page of sql-indexes (ST5): the mock's sql check
+ * ("per-service"), manifest check ("probe-fix") and shell check
+ * ("oom-pod"), each citing the Postgres primary source.
+ */
+export function fixtureExercisePage(ids: {
+	primary: number;
+	sql: number;
+	shell: number;
+}): PageDocument {
+	const topic = "sql-indexes";
+	const why = { kind: "source" as const, ref: `source:${ids.primary}` };
+	const common = { topic, why, source: ids.primary };
+	return {
+		root: "page",
+		elements: {
+			page: {
+				type: "Page",
+				props: { topic, title: "SQL by hand" },
+				children: ["per-service", "probe-fix", "oom-pod", "sources"],
+			},
+			"per-service": {
+				type: "Check",
+				props: { ...exampleSqlCheck, ...common, dataset: ids.sql },
+			},
+			"probe-fix": {
+				type: "Check",
+				props: { ...exampleManifestCheck, ...common },
+			},
+			"oom-pod": {
+				type: "Check",
+				props: { ...exampleShellCheck, ...common, dataset: ids.shell },
+			},
+			sources: { type: "Sources", props: { items: [ids.primary] } },
 		},
 	};
 }

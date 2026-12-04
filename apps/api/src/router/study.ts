@@ -3,9 +3,13 @@
 // the study package never imports the submissions package. See
 // "5. Operations" in docs/designs/study-st2.md.
 import {
+	DATASET_KINDS,
+	datasetSchemas,
 	pageShape,
 	pageWritingRules,
 	type SeriesDataset,
+	type ShellDataset,
+	type SqlDataset,
 	seriesDataset,
 } from "@exporter/blocks";
 import {
@@ -32,6 +36,8 @@ import {
 	type DatasetWithUse,
 	deleteCard,
 	deletePage,
+	EngineBusy,
+	type Engines,
 	type FlagWithTopic,
 	FOSDEM_SUBTITLES_FROM,
 	fosdemMedia,
@@ -57,6 +63,7 @@ import {
 	type RatingName,
 	resetProgress,
 	retireCard,
+	runExercise,
 	type Session,
 	type Snapshot,
 	type SourceRow,
@@ -89,6 +96,8 @@ export type StudyDeps = {
 	fosdemHttp?: FetchLike;
 	/** How `study.transcript` waits between FOSDEM requests; left out, a timer. */
 	fosdemSleep?: (ms: number) => Promise<void>;
+	/** The exercise engines (`createEngines`); left out, sql checks are refused as engine_unavailable. */
+	engines?: Engines;
 };
 
 /** How long `study.transcript` keeps a talk's cues, and how many talks. */
@@ -415,6 +424,16 @@ export function toDatasetView(row: DatasetWithUse): DatasetView {
 
 function toDatasetSummary(row: DatasetWithUse): DatasetSummary {
 	const { data, ...view } = toDatasetView(row);
+	if (row.kind === "sql") {
+		const sql = data as SqlDataset;
+		return {
+			...view,
+			tables: sql.tables.map((t) => t.name),
+			rows: sql.tables.reduce((n, t) => n + t.rows.length, 0),
+		};
+	}
+	if (row.kind === "shell")
+		return { ...view, commands: (data as ShellDataset).commands.length };
 	const series = data as SeriesDataset;
 	return {
 		...view,
@@ -424,8 +443,13 @@ function toDatasetSummary(row: DatasetWithUse): DatasetSummary {
 	};
 }
 
-function toStudyPage(page: StoredPage, currentVersion: number): StudyPage {
+function toStudyPage(
+	page: StoredPage,
+	currentVersion: number,
+	sqlExercises: boolean,
+): StudyPage {
 	return {
+		sqlExercises,
 		topic: toTopicView(page.topic, currentVersion),
 		version: page.version,
 		writtenBy: page.writtenBy,
@@ -484,6 +508,21 @@ async function answer<T>(name: string, run: () => Promise<T>): Promise<T> {
 	try {
 		return await run();
 	} catch (error) {
+		if (error instanceof EngineBusy) {
+			throw new ORPCError("TOO_MANY_REQUESTS", {
+				message: `Refused "${name}": ${error.message}`,
+				data: { reason: "engine_busy" },
+			});
+		}
+		if (
+			error instanceof StudyRefusal &&
+			error.reason === "engine_unavailable"
+		) {
+			throw new ORPCError("SERVICE_UNAVAILABLE", {
+				message: `Refused "${name}": ${error.problems.map((p) => p.message).join("; ")}`,
+				data: { reason: "engine_unavailable", problems: error.problems },
+			});
+		}
 		if (error instanceof StudyRefusal) {
 			const { problems, reason } = error;
 			const lines = problems
@@ -614,7 +653,19 @@ function toSession(session: Session): StudySession {
 		if (item.kind === "reading")
 			return { kind: "reading", ...common, done: item.done };
 		return item.kind === "check"
-			? { kind: "check", ...common, lastCorrect: item.lastCorrect }
+			? {
+					kind: "check",
+					...common,
+					lastCorrect: item.lastCorrect,
+					...(item.dataset
+						? {
+								dataset: {
+									...item.dataset,
+									data: item.dataset.data as Record<string, unknown>,
+								},
+							}
+						: {}),
+				}
 			: { kind: "clip", ...common, video: item.video };
 	});
 	return {
@@ -649,6 +700,7 @@ export function studyRouter({
 	timeZone,
 	fosdemHttp,
 	fosdemSleep,
+	engines = {},
 }: StudyDeps) {
 	const tracker = trackerOn(db);
 	const readTranscript = transcriptReader(
@@ -656,6 +708,8 @@ export function studyRouter({
 		fosdemSleep ? { sleep: fosdemSleep } : {},
 	);
 	const snapshot = () => loadSnapshot(db, tracker, { now: now(), timeZone });
+	// What this server can check: sessions and home leave out what it cannot.
+	const available = { sql: engines.sql !== undefined };
 
 	async function pageVersions(
 		topicIds: number[],
@@ -677,7 +731,7 @@ export function studyRouter({
 		);
 		const current =
 			(await pageVersions([page.topic.id])).get(page.topic.id) ?? page.version;
-		return toStudyPage(page, current);
+		return toStudyPage(page, current, available.sql);
 	}
 
 	return {
@@ -685,6 +739,12 @@ export function studyRouter({
 			rules: pageWritingRules(),
 			schema: z.toJSONSchema(pageShape) as Record<string, unknown>,
 			datasetSchema: z.toJSONSchema(seriesDataset) as Record<string, unknown>,
+			datasetSchemas: Object.fromEntries(
+				DATASET_KINDS.map((kind) => [
+					kind,
+					z.toJSONSchema(datasetSchemas[kind]) as Record<string, unknown>,
+				]),
+			),
 		})),
 
 		listSources: os.study.listSources.handler(async ({ input }) => ({
@@ -715,6 +775,7 @@ export function studyRouter({
 					await putDataset(db, input, {
 						startedBy: context.startedBy,
 						now: now(),
+						engines,
 					}),
 				),
 			})),
@@ -807,7 +868,7 @@ export function studyRouter({
 						document: input.document,
 						expectedVersion: input.expectedVersion,
 					},
-					{ startedBy: context.startedBy, now: now(), timeZone },
+					{ startedBy: context.startedBy, now: now(), timeZone, engines },
 				);
 				return readPage(input.topic);
 			}),
@@ -823,7 +884,7 @@ export function studyRouter({
 						ops: input.ops,
 						expectedVersion: input.expectedVersion,
 					},
-					{ startedBy: context.startedBy, now: now(), timeZone },
+					{ startedBy: context.startedBy, now: now(), timeZone, engines },
 				);
 				return readPage(input.topic);
 			}),
@@ -855,7 +916,7 @@ export function studyRouter({
 		})),
 
 		nextSession: os.study.nextSession.handler(async ({ input }) =>
-			toSession(nextSession(input.minutes, await snapshot())),
+			toSession(nextSession(input.minutes, await snapshot(), available)),
 		),
 
 		grade: os.study.grade.handler(({ input, context }) =>
@@ -877,7 +938,17 @@ export function studyRouter({
 
 		answer: os.study.answer.handler(({ input, context }) =>
 			answer("study.answer", () =>
-				answerBlock(db, input, { startedBy: context.startedBy, now: now() }),
+				answerBlock(db, input, {
+					startedBy: context.startedBy,
+					now: now(),
+					engines,
+				}),
+			),
+		),
+
+		runExercise: os.study.runExercise.handler(({ input, context }) =>
+			answer("study.runExercise", () =>
+				runExercise(db, input, { startedBy: context.startedBy, engines }),
 			),
 		),
 
@@ -911,6 +982,7 @@ export function studyRouter({
 			const view = home(
 				snap,
 				await minutesByDay(db, { now: snap.now, timeZone }),
+				available,
 			);
 			return {
 				today: view.today,

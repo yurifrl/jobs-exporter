@@ -30,6 +30,7 @@ import {
 	fixturePlaylists,
 	fixtureReading,
 } from "../../../packages/study/src/fixtures.ts";
+import type { RunOutput } from "./pages/study/exercise.tsx";
 import {
 	type DrillProgress,
 	SESSION_KEY,
@@ -124,6 +125,8 @@ async function draw(
 		lastAttempts?: StudyPage["lastAttempts"];
 		videos?: StudyPage["videos"];
 		transcript?: (input: unknown) => Promise<StudyTranscriptOutput>;
+		datasets?: StudyPage["datasets"];
+		run?: (block: string, query: string) => Promise<RunOutput>;
 	} = {},
 ) {
 	const { act } = await import("react");
@@ -165,9 +168,15 @@ async function draw(
 						changed: [],
 						lastAttempts: options.lastAttempts ?? {},
 						videos: options.videos ?? { "kube-proxy": fosdem() },
-						datasets: {},
+						datasets: options.datasets ?? {},
+						sqlExercises: true,
 						now: NOW,
 						answer,
+						run:
+							options.run ??
+							(async () => {
+								throw new Error("no run in this test");
+							}),
 					}}
 				/>
 			</TranscriptContext.Provider>,

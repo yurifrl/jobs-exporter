@@ -26,7 +26,7 @@ function codes(doc: unknown): string[] {
 }
 
 describe("the split of Check into parts", () => {
-	test("the JSON Schema of checkProps is unchanged, field order included", () => {
+	test("the JSON Schema of checkProps is the stored one (regenerated on purpose when a kind is added), field order included", () => {
 		const before = readFileSync(
 			new URL("./check-props.schema.json", import.meta.url),
 			"utf8",

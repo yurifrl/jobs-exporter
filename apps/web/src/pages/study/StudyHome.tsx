@@ -113,6 +113,7 @@ function HomeBody({ home }: { home: Home }) {
 		preview.cards +
 		preview.clips +
 		preview.checks +
+		preview.handsOn +
 		preview.drills +
 		preview.readings;
 
@@ -340,6 +341,7 @@ function Contents({ preview }: { preview: Home["previews"]["12"] }) {
 		// Video items: clips and playlist parts.
 		preview.clips > 0 ? plural(preview.clips, "video") : null,
 		preview.checks > 0 ? plural(preview.checks, "check") : null,
+		preview.handsOn > 0 ? plural(preview.handsOn, "hands-on exercise") : null,
 		preview.drills > 0 ? plural(preview.drills, "drill") : null,
 		preview.readings > 0 ? plural(preview.readings, "reading") : null,
 	].filter((p): p is string => p !== null);

@@ -1,5 +1,5 @@
 /**
- * A drill's scenario data (ST4): a `series` dataset is a time axis on the
+ * Datasets (ST4, ST5). A drill's scenario data (ST4): a `series` dataset is a time axis on the
  * scenario's own clock, up to 8 series over it, markers and log lines. It is
  * stored once with `study.putDataset`, checked here, and a drill's panels
  * draw its series by key. The data is made up for the drill.
@@ -7,11 +7,13 @@
 import { z } from "zod";
 import { clock, itemKey, line, type PageProblem, problem } from "./page.ts";
 import type { RefusalCode } from "./rules.ts";
+import { type ShellDataset, shellDataset, shellPatternRules } from "./shell.ts";
+import { type SqlDataset, sqlDataset, sqlDatasetRules } from "./sql.ts";
 
 /** The most characters of JSON a dataset's data takes (`STUDY_PATCH_VALUE_MAX` in the contract). */
 export const DATASET_CHARS_MAX = 64_000;
-/** The kinds of dataset; ST5 adds `sql` and `shell`. */
-export const DATASET_KINDS = ["series"] as const;
+/** The kinds of dataset: a drill's `series`, a `sql` check's tables, a `shell` check's terminal. */
+export const DATASET_KINDS = ["series", "sql", "shell"] as const;
 export type DatasetKind = (typeof DATASET_KINDS)[number];
 
 const clockSec = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/);
@@ -53,9 +55,22 @@ export const seriesDataset = z.strictObject({
 
 export type SeriesDataset = z.infer<typeof seriesDataset>;
 
-export type DatasetCheckResult =
-	| { ok: true; data: SeriesDataset }
+/** What each kind's checked data is. */
+export type DatasetData = {
+	series: SeriesDataset;
+	sql: SqlDataset;
+	shell: ShellDataset;
+};
+export type DatasetCheckResult<K extends DatasetKind = DatasetKind> =
+	| { ok: true; data: DatasetData[K] }
 	| { ok: false; problems: PageProblem[] };
+
+/** Each kind's schema, for `study.catalog` to turn into JSON Schema. */
+export const datasetSchemas = {
+	series: seriesDataset,
+	sql: sqlDataset,
+	shell: shellDataset,
+} as const satisfies Record<DatasetKind, z.ZodType>;
 
 const DAY_SECONDS = 86_400;
 
@@ -70,10 +85,10 @@ function pointer(path: readonly PropertyKey[]): string {
 }
 
 /** Checks a dataset's data; never throws. Paths start at `/data`. */
-export function checkDataset(
-	kind: DatasetKind,
+export function checkDataset<K extends DatasetKind>(
+	kind: K,
 	input: unknown,
-): DatasetCheckResult {
+): DatasetCheckResult<K> {
 	const problems: PageProblem[] = [];
 	const add = (code: RefusalCode, path: string, message: string) =>
 		problems.push(problem(code, path, message));
@@ -89,17 +104,32 @@ export function checkDataset(
 			"/data",
 			`the data is ${Number.isFinite(size) ? size : "too many"} characters of JSON; at most ${DATASET_CHARS_MAX}`,
 		);
-	if (kind !== "series") {
+	const schema = (datasetSchemas as Record<string, z.ZodType>)[kind];
+	if (!schema) {
 		add("invalid_dataset", "/kind", `"${kind}" is not a dataset kind`);
 		return { ok: false, problems };
 	}
-	const parsed = seriesDataset.safeParse(input);
+	const parsed = schema.safeParse(input);
 	if (!parsed.success) {
 		for (const issue of parsed.error.issues)
 			add("invalid_dataset", pointer(issue.path), issue.message);
 		return { ok: false, problems };
 	}
-	const data = parsed.data;
+	if (kind === "sql")
+		problems.push(...sqlDatasetRules(parsed.data as SqlDataset));
+	else if (kind === "shell")
+		problems.push(...shellPatternRules(parsed.data as ShellDataset));
+	else problems.push(...seriesRules(parsed.data as SeriesDataset));
+	return problems.length === 0
+		? { ok: true, data: input as DatasetData[K] }
+		: { ok: false, problems };
+}
+
+/** The checks of a series dataset's values, axis and markers. */
+function seriesRules(data: SeriesDataset): PageProblem[] {
+	const problems: PageProblem[] = [];
+	const add = (code: RefusalCode, path: string, message: string) =>
+		problems.push(problem(code, path, message));
 	const { axis } = data;
 	const start = clockSeconds(axis.start);
 	const end = start + axis.stepSeconds * (axis.points - 1);
@@ -134,7 +164,5 @@ export function checkDataset(
 				`the marker at ${marker.at} is outside the axis (${axis.start} to its last point)`,
 			);
 	});
-	return problems.length === 0
-		? { ok: true, data: input as SeriesDataset }
-		: { ok: false, problems };
+	return problems;
 }

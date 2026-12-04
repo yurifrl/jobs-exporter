@@ -154,6 +154,7 @@ describe("the contract", () => {
 			"study.nextSession",
 			"study.grade",
 			"study.answer",
+			"study.runExercise",
 			"study.flag",
 			"study.listFlags",
 			"study.home",
@@ -1636,6 +1637,7 @@ describe("study", () => {
 			"nextSession",
 			"listFlags",
 			"home",
+			"runExercise",
 		];
 		for (const { path, procedure } of study) {
 			expect(effectOf(procedure), path.join(".")).toBe(
@@ -1763,7 +1765,7 @@ describe("study", () => {
 		).toBe(false);
 	});
 
-	it("putDataset takes a slug name, a series kind and the data as a JSON object", () => {
+	it("putDataset takes a slug name, a kind (series, sql, shell) and the data as a JSON object", () => {
 		const dataset = {
 			name: "checkout-latency",
 			title: "Checkout latency",
@@ -1774,13 +1776,52 @@ describe("study", () => {
 		expect(
 			input("putDataset").safeParse({ ...dataset, name: "Checkout" }).success,
 		).toBe(false);
+		for (const kind of ["sql", "shell"])
+			expect(input("putDataset").safeParse({ ...dataset, kind }).success).toBe(
+				true,
+			);
+		// PromQL's metrics kind is not built yet (ST5 slice 3).
 		expect(
-			input("putDataset").safeParse({ ...dataset, kind: "sql" }).success,
+			input("putDataset").safeParse({ ...dataset, kind: "metrics" }).success,
 		).toBe(false);
 		expect(contract.study.putDataset["~orpc"].route).toMatchObject({
 			method: "POST",
 			path: "/study/datasets",
 		});
+	});
+
+	it("answer takes the exercise answers (ST5) within their caps", () => {
+		const base = { topic: "postgres", block: "per-service" };
+		const ok = (answer: unknown) =>
+			input("answer").safeParse({ ...base, answer }).success;
+		expect(ok({ kind: "sql", query: "select 1" })).toBe(true);
+		expect(ok({ kind: "sql", query: "x".repeat(4001) })).toBe(false);
+		expect(ok({ kind: "sql", query: "" })).toBe(false);
+		expect(ok({ kind: "manifest", yaml: "a: 1" })).toBe(true);
+		expect(ok({ kind: "manifest", yaml: "x".repeat(8001) })).toBe(false);
+		expect(
+			ok({ kind: "shell", text: "OOMKilled", commands: ["kubectl get pods"] }),
+		).toBe(true);
+		expect(ok({ kind: "shell", text: "x".repeat(201) })).toBe(false);
+		expect(
+			ok({ kind: "shell", text: "a", commands: Array(51).fill("ls") }),
+		).toBe(false);
+		expect(ok({ kind: "promql", query: "up" })).toBe(false);
+	});
+
+	it("runExercise is a read open to every caller, POST /study/run, query at most 4,000 characters", () => {
+		const procedure = contract.study.runExercise;
+		expect(effectOf(procedure)).toBe("read");
+		expect(procedure["~orpc"].meta.attendedOnly).toBeUndefined();
+		expect(procedure["~orpc"].route).toMatchObject({
+			method: "POST",
+			path: "/study/run",
+		});
+		const run = (query: string) =>
+			input("runExercise").safeParse({ topic: "postgres", block: "q", query })
+				.success;
+		expect(run("select 1")).toBe(true);
+		expect(run("x".repeat(4001))).toBe(false);
 	});
 });
 

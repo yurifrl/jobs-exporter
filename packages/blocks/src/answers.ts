@@ -4,13 +4,21 @@
  * agree. `referenceAnswer` is the answer a check's own data says is right;
  * the page check refuses a check whose reference answer fails (L10).
  */
-import type { CheckContent } from "./page.ts";
+import { gradeManifest, type ManifestVerdict } from "./manifest.ts";
+import type { CheckBlockContent, CheckContent } from "./page.ts";
+import { gradeShell, type ShellVerdict } from "./shell.ts";
+import type { SqlVerdict } from "./sql.ts";
 
 export type Answer =
 	| { kind: "choice"; choice: number }
 	| { kind: "numeric"; text: string }
 	/** Indices into `props.items`, in the order Yuri left them. */
-	| { kind: "order"; order: number[] };
+	| { kind: "order"; order: number[] }
+	/** One statement, run by the engine on the server. */
+	| { kind: "sql"; query: string }
+	| { kind: "manifest"; yaml: string }
+	/** `text` is the answer; `commands` the lines typed, recorded and not graded. */
+	| { kind: "shell"; text: string; commands?: string[] };
 
 export type Verdict =
 	| { kind: "choice"; correct: boolean; chosen: number; right: number }
@@ -26,10 +34,23 @@ export type Verdict =
 			correct: boolean;
 			inPlace: number;
 			misplaced: { position: number; belongsAt: number }[];
-	  };
+	  }
+	| ManifestVerdict
+	| ShellVerdict
+	/** Graded on the server only (`gradeSql` over the engine's rows). */
+	| SqlVerdict;
 
 export type Invalid = {
-	invalid: "not_a_number" | "bad_choice" | "not_a_permutation" | "wrong_kind";
+	invalid:
+		| "not_a_number"
+		| "bad_choice"
+		| "not_a_permutation"
+		| "wrong_kind"
+		| "yaml_invalid"
+		| "needs_server";
+	/** A `yaml_invalid` answer's parser message and line. */
+	message?: string;
+	line?: number;
 };
 
 const NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
@@ -56,6 +77,33 @@ export function parseNumber(text: string, unit?: string): number | null {
 }
 
 export function gradeCheck(
+	props: CheckBlockContent,
+	answer: Answer,
+): Verdict | Invalid {
+	if (props.kind !== answer.kind) return { invalid: "wrong_kind" };
+	switch (props.kind) {
+		case "choice":
+		case "numeric":
+		case "order":
+			return gradeLightCheck(props, answer);
+		case "manifest": {
+			const { yaml } = answer as Extract<Answer, { kind: "manifest" }>;
+			return gradeManifest(props, yaml);
+		}
+		case "shell":
+			return gradeShell(props, answer as Extract<Answer, { kind: "shell" }>);
+		case "sql":
+			return { invalid: "needs_server" };
+	}
+}
+
+/**
+ * The three light kinds (choice, numeric, order): a light `Check`, a
+ * playlist's or a reading's check. It reads no YAML, so the web page grades
+ * with it alone and keeps the `yaml` package out of its main bundle (a
+ * manifest check loads `@exporter/blocks/manifest` when it is shown).
+ */
+export function gradeLightCheck(
 	props: CheckContent,
 	answer: Answer,
 ): Verdict | Invalid {
@@ -115,7 +163,7 @@ export function gradeCheck(
 }
 
 /** The answer the check's own data says is right. */
-export function referenceAnswer(props: CheckContent): Answer {
+export function referenceAnswer(props: CheckBlockContent): Answer {
 	switch (props.kind) {
 		case "choice":
 			return { kind: "choice", choice: props.correct };
@@ -123,6 +171,12 @@ export function referenceAnswer(props: CheckContent): Answer {
 			return { kind: "numeric", text: String(props.answer.value) };
 		case "order":
 			return { kind: "order", order: props.items.map((_, i) => i) };
+		case "sql":
+			return { kind: "sql", query: props.solution };
+		case "manifest":
+			return { kind: "manifest", yaml: props.solution };
+		case "shell":
+			return { kind: "shell", text: props.answer.accept[0] as string };
 	}
 }
 

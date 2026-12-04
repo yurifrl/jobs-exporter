@@ -357,6 +357,814 @@
 				"items"
 			],
 			"additionalProperties": false
+		},
+		{
+			"type": "object",
+			"properties": {
+				"topic": {
+					"type": "string",
+					"minLength": 3,
+					"maxLength": 60,
+					"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+				},
+				"why": {
+					"oneOf": [
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "demand"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^topic:([a-z0-9]+(?:-[a-z0-9]+)*)\\/demand$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "source"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^source:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "weakness"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^topic:([a-z0-9]+(?:-[a-z0-9]+)*)\\/mastery$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "interview"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^submission:([1-9][0-9]{0,9})\\/stage:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						}
+					]
+				},
+				"prompt": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 500
+				},
+				"source": {
+					"type": "integer",
+					"exclusiveMinimum": 0,
+					"maximum": 9007199254740991
+				},
+				"explain": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 1000
+				},
+				"kind": {
+					"type": "string",
+					"const": "sql"
+				},
+				"dataset": {
+					"type": "integer",
+					"exclusiveMinimum": 0,
+					"maximum": 9007199254740991
+				},
+				"starter": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 4000
+				},
+				"solution": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 4000
+				},
+				"expected": {
+					"type": "object",
+					"properties": {
+						"columns": {
+							"minItems": 1,
+							"maxItems": 8,
+							"type": "array",
+							"items": {
+								"type": "string",
+								"pattern": "^[a-z_][a-z0-9_]{0,62}$"
+							}
+						},
+						"rows": {
+							"minItems": 1,
+							"maxItems": 50,
+							"type": "array",
+							"items": {
+								"maxItems": 8,
+								"type": "array",
+								"items": {
+									"anyOf": [
+										{
+											"type": "string",
+											"maxLength": 200
+										},
+										{
+											"type": "number"
+										},
+										{
+											"type": "boolean"
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							}
+						}
+					},
+					"required": ["columns", "rows"],
+					"additionalProperties": false
+				},
+				"ordered": {
+					"type": "boolean"
+				},
+				"key": {
+					"minItems": 1,
+					"maxItems": 3,
+					"type": "array",
+					"items": {
+						"type": "string",
+						"pattern": "^[a-z_][a-z0-9_]{0,62}$"
+					}
+				},
+				"tolerance": {
+					"type": "number",
+					"minimum": 0,
+					"maximum": 1
+				},
+				"pitfalls": {
+					"minItems": 1,
+					"maxItems": 3,
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"query": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 4000
+							},
+							"hint": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 300
+							}
+						},
+						"required": ["query", "hint"],
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": [
+				"topic",
+				"why",
+				"prompt",
+				"source",
+				"explain",
+				"kind",
+				"dataset",
+				"solution",
+				"expected",
+				"pitfalls"
+			],
+			"additionalProperties": false
+		},
+		{
+			"type": "object",
+			"properties": {
+				"topic": {
+					"type": "string",
+					"minLength": 3,
+					"maxLength": 60,
+					"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+				},
+				"why": {
+					"oneOf": [
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "demand"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^topic:([a-z0-9]+(?:-[a-z0-9]+)*)\\/demand$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "source"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^source:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "weakness"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^topic:([a-z0-9]+(?:-[a-z0-9]+)*)\\/mastery$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "interview"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^submission:([1-9][0-9]{0,9})\\/stage:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						}
+					]
+				},
+				"prompt": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 500
+				},
+				"source": {
+					"type": "integer",
+					"exclusiveMinimum": 0,
+					"maximum": 9007199254740991
+				},
+				"explain": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 1000
+				},
+				"kind": {
+					"type": "string",
+					"const": "manifest"
+				},
+				"starter": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 8000
+				},
+				"solution": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 8000
+				},
+				"assertions": {
+					"minItems": 2,
+					"maxItems": 8,
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"key": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 32,
+								"pattern": "^(?!(?:constructor|prototype)$)[a-z0-9]+(-[a-z0-9]+)*$"
+							},
+							"label": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 120
+							},
+							"target": {
+								"type": "object",
+								"properties": {
+									"kind": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 40
+									},
+									"name": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 63
+									}
+								},
+								"required": ["kind"],
+								"additionalProperties": false
+							},
+							"test": {
+								"oneOf": [
+									{
+										"type": "object",
+										"properties": {
+											"op": {
+												"type": "string",
+												"const": "shape"
+											}
+										},
+										"required": ["op"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"op": {
+												"type": "string",
+												"const": "exists"
+											},
+											"path": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											}
+										},
+										"required": ["op", "path"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"op": {
+												"type": "string",
+												"const": "absent"
+											},
+											"path": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											}
+										},
+										"required": ["op", "path"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"op": {
+												"type": "string",
+												"const": "equals"
+											},
+											"path": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"value": {
+												"anyOf": [
+													{
+														"type": "string",
+														"maxLength": 200
+													},
+													{
+														"type": "number"
+													},
+													{
+														"type": "boolean"
+													}
+												]
+											}
+										},
+										"required": ["op", "path", "value"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"op": {
+												"type": "string",
+												"const": "oneOf"
+											},
+											"path": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"values": {
+												"minItems": 1,
+												"maxItems": 8,
+												"type": "array",
+												"items": {
+													"anyOf": [
+														{
+															"type": "string",
+															"maxLength": 200
+														},
+														{
+															"type": "number"
+														},
+														{
+															"type": "boolean"
+														}
+													]
+												}
+											}
+										},
+										"required": ["op", "path", "values"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"op": {
+												"type": "string",
+												"const": "quantity"
+											},
+											"path": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"min": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 24
+											},
+											"max": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 24
+											}
+										},
+										"required": ["op", "path"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"op": {
+												"type": "string",
+												"const": "count"
+											},
+											"path": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"min": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 1000
+											},
+											"max": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 1000
+											}
+										},
+										"required": ["op", "path"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"op": {
+												"type": "string",
+												"const": "labelsMatch"
+											},
+											"selector": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"labels": {
+												"type": "object",
+												"properties": {
+													"target": {
+														"type": "object",
+														"properties": {
+															"kind": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 40
+															},
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 63
+															}
+														},
+														"required": ["kind"],
+														"additionalProperties": false
+													},
+													"path": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 200
+													}
+												},
+												"required": ["path"],
+												"additionalProperties": false
+											}
+										},
+										"required": ["op", "selector", "labels"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"op": {
+												"type": "string",
+												"const": "portResolves"
+											},
+											"port": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"ports": {
+												"type": "object",
+												"properties": {
+													"target": {
+														"type": "object",
+														"properties": {
+															"kind": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 40
+															},
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 63
+															}
+														},
+														"required": ["kind"],
+														"additionalProperties": false
+													},
+													"path": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 200
+													}
+												},
+												"required": ["path"],
+												"additionalProperties": false
+											}
+										},
+										"required": ["op", "port", "ports"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"op": {
+												"type": "string",
+												"const": "refResolves"
+											},
+											"from": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"to": {
+												"type": "object",
+												"properties": {
+													"target": {
+														"type": "object",
+														"properties": {
+															"kind": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 40
+															},
+															"name": {
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 63
+															}
+														},
+														"required": ["kind"],
+														"additionalProperties": false
+													},
+													"path": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 200
+													}
+												},
+												"required": ["path"],
+												"additionalProperties": false
+											}
+										},
+										"required": ["op", "from", "to"],
+										"additionalProperties": false
+									}
+								]
+							}
+						},
+						"required": ["key", "label", "target", "test"],
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": [
+				"topic",
+				"why",
+				"prompt",
+				"source",
+				"explain",
+				"kind",
+				"starter",
+				"solution",
+				"assertions"
+			],
+			"additionalProperties": false
+		},
+		{
+			"type": "object",
+			"properties": {
+				"topic": {
+					"type": "string",
+					"minLength": 3,
+					"maxLength": 60,
+					"pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+				},
+				"why": {
+					"oneOf": [
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "demand"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^topic:([a-z0-9]+(?:-[a-z0-9]+)*)\\/demand$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "source"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^source:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "weakness"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^topic:([a-z0-9]+(?:-[a-z0-9]+)*)\\/mastery$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "interview"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^submission:([1-9][0-9]{0,9})\\/stage:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						}
+					]
+				},
+				"prompt": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 500
+				},
+				"source": {
+					"type": "integer",
+					"exclusiveMinimum": 0,
+					"maximum": 9007199254740991
+				},
+				"explain": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 1000
+				},
+				"kind": {
+					"type": "string",
+					"const": "shell"
+				},
+				"dataset": {
+					"type": "integer",
+					"exclusiveMinimum": 0,
+					"maximum": 9007199254740991
+				},
+				"start": {
+					"maxItems": 4,
+					"type": "array",
+					"items": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 300
+					}
+				},
+				"answer": {
+					"type": "object",
+					"properties": {
+						"accept": {
+							"minItems": 1,
+							"maxItems": 5,
+							"type": "array",
+							"items": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 200
+							}
+						},
+						"caseSensitive": {
+							"type": "boolean"
+						}
+					},
+					"required": ["accept"],
+					"additionalProperties": false
+				},
+				"solution": {
+					"minItems": 1,
+					"maxItems": 8,
+					"type": "array",
+					"items": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 300
+					}
+				}
+			},
+			"required": [
+				"topic",
+				"why",
+				"prompt",
+				"source",
+				"explain",
+				"kind",
+				"dataset",
+				"answer",
+				"solution"
+			],
+			"additionalProperties": false
 		}
 	]
 }

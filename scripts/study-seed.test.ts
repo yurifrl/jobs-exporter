@@ -37,6 +37,7 @@ describe("seed", () => {
 	it("calls the API in the order of the writing rules", async () => {
 		const calls: string[] = [];
 		const pages: { topic: string; document: PageDocument }[] = [];
+		const datasets: { name: string; kind: string }[] = [];
 		let nextId = 1;
 		const call = async (
 			command: [string, string],
@@ -58,8 +59,13 @@ describe("seed", () => {
 				};
 			if (command[1] === "create") return { id: 42 };
 			if (command[1] === "putDataset") {
-				expect(flags.name).toBe("checkout-latency");
-				return { dataset: { id: 9 } };
+				datasets.push(flags as { name: string; kind: string });
+				const ids: Record<string, number> = {
+					"checkout-latency": 9,
+					incidents: 10,
+					"checkout-pods": 11,
+				};
+				return { dataset: { id: ids[String(flags.name)] } };
 			}
 			if (command[1] === "putPage") {
 				pages.push(flags as { topic: string; document: PageDocument });
@@ -75,15 +81,24 @@ describe("seed", () => {
 			"study setDemand",
 			"study setInterview",
 			"study putDataset",
+			"study putDataset",
+			"study putDataset",
 			"study addCards",
 			"study putPage",
 			"study putPage",
+			"study putPage",
+		]);
+		expect(datasets.map((d) => [d.name, d.kind])).toEqual([
+			["checkout-latency", "series"],
+			["incidents", "sql"],
+			["checkout-pods", "shell"],
 		]);
 		expect(done).toEqual({
 			sources: 7,
 			cards: 14,
 			pageVersion: 1,
 			drillPageVersion: 1,
+			exercisePageVersion: 1,
 			datasetId: 9,
 			submissionId: 42,
 		});
@@ -91,6 +106,7 @@ describe("seed", () => {
 		expect(pages.map((p) => p.topic)).toEqual([
 			"k8s-networking",
 			"incident-response",
+			"sql-indexes",
 		]);
 		for (const p of pages) expect(checkPage(p.document).ok).toBe(true);
 		const k8s = pages[0]?.document.elements ?? {};
@@ -115,5 +131,21 @@ describe("seed", () => {
 		expect(listed?.type === "Sources" && listed.props.items).toContain(infoq);
 		const drill = pages[1]?.document.elements.checkout;
 		expect(drill?.type === "Drill" && drill.props.dataset).toBe(9);
+		// ST5: the sql, manifest and shell exercises on sql-indexes, on their datasets.
+		const exercises = pages[2]?.document.elements ?? {};
+		const kinds = ["per-service", "probe-fix", "oom-pod"].map((key) => {
+			const element = exercises[key];
+			return element?.type === "Check"
+				? [
+						element.props.kind,
+						"dataset" in element.props ? element.props.dataset : null,
+					]
+				: null;
+		});
+		expect(kinds).toEqual([
+			["sql", 10],
+			["manifest", null],
+			["shell", 11],
+		]);
 	});
 });

@@ -7,6 +7,7 @@ import {
 import type { Http } from "@exporter/forms";
 import type { Run } from "@exporter/mail";
 import type { FetchLike } from "@exporter/sources";
+import type { Engines } from "@exporter/study";
 import type { AnyContractRouter } from "@orpc/contract";
 import { type AnyProcedure, isProcedure } from "@orpc/server";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -120,6 +121,8 @@ export type RouterDeps = {
 	 * global fetch; tests inject one (`testDeps` refuses every request).
 	 */
 	fosdemHttp?: FetchLike;
+	/** The exercise engines (ST5); left out, sql checks answer engine_unavailable. */
+	engines?: Engines;
 	/** How `study.transcript` waits between FOSDEM requests; tests skip the wait. */
 	fosdemSleep?: (ms: number) => Promise<void>;
 };
@@ -219,6 +222,7 @@ export function createRouter(deps: RouterDeps) {
 			timeZone: settings.timeZone,
 			fosdemHttp: deps.fosdemHttp,
 			fosdemSleep: deps.fosdemSleep,
+			engines: deps.engines,
 		}),
 		pages: pagesRouter({ forms: formsDeps }),
 	});

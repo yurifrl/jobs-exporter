@@ -16,10 +16,18 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import { topicBySlug } from "./demand.ts";
+import {
+	budgetOf,
+	type Engines,
+	type ExerciseRun,
+	gradeSqlAnswer,
+	runSqlExercise,
+} from "./exercises.ts";
 import { type Block, orderedBlocks } from "./page-document.ts";
 import { StudyNotFound, StudyRefusal } from "./refusal.ts";
 import {
 	ATTENDED,
+	type AttemptKind,
 	type StartedBy,
 	studyAttempts,
 	studyPageRevisions,
@@ -85,11 +93,11 @@ function partNames(block: Block): string {
 			: "check";
 }
 
-export async function answer(
+/** The page, version and block an answer is for. */
+async function answerTarget(
 	db: Db,
-	input: AnswerInput,
-	options: { startedBy: StartedBy; now: Date },
-): Promise<AnswerResult> {
+	input: { topic: string; block: string; version?: number },
+) {
 	const topic = await topicBySlug(db, input.topic);
 	const [page] = topic
 		? await db.select().from(studyPages).where(eq(studyPages.topicId, topic.id))
@@ -121,7 +129,15 @@ export async function answer(
 		throw new StudyNotFound(
 			`Version ${version} of "${input.topic}" has no block "${input.block}"`,
 		);
+	return { block, page, topic, version };
+}
 
+export async function answer(
+	db: Db,
+	input: AnswerInput,
+	options: { startedBy: StartedBy; now: Date; engines?: Engines },
+): Promise<AnswerResult> {
+	const { block, page, topic, version } = await answerTarget(db, input);
 	const item = input.item ?? "";
 	if (
 		item !== "" &&
@@ -135,21 +151,51 @@ export async function answer(
 			`"${input.block}" is a ${block.type} block, which has no items; send no item`,
 		);
 
+	// A session records a check or a drill run once: an answer sent again
+	// returns what was stored, before anything is graded (an sql answer would
+	// run the engine for nothing).
+	if (
+		input.session &&
+		input.answer.kind !== "clip" &&
+		ATTENDED.includes(options.startedBy)
+	) {
+		const stored = await storedAttempt(
+			db,
+			input.session,
+			page.id,
+			input.block,
+			item,
+		);
+		if (stored) return stored;
+	}
+
 	let verdict: Verdict | DrillVerdict | null = null;
-	let kind: "choice" | "numeric" | "order" | "clip" | "drill";
+	let kind: AttemptKind;
 	if (block.type === "Check") {
 		if (input.answer.kind === "clip" || input.answer.kind === "drill")
 			throw badAnswer(
 				"wrong_kind",
 				`"${input.block}" is a check, not a ${input.answer.kind}`,
 			);
-		const graded = gradeCheck(block.props, input.answer);
-		if ("invalid" in graded)
-			throw badAnswer(
-				graded.invalid,
-				`the answer is not one "${input.block}" can grade`,
+		if (block.props.kind === "sql" && input.answer.kind === "sql") {
+			// Graded on the server only: the engine runs the query (L38).
+			verdict = await gradeSqlAnswer(
+				db,
+				options.engines ?? {},
+				input.block,
+				block.props,
+				input.answer.query,
+				budgetOf(options.startedBy),
 			);
-		verdict = graded;
+		} else {
+			const graded = gradeCheck(block.props, input.answer);
+			if ("invalid" in graded)
+				throw badAnswer(
+					graded.invalid,
+					graded.message ?? `the answer is not one "${input.block}" can grade`,
+				);
+			verdict = graded;
+		}
 		kind = block.props.kind;
 	} else if (block.type === "Clip") {
 		if (input.answer.kind !== "clip")
@@ -256,22 +302,67 @@ export async function answer(
 		: insert.onConflictDoNothing()
 	).returning({ id: studyAttempts.id });
 	if (row) return { verdict, attemptId: row.id, recorded: true };
-	// The same session answered this block already: return what was stored.
+	// The same session answered this block meanwhile: return what was stored.
+	const existing = await storedAttempt(
+		db,
+		input.session as string,
+		page.id,
+		input.block,
+		item,
+	);
+	if (!existing) throw new Error("the attempt was neither stored nor found");
+	return existing;
+}
+
+/** The attempt a session stored for a block's item, as `answer` returns it. */
+async function storedAttempt(
+	db: Db,
+	session: string,
+	pageId: number,
+	block: string,
+	item: string,
+): Promise<AnswerResult | null> {
 	const [existing] = await db
 		.select()
 		.from(studyAttempts)
 		.where(
 			and(
-				eq(studyAttempts.sessionId, input.session as string),
-				eq(studyAttempts.pageId, page.id),
-				eq(studyAttempts.blockKey, input.block),
+				eq(studyAttempts.sessionId, session),
+				eq(studyAttempts.pageId, pageId),
+				eq(studyAttempts.blockKey, block),
 				eq(studyAttempts.item, item),
 			),
 		);
-	if (!existing) throw new Error("the attempt was neither stored nor found");
+	if (!existing) return null;
 	return {
 		verdict: (existing.detail as Verdict | DrillVerdict | null) ?? null,
 		attemptId: existing.id,
 		recorded: true,
 	};
+}
+
+/**
+ * Runs Yuri's query on a `sql` check's dataset (`study.runExercise`): his
+ * own rows, not compared and not recorded. Ungraded and unlimited but for
+ * the caller's per-minute engine budget (L38).
+ */
+export async function runExercise(
+	db: Db,
+	input: { topic: string; block: string; version?: number; query: string },
+	options: { startedBy: StartedBy; engines?: Engines },
+): Promise<ExerciseRun> {
+	const { block } = await answerTarget(db, input);
+	if (block.type !== "Check" || block.props.kind !== "sql")
+		throw badAnswer(
+			"wrong_kind",
+			`"${input.block}" is not a sql check; only a sql check's query can be run`,
+		);
+	return runSqlExercise(
+		db,
+		options.engines ?? {},
+		input.block,
+		block.props,
+		input.query,
+		budgetOf(options.startedBy),
+	);
 }

@@ -1,6 +1,6 @@
 import type { InferComponentProps } from "@json-render/core";
 import { describe, expect, expectTypeOf, test } from "vitest";
-import { type CheckProps, checkPage, pageCatalog } from "./page.ts";
+import { type CheckProps, checkPage, pageCatalog, readPage } from "./page.ts";
 import { exampleDrill, examplePage } from "./rules.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: tests edit arbitrary JSON
@@ -275,5 +275,25 @@ describe("checkPage with drills and diagrams (ST4)", () => {
 		const doc = withDrill();
 		doc.elements.checkout.props.steps[0].options[0].points = 3;
 		expect(codes(doc)).toEqual(["invalid_block"]);
+	});
+});
+
+describe("readPage", () => {
+	test("returns a stored page's document by its shape alone, without the gates", () => {
+		const doc = page();
+		// A gate problem (a block of another topic) that the shape allows.
+		doc.elements.summary.props.topic = "other-topic";
+		expect(checkPage(doc).ok).toBe(false);
+		const read = readPage(doc);
+		expect(read.ok).toBe(true);
+		if (read.ok) expect(read.document).toBe(doc);
+	});
+
+	test("a broken shape gives the same problems as checkPage", () => {
+		const doc = page();
+		doc.elements.summary.type = "Nope";
+		const read = readPage(doc);
+		expect(read).toEqual(checkPage(doc));
+		expect(read.ok).toBe(false);
 	});
 });

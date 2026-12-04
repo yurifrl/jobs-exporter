@@ -130,3 +130,15 @@ export function changedBlocks(before: unknown, after: unknown): string[] {
 		.filter(([key, block]) => !sameJson(old.get(key), block))
 		.map(([key]) => key);
 }
+
+/** The dataset IDs a page's drills and exercise checks name. */
+export function blockDatasets(blocks: [string, Block][]): number[] {
+	return blocks.flatMap(([, b]) => {
+		if (b.type === "Drill") return [b.props.dataset];
+		if (b.type !== "Check") return [];
+		const props = b.props;
+		return props.kind === "sql" || props.kind === "shell"
+			? [props.dataset]
+			: [];
+	});
+}

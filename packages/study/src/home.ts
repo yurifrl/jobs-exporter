@@ -7,7 +7,9 @@ import type { Db } from "./db.ts";
 import { isNew } from "./fsrs.ts";
 import { scoreTopics, type TopicScore } from "./score.ts";
 import {
+	type Available,
 	dueCards,
+	HANDS_ON_KINDS,
 	nextSession,
 	type SessionInterview,
 	sessionInterview,
@@ -23,7 +25,10 @@ export type Preview = {
 	cards: number;
 	/** Video items: clips and playlist parts. */
 	clips: number;
+	/** Quick checks (choice, numeric, order). */
 	checks: number;
+	/** Hands-on checks (sql, manifest, shell). */
+	handsOn: number;
 	drills: number;
 	readings: number;
 	minutes: number;
@@ -165,18 +170,25 @@ function earliestDue(snapshot: Snapshot): Date | null {
 export function home(
 	snapshot: Snapshot,
 	history: { day: string; minutes: number }[],
+	available: Available = { sql: true },
 ): Home {
 	const previews = Object.fromEntries(
 		PREVIEW_MINUTES.map((m) => {
-			const session = nextSession(m, snapshot);
+			const session = nextSession(m, snapshot, available);
 			const count = (kind: string) =>
 				session.items.filter((i) => i.kind === kind).length;
+			const handsOn = session.items.filter(
+				(i) =>
+					i.kind === "check" &&
+					(HANDS_ON_KINDS as readonly string[]).includes(i.props.kind),
+			).length;
 			return [
 				m,
 				{
 					cards: count("card"),
 					clips: count("clip") + count("playlist"),
-					checks: count("check"),
+					checks: count("check") - handsOn,
+					handsOn,
 					drills: count("drill"),
 					readings: count("reading"),
 					minutes: session.plannedMinutes,

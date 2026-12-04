@@ -103,20 +103,40 @@ export type StoredSession = {
 	parts?: string[];
 	/** Of `parts`, the ones answered right, so the item's tally survives a reload. */
 	partsRight?: string[];
+	/** What is typed in the exercise on screen (ST5); cleared when the player moves on. */
+	draft?: Draft;
 };
+
+/**
+ * An exercise's typed state: the query or YAML in its editor, or a shell
+ * exercise's answer, and the terminal lines typed (run again on a reload,
+ * since the simulated terminal is pure).
+ */
+export type Draft = { text: string; lines?: string[] };
+
+/** Check kinds done by hand (ST5): an editor or a terminal, Run and Check. */
+export const HANDS_ON_KINDS: readonly string[] = ["sql", "manifest", "shell"];
+
+/** Whether a session item is a hands-on check. */
+export function isHandsOn(item: PlayerItem): boolean {
+	return (
+		item.kind === "check" && HANDS_ON_KINDS.includes(String(item.props.kind))
+	);
+}
 
 export function startSession(
 	session: StudySession,
 	id: string,
 	now: Date,
 ): StoredSession {
+	const items = session.items;
 	return {
 		id,
 		minutes: session.minutes,
 		startedAt: now.toISOString(),
-		items: session.items,
+		items,
 		index: 0,
-		results: session.items.map(() => null),
+		results: items.map(() => null),
 		topics: session.topics,
 		moreDue: session.moreDue,
 		pending: [],
@@ -168,6 +188,7 @@ export function advance(state: StoredSession, now: Date): StoredSession {
 		drill: _done,
 		parts: _parts,
 		partsRight: _partsRight,
+		draft: _draft,
 		...rest
 	} = state;
 	if (index < state.items.length) return { ...rest, index };
@@ -180,6 +201,11 @@ export function setDrill(
 	drill: DrillProgress,
 ): StoredSession {
 	return { ...state, drill };
+}
+
+/** Keeps what is typed in the exercise on screen, so a reload shows it. */
+export function setDraft(state: StoredSession, draft: Draft): StoredSession {
+	return { ...state, draft };
 }
 
 /** Keeps the parts answered in the item on screen, and those right, so a reload skips them and keeps the tally. */
@@ -241,7 +267,14 @@ function isStored(value: unknown): value is StoredSession {
 				v.parts.every((p) => typeof p === "string"))) &&
 		(v.partsRight === undefined ||
 			(Array.isArray(v.partsRight) &&
-				v.partsRight.every((p) => typeof p === "string")))
+				v.partsRight.every((p) => typeof p === "string"))) &&
+		(v.draft === undefined ||
+			(typeof v.draft === "object" &&
+				v.draft !== null &&
+				typeof v.draft.text === "string" &&
+				(v.draft.lines === undefined ||
+					(Array.isArray(v.draft.lines) &&
+						v.draft.lines.every((l) => typeof l === "string")))))
 	);
 }
 
@@ -321,6 +354,8 @@ type KeyItem =
 	| { kind: "per-clip" }
 	| { kind: "plain" }
 	| { kind: "reading" }
+	/** A hands-on check (sql, manifest, shell): its editor or terminal has its own keys. */
+	| { kind: "exercise" }
 	| { kind: "check"; check: "choice" | "numeric" | "order"; options?: number };
 
 /**
@@ -343,7 +378,12 @@ export function keyAction(
 			: null;
 	}
 	// Space plays or pauses a video in every mode.
-	if (key === " " && item.kind !== "drill" && item.kind !== "reading")
+	if (
+		key === " " &&
+		item.kind !== "drill" &&
+		item.kind !== "reading" &&
+		item.kind !== "exercise"
+	)
 		return { type: "play" };
 	if (item.kind === "clip" || item.kind === "plain") {
 		if (key === "Enter") return { type: "watched" };
@@ -362,6 +402,12 @@ export function keyAction(
 		const letter = "abcdef".indexOf(lower);
 		const index = letter >= 0 ? letter : "123456".indexOf(key);
 		return index >= 0 ? { type: "choose", index } : null;
+	}
+	if (item.kind === "exercise") {
+		// Enter in the editor is a new line; Run and Check are ⌘⏎ and ⌘⇧⏎ there.
+		return key === "Enter" && phase === "answered"
+			? { type: "continue" }
+			: null;
 	}
 	if (item.kind === "drill") {
 		// A to D or 1 to 4 pick a move; Enter goes on once its consequence shows.
@@ -400,6 +446,7 @@ export function keyItem(item: PlayerItem): KeyItem {
 				: { kind: "plain" };
 	}
 	if (item.kind !== "check") return { kind: item.kind };
+	if (isHandsOn(item)) return { kind: "exercise" };
 	const kind = item.props.kind;
 	const check = kind === "numeric" || kind === "order" ? kind : "choice";
 	const options = Array.isArray(item.props.options)

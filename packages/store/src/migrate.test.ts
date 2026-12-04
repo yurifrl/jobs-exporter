@@ -1314,6 +1314,102 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		}
 	});
 
+	it("allow the ST5 kinds of attempt and dataset, PromQL's included, and keep every study row: data survives 0033", async () => {
+		const upgraded = `${database}_up33`;
+		await admin`CREATE DATABASE ${admin(upgraded)}`;
+		const upUrl = new URL(env.DATABASE_URL as string);
+		upUrl.pathname = `/${upgraded}`;
+		const up = postgres(upUrl.href, { max: 1, onnotice: () => {} });
+		try {
+			const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
+			const journal = JSON.parse(
+				readFileSync(`${folder}/meta/_journal.json`, "utf8"),
+			) as { entries: { tag: string }[] };
+			const apply = async (tag: string) => {
+				const file = readFileSync(`${folder}/${tag}.sql`, "utf8");
+				for (const statement of file.split("--> statement-breakpoint")) {
+					if (statement.trim()) await up.unsafe(statement);
+				}
+			};
+			const tags = journal.entries.map((entry) => entry.tag);
+			const last = tags.indexOf("0033_study_st5");
+			expect(last).toBeGreaterThan(0);
+			for (const tag of tags.slice(0, last)) await apply(tag);
+			// The 0032 state with study rows, as the real database has them: a
+			// page, cards, a series dataset, a check answer and a drill run.
+			const topic = one(
+				await up<{ id: number }[]>`
+					INSERT INTO study_topics (slug, title) VALUES ('incident-response', 'Incident response')
+					RETURNING id`,
+			).id;
+			const source = one(
+				await up<{ id: number }[]>`
+					INSERT INTO study_sources (url, title, tier) VALUES ('https://sre.google/sre-book/managing-incidents', 'SRE book ch. 14', 'primary')
+					RETURNING id`,
+			).id;
+			const page = one(
+				await up<{ id: number }[]>`
+					INSERT INTO study_pages (topic_id, document, version, written_by, created_by)
+					VALUES (${topic}, '{"root":"page","elements":{}}', 1, 'cli', 'cli') RETURNING id`,
+			).id;
+			for (const front of ["q1", "q2"]) {
+				await up`
+					INSERT INTO study_cards (topic_id, source_id, front, back, front_key, due, stability, difficulty,
+						elapsed_days, scheduled_days, learning_steps, reps, lapses, state, created_by, created_at)
+					VALUES (${topic}, ${source}, ${front}, 'A', ${front}, now(), 0, 0, 0, 0, 0, 0, 0, 0, 'cli', now())`;
+			}
+			await up`
+				INSERT INTO study_datasets (name, title, kind, data, created_by)
+				VALUES ('checkout-latency', 'Checkout latency', 'series', '{"axis":{}}', 'mcp')`;
+			const session = "6f1c2a7e-8a4b-4c1e-9d2f-0a1b2c3d4e5f";
+			await up`
+				INSERT INTO study_attempts (page_id, page_version, block_key, topic_id, kind, answer, correct, session_id, started_by, answered_at)
+				VALUES (${page}, 1, 'dns', ${topic}, 'choice', '{"kind":"choice","choice":1}', true, ${session}, 'page', now())`;
+			await up`
+				INSERT INTO study_attempts (page_id, page_version, block_key, topic_id, kind, answer, correct, duration_ms, started_by, answered_at)
+				VALUES (${page}, 1, 'checkout', ${topic}, 'drill', '{"choices":[0,0]}', false, 1800000, 'page', now())`;
+			await apply("0033_study_st5");
+			expect(
+				await up`SELECT block_key, kind, correct FROM study_attempts ORDER BY id`,
+			).toEqual([
+				{ block_key: "dns", kind: "choice", correct: true },
+				{ block_key: "checkout", kind: "drill", correct: false },
+			]);
+			expect(
+				await up`SELECT name, kind, data FROM study_datasets ORDER BY id`,
+			).toEqual([
+				{ name: "checkout-latency", kind: "series", data: { axis: {} } },
+			]);
+			expect(
+				one(
+					await up<{ n: number }[]>`SELECT count(*)::int AS n FROM study_cards`,
+				),
+			).toEqual({ n: 2 });
+			// The new kinds, and PromQL's ahead of its slice.
+			for (const kind of ["sql", "manifest", "shell", "promql"]) {
+				await up`
+					INSERT INTO study_attempts (page_id, page_version, block_key, topic_id, kind, answer, correct, started_by, answered_at)
+					VALUES (${page}, 1, ${`ex-${kind}`}, ${topic}, ${kind}, '{}', true, 'page', now())`;
+			}
+			await expect(
+				up`INSERT INTO study_attempts (page_id, page_version, block_key, topic_id, kind, answer, started_by, answered_at)
+					VALUES (${page}, 1, 'x', ${topic}, 'logql', '{}', 'page', now())`,
+			).rejects.toMatchObject({ code: "23514" });
+			for (const kind of ["sql", "shell", "metrics"]) {
+				await up`
+					INSERT INTO study_datasets (name, title, kind, data, created_by)
+					VALUES (${`ds-${kind}`}, 'A dataset', ${kind}, '{}', 'mcp')`;
+			}
+			await expect(
+				up`INSERT INTO study_datasets (name, title, kind, data, created_by)
+					VALUES ('ds-logs', 'Logs', 'logs', '{}', 'mcp')`,
+			).rejects.toMatchObject({ code: "23514" });
+		} finally {
+			await up.end({ timeout: 5 });
+			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
+		}
+	});
+
 	it("null the link when a posting, company or person a submission points at is deleted", async () => {
 		const job = one(
 			await owner<{ id: number }[]>`

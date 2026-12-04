@@ -15,6 +15,8 @@ export type TopicProgress = {
 		block: string;
 		/** The stop or check key inside a playlist. */
 		item?: string;
+		/** The check's kind: choice, numeric, order, sql, manifest or shell. */
+		kind: string;
 		prompt: string;
 		lastAt: Date;
 	}[];
@@ -32,6 +34,7 @@ export function progress(snapshot: Snapshot, topic?: string): TopicProgress[] {
 				if (block.type === "Check" && last && last.correct === false) {
 					failedChecks.push({
 						block: key,
+						kind: block.props.kind,
 						prompt: block.props.prompt,
 						lastAt: last.at,
 					});
@@ -47,6 +50,7 @@ export function progress(snapshot: Snapshot, topic?: string): TopicProgress[] {
 							failedChecks.push({
 								block: key,
 								item: check.key,
+								kind: check.kind,
 								prompt: check.prompt,
 								lastAt: result.at,
 							});

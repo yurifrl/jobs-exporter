@@ -363,7 +363,7 @@ The rules that already hold for every check stay: once per session, and AI calle
 
 The API is single-user today; after MT1 the same controls hold per request.
 
-### SQL: PGlite in a worker thread (recommended)
+### SQL: PGlite in a worker thread (recommended; built as a child process, see "Built differently (review fixes)" 3)
 
 | Control | How |
 |---|---|
@@ -614,7 +614,7 @@ Every slice ends with `bun run typecheck`, `bun run lint` and `bun run test` pas
 ## 10. Open questions for Yuri
 
 1. **Run before Check.** May you run your SQL or PromQL and see your own rows as often as you like, with only "Check" counting? Recommended: yes. It is what you would do with a database at hand in an interview. Run never says right or wrong.
-2. **After a wrong answer, show the expected result?** Recommended: behind a "Show expected result" button after the answer is recorded. Before that you see only which of your rows are off and how many are missing.
+2. **After a wrong answer, show the expected result?** Recommended: behind a "Show expected result" button after the answer is recorded. Before that the page shows only which of your rows are off and how many are missing (the expected result is hidden in the UI, readable in the page's data: see "Built differently (review fixes)" 12).
 3. **PromQL until the evaluator exists.** If the in-app PromQL engine is not ready, should PromQL exercises appear as "pick the right query" questions in the meantime? Recommended: yes.
 4. **How many hands-on exercises per session.** Recommended: one per 12 minutes (none in 5 minutes, one in 12, two in 30), placed after videos and before quick questions.
 5. **Syntax colours in the editor.** Recommended: none for now (plain monospace, a lighter page). Add them later only if typing feels hard without them.
@@ -627,3 +627,120 @@ Every slice ends with `bun run typecheck`, `bun run lint` and `bun run test` pas
 - a real cluster to repair;
 - engine-backed checks inside playlists and readings;
 - deleting datasets.
+
+## Built differently (slices 1 and 2, server side, 2026-12-03)
+
+Built in the `study-st5` worktree: `manifest`, `shell` and `sql`, migration 0033, sessions and mastery, the SQL engine and `study.runExercise`, and the manifest, shell, SQL and PromQL-as-choice parts of the skill. `promql` (slice 3) and the web (slice 4) are not built.
+
+### F3: what PGlite 0.6.1 does (measured on this machine, Bun 1.4.4 and Node 26.13.1)
+
+| Question | Answer |
+|---|---|
+| Postgres version | **19.0** ("PostgreSQL 19.0 (PGlite 0.6.1) on wasm32-unknown-emscripten"), not 17 |
+| Start of an in-memory instance | 475 to 630 ms from nothing (it runs initdb); 40 to 80 ms when restored from a dumped data directory (`loadDataDir`, about 40 MB) |
+| Memory | 200 MB of WASM memory per instance at start. The process grows by 0.45 to 1 GB while an instance lives (compiled WASM included). In a worker under Bun it drops back to about 50 MB when the worker is terminated; under Node the process keeps about 550 MB. Twelve create-and-close cycles in one worker do not grow it |
+| `statement_timeout` | **Does not fire.** `pg_sleep(3)` with a 1 s timeout ran 3 s; an infinite recursive CTE never stopped. So the hard deadline, which stops the engine, is the only CPU control. (Wrong, found in review: under Bun `worker.terminate()` returns but the thread busy inside the WASM keeps running, a full core and its memory, and its promise never settles; under Node it stops in milliseconds. The engine is now a child process killed with SIGKILL: "Built differently (review fixes)" 3) |
+| `temp_file_limit`, `work_mem` | `temp_file_limit` holds: an infinite recursive CTE stops with "temporary file size exceeds temp_file_limit (16384kB)". Both are set before `SET LOCAL ROLE` (a non-superuser may not set `temp_file_limit`) |
+| Several statements in `query()` | Refused: "cannot insert multiple commands into a prepared statement" |
+| Type parsers | The defaults turn `date` and `timestamp` into JS dates (a timestamp read in local time), `int8` into a number and `numeric` into a string. The worker passes an identity parser for every `pg_type` OID (637) per query, so the host gets Postgres's own text |
+| In a worker thread | Works in `node:worker_threads` under Bun and under Node (the `.ts` worker file runs on Node's type stripping); loads its WASM from its own files with `fetch`, `WebSocket` and `XMLHttpRequest` deleted first. Now run as a child process (`child_process.fork`), which works the same under both |
+| File system | Emscripten's in-memory one only (`/pglite`, `/home`, `/tmp`, `/dev`, `/proc`); `/etc/passwd` does not exist in it. The only extension available is `plpgsql` |
+| `COPY … TO PROGRAM` as superuser | Answers with no error and no rows, and the instance then hangs on the next statement. A learner can never send it (a cursor takes only a query), and each query has its own instance |
+
+### The security probes (`apps/api/src/exercises/sql-engine.test.ts`, real PGlite in a real worker)
+
+Each answers `query_failed` with the message given, unless noted:
+
+| Probe | Result |
+|---|---|
+| `set_config('role', 'postgres', false)` | permission denied for function set_config (revoked) |
+| `pg_read_file`, `pg_read_binary_file`, `pg_ls_dir`, `pg_stat_file`, `lo_import`, `lo_export`, `pg_reload_conf`, `pg_terminate_backend` | permission denied (revoked; most are superuser-only already) |
+| `pg_sleep(10)`, `pg_sleep_for` | permission denied, at once (revoked, so they cannot hold the engine) |
+| `lo_create(0)`, `SELECT … FOR UPDATE` | cannot execute in a read-only transaction |
+| `dblink(...)` | function does not exist (no extension) |
+| `COPY … TO PROGRAM`, `COPY` to or from a file, `CREATE EXTENSION`, `ALTER SYSTEM`, `SET`, `RESET ROLE`, `INSERT` | syntax error: a cursor takes only a `SELECT`, `VALUES` or `TABLE` |
+| `SELECT … INTO` | SELECT ... INTO is not allowed here |
+| A data-changing CTE (`INSERT`, `UPDATE`, `DELETE`) | DECLARE CURSOR must not contain data-modifying statements in WITH |
+| Two statements, `select 1; commit`, `select 1; reset role; …` | cannot insert multiple commands into a prepared statement |
+| `public.study_pages` (the app's table name) | permission denied for schema public: the engine's own empty schema; the app's database is not reachable at all |
+| `current_user` | `learner` (session user `postgres`) |
+| A CPU-bound cross join that never yields | `query_timeout` in under 5 s; the next query runs on a new worker |
+| An infinite recursive CTE | stopped by `temp_file_limit` (or the deadline) |
+| A million-row cross join | cut at 1,000 rows, `truncated` |
+| 500 rows of 1,000 characters | cut at 256 KB of text, `truncated` |
+| Fresh database per query | two queries see the same `txid_current()` and the first one's advisory lock is gone in the second; a write is refused and the data unchanged |
+| Another dataset | its tables only; the previous dataset's tables do not exist |
+| 10 calls at once | 8 served, 2 `engine_busy` |
+| Past the per-minute limit | `engine_busy` for answers and runs; page gates are not counted |
+| The worker file | imports only PGlite, never `@exporter/*`, `postgres`, `drizzle-orm`, `process.env` or `node:fs` (a test reads it); the engine's process is started with an empty environment (a test starts a stand-in with the engine's own spawn and reads its environment: no key) |
+| Host files as the superuser | a dataset's statements run as the superuser: `pg_ls_dir('/')` lists only `dev`, `home`, `pglite`, `proc` and `tmp` (Emscripten's in-memory file system), and `pg_read_file('/etc/hosts')` finds no such file |
+
+### Choices that differ from the design
+
+1. **A fresh database per query, not per dataset.** The worker builds a template per dataset once (a base data directory with the role and the revokes, the dataset loaded, then dumped) and restores a new instance from it for every query, closing it afterwards (about 50 ms). This replaces "rebuild after 200 evaluations": nothing a query does can reach the next one, and the 512 MB recycle rule only guards against a growing WASM heap.
+2. **No `statement_timeout`** (it does not fire, F3). The 4 s deadline per query terminates the worker; the 1,000 ms reference limit is measured inside the worker around `DECLARE` and `FETCH`.
+3. **More revokes than the design lists:** `pg_ls_dir`, `pg_stat_file`, `pg_sleep_for`, `pg_sleep_until`, `pg_reload_conf`, `pg_terminate_backend`, `pg_cancel_backend`, and `revoke all on schema public from public`. Consequence: `pg_sleep(10)` is refused at once (`query_failed`), not stopped (`query_timeout`); the deadline test uses a CPU-bound cross join instead.
+4. **The queue holds 8 jobs counting the running one**, so 10 calls at once give 8 served and 2 busy, as the design's test says. The per-minute limit counts each query of an answer or a run; an answer runs Yuri's query first and the pitfalls only when it is wrong. (Changed in review: two budgets, see "Built differently (review fixes)" 4.)
+5. **Budgets:** a dataset's load test has 3 s; a run may take 8 s to build its dataset's template before its first query; the page pre-pass has 20 s; the engine stops after 2 idle minutes (10 before the review).
+6. **Migration 0033 also allows `promql` attempts and `metrics` datasets** (constants `RESERVED_ATTEMPT_KINDS` and `RESERVED_DATASET_KINDS` beside the kinds in `packages/study/src/tables.ts`), so the PromQL task needs no migration. The app still refuses both until that task adds them. No table or column is added, so `READONLY_EXCLUDED` and the grant-level test are unchanged; a test applies 0033 to the 0032 state with a page, cards, a series dataset, a check answer and a drill run, and a second `drizzle-kit generate` gives no diff.
+7. **The pre-pass skips a check that is byte-identical to the stored one** (datasets in use cannot change, so their `updated_at` need not be compared then). `dataset_changed` compares the `updated_at` the pre-pass saw with the one in the transaction. `patchPage` reads the page, prepares, then checks in the lock that the page is still that version; it starts over once and then answers `version_conflict`.
+8. **`engine_busy` is a refusal code too**: the pre-pass gives it per check when the queue is full. `study.putDataset` of a `sql` dataset with no engine is refused as `engine_unavailable`.
+9. **`study.runExercise` rows are canonical cells** (numbers, booleans, ISO times), at most 50, with `rowCount` the rows returned (at most 1,000). A failed query in `study.answer` is a `bad_answer` refusal whose message ends "(at character N)"; `study.runExercise` returns the position as a field.
+10. **The session item of a `sql` or `shell` check carries `dataset: { id, name, title, kind, data }`**, and `failedChecks` in `study.progress` carries `kind`. The router maps `EngineBusy` to 429 `engine_busy` and an `engine_unavailable` refusal to 503.
+11. **The web (minimum):** the topic page shows one line for an exercise check, and `startSession` leaves hands-on checks out of the player. `gradeCheck` now pulls `yaml` into the main web chunk; the subpath `@exporter/blocks/manifest` exists for slice 4 to load it lazily.
+12. **`pageWritingRules()` grew from about 40,000 to 55,000 characters**, mostly because the Check line repeats the `why` union once per kind.
+13. **From `packages/blocks`:**
+    - `yaml` 2.8.1 has no `maxAliasCount` parse option (it is a `toJS` option and did not refuse a scalar alias), so the parser walks the document and refuses aliases and non-core tags itself, with their line. YAML 1.1 is confirmed: `on`, `no`, `yes`, `off`, `y` and `n` are booleans; `1:30` is 90, `010` is 8, a bare date is a date.
+    - Empty documents are skipped; the 4-document cap counts the others.
+    - The dataset gate is `shellDatasetRules(props, dataset, at)`; the dataset's own pattern rules run in `checkDataset("shell")`. A solution command counts as matching only when its filters are accepted too. `runShell` takes the history as an optional third argument, so `history` works and the function stays pure. `shell_answer_given` matches whole words, so "9" does not match inside "19".
+    - `SqlVerdict` has `duplicateColumns`; when the columns do not match, rows are not compared and `marks` is empty. `tolerance` is absolute on top of the 1e-9 relative slack.
+    - `canonicalExpected` reads strings by their look (timestamps with or without a zone; JSON objects and arrays). Changed in review: by the returned column's type, see "Built differently (review fixes)" 11.
+    - `sql` dataset cells take text up to 500 characters and arrays as `jsonb`.
+    - Extra structural rules: a repeated primary key tuple (`duplicate_key`); a key column missing or nullable (`invalid_dataset`); a pitfall equal to another (`pitfall_duplicate`); a `quantity` or `count` with no bound or min above max (`invalid_block`); a repeated assertion key (`duplicate_key`).
+    - The required fields per kind for `shape` are in `SHAPES` in `manifest.ts`.
+    - The mock's shell solution ends with `kubectl describe pods -n checkout | grep -B9 OOMKilled`, because the answer is the pod's name and the mock's `grep -A3 "Last State"` output does not show it.
+14. **Memory headroom.** WASM memory is outside the worker's heap limits, and PGlite's build caps it at 2 GB (32,768 pages), which cannot be lowered without rebuilding PGlite. A query can grow its instance to that cap within the deadline: `string_agg` of 800 MB fails safely with Postgres's "out of memory", but the process reached about 2.7 GB on the way. The worker samples its WASM memory after every query and the host replaces a worker that passed 512 MB after the job (tested). So the bound is one instance at a time, at most 2 GB of WASM memory plus about 0.5 GB of the instance's code. The design's 768 Mi for `api.resources` is too low: proposed 3 Gi for the API when SQL exercises are on, and `SQL_EXERCISES=off` where that is not available (the chart now sets it; measured numbers in "Built differently (review fixes)" 2).
+15. **After a fresh review:** a result the engine cut (`truncated`) is never graded correct; a pitfall that did not run gives no hint; a text longer than 200 characters is cut with "…" so it never equals an expected value; `dataset_changed` also fires for a dataset the pre-pass did not see (one created in the meantime), so no check is stored unproven; `putPage` checks in the lock that the page is still the version the pre-pass compared with, and starts over once, as `patchPage` does; an AI caller's page write counts its engine evaluations toward the per-minute limit, so an agent resending pages cannot starve Yuri's answers. Not changed then: rows were still matched greedily (the design's rule); changed in review, see "Built differently (review fixes)" 6.
+
+### For the later tasks
+
+- **PromQL (slice 3):** add `promql.ts` and the `metrics` dataset in `packages/blocks` (`DATASET_KINDS`, `datasetSchemas`, `ENGINE_CHECK_KINDS`, the `metrics_*` codes in `PAGE_REFUSALS`), `promql` in `HANDS_ON_KINDS` and `MINUTES` (3) in `packages/study/src/session.ts`, `Engines.promql` and its branch in `prepareExercises`, `gradeSqlAnswer`'s counterpart and `runExercise`, the answer, verdict and run result in the contract, and the engine in `apps/api/src/exercises/` behind the same `EngineQueue`. The database already allows both kinds: no migration.
+- **The web (slice 4):** remove `playable` from `apps/web/src/pages/study/session.ts` and the placeholder in `StudyBlocks.tsx`; the shapes are the contract's `StudyVerdict` (`sql`, `manifest`, `shell`), `StudyRunExerciseOutput` and the session item's `dataset`; `runShell` and `gradeManifest` give the terminal and "Run tests" locally.
+
+## Built differently (slice 4, the web, 2026-12-04)
+
+1. **`yaml` out of the main chunk took a package change.** A dynamic `import()` of `manifest.ts` could not split it off: the `@exporter/blocks` barrel imports it statically. So the web reads stored pages with `readPage` (the shape only; the API already ran the gates) and grades light checks with `gradeLightCheck`, and `manifest.ts` imports its parser from `#yaml` (`package.json` `imports`): the `yaml` package on the server and in tests, a stand-in in the browser that `@exporter/blocks/manifest` (`manifest.browser.ts`) fills once it has loaded `yaml`. Main chunk 341.1 kB gzipped before, 316.0 kB after; the manifest chunk 31.6 kB.
+2. **Home previews gained `handsOn`** (hands-on checks apart from `checks`), so the contents line says "2 hands-on exercises".
+3. **Drafts.** In the player the typed query, YAML or shell answer and the terminal lines live in the stored session (`draft`, cleared when the player moves on); on a topic page in `localStorage` under `exporter.study.draft.<topic>.<block>`. The terminal is pure, so its lines are run again on a reload.
+4. **Layout.** The result area is a fixed box (`clamp(15rem, 46vh, 30rem)`; beside the editor, as tall as the editor's column) that scrolls inside, with "Your rows" and "Check" tabs once both exist; the manifest's assertion details hold two lines and its verdict box holds its longest text from the start; Run and Check are pinned at the bottom of an exercise in the player at every width (an exercise is taller than a laptop screen), and are 44 px with a mouse too. The dataset's tables are real tables (name, type under each column, six sample rows, "Show all"), not the mock's preformatted text.
+5. **The mock's 1e12 `generate_series`** is stopped at once by `temp_file_limit` (a `query_failed` with Postgres's message), not by the deadline; the CPU-bound cross join of the engine tests gives `query_timeout` in 4.3 s.
+6. Key hints are hidden under `(hover: none)`, `(pointer: coarse)` or below 640 px on the exercises.
+
+## Built differently (review fixes, 2026-12-04)
+
+After a fresh review of slices 1 to 4. Measured on this machine (Bun 1.4.4, Apple silicon); "total" is the API process plus the engine process, by `ps`.
+
+1. **Every text the engine sends is capped, and Postgres's reply is read as it streams.** `select repeat('x', 100000000)::int` used to answer a 100 MB error message and take the process past 4.5 GB. Two causes: Postgres logged the error with its whole message to its server log, which PGlite's stderr turned into JS strings several times its size (3.7 GB of the 4.6 GB), and PGlite's protocol reader held the whole message. Now the worker sets `log_min_messages` and `log_min_error_statement` to `panic` (as the superuser, before `SET LOCAL ROLE`), and reads the reply with `execProtocolRawStream` and a reader of its own (`Reply` in `sql-worker.ts`): an error field keeps its first 2,000 characters plus "…" (the position is kept), a data row too big for what is left of the 256 KB text cap is skipped unread, and nothing past the caps becomes a JS value. Every message to the host goes through `post()`: the dataset's load error and the engine's failure text are cut to 2,000 characters, and an outcome heavier than 1 MB as JSON is replaced by a refusal. Column names are at most 63 bytes (Postgres's `NAMEDATALEN`). No Postgres setting bounds a single value: `work_mem` bounds sorts and hashes, not `repeat()`, and a value can grow to 1 GB (`MaxAllocSize`) inside the 2 GB WASM cap; `temp_file_limit` refuses a 100 MB value returned through the cursor (it is spooled to a temporary file), but not one built and refused inside an expression.
+2. **Memory, measured** (`SQL_EXERCISES` on, after the fixes):
+
+   | Moment | Total resident | API process |
+   |---|---|---|
+   | Idle, before the first SQL query (no engine process) | 53 MB | 53 MB |
+   | After a normal query (engine process alive) | 1,019 MB | 50 MB |
+   | 100 MB error probe: peak / after | 1,480 MB / 52 MB (engine replaced: its WASM memory passed 512 MB) | 51 MB |
+   | 250 MB error probe: peak / after | 1,876 MB / 52 MB (replaced) | 50 MB |
+   | After the idle stop | 57 MB | |
+
+   Before the fixes, in a worker thread: 4,595 MB peak on the 100 MB probe (the message came back whole, 100,000,041 characters) and 5,615 MB on the 250 MB probe (which hit the 4 s deadline). The 0.8 to 1.2 GB the review saw "idle" was an engine left alive: it lived 10 minutes after its last query. Now it lives 2 minutes, and its memory goes with its process.
+3. **The engine is a child process, not a worker thread.** Under Bun, `worker.terminate()` does not stop a thread busy inside WASM: after a timed-out cross join the thread kept a full core and about 600 MB, its promise never settled and no `exit` came, so each timed-out query leaked a runaway thread. `sql-engine.ts` now forks `sql-worker.ts` (`child_process.fork`, IPC with JSON, empty environment, no output, `--max-old-space-size=256` on Node only) and stops it with SIGKILL, which ends it at once and gives its memory back. Every stop (the deadline, the recycle, the idle stop) is awaited inside a queue turn, so two engine processes never overlap; the idle stop takes a queue turn of its own. A process is replaced after its job when it failed the job (the catch path skipped this before), its WASM memory passed 512 MB, or its resident size passed 1.25 GB (it reports both in `done` and `loaded`). The JS heap limit holds on Node only and WASM memory is outside it anyway, so these caps and the caps of 1 are the real bounds. The access rule's ban on `node:child_process` covers packages and `apps/worker`, not `apps/api`. The design's §3 table says "worker" and `worker.terminate()`; read "engine process" and SIGKILL.
+4. **Two budgets.** AI callers (`mcp`, `chat`, `agent`) have their own per-minute budget of 30 engine queries (their answers, runs, page gates and dataset loads, a load counting as one) and hold at most half the queue's 8 places; Yuri's answers and runs from the page or the CLI have 60 a minute and the other places, so AI load never refuses him; his page gates and loads are not counted. A budget is checked on arrival and counted when the job starts, so a wait that ends in a refusal costs nothing. `SqlEngine.run` takes `budget: "owner" | "ai" | "none"` instead of `limited`, and `load` takes a budget too.
+5. **A wrong answer is never lost to its hint:** when the pitfalls cannot run (the engine busy or failing), the answer is graded with no hint and recorded.
+6. **Rows pair by maximum matching under a tolerance:** exact matches first, then a maximum bipartite matching within the tolerance, so expected `[[1.0],[2.0]]` with tolerance 0.6 accepts `[[1.5],[1.0]]`. Under `ordered` a row tries the expected row at its own position first, and a result that matches only as a multiset is `orderWrong` (expected `[[1.0],[1.4]]`, tolerance 0.5, `[[1.4],[1.0]]` is wrong).
+7. **The caret:** the worker keeps the space before Yuri's query (it trims only the end), so Postgres's position counts from his first character, blank lines included; `caretAt` reads that position in characters (code points), so an emoji before the mistake no longer moves the caret.
+8. **An answer sent again in the same session** returns the stored attempt before anything is graded, so a repeated `sql` answer does not run the engine.
+9. **The shell gate** finds the first accepted answer in the solution's output as a whole word (accept `1` against output `10` is `reference_fails`).
+10. **The pre-pass runs only for a page `checkPage` accepts,** and never more than 6 (`ENGINE_CHECKS_MAX`) checks.
+11. **An expected string is read by the returned column's type:** a timestamp or jsonb column reads it as that type, a text column compares it as written, so a text column holding `2024-01-01 10:00` or `{"a": 1}` equals that expected string. With no column of that name, the old reading by look applies.
+12. **Answers are in the page's data before they are earned, declared not stripped.** `getPage` and `nextSession` send a check's `solution`, `expected`, `pitfalls` and a shell check's `accept` to the browser, as they already send a choice check's right option. This app has one user studying for himself: the expected result is hidden in the UI, readable in the page's data.
+13. **With SQL exercises off** (`SQL_EXERCISES=off`, as in the cluster, whose chart sets it because the API pod has 768Mi): the engine costs nothing; sessions and home previews leave `sql` checks out (`nextSession` and `home` take `{ sql: boolean }`, which the router passes from its engines); `study.getPage` carries `sqlExercises`, and the topic page shows a `sql` exercise's prompt with "SQL exercises are switched off on this server." instead of the editor, Run and Check; `putPage` and `patchPage` refuse only new or changed `sql` checks (`engine_unavailable`): one left as stored was proven at its own save, and its dataset cannot have changed since (`dataset_in_use`), so an edit to another block goes through. `putDataset` of a `sql` dataset is still refused. The engine starts on the first SQL job (a test checks no process exists before), as before.
+14. **Tests that could not fail are replaced:** "the app's database is unchanged" is removed (the engine never had a way to reach it); the engine's process environment and the superuser's view of `/` are tested instead (security probes table above).
