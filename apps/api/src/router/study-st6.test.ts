@@ -87,6 +87,17 @@ describe("brief extraction", () => {
 		);
 	});
 
+	test("questions to ask stop at Asked in earlier rounds", () => {
+		const note = [
+			BRIEF_HEADING,
+			"Questions to ask them:",
+			"- How is on-call shared?",
+			"Asked in earlier rounds:",
+			"- How does kube-proxy work? (technical, blanked)",
+		].join("\n");
+		expect(extractBrief(note)?.questionsToAsk).toBe("- How is on-call shared?");
+	});
+
 	test("two sections: it stops at the next heading, and the last brief wins", () => {
 		const note = [
 			BRIEF_HEADING,

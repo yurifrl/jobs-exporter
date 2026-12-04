@@ -30,6 +30,7 @@ const BRIEF_SECTIONS = [
 	"The people",
 	"Questions to expect",
 	"Questions to ask them",
+	"Asked in earlier rounds",
 	"Gaps",
 ];
 /** At most this many linked applications are listed. */
