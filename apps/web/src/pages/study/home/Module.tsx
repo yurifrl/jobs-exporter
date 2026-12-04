@@ -2,7 +2,42 @@
 // and a menu (Pin to top / Unpin, Move up, Move down, Hide from home). The
 // frame only calls back; the home's layout lives with the home.
 
+import type { StudyHome } from "@exporter/contract";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+
+/** What every home component gets from the page: its place in the layout. */
+export type Frame = {
+	pinned: boolean;
+	onTogglePin: () => void;
+	onMoveUp: () => void;
+	onMoveDown: () => void;
+	onHide: () => void;
+	canMoveUp: boolean;
+	canMoveDown: boolean;
+};
+
+export const NOTHING_YET =
+	"Nothing here yet. The study update writes topic pages; they show up here.";
+
+/** A new install: no entry of any kind exists. */
+export function hasNoEntries(home: Pick<StudyHome, "byKind">): boolean {
+	return home.byKind.every((k) => k.total === 0);
+}
+
+/** The one line a component shows when it has nothing to list. */
+export function EmptyNote({
+	home,
+	children,
+}: {
+	home: Pick<StudyHome, "byKind">;
+	children: ReactNode;
+}) {
+	return (
+		<p className="st-mod-empty">
+			{hasNoEntries(home) ? NOTHING_YET : children}
+		</p>
+	);
+}
 
 export function Module({
 	title,

@@ -77,3 +77,16 @@ export function filtersActive(filters: LibraryFilters): boolean {
 		filters.q.trim() !== ""
 	);
 }
+
+/** The kind groups' names, in the Library's filter and the home's By kind tiles. */
+export const GROUP_LABEL: Record<EntryGroup, string> = {
+	topic: "Topic pages",
+	cards: "Cards",
+	check: "Checks",
+	exercise: "Exercises",
+	drill: "Drills",
+	diagram: "Diagrams",
+	video: "Videos",
+	reading: "Readings",
+	prep: "Interview prep",
+};

@@ -4,11 +4,7 @@
 // replaceState, so typing does not fill the history. A new filter loads
 // behind the old results, which stay on screen (dimmed) at the same height.
 
-import type {
-	EntryGroup,
-	EntryView,
-	StudyLibraryOutput,
-} from "@exporter/contract";
+import type { EntryView, StudyLibraryOutput } from "@exporter/contract";
 import { ENTRY_GROUPS, LIBRARY_SORTS } from "@exporter/contract";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { client, type Failure, failureOf } from "../../client.ts";
@@ -25,6 +21,7 @@ import { StarProvider } from "./home/stars.tsx";
 import {
 	buildLibraryHash,
 	filtersActive,
+	GROUP_LABEL,
 	type LibraryFilters,
 	NO_FILTERS,
 	parseLibraryQuery,
@@ -34,18 +31,6 @@ import "./study.css";
 export const PAGE_SIZE = 18;
 export const VIEW_KEY = "study-library-view";
 const SEARCH_DEBOUNCE_MS = 250;
-
-const GROUP_LABEL: Record<EntryGroup, string> = {
-	topic: "Topic pages",
-	cards: "Cards",
-	check: "Checks",
-	exercise: "Exercises",
-	drill: "Drills",
-	diagram: "Diagrams",
-	video: "Videos",
-	reading: "Readings",
-	prep: "Interview prep",
-};
 
 const SORT_LABEL: Record<(typeof LIBRARY_SORTS)[number], string> = {
 	newest: "Newest",
