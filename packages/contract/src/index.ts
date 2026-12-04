@@ -135,6 +135,7 @@ import {
 } from "./schemas.ts";
 import {
 	FlagView,
+	HomeLayout,
 	PagesReadInput,
 	PagesReadOutput,
 	ProfileListStoriesInput,
@@ -159,6 +160,8 @@ import {
 	StudyGradeInput,
 	StudyGradeOutput,
 	StudyHome,
+	StudyLibraryInput,
+	StudyLibraryOutput,
 	StudyListCardsInput,
 	StudyListDatasetsInput,
 	StudyListDatasetsOutput,
@@ -190,9 +193,12 @@ import {
 	StudyRunExerciseOutput,
 	StudySession,
 	StudySetDemandInput,
+	StudySetHomeLayoutInput,
 	StudySetInterviewInput,
 	StudySetInterviewOutput,
 	StudySourcesOutput,
+	StudyStarInput,
+	StudyStarOutput,
 	StudySuggestTopicsInput,
 	StudySuggestTopicsOutput,
 	StudyTagQuestionInput,
@@ -1643,6 +1649,35 @@ export const contract = {
 			})
 			.input(NoInput)
 			.output(StudyHome),
+		library: read
+			.route({
+				method: "GET",
+				path: "/study/library",
+				summary:
+					"Every entry of the study section, like blog posts: each topic page and each piece on it (deck, check, exercise, drill, diagram, clip, playlist, reading), and the war rooms and night-before sheets, with kind, a one-line summary from the block's own text, topic, chip, when it was added and last changed (from the page's revisions), minutes, state (new, notTried, inProgress, due, done), score, starred and where Start goes. Filters kind (a group), topic, starred, new, since (a local day), q; sort newest, hot, due or shortest; limit and offset. counts are for the unfiltered set",
+			})
+			.input(StudyLibraryInput)
+			.output(StudyLibraryOutput),
+		star: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "POST",
+				path: "/study/stars",
+				summary:
+					"Star or unstar a study entry (its id from study.library); a starred entry stays on the home's Starred list. Starring an id that is not an entry is NOT_FOUND. Page and CLI only",
+			})
+			.input(StudyStarInput)
+			.output(StudyStarOutput),
+		setHomeLayout: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "PUT",
+				path: "/study/home/layout",
+				summary:
+					"Save which components the study home shows, in which order, and which are pinned to the top: highlight, upNext, new, hot, starred, byKind, readiness, history. Unknown ids and duplicates are dropped, missing ones appended (on), pinned ones moved first. Page and CLI only",
+			})
+			.input(StudySetHomeLayoutInput)
+			.output(HomeLayout),
 		resetProgress: write
 			.meta({ effect: "write", attendedOnly: true })
 			.route({

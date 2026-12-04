@@ -174,6 +174,9 @@ describe("the contract", () => {
 			"study.flag",
 			"study.listFlags",
 			"study.home",
+			"study.library",
+			"study.star",
+			"study.setHomeLayout",
 			"study.resetProgress",
 			"pages.read",
 		]);
@@ -1658,6 +1661,7 @@ describe("study", () => {
 			"listDebriefs",
 			"suggestTopics",
 			"listProbes",
+			"library",
 		];
 		for (const { path, procedure } of study) {
 			expect(effectOf(procedure), path.join(".")).toBe(
@@ -1674,6 +1678,8 @@ describe("study", () => {
 			"study.deleteDebrief",
 			"study.deleteCard",
 			"study.deletePage",
+			"study.star",
+			"study.setHomeLayout",
 			"study.resetProgress",
 		]);
 		expect(contract.study.putPage["~orpc"].route).toMatchObject({
