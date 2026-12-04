@@ -151,6 +151,24 @@ export async function answer(
 			`"${input.block}" is a ${block.type} block, which has no items; send no item`,
 		);
 
+	// A session records a check or a drill run once: an answer sent again
+	// returns what was stored, before anything is graded (an sql answer would
+	// run the engine for nothing).
+	if (
+		input.session &&
+		input.answer.kind !== "clip" &&
+		ATTENDED.includes(options.startedBy)
+	) {
+		const stored = await storedAttempt(
+			db,
+			input.session,
+			page.id,
+			input.block,
+			item,
+		);
+		if (stored) return stored;
+	}
+
 	let verdict: Verdict | DrillVerdict | null = null;
 	let kind: AttemptKind;
 	if (block.type === "Check") {
@@ -284,19 +302,38 @@ export async function answer(
 		: insert.onConflictDoNothing()
 	).returning({ id: studyAttempts.id });
 	if (row) return { verdict, attemptId: row.id, recorded: true };
-	// The same session answered this block already: return what was stored.
+	// The same session answered this block meanwhile: return what was stored.
+	const existing = await storedAttempt(
+		db,
+		input.session as string,
+		page.id,
+		input.block,
+		item,
+	);
+	if (!existing) throw new Error("the attempt was neither stored nor found");
+	return existing;
+}
+
+/** The attempt a session stored for a block's item, as `answer` returns it. */
+async function storedAttempt(
+	db: Db,
+	session: string,
+	pageId: number,
+	block: string,
+	item: string,
+): Promise<AnswerResult | null> {
 	const [existing] = await db
 		.select()
 		.from(studyAttempts)
 		.where(
 			and(
-				eq(studyAttempts.sessionId, input.session as string),
-				eq(studyAttempts.pageId, page.id),
-				eq(studyAttempts.blockKey, input.block),
+				eq(studyAttempts.sessionId, session),
+				eq(studyAttempts.pageId, pageId),
+				eq(studyAttempts.blockKey, block),
 				eq(studyAttempts.item, item),
 			),
 		);
-	if (!existing) throw new Error("the attempt was neither stored nor found");
+	if (!existing) return null;
 	return {
 		verdict: (existing.detail as Verdict | DrillVerdict | null) ?? null,
 		attemptId: existing.id,

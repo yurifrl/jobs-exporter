@@ -555,6 +555,34 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 			expect(await state.db.select().from(studyAttempts)).toEqual([]);
 		});
 
+		test("a sql answer sent again in the same session returns the stored attempt without running the engine", async () => {
+			const { doc, put, engines, engine } = await seed();
+			await put(doc());
+			const session = "00000000-0000-4000-8000-000000000001";
+			const first = await answer(
+				state.db,
+				{
+					...target("per-service"),
+					session,
+					answer: { kind: "sql", query: PITFALL },
+				},
+				as("page", engines),
+			);
+			const runs = engine.runs.length;
+			const again = await answer(
+				state.db,
+				{
+					...target("per-service"),
+					session,
+					answer: { kind: "sql", query: SOLUTION },
+				},
+				as("page", engines),
+			);
+			expect(engine.runs.length).toBe(runs);
+			expect(again.attemptId).toBe(first.attemptId);
+			expect(again.verdict).toEqual(first.verdict);
+		});
+
 		test("a wrong answer is graded and recorded with no hint when the pitfalls cannot run (engine busy or failing)", async () => {
 			const { doc, put, engines, engine } = await seed();
 			await put(doc());
