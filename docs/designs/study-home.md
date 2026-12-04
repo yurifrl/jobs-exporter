@@ -198,3 +198,13 @@ Server side:
 8. `study.star` refuses an unknown id before it cleans up, so a refused call deletes nothing; every accepted call (star or unstar) deletes the stars of vanished entries in one transaction. Re-starring keeps the first `created_at`.
 9. `normalizeLayout` also reads a missing `on` as on and a missing `pinned` as not pinned, and anything that is not `{ components: [...] }` as the default.
 10. `scripts/study-seed.ts --home` stars two entries and saves a layout with `hot` pinned and `history` off, through the CLI against the `--api` URL. The CLI needed nothing: it builds a command per contract procedure.
+
+Web side:
+
+11. "Today" for the "added today / changed yesterday" labels and day headers: the home uses `study.home`'s `today` (the app's time zone); the Library, which does not load the home, uses the browser's local date (`localToday()`, injectable in tests). The two differ only when the browser and the app's time zone are on different days.
+12. The Library's day headers count "N added, M changed" over the entries loaded so far (added: `addedDay` is the header's day), so a day split across "Load more" pages shows its full counts only once both pages are in. The server's `latestCounts` is not used there.
+13. Stars live in a small per-page store (`home/stars.tsx`: overrides by entry id over the server's `starred`). An entry starred elsewhere on the home joins the Starred component at the top; the topic page seeds its stars from one `study.library({ topic, starred: "yes", limit: 100 })` call, and a failed call leaves them off. The topic page's header star has no `EntryView`, so starring it there never adds to a Starred list (none is on that page).
+14. Move up / Move down: the component menu moves among the visible components (a hidden one is skipped); the Edit home sheet moves among all of them. Neither moves a component across the pinned/unpinned boundary (pin it instead). After every change the web puts pinned components first, as the server's normalisation does, and sends the whole list. Rapid changes each roll back to the layout before that change on failure.
+15. "See all new" links to `#study/library?since=<latest day>` (the day's entries, tried or not) rather than `?new=1`; Up next's footer link is "Everything due and in progress" → `?sort=due`.
+16. The Library keeps the previous results on screen (dimmed, `aria-busy`) while a new filter loads, instead of a spinner; the search box writes `q` with `history.replaceState` after 250 ms, filter clicks push a hash entry, so Back walks the filters.
+17. Shared filter labels and the hash pair (`parseLibraryQuery`, `buildLibraryHash`, `GROUP_LABEL`) live in `apps/web/src/pages/study/libraryQuery.ts`, used by the Library and the home's links.
