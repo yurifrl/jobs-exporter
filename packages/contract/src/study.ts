@@ -363,6 +363,11 @@ export const StudyPage = z.object({
 	),
 	/** The datasets the page's drills use, by ID. */
 	datasets: z.record(z.string(), DatasetView),
+	/**
+	 * Whether this server runs SQL exercises (`SQL_EXERCISES`); when false a
+	 * sql check is shown but cannot be run or checked.
+	 */
+	sqlExercises: z.boolean(),
 	/** Block keys added or changed since the previous version. */
 	changed: z.array(z.string()),
 	/**

@@ -203,6 +203,8 @@ export type ExerciseItemProps = {
 	props: HandsOn;
 	/** A sql or shell check's dataset data; null when it is missing. */
 	dataset: Record<string, unknown> | null;
+	/** The server runs no engine for this kind (SQL_EXERCISES off): shown, not done. */
+	switchedOff?: boolean;
 	why: readonly Chip[];
 	mode: Mode;
 	/** What was typed before a reload, or null. */
@@ -247,17 +249,18 @@ export function ExerciseItem(p: ExerciseItemProps) {
 	};
 	let body: ReactNode;
 	if (p.props.kind === "sql")
-		body =
-			p.dataset === null ? (
-				<Missing />
-			) : (
-				<SqlExercise
-					{...shared}
-					props={p.props}
-					data={p.dataset as SqlDataset}
-					run={p.run}
-				/>
-			);
+		body = p.switchedOff ? (
+			<p className="st-muted">SQL exercises are switched off on this server.</p>
+		) : p.dataset === null ? (
+			<Missing />
+		) : (
+			<SqlExercise
+				{...shared}
+				props={p.props}
+				data={p.dataset as SqlDataset}
+				run={p.run}
+			/>
+		);
 	else if (p.props.kind === "manifest")
 		body = <ManifestExercise {...shared} props={p.props} />;
 	else

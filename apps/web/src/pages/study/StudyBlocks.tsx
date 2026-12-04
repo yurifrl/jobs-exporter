@@ -50,6 +50,7 @@ export type PageData = Pick<
 	| "lastAttempts"
 	| "videos"
 	| "datasets"
+	| "sqlExercises"
 > & {
 	topic: string;
 	now: Date;
@@ -262,6 +263,7 @@ const components: Components<typeof pageCatalog> = {
 						topic={page.topic}
 						props={props}
 						dataset={dataset}
+						switchedOff={props.kind === "sql" && !page.sqlExercises}
 						why={chipsOf(page, key)}
 						mode="page"
 						draft={loadDraft(localStorage, page.topic, key)}

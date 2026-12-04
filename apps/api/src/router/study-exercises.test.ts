@@ -346,10 +346,17 @@ describe.skipIf(!TEST_DATABASE_URL)(
 			});
 		}, 60_000);
 
-		test("with SQL exercises off, nextSession leaves sql checks out", async () => {
+		test("with SQL exercises off, nextSession leaves sql checks out and getPage says so", async () => {
 			const { r, doc } = await seed();
 			await put(r, doc());
 			const off = router({ engines: {} });
+			const topic = { topic: "sql-indexes" };
+			expect((await call(r.study.getPage, topic, page)).sqlExercises).toBe(
+				true,
+			);
+			expect((await call(off.study.getPage, topic, page)).sqlExercises).toBe(
+				false,
+			);
 			const session = await call(off.study.nextSession, { minutes: 30 }, page);
 			expect(
 				session.items.some(

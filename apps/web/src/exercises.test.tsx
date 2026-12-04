@@ -112,6 +112,7 @@ async function draw(
 	answer: PageAnswer,
 	run: (block: string, query: string) => Promise<RunOutput>,
 	document: PageDocument = page,
+	sqlExercises = true,
 ) {
 	const { act } = await import("react");
 	const { createRoot } = await import("react-dom/client");
@@ -134,6 +135,7 @@ async function draw(
 					lastAttempts: {},
 					videos: {},
 					datasets: DATASETS,
+					sqlExercises,
 					now: NOW,
 					answer,
 					run,
@@ -265,6 +267,19 @@ describe("a sql exercise on a topic page", () => {
 		expect(ex.querySelector(".st-result")?.textContent).toContain(
 			"Run your query to see its rows",
 		);
+		await d.unmount();
+	});
+
+	test("with SQL exercises switched off the exercise says so, with no Run or Check; the others still work", async () => {
+		const d = await draw(noAnswer, noRun, page, false);
+		const ex = d.block("per-service");
+		expect(ex.textContent).toContain(
+			"SQL exercises are switched off on this server",
+		);
+		expect(d.button(ex, "Run")).toBeUndefined();
+		expect(d.button(ex, "Check")).toBeUndefined();
+		expect(ex.querySelector("textarea")).toBeNull();
+		expect(d.button(d.block("probe-fix"), "Run tests")).toBeDefined();
 		await d.unmount();
 	});
 

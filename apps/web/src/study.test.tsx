@@ -169,6 +169,7 @@ async function draw(
 						lastAttempts: options.lastAttempts ?? {},
 						videos: options.videos ?? { "kube-proxy": fosdem() },
 						datasets: options.datasets ?? {},
+						sqlExercises: true,
 						now: NOW,
 						answer,
 						run:

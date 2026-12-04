@@ -121,6 +121,7 @@ function TopicBody({ page }: { page: StudyPage }) {
 						lastAttempts: page.lastAttempts,
 						videos: page.videos,
 						datasets: page.datasets,
+						sqlExercises: page.sqlExercises,
 						now,
 						answer,
 						run,

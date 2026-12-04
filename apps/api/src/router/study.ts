@@ -443,8 +443,13 @@ function toDatasetSummary(row: DatasetWithUse): DatasetSummary {
 	};
 }
 
-function toStudyPage(page: StoredPage, currentVersion: number): StudyPage {
+function toStudyPage(
+	page: StoredPage,
+	currentVersion: number,
+	sqlExercises: boolean,
+): StudyPage {
 	return {
+		sqlExercises,
 		topic: toTopicView(page.topic, currentVersion),
 		version: page.version,
 		writtenBy: page.writtenBy,
@@ -726,7 +731,7 @@ export function studyRouter({
 		);
 		const current =
 			(await pageVersions([page.topic.id])).get(page.topic.id) ?? page.version;
-		return toStudyPage(page, current);
+		return toStudyPage(page, current, available.sql);
 	}
 
 	return {
