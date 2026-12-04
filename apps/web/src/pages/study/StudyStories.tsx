@@ -142,6 +142,8 @@ export function StoryBank({
 
 			{editing !== null && (
 				<StoryEditor
+					// A new key resets the form, so it never keeps another story's text.
+					key={editing === "new" ? "new" : editing.id}
 					story={editing === "new" ? null : editing}
 					cvItems={cvItems}
 					save={actions.save}
