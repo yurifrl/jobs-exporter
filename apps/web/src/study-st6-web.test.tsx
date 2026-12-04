@@ -243,7 +243,9 @@ describe("the story editor (review item 2)", () => {
 		expect(
 			(m.host.querySelector("#st-story-title") as HTMLInputElement).value,
 		).toBe("Halving the pager");
-		await m.click(m.host.querySelector('.st-editor-form button[type="submit"]'));
+		await m.click(
+			m.host.querySelector('.st-editor-form button[type="submit"]'),
+		);
 		expect(saved).toHaveLength(1);
 		expect(saved[0]).toMatchObject({
 			id: 1,
@@ -280,7 +282,9 @@ describe("the story editor (review item 2)", () => {
 		await m.click(
 			[...m.host.querySelectorAll(".st-editor-form .st-chips button")][0],
 		);
-		await m.click(m.host.querySelector('.st-editor-form button[type="submit"]'));
+		await m.click(
+			m.host.querySelector('.st-editor-form button[type="submit"]'),
+		);
 		expect(saved).toHaveLength(1);
 		expect(saved[0]).not.toHaveProperty("id");
 		expect(saved[0]).toMatchObject({ title: "new title" });
@@ -402,9 +406,9 @@ describe("stored addresses (review item 6)", () => {
 		const hrefs = [...m.host.querySelectorAll("a")].map(
 			(a) => a.getAttribute("href") ?? "",
 		);
-		expect(hrefs.filter((h) => h.toLowerCase().startsWith("javascript"))).toEqual(
-			[],
-		);
+		expect(
+			hrefs.filter((h) => h.toLowerCase().startsWith("javascript")),
+		).toEqual([]);
 		const ok = m.host.querySelector('a[href^="https://www.linkedin.com"]');
 		expect(ok?.getAttribute("rel")).toBe("noopener noreferrer");
 		await m.done();
@@ -484,7 +488,7 @@ describe("the night-before sheet (review item 7)", () => {
 		expect(items(asked)).toBe(6);
 		expect(more(asked)).toEqual(["and 18 more in the war room"]);
 		// Blanked questions come first.
-		expect(asked.textContent).not.toContain("(Technical, 11 Nov, nailed)");
+		expect(asked.textContent).not.toContain("nailed");
 		expect(asked.textContent).toContain("blanked");
 		const probesSection = sections("CV lines");
 		expect(items(probesSection)).toBe(4);

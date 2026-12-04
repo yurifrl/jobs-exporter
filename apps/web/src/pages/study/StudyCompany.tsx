@@ -579,9 +579,7 @@ function Readiness({ data }: { data: WarRoomData }) {
 								/>
 							</div>
 							<div className={value === null ? "st-pct none" : "st-pct"}>
-								{value === null
-									? "Not started"
-									: `${Math.round(value * 100)}%`}
+								{value === null ? "Not started" : `${Math.round(value * 100)}%`}
 							</div>
 						</li>
 					);
@@ -821,7 +819,9 @@ function StudyNext({ data, app }: { data: WarRoomData; app: Application }) {
 						<select
 							value={round ?? ""}
 							onChange={(e) =>
-								setRound(e.target.value === "" ? null : (e.target.value as RoundKind))
+								setRound(
+									e.target.value === "" ? null : (e.target.value as RoundKind),
+								)
 							}
 						>
 							<option value="">No round set</option>

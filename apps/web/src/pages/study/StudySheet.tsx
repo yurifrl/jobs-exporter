@@ -55,6 +55,30 @@ export function StudySheet({ submissionId }: { submissionId: number }) {
 	);
 }
 
+/** What one A4 page holds of each list; the rest stays in the war room. */
+const CAP = {
+	topicLines: 3,
+	stories: 3,
+	probes: 4,
+	earlier: 6,
+	ask: 6,
+} as const;
+
+/** "and 3 more in the war room", on screen only: the printed page drops it. */
+function More({ shown, total }: { shown: number; total: number }) {
+	if (total <= shown) return null;
+	return (
+		<p className="st-sheet-more st-faint st-small">
+			and {total - shown} more in the war room
+		</p>
+	);
+}
+
+/** A line of text that prints on at most two lines. */
+function Clip({ children }: { children: React.ReactNode }) {
+	return <span className="st-sheet-clip">{children}</span>;
+}
+
 /** The sheet's page; exported for the tests. */
 export function Sheet({
 	room,
@@ -69,12 +93,26 @@ export function Sheet({
 	}
 	const interview = app.interview;
 	const picked = interview?.stories ?? [];
-	const stories = (
-		picked.length > 0 ? picked : room.stories.map((s) => s.story)
-	).slice(0, 3);
-	const earlier = app.debriefs.flatMap((d) =>
-		d.questions.map((q) => ({ ...q, kind: d.kind, heldOn: d.heldOn })),
-	);
+	const allStories =
+		picked.length > 0 ? picked : room.stories.map((s) => s.story);
+	const stories = allStories.slice(0, CAP.stories);
+	// The most recent questions, the ones that went worst first.
+	const allEarlier = app.debriefs
+		.flatMap((d) =>
+			d.questions.map((q) => ({ ...q, kind: d.kind, heldOn: d.heldOn })),
+		)
+		.sort(
+			(a, b) =>
+				Number(b.outcome === "blanked") - Number(a.outcome === "blanked") ||
+				b.heldOn.localeCompare(a.heldOn) ||
+				a.position - b.position,
+		);
+	const earlier = allEarlier.slice(0, CAP.earlier);
+	const probes = room.shakyProbes.slice(0, CAP.probes);
+	const askLines = (app.brief?.questionsToAsk ?? "")
+		.split("\n")
+		.map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim())
+		.filter((line) => line !== "");
 	return (
 		<article className="st-sheet">
 			<header className="st-sheet-head">
@@ -109,11 +147,16 @@ export function Sheet({
 										: `${Math.round(t.mastery * 100)}%`}
 								</span>
 								{t.summary.length > 0 ? (
-									<ul>
-										{t.summary.map((line) => (
-											<li key={line}>{line}</li>
-										))}
-									</ul>
+									<>
+										<ul>
+											{t.summary.slice(0, CAP.topicLines).map((line) => (
+												<li key={line}>
+													<Clip>{line}</Clip>
+												</li>
+											))}
+										</ul>
+										<More shown={CAP.topicLines} total={t.summary.length} />
+									</>
 								) : (
 									<p className="st-muted">No page summary yet.</p>
 								)}
@@ -146,6 +189,7 @@ export function Sheet({
 						))}
 					</div>
 				)}
+				<More shown={CAP.stories} total={allStories.length} />
 			</section>
 
 			<div className="st-sheet-two">
@@ -157,17 +201,20 @@ export function Sheet({
 						</p>
 					) : (
 						<ul>
-							{room.shakyProbes.map((p) => (
+							{probes.map((p) => (
 								<li key={p.probeId}>
-									<span className="st-muted">
-										{p.cvItem.text ?? p.cvItem.title}
-									</span>
-									<br />
-									{p.question} <i>({p.last.outcome})</i>
+									<Clip>
+										<span className="st-muted">
+											{p.cvItem.text ?? p.cvItem.title}
+										</span>
+										<br />
+										{p.question} <i>({p.last.outcome})</i>
+									</Clip>
 								</li>
 							))}
 						</ul>
 					)}
+					<More shown={CAP.probes} total={room.shakyProbes.length} />
 				</section>
 				<section>
 					<h2>Asked in earlier rounds</h2>
@@ -177,24 +224,34 @@ export function Sheet({
 						<ul>
 							{earlier.map((q) => (
 								<li key={q.id}>
-									{q.text}{" "}
-									<i>
-										({ROUND_LABEL[q.kind]}, {dayText(q.heldOn)}, {q.outcome})
-									</i>
+									<Clip>
+										{q.text}{" "}
+										<i>
+											({ROUND_LABEL[q.kind]}, {dayText(q.heldOn)}, {q.outcome})
+										</i>
+									</Clip>
 								</li>
 							))}
 						</ul>
 					)}
+					<More shown={CAP.earlier} total={allEarlier.length} />
 				</section>
 			</div>
 
-			{app.brief?.questionsToAsk && (
+			{askLines.length > 0 && (
 				<section>
 					<h2>Questions to ask them</h2>
 					<p className="st-faint st-small">
 						From the company-brief agent's notes
 					</p>
-					<div className="st-sheet-ask">{app.brief.questionsToAsk}</div>
+					<ul className="st-sheet-ask">
+						{askLines.slice(0, CAP.ask).map((line) => (
+							<li key={line}>
+								<Clip>{line}</Clip>
+							</li>
+						))}
+					</ul>
+					<More shown={CAP.ask} total={askLines.length} />
 				</section>
 			)}
 		</article>

@@ -4814,6 +4814,9 @@ button.st-pl-open {
 .st-root .st-sheet-ask {
 	white-space: pre-wrap;
 }
+.st-root .st-sheet-more {
+	margin: 2px 0 0;
+}
 @media print {
 	@page {
 		size: A4;
@@ -4858,6 +4861,18 @@ button.st-pl-open {
 	}
 	.st-root .st-sheet-two {
 		grid-template-columns: 1fr 1fr;
+	}
+	/* "and N more in the war room" is for the screen only */
+	.st-root .st-sheet-more {
+		display: none;
+	}
+	/* one A4 page: a long line takes two lines at most */
+	.st-root .st-sheet .st-sheet-clip {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
 	}
 }
 
