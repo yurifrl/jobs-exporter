@@ -117,6 +117,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"postings VIEW",
 				"profile_entries BASE TABLE",
 				"profile_entry_values BASE TABLE",
+				"profile_stories BASE TABLE",
 				"raw_postings BASE TABLE",
 				"raw_retention BASE TABLE",
 				"run_budget BASE TABLE",
@@ -125,10 +126,15 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"study_attempts BASE TABLE",
 				"study_cards BASE TABLE",
 				"study_datasets BASE TABLE",
+				"study_debrief_questions BASE TABLE",
+				"study_debriefs BASE TABLE",
 				"study_flags BASE TABLE",
+				"study_interview_stories BASE TABLE",
 				"study_interviews BASE TABLE",
 				"study_page_revisions BASE TABLE",
 				"study_pages BASE TABLE",
+				"study_practice BASE TABLE",
+				"study_probes BASE TABLE",
 				"study_reviews BASE TABLE",
 				"study_sources BASE TABLE",
 				"study_topics BASE TABLE",
@@ -268,7 +274,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		const study = Object.keys(READONLY_EXCLUDED).filter((t) =>
 			t.startsWith("study_"),
 		);
-		expect(study).toHaveLength(10);
+		expect(study).toHaveLength(15);
 		for (const table of study) {
 			const [granted] = await owner`
 				SELECT has_table_privilege(${role}, ${table}, 'select') AS whole,
@@ -454,6 +460,42 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 					from: "agent_run_steps",
 					to: "agent_runs",
 					on_delete: "n",
+				},
+				{
+					name: "study_debriefs_submission_id_submissions_id_fk",
+					from: "study_debriefs",
+					to: "submissions",
+					on_delete: "c",
+				},
+				{
+					name: "study_debriefs_stage_id_submission_stages_id_fk",
+					from: "study_debriefs",
+					to: "submission_stages",
+					on_delete: "n",
+				},
+				{
+					name: "study_interview_stories_story_id_profile_stories_id_fk",
+					from: "study_interview_stories",
+					to: "profile_stories",
+					on_delete: "c",
+				},
+				{
+					name: "study_probes_cv_item_id_cv_items_id_fk",
+					from: "study_probes",
+					to: "cv_items",
+					on_delete: "c",
+				},
+				{
+					name: "profile_stories_cv_item_id_cv_items_id_fk",
+					from: "profile_stories",
+					to: "cv_items",
+					on_delete: "n",
+				},
+				{
+					name: "study_practice_story_id_profile_stories_id_fk",
+					from: "study_practice",
+					to: "profile_stories",
+					on_delete: "c",
 				},
 			]),
 		);
@@ -1404,6 +1446,213 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 				up`INSERT INTO study_datasets (name, title, kind, data, created_by)
 					VALUES ('ds-logs', 'Logs', 'logs', '{}', 'mcp')`,
 			).rejects.toMatchObject({ code: "23514" });
+		} finally {
+			await up.end({ timeout: 5 });
+			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
+		}
+	});
+
+	it("add debriefs, stories, probes and practice, and keep every study, profile and CV row: data survives 0034 and 0035", async () => {
+		const upgraded = `${database}_up34`;
+		await admin`CREATE DATABASE ${admin(upgraded)}`;
+		const upUrl = new URL(env.DATABASE_URL as string);
+		upUrl.pathname = `/${upgraded}`;
+		const up = postgres(upUrl.href, { max: 1, onnotice: () => {} });
+		try {
+			const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
+			const journal = JSON.parse(
+				readFileSync(`${folder}/meta/_journal.json`, "utf8"),
+			) as { entries: { tag: string }[] };
+			const apply = async (tag: string) => {
+				const file = readFileSync(`${folder}/${tag}.sql`, "utf8");
+				for (const statement of file.split("--> statement-breakpoint")) {
+					if (statement.trim()) await up.unsafe(statement);
+				}
+			};
+			const tags = journal.entries.map((entry) => entry.tag);
+			const last = tags.indexOf("0034_study_st6");
+			expect(last).toBeGreaterThan(0);
+			for (const tag of tags.slice(0, last)) await apply(tag);
+			// The 0033 state, as the real database has it.
+			const submission = one(
+				await up<{ id: number }[]>`
+					INSERT INTO submissions (title, company_name) VALUES ('SRE', 'Acme') RETURNING id`,
+			).id;
+			const stage = one(
+				await up<{ id: number }[]>`
+					INSERT INTO submission_stages (submission_id, stage, set_by)
+					VALUES (${submission}, 'screening', 'yuri') RETURNING id`,
+			).id;
+			const topic = one(
+				await up<{ id: number }[]>`
+					INSERT INTO study_topics (slug, title, demand)
+					VALUES ('incident-response', 'Incident response', '[{"count":2}]'::jsonb)
+					RETURNING id`,
+			).id;
+			const source = one(
+				await up<{ id: number }[]>`
+					INSERT INTO study_sources (url, title, tier) VALUES ('https://sre.google/sre-book/managing-incidents', 'SRE book ch. 14', 'primary')
+					RETURNING id`,
+			).id;
+			await up`
+				INSERT INTO study_pages (topic_id, document, version, written_by, created_by)
+				VALUES (${topic}, '{"root":"page","elements":{}}', 1, 'cli', 'cli')`;
+			await up`
+				INSERT INTO study_cards (topic_id, source_id, front, back, front_key, due, stability, difficulty,
+					elapsed_days, scheduled_days, learning_steps, reps, lapses, state, created_by, created_at)
+				VALUES (${topic}, ${source}, 'q1', 'A', 'q1', now(), 0, 0, 0, 0, 0, 0, 0, 0, 'cli', now())`;
+			const interview = one(
+				await up<{ id: number }[]>`
+					INSERT INTO study_interviews (submission_id, stage_id, at, set_by)
+					VALUES (${submission}, ${stage}, now(), 'page') RETURNING id`,
+			).id;
+			await up`
+				INSERT INTO profile_entries (key, label, type, position, origin, reviewed_at)
+				VALUES ('personal.name', 'Name', 'text', 0, 'yuri', now()),
+					('personal.city', 'City', 'text', 1, 'ai', NULL)`;
+			const experience = one(
+				await up<{ id: number }[]>`
+					INSERT INTO cv_items (slug, kind, title, content_by, position)
+					VALUES ('tech-lead-sre', 'experience', 'Tech lead', 'yuri', 0) RETURNING id`,
+			).id;
+			const bullet = one(
+				await up<{ id: number }[]>`
+					INSERT INTO cv_items (slug, kind, parent_id, text, content_by, position)
+					VALUES ('cut-mttr', 'bullet', ${experience}, 'Cut MTTR by half', 'yuri', 0) RETURNING id`,
+			).id;
+			const version = one(
+				await up<{ id: number }[]>`
+					INSERT INTO cv_versions (name, created_by) VALUES ('main', 'yuri') RETURNING id`,
+			).id;
+			await up`INSERT INTO cv_picks (version_id, item_id, position) VALUES (${version}, ${bullet}, 0)`;
+
+			await apply("0034_study_st6");
+			await apply("0035_study_st6_keys");
+
+			const count = async (table: string) =>
+				one(
+					await up<{ n: number }[]>`
+						SELECT count(*)::int AS n FROM ${up(table)}`,
+				).n;
+			expect(await count("submissions")).toBe(1);
+			expect(await count("submission_stages")).toBe(1);
+			expect(await count("study_topics")).toBe(1);
+			expect(await count("study_sources")).toBe(1);
+			expect(await count("study_pages")).toBe(1);
+			expect(await count("study_cards")).toBe(1);
+			expect(await count("study_interviews")).toBe(1);
+			expect(await count("profile_entries")).toBe(2);
+			expect(await count("cv_items")).toBe(2);
+			expect(await count("cv_versions")).toBe(1);
+			expect(await count("cv_picks")).toBe(1);
+			expect(
+				await up`SELECT key, reviewed_at IS NOT NULL AS reviewed FROM profile_entries ORDER BY id`,
+			).toEqual([
+				{ key: "personal.name", reviewed: true },
+				{ key: "personal.city", reviewed: false },
+			]);
+			expect(
+				await up`SELECT slug, kind, parent_id FROM cv_items ORDER BY id`,
+			).toEqual([
+				{ slug: "tech-lead-sre", kind: "experience", parent_id: null },
+				{ slug: "cut-mttr", kind: "bullet", parent_id: experience },
+			]);
+			expect(
+				one(await up`SELECT slug, demand, cv_evidence FROM study_topics`),
+			).toEqual({
+				slug: "incident-response",
+				demand: [{ count: 2 }],
+				cv_evidence: [],
+			});
+			expect(
+				one(
+					await up`SELECT submission_id, stage_id, kind, covers FROM study_interviews`,
+				),
+			).toEqual({
+				submission_id: submission,
+				stage_id: stage,
+				kind: null,
+				covers: null,
+			});
+
+			// What the new tables accept.
+			const debrief = one(
+				await up<{ id: number }[]>`
+					INSERT INTO study_debriefs (submission_id, stage_id, kind, held_on, created_by)
+					VALUES (${submission}, ${stage}, 'technical', '2026-12-01', 'page') RETURNING id`,
+			).id;
+			await up`
+				INSERT INTO study_debrief_questions (debrief_id, position, text, topic_id, tagged_by, outcome)
+				VALUES (${debrief}, 0, 'How do you run an incident?', ${topic}, 'page', 'shaky')`;
+			const story = one(
+				await up<{ id: number }[]>`
+					INSERT INTO profile_stories (title, situation, task, action, result, competencies, cv_item_id, origin, reviewed_at)
+					VALUES ('Outage', 's', 't', 'a', 'r', '{ownership}', ${bullet}, 'yuri', now()) RETURNING id`,
+			).id;
+			const probe = one(
+				await up<{ id: number }[]>`
+					INSERT INTO study_probes (cv_item_id, item_text, question, points, created_by)
+					VALUES (${bullet}, 'Cut MTTR by half', 'How?', '["a","b"]'::jsonb, 'agent') RETURNING id`,
+			).id;
+			await up`
+				INSERT INTO study_practice (story_id, outcome, covered, started_by, practiced_at)
+				VALUES (${story}, 'nailed', '{0}', 'page', now())`;
+			await up`
+				INSERT INTO study_practice (probe_id, outcome, covered, started_by, practiced_at)
+				VALUES (${probe}, 'shaky', '{0,1}', 'cli', now())`;
+			await up`
+				INSERT INTO study_interview_stories (interview_id, story_id, position)
+				VALUES (${interview}, ${story}, 0)`;
+
+			// What they refuse.
+			await expect(
+				up`INSERT INTO study_debriefs (submission_id, kind, held_on, created_by)
+					VALUES (${submission}, 'technical', '2026-12-01', 'mcp')`,
+			).rejects.toMatchObject({ code: "23514" });
+			await expect(
+				up`INSERT INTO study_debriefs (submission_id, kind, held_on, created_by)
+					VALUES (${submission + 1000}, 'technical', '2026-12-01', 'page')`,
+			).rejects.toMatchObject({ code: "23503" });
+			await expect(
+				up`INSERT INTO profile_stories (title, situation, task, action, result, competencies, origin)
+					VALUES ('T', 's', 't', 'a', 'r', '{ownership}', 'ai')`,
+			).rejects.toMatchObject({ code: "23514" });
+			await expect(
+				up`INSERT INTO profile_stories (title, situation, task, action, result, competencies, origin)
+					VALUES ('T', 's', 't', 'a', 'r', '{charisma}', 'yuri')`,
+			).rejects.toMatchObject({ code: "23514" });
+			await expect(
+				up`INSERT INTO study_probes (cv_item_id, item_text, question, points, created_by)
+					VALUES (${bullet}, 'x', 'q', '["a"]'::jsonb, 'agent')`,
+			).rejects.toMatchObject({ code: "23514" });
+			await expect(
+				up`INSERT INTO study_practice (story_id, probe_id, outcome, covered, started_by, practiced_at)
+					VALUES (${story}, ${probe}, 'nailed', '{}', 'page', now())`,
+			).rejects.toMatchObject({ code: "23514" });
+			await expect(
+				up`INSERT INTO study_practice (story_id, outcome, covered, started_by, practiced_at)
+					VALUES (${story}, 'nailed', '{}', 'chat', now())`,
+			).rejects.toMatchObject({ code: "23514" });
+			await expect(
+				up`INSERT INTO study_probes (cv_item_id, item_text, question, points, created_by)
+					VALUES (${bullet + 1000}, 'x', 'q', '["a","b"]'::jsonb, 'agent')`,
+			).rejects.toMatchObject({ code: "23503" });
+
+			// Deleting the CV bullet: its probe and practice go, the story is untied.
+			await up`DELETE FROM cv_items WHERE id = ${bullet}`;
+			expect(await count("study_probes")).toBe(0);
+			expect(
+				await up`SELECT story_id, probe_id FROM study_practice ORDER BY id`,
+			).toEqual([{ story_id: story, probe_id: null }]);
+			expect(
+				one(
+					await up`SELECT cv_item_id FROM profile_stories WHERE id = ${story}`,
+				),
+			).toEqual({ cv_item_id: null });
+			// Deleting the submission deletes its debriefs and their questions.
+			await up`DELETE FROM submissions WHERE id = ${submission}`;
+			expect(await count("study_debriefs")).toBe(0);
+			expect(await count("study_debrief_questions")).toBe(0);
 		} finally {
 			await up.end({ timeout: 5 });
 			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;

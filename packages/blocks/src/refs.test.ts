@@ -17,6 +17,11 @@ describe("parseRef", () => {
 			submission: 4,
 			stage: 9,
 		});
+		expect(parseRef("debrief:7/topic:k8s-networking")).toEqual({
+			kind: "debrief",
+			debrief: 7,
+			topic: "k8s-networking",
+		});
 	});
 
 	test("malformed refs give null", () => {
@@ -32,6 +37,10 @@ describe("parseRef", () => {
 			"submission:4",
 			"submission:4/stage:",
 			" source:1",
+			"debrief:0/topic:sql",
+			"debrief:7",
+			"debrief:7/topic:SQL",
+			"debrief:7/topic:sql/x",
 		]) {
 			expect(parseRef(ref), ref).toBeNull();
 		}

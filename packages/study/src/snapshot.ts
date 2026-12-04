@@ -7,6 +7,7 @@ import { eq, isNull, max, sql } from "drizzle-orm";
 import { type DatasetRow, datasetsByIds } from "./datasets.ts";
 import { dayBounds } from "./day.ts";
 import type { Db } from "./db.ts";
+import { type Debrief, loadDebriefs } from "./debriefs.ts";
 import {
 	type InterviewRow,
 	listInterviews,
@@ -28,6 +29,16 @@ import {
 	orderedBlocks,
 } from "./page-document.ts";
 import type { CardRow, PageRow } from "./pages.ts";
+import {
+	type BankStory,
+	type CvLibrary,
+	type CvLine,
+	NO_CV,
+	NO_STORIES,
+	type StoryBank,
+} from "./ports.ts";
+import { interviewPicks, type LastPractice, lastPractice } from "./practice.ts";
+import { liveProbes, type Probe } from "./probes.ts";
 import { listSources, type SourceRow } from "./sources.ts";
 import {
 	studyAttempts,
@@ -75,6 +86,18 @@ export type Snapshot = {
 	sources: Map<number, SourceRow>;
 	/** The datasets the pages' drills and exercise checks use, by ID. */
 	datasets: Map<number, DatasetRow>;
+	/** Every debrief with its questions (ST6), newest round first. */
+	debriefs: Debrief[];
+	/** The reviewed stories (ST6), by ID: a draft is never in a snapshot. */
+	stories: BankStory[];
+	/** The live probes with their CV lines (ST6), stale ones marked. */
+	probes: Probe[];
+	/** The newest practice of each story and probe, by `practiceKey`. */
+	practice: Map<string, LastPractice>;
+	/** The stories picked for each interview, by interview ID. */
+	picks: Map<number, number[]>;
+	/** The CV items topics' evidence and probes name, and their parents, by ID. */
+	cvLines: Map<number, CvLine>;
 };
 
 /** The chip evidence of one topic, from the snapshot. */
@@ -86,6 +109,7 @@ export function evidenceOf(snapshot: Snapshot, topic: SnapshotTopic): Evidence {
 		mastery: topic.mastery,
 		tracked: snapshot.submissions,
 		interviews: new Map(snapshot.interviews.map((i) => [i.submissionId, i])),
+		debriefs: new Map(snapshot.debriefs.map((d) => [d.id, d])),
 		activeCount: snapshot.activeCount,
 		now: snapshot.now,
 		timeZone: snapshot.timeZone,
@@ -125,16 +149,44 @@ export function datasetOf(
 export async function loadSnapshot(
 	db: Db,
 	tracker: Tracker,
-	options: { now: Date; timeZone: string },
+	options: {
+		now: Date;
+		timeZone: string;
+		/** The story bank (ST6); left out, no story. */
+		stories?: StoryBank;
+		/** The CV library (ST6); left out, no probe or CV evidence holds. */
+		cv?: CvLibrary;
+		/** More submissions to load, such as a scoped session's. */
+		submissionIds?: readonly number[];
+	},
 ): Promise<Snapshot> {
 	const { now, timeZone } = options;
-	const [topics, pages, cards, interviews, sources] = await Promise.all([
-		listTopicRows(db),
-		db.select().from(studyPages),
-		db.select().from(studyCards).where(isNull(studyCards.retiredAt)),
-		listInterviews(db),
-		listSources(db),
+	const cv = options.cv ?? NO_CV;
+	const [topics, pages, cards, interviews, sources, debriefs] =
+		await Promise.all([
+			listTopicRows(db),
+			db.select().from(studyPages),
+			db.select().from(studyCards).where(isNull(studyCards.retiredAt)),
+			listInterviews(db),
+			listSources(db),
+			loadDebriefs(db),
+		]);
+	const [stories, probes, practice, picks] = await Promise.all([
+		(options.stories ?? NO_STORIES).reviewed(),
+		liveProbes(db, cv),
+		lastPractice(db),
+		interviewPicks(db),
 	]);
+	const lineIds = new Set([
+		...topics.flatMap((t) => t.cvEvidence.map((e) => e.cvItemId)),
+		...probes.flatMap((p) => (p.item?.parentId ? [p.item.parentId] : [])),
+	]);
+	for (const p of probes) lineIds.delete(p.cvItemId);
+	const cvLines = new Map<number, CvLine>(
+		probes.flatMap((p) => (p.item ? [[p.item.id, p.item]] : [])),
+	);
+	if (lineIds.size > 0)
+		for (const line of await cv.items([...lineIds])) cvLines.set(line.id, line);
 	const latest = await latestAttempts(
 		db,
 		pages.map((p) => p.id),
@@ -169,12 +221,27 @@ export async function loadSnapshot(
 		...new Set([
 			...topics.flatMap((t) => t.demand.map((d) => d.submissionId)),
 			...interviews.map((i) => i.submissionId),
+			...debriefs.map((d) => d.submissionId),
+			...(options.submissionIds ?? []),
 		]),
 	];
 	const [tracked, activeCount] = await Promise.all([
 		tracker.submissions(submissionIds),
 		tracker.countActive(),
 	]);
+	// A debrief weighs on its company's other applications too.
+	const debriefed = new Set(debriefs.map((d) => d.submissionId));
+	const companies = [
+		...new Set(
+			tracked.flatMap((s) =>
+				debriefed.has(s.id) && s.companyId !== null ? [s.companyId] : [],
+			),
+		),
+	];
+	const byId = new Map(tracked.map((s) => [s.id, s]));
+	for (const companyId of companies)
+		for (const s of await tracker.ofCompany(companyId))
+			if (!byId.has(s.id)) byId.set(s.id, s);
 
 	const snapshotTopics = topics.map((row): SnapshotTopic => {
 		const page = pages.find((p) => p.topicId === row.id) ?? null;
@@ -214,11 +281,17 @@ export async function loadSnapshot(
 		now,
 		timeZone,
 		topics: snapshotTopics,
-		submissions: new Map(tracked.map((s) => [s.id, s])),
+		submissions: byId,
 		interviews,
 		activeCount,
 		introducedToday: Number(introduced?.n ?? 0),
 		sources: new Map(sources.map((s) => [s.id, s])),
 		datasets,
+		debriefs,
+		stories,
+		probes,
+		practice,
+		picks,
+		cvLines,
 	};
 }

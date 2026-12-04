@@ -5,9 +5,12 @@
 import { type PageProblem, problem } from "@exporter/blocks";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
+import { type CvLibrary, type CvLine, NO_CV } from "./ports.ts";
 import { StudyRefusal } from "./refusal.ts";
 import {
+	type CvEvidence,
 	type DemandEntry,
+	type RoundKind,
 	type StartedBy,
 	studyInterviews,
 	studyTopics,
@@ -21,7 +24,27 @@ export type DemandInput = {
 	slug: string;
 	title: string;
 	demand: DemandEntry[];
+	/** The CV items that show the topic (ST6); left out keeps what is stored. */
+	cv?: CvEvidence[];
 };
+
+const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/**
+ * Whether a topic's CV evidence still holds: the item is Yuri's
+ * (`contentBy: yuri`) and the quote is in its current title or text,
+ * whitespace collapsed. Checked when written and again at read time.
+ */
+export function evidenceHolds(
+	entry: CvEvidence,
+	line: CvLine | undefined,
+): boolean {
+	if (line?.contentBy !== "yuri") return false;
+	const quote = collapse(entry.quote);
+	return [line.title, line.text].some(
+		(t) => t !== null && quote.length > 0 && collapse(t).includes(quote),
+	);
+}
 
 export async function topicBySlug(
 	db: Db,
@@ -47,11 +70,18 @@ export async function setDemand(
 	tracker: Tracker,
 	topics: readonly DemandInput[],
 	now: Date,
+	cv: CvLibrary = NO_CV,
 ): Promise<TopicRow[]> {
 	const ids = [
 		...new Set(topics.flatMap((t) => t.demand.map((d) => d.submissionId))),
 	];
 	const known = new Set((await tracker.submissions(ids)).map((s) => s.id));
+	const itemIds = [
+		...new Set(topics.flatMap((t) => (t.cv ?? []).map((e) => e.cvItemId))),
+	];
+	const lines = new Map(
+		(itemIds.length ? await cv.items(itemIds) : []).map((l) => [l.id, l]),
+	);
 	const problems: PageProblem[] = [];
 	const seen = new Map<string, number>();
 	topics.forEach((topic, i) => {
@@ -77,6 +107,34 @@ export async function setDemand(
 				);
 			}
 		});
+		(topic.cv ?? []).forEach((entry, j) => {
+			const at = `/topics/${i}/cv/${j}`;
+			const line = lines.get(entry.cvItemId);
+			if (!line)
+				problems.push(
+					problem(
+						"cv_item_unknown",
+						`${at}/cvItemId`,
+						`no CV item with ID ${entry.cvItemId}`,
+					),
+				);
+			else if (line.contentBy !== "yuri")
+				problems.push(
+					problem(
+						"cv_item_not_yours",
+						`${at}/cvItemId`,
+						`CV item ${line.slug} was written by Claude and Yuri has not accepted it`,
+					),
+				);
+			else if (!evidenceHolds(entry, line))
+				problems.push(
+					problem(
+						"cv_quote_mismatch",
+						`${at}/quote`,
+						`"${entry.quote}" is not in the current text of CV item ${line.slug}; copy it from cv.listItems`,
+					),
+				);
+		});
 	});
 	if (problems.length > 0) throw new StudyRefusal("demand_refused", problems);
 
@@ -89,6 +147,7 @@ export async function setDemand(
 					slug: topic.slug,
 					title: topic.title,
 					demand: topic.demand,
+					cvEvidence: topic.cv ?? [],
 					demandSetAt: now,
 					createdAt: now,
 					updatedAt: now,
@@ -98,6 +157,7 @@ export async function setDemand(
 					set: {
 						title: sql`excluded.title`,
 						demand: sql`excluded.demand`,
+						...(topic.cv ? { cvEvidence: sql`excluded.cv_evidence` } : {}),
 						demandSetAt: now,
 						updatedAt: now,
 					},
@@ -114,6 +174,10 @@ export type InterviewInput = {
 	stageId?: number | null;
 	/** Null clears the interview. */
 	at: Date | null;
+	/** The kind of round (ST6); left out keeps it, null clears it. */
+	kind?: RoundKind | null;
+	/** What they said it covers (ST6); left out keeps it, null clears it. */
+	covers?: string | null;
 	setBy: StartedBy;
 	now: Date;
 };
@@ -156,13 +220,22 @@ export async function setInterview(
 			submissionId: input.submissionId,
 			stageId,
 			at: input.at,
+			kind: input.kind ?? null,
+			covers: input.covers ?? null,
 			setBy: input.setBy,
 			createdAt: input.now,
 			updatedAt: input.now,
 		})
 		.onConflictDoUpdate({
 			target: studyInterviews.submissionId,
-			set: { stageId, at: input.at, setBy: input.setBy, updatedAt: input.now },
+			set: {
+				stageId,
+				at: input.at,
+				...(input.kind === undefined ? {} : { kind: input.kind }),
+				...(input.covers === undefined ? {} : { covers: input.covers }),
+				setBy: input.setBy,
+				updatedAt: input.now,
+			},
 		})
 		.returning();
 	return row as InterviewRow;

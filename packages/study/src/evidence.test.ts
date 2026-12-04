@@ -15,6 +15,7 @@ function evidence(over: Partial<Evidence> = {}): Evidence {
 			[2, submission(2, "saved")],
 		]),
 		interviews: new Map(),
+		debriefs: new Map(),
 		activeCount: 11,
 		now: NOW,
 		timeZone: TZ,

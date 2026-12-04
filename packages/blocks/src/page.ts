@@ -28,6 +28,7 @@ import {
 	problem,
 } from "./primitives.ts";
 import {
+	DEBRIEF_REF,
 	DEMAND_REF,
 	INTERVIEW_REF,
 	MASTERY_REF,
@@ -93,6 +94,10 @@ export const why = z.discriminatedUnion("kind", [
 	z.strictObject({
 		kind: z.literal("interview"),
 		ref: z.string().regex(INTERVIEW_REF),
+	}),
+	z.strictObject({
+		kind: z.literal("debrief"),
+		ref: z.string().regex(DEBRIEF_REF),
 	}),
 ]);
 const common = { topic: slug, why };
@@ -645,7 +650,9 @@ function pageRules(document: PageDocument): PageProblem[] {
 			}
 			const ref = parseRef(props.why.ref);
 			if (
-				(ref?.kind === "demand" || ref?.kind === "weakness") &&
+				(ref?.kind === "demand" ||
+					ref?.kind === "weakness" ||
+					ref?.kind === "debrief") &&
 				ref.topic !== props.topic
 			) {
 				add(
@@ -658,7 +665,9 @@ function pageRules(document: PageDocument): PageProblem[] {
 				element.props.items.forEach((item, i) => {
 					const own = item.why ? parseRef(item.why.ref) : null;
 					if (
-						(own?.kind === "demand" || own?.kind === "weakness") &&
+						(own?.kind === "demand" ||
+							own?.kind === "weakness" ||
+							own?.kind === "debrief") &&
 						own.topic !== props.topic
 					) {
 						add(

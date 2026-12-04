@@ -239,6 +239,20 @@
       "when": 1796319479048,
       "tag": "0033_study_st5",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796415581999,
+      "tag": "0034_study_st6",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796415593344,
+      "tag": "0035_study_st6_keys",
+      "breakpoints": true
     }
   ]
 }

@@ -9,9 +9,12 @@ import {
 } from "@exporter/blocks";
 import { daysBetween } from "./day.ts";
 import type { Db } from "./db.ts";
+import { type Debrief, loadDebriefs } from "./debriefs.ts";
 import { type InterviewRow, interviewsFor, type TopicRow } from "./demand.ts";
 import { type Block, shapedBlocks } from "./page-document.ts";
+import { worstOutcome } from "./score.ts";
 import { type SourceRow, sourceNeeds, sourcesByIds } from "./sources.ts";
+import type { RoundKind } from "./tables.ts";
 import { isClosed, type TrackedSubmission, type Tracker } from "./tracker.ts";
 
 /** Below this, a topic is weak enough for a `weakness` ref. */
@@ -29,6 +32,8 @@ export type Evidence = {
 	tracked: Map<number, TrackedSubmission>;
 	/** Upcoming interviews by submission ID. */
 	interviews: Map<number, InterviewRow>;
+	/** The debriefs debrief refs name (ST6), by ID. */
+	debriefs: Map<number, Debrief>;
 	/** Submissions not rejected or withdrawn. */
 	activeCount: number;
 	now: Date;
@@ -39,6 +44,7 @@ export type Evidence = {
 function namedIds(blocks: [string, Block][]) {
 	const sources: number[] = [];
 	const submissions: number[] = [];
+	const debriefs: number[] = [];
 	for (const [, block] of blocks) {
 		if (block.type === "Sources") {
 			sources.push(...block.props.items);
@@ -52,9 +58,10 @@ function namedIds(blocks: [string, Block][]) {
 			const ref = parseRef(why.ref);
 			if (ref?.kind === "source") sources.push(ref.source);
 			if (ref?.kind === "interview") submissions.push(ref.submission);
+			if (ref?.kind === "debrief") debriefs.push(ref.debrief);
 		}
 	}
-	return { sources, submissions };
+	return { sources, submissions, debriefs };
 }
 
 export async function loadEvidence(
@@ -73,10 +80,14 @@ export async function loadEvidence(
 ): Promise<Evidence> {
 	const blocks = shapedBlocks(options.document);
 	const named = namedIds(blocks);
+	const debriefs = await loadDebriefs(db, {
+		ids: [...new Set(named.debriefs)],
+	});
 	const submissionIds = [
 		...new Set([
 			...options.topic.demand.map((d) => d.submissionId),
 			...named.submissions,
+			...debriefs.map((d) => d.submissionId),
 		]),
 	];
 	const [tracked, interviews, activeCount, sources] = await Promise.all([
@@ -97,6 +108,7 @@ export async function loadEvidence(
 		mastery: options.mastery,
 		tracked: new Map(tracked.map((s) => [s.id, s])),
 		interviews: new Map(interviews.map((i) => [i.submissionId, i])),
+		debriefs: new Map(debriefs.map((d) => [d.id, d])),
 		activeCount,
 		now: options.now,
 		timeZone: options.timeZone,
@@ -126,7 +138,65 @@ export function resolves(ref: WhyRef, evidence: Evidence): boolean {
 				evidence.tracked.get(ref.submission)?.stageIds.includes(ref.stage) ??
 				false
 			);
+		case "debrief":
+			return (
+				evidence.debriefs
+					.get(ref.debrief)
+					?.questions.some((q) => q.topic === ref.topic) ?? false
+			);
 	}
+}
+
+/** A round kind as the chips name it. */
+export const ROUND_LABEL: Record<RoundKind, string> = {
+	recruiter_screen: "recruiter screen",
+	technical: "technical",
+	system_design: "system design",
+	coding: "coding",
+	behavioural: "behavioural",
+	hiring_manager: "hiring manager",
+	other: "",
+};
+
+const MONTHS = [
+	"Jan",
+	"Feb",
+	"Mar",
+	"Apr",
+	"May",
+	"Jun",
+	"Jul",
+	"Aug",
+	"Sep",
+	"Oct",
+	"Nov",
+	"Dec",
+];
+
+/** "4 Dec" from "2026-12-04". */
+export function shortDay(day: string): string {
+	const [, m, d] = day.split("-").map(Number) as [number, number, number];
+	return `${d} ${MONTHS[m - 1]}`;
+}
+
+/**
+ * A debrief chip's text, written by the app: "asked in your C6 Bank
+ * technical round on 4 Dec · blanked" (the worst outcome of the topic's
+ * questions in that debrief).
+ */
+export function debriefText(
+	debrief: Debrief,
+	topic: string,
+	submission: TrackedSubmission | undefined,
+): string {
+	const outcome =
+		worstOutcome(
+			debrief.questions.filter((q) => q.topic === topic).map((q) => q.outcome),
+		) ?? "nailed";
+	const round = [submission?.companyName, ROUND_LABEL[debrief.kind], "round"]
+		.filter((w) => w)
+		.join(" ");
+	return `asked in your ${round} on ${shortDay(debrief.heldOn)} · ${outcome}`;
 }
 
 /** "today", "tomorrow" or "in 3 days". */
@@ -177,6 +247,14 @@ export function chipFor(why: Why, evidence: Evidence): Chip | null {
 					evidence.now,
 					evidence.timeZone,
 				);
+			case "debrief": {
+				const debrief = evidence.debriefs.get(ref.debrief) as Debrief;
+				return debriefText(
+					debrief,
+					ref.topic,
+					evidence.tracked.get(debrief.submissionId),
+				);
+			}
 		}
 	};
 	return { kind: why.kind, text: text() };

@@ -14,12 +14,15 @@ export const MASTERY_REF = new RegExp(`^topic:(${SLUG})/mastery$`);
 export const INTERVIEW_REF = new RegExp(
 	`^submission:(${ROW_ID})/stage:(${ROW_ID})$`,
 );
+/** A question Yuri was asked in an interview, tagged with the topic (ST6). */
+export const DEBRIEF_REF = new RegExp(`^debrief:(${ROW_ID})/topic:(${SLUG})$`);
 
 export type WhyRef =
 	| { kind: "demand"; topic: string }
 	| { kind: "source"; source: number }
 	| { kind: "weakness"; topic: string }
-	| { kind: "interview"; submission: number; stage: number };
+	| { kind: "interview"; submission: number; stage: number }
+	| { kind: "debrief"; debrief: number; topic: string };
 
 /** The reference a `why.ref` names, or null when it matches no kind. */
 export function parseRef(ref: string): WhyRef | null {
@@ -37,5 +40,8 @@ export function parseRef(ref: string): WhyRef | null {
 			stage: Number(match[2]),
 		};
 	}
+	match = DEBRIEF_REF.exec(ref);
+	if (match?.[1] && match[2])
+		return { kind: "debrief", debrief: Number(match[1]), topic: match[2] };
 	return null;
 }
