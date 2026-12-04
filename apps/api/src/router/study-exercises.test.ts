@@ -16,6 +16,7 @@ import {
 import type { StartedBy } from "@exporter/contract";
 import {
 	EngineBusy,
+	EngineUnavailable,
 	FIXTURE_SHELL_DATASET,
 	FIXTURE_SOURCES,
 	FIXTURE_SQL_DATASET,
@@ -54,7 +55,11 @@ async function failure(promise: Promise<unknown>) {
 	expect(error).toBeInstanceOf(ORPCError);
 	return error as ORPCError<
 		string,
-		{ reason?: string; problems?: { code: string; message: string }[] }
+		{
+			reason?: string;
+			retry?: boolean;
+			problems?: { code: string; message: string }[];
+		}
 	>;
 }
 
@@ -92,21 +97,22 @@ describe.skipIf(!TEST_DATABASE_URL)(
 			);
 		}
 
-		async function seed() {
+		// `by` is whose budget the seeding counts toward (AI callers: 30 a minute).
+		async function seed(by = mcp) {
 			const r = router();
 			const { sources } = await call(
 				r.study.putSources,
 				{ sources: FIXTURE_SOURCES },
-				mcp,
+				by,
 			);
 			const primary = (sources[1] as { id: number }).id;
 			await call(
 				r.study.setDemand,
 				{ topics: FIXTURE_TOPICS.map((t) => ({ ...t, demand: [] })) },
-				mcp,
+				by,
 			);
-			const sql = await call(r.study.putDataset, FIXTURE_SQL_DATASET, mcp);
-			const shell = await call(r.study.putDataset, FIXTURE_SHELL_DATASET, mcp);
+			const sql = await call(r.study.putDataset, FIXTURE_SQL_DATASET, by);
+			const shell = await call(r.study.putDataset, FIXTURE_SHELL_DATASET, by);
 			const doc = (): Json =>
 				structuredClone(
 					fixtureExercisePage({
@@ -117,8 +123,8 @@ describe.skipIf(!TEST_DATABASE_URL)(
 				);
 			return { r, doc, sql: sql.dataset, shell: shell.dataset };
 		}
-		const put = (r: ReturnType<typeof router>, document: Json) =>
-			call(r.study.putPage, { topic: "sql-indexes", document }, mcp);
+		const put = (r: ReturnType<typeof router>, document: Json, by = mcp) =>
+			call(r.study.putPage, { topic: "sql-indexes", document }, by);
 
 		test("putDataset loads a sql dataset into the engine, and refuses one Postgres will not load", async () => {
 			const { r, sql } = await seed();
@@ -327,6 +333,49 @@ describe.skipIf(!TEST_DATABASE_URL)(
 			);
 			expect(unavailable.code).toBe("SERVICE_UNAVAILABLE");
 			expect(unavailable.data?.reason).toBe("engine_unavailable");
+		}, 60_000);
+
+		test("an engine that did not start answers 503 engine_unavailable, not a refused query or dataset, and records nothing", async () => {
+			// Seeded as Yuri, so the AI budget the other tests share is untouched.
+			const { r, doc } = await seed(page);
+			await put(r, doc(), page);
+			const notStarted = new EngineUnavailable(
+				"engine_unavailable: the SQL exercise engine did not start within 30000 ms (the machine may be busy); try again shortly",
+			);
+			const cold = router({
+				engines: {
+					sql: {
+						load: async () => {
+							throw notStarted;
+						},
+						run: async () => {
+							throw notStarted;
+						},
+					},
+				},
+			});
+			const ran = await failure(
+				call(
+					cold.study.runExercise,
+					{ topic: "sql-indexes", block: "per-service", query: SOLUTION },
+					mcp,
+				),
+			);
+			expect(ran.code).toBe("SERVICE_UNAVAILABLE");
+			expect(ran.data?.reason).toBe("engine_unavailable");
+			expect(ran.data?.retry).toBe(true);
+			expect(ran.message).toContain("did not start within 30000 ms");
+			const loaded = await failure(
+				call(
+					cold.study.putDataset,
+					{ ...FIXTURE_SQL_DATASET, name: "cold" },
+					mcp,
+				),
+			);
+			expect(loaded.code).toBe("SERVICE_UNAVAILABLE");
+			expect(loaded.data?.reason).toBe("engine_unavailable");
+			const { datasets } = await call(r.study.listDatasets, {}, mcp);
+			expect(datasets.map((d) => d.name)).not.toContain("cold");
 		}, 60_000);
 
 		test("catalog gives each dataset kind's schema; the session item of a sql check carries its dataset", async () => {
