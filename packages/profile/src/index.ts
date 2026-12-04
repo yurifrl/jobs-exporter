@@ -23,8 +23,6 @@ export {
 	setEntries,
 } from "./store.ts";
 export {
-	DRAFTS_PER_DAY,
-	DRAFTS_WAITING,
 	deleteStory,
 	listStories,
 	reviewStories,
@@ -47,6 +45,7 @@ export {
 	profileEntries,
 	profileEntryValues,
 	profileStories,
+	profileStoryDrafts,
 	VALUE_PARTS,
 	type ValuePart,
 } from "./tables.ts";

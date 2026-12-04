@@ -232,3 +232,18 @@ export const profileStories = pgTable(
 		),
 	],
 );
+
+/**
+ * One row per AI story draft created, so the daily cap counts creations, not
+ * the drafts still there: an AI caller deleting its drafts, or Yuri editing
+ * one into his, frees nothing that day. Rows from before the day start are
+ * purged by the next AI draft.
+ */
+export const profileStoryDrafts = pgTable(
+	"profile_story_drafts",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		createdAt: at("created_at").notNull().defaultNow(),
+	},
+	(t) => [index("profile_story_drafts_created_at_idx").on(t.createdAt)],
+);

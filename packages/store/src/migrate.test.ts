@@ -118,6 +118,7 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"profile_entries BASE TABLE",
 				"profile_entry_values BASE TABLE",
 				"profile_stories BASE TABLE",
+				"profile_story_drafts BASE TABLE",
 				"raw_postings BASE TABLE",
 				"raw_retention BASE TABLE",
 				"run_budget BASE TABLE",
@@ -270,11 +271,11 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		).rejects.toMatchObject({ code: "42501" });
 	});
 
-	it("refuse the read-only role every study table at the grant level", async () => {
-		const study = Object.keys(READONLY_EXCLUDED).filter((t) =>
-			t.startsWith("study_"),
+	it("refuse the read-only role every study table and the story bank at the grant level", async () => {
+		const study = Object.keys(READONLY_EXCLUDED).filter(
+			(t) => t.startsWith("study_") || t.startsWith("profile_stor"),
 		);
-		expect(study).toHaveLength(15);
+		expect(study).toHaveLength(17);
 		for (const table of study) {
 			const [granted] = await owner`
 				SELECT has_table_privilege(${role}, ${table}, 'select') AS whole,

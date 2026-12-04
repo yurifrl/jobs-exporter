@@ -22,6 +22,11 @@ CREATE TABLE "profile_stories" (
 	CONSTRAINT "profile_stories_origin_note_check" CHECK (char_length("profile_stories"."origin_note") between 1 and 300 and ("profile_stories"."origin" = 'yuri' or "profile_stories"."origin_note" is not null))
 );
 --> statement-breakpoint
+CREATE TABLE "profile_story_drafts" (
+	"id" integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "profile_story_drafts_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "study_debrief_questions" (
 	"id" integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "study_debrief_questions_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
 	"debrief_id" integer NOT NULL,
@@ -98,6 +103,7 @@ ALTER TABLE "study_debrief_questions" ADD CONSTRAINT "study_debrief_questions_to
 ALTER TABLE "study_interview_stories" ADD CONSTRAINT "study_interview_stories_interview_id_study_interviews_id_fk" FOREIGN KEY ("interview_id") REFERENCES "public"."study_interviews"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "study_practice" ADD CONSTRAINT "study_practice_probe_id_study_probes_id_fk" FOREIGN KEY ("probe_id") REFERENCES "public"."study_probes"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "profile_stories_cv_item_id_idx" ON "profile_stories" USING btree ("cv_item_id");--> statement-breakpoint
+CREATE INDEX "profile_story_drafts_created_at_idx" ON "profile_story_drafts" USING btree ("created_at");--> statement-breakpoint
 CREATE INDEX "study_debrief_questions_topic_id_idx" ON "study_debrief_questions" USING btree ("topic_id");--> statement-breakpoint
 CREATE INDEX "study_debriefs_submission_id_idx" ON "study_debriefs" USING btree ("submission_id");--> statement-breakpoint
 CREATE INDEX "study_interview_stories_story_id_idx" ON "study_interview_stories" USING btree ("story_id");--> statement-breakpoint

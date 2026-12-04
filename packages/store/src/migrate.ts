@@ -582,6 +582,7 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"created_at",
 		"updated_at",
 	],
+	profile_story_drafts: ["id", "created_at"],
 };
 
 /**

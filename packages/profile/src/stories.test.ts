@@ -15,7 +15,7 @@ import {
 	StoryRefusal,
 	setStory,
 } from "./stories.ts";
-import { profileStories } from "./tables.ts";
+import { profileStories, profileStoryDrafts } from "./tables.ts";
 
 const URL_VARIABLE = "TEST_DATABASE_URL";
 const databaseUrl = process.env[URL_VARIABLE] ?? "";
@@ -81,7 +81,7 @@ describe.skipIf(!databaseUrl)(
 			db = drizzle(client);
 			const statements = await generateMigration(
 				generateDrizzleJson({}),
-				generateDrizzleJson({ profileStories }),
+				generateDrizzleJson({ profileStories, profileStoryDrafts }),
 			);
 			for (const statement of statements)
 				await client.unsafe(statement.replaceAll('"public".', ""));
@@ -94,7 +94,9 @@ describe.skipIf(!databaseUrl)(
 		});
 
 		beforeEach(async () => {
-			await client.unsafe("truncate profile_stories restart identity cascade");
+			await client.unsafe(
+				"truncate profile_stories, profile_story_drafts restart identity cascade",
+			);
 		});
 
 		const aiDraft = (i = 0, o: Partial<StoryOptions> = {}) =>
@@ -140,6 +142,49 @@ describe.skipIf(!databaseUrl)(
 				const r = await refusal(aiDraft(5));
 				expect(codes(r)).toEqual(["draft_cap"]);
 				expect(await listStories(db)).toHaveLength(5);
+			});
+
+			it("deleting its drafts does not give an AI caller more that day", async () => {
+				let created = 0;
+				for (let round = 0; round < 3; round++) {
+					const ids: number[] = [];
+					for (let i = 0; i < 5; i++) {
+						const made = await aiDraft(round * 5 + i).then(
+							(row) => row,
+							() => undefined,
+						);
+						if (made) {
+							created++;
+							ids.push(made.id);
+						}
+					}
+					for (const id of ids) await deleteStory(db, id, { origin: "ai" });
+				}
+				expect(created).toBe(5);
+				const r = await refusal(aiDraft(99));
+				expect(codes(r)).toEqual(["draft_cap"]);
+			});
+
+			it("Yuri editing a draft does not give an AI caller another that day", async () => {
+				const drafts = [];
+				for (let i = 0; i < 5; i++) drafts.push(await aiDraft(i));
+				for (const d of drafts)
+					await setStory(db, story({ id: d.id }), opts("yuri"));
+				const r = await refusal(aiDraft(5));
+				expect(codes(r)).toEqual(["draft_cap"]);
+			});
+
+			it("deleting drafts frees the 20-waiting cap (the day cap still holds)", async () => {
+				for (let d = 4; d >= 1; d--) {
+					const now = new Date(NOW.getTime() - d * DAY);
+					const dayStart = new Date(DAY_START.getTime() - d * DAY);
+					for (let i = 0; i < 5; i++)
+						await aiDraft(d * 5 + i, { now, dayStart });
+				}
+				const [oldest] = await listStories(db, { reviewed: false });
+				if (!oldest) throw new Error("no draft");
+				await deleteStory(db, oldest.id, { origin: "yuri" });
+				expect((await aiDraft(99)).origin).toBe("ai");
 			});
 
 			it("a draft created before dayStart does not count today", async () => {

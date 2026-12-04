@@ -527,6 +527,25 @@ describe.skipIf(!databaseUrl)("ST6 (Postgres)", () => {
 			expect(await listProbes(state.db, cv, { stale: "all" })).toHaveLength(16);
 		});
 
+		test("probe_cap: retiring an AI caller's probes frees nothing that day", async () => {
+			const cv = cvOf(lines());
+			for (const item of [1, 6, 7]) {
+				const added = await addProbes(
+					state.db,
+					cv,
+					[1, 2, 3, 4, 5].map((n) => probeOn(item, `Q${n}`)),
+					as("mcp"),
+				);
+				for (const p of added) await retireProbe(state.db, cv, p.id, NOW);
+			}
+			expect(
+				await codesOf(
+					addProbes(state.db, cv, [probeOn(8, "One more")], as("mcp")),
+					"probes_refused",
+				),
+			).toEqual(["probe_cap"]);
+		});
+
 		test("retireProbe, then already_retired; a probe goes stale when its line changes (rule: stale)", async () => {
 			const cv = cvOf(lines());
 			const [first, second] = await addProbes(

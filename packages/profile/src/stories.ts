@@ -9,17 +9,32 @@
 // shape, with codes from the study refusal list (`PAGE_REFUSALS` in
 // `@exporter/blocks`, which this package does not import: the router maps
 // `StoryRefusal`, and the study refusal test reads this file).
-import { and, asc, count, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	count,
+	eq,
+	gte,
+	inArray,
+	isNull,
+	lt,
+	sql,
+} from "drizzle-orm";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
-import { type Competency, type Origin, profileStories } from "./tables.ts";
+import {
+	type Competency,
+	type Origin,
+	profileStories,
+	profileStoryDrafts,
+} from "./tables.ts";
 
 type Db = PgDatabase<PostgresJsQueryResultHKT>;
 
-/** AI drafts a day, all AI callers together. */
-export const DRAFTS_PER_DAY = 5;
+/** AI drafts created a day, all AI callers together. */
+const DRAFTS_PER_DAY = 5;
 /** Unreviewed AI drafts waiting at once. */
-export const DRAFTS_WAITING = 20;
+const DRAFTS_WAITING = 20;
 
 export type StoryProblem = { code: string; path: string; message: string };
 
@@ -167,15 +182,14 @@ export async function setStory(
 				),
 			);
 		if (ai && input.id === undefined) {
+			// Creations, not the drafts still there: deleting frees nothing today.
+			await tx
+				.delete(profileStoryDrafts)
+				.where(lt(profileStoryDrafts.createdAt, options.dayStart));
 			const [today] = await tx
 				.select({ n: count() })
-				.from(profileStories)
-				.where(
-					and(
-						eq(profileStories.origin, "ai"),
-						gte(profileStories.createdAt, options.dayStart),
-					),
-				);
+				.from(profileStoryDrafts)
+				.where(gte(profileStoryDrafts.createdAt, options.dayStart));
 			const [waiting] = await tx
 				.select({ n: count() })
 				.from(profileStories)
@@ -203,6 +217,8 @@ export async function setStory(
 				);
 		}
 		if (problems.length > 0) throw new StoryRefusal(problems);
+		if (ai && !existing)
+			await tx.insert(profileStoryDrafts).values({ createdAt: options.now });
 		const values = {
 			title: input.title,
 			situation: input.situation,
