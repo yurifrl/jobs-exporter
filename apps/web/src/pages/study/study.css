@@ -3982,6 +3982,7 @@ button.st-pl-open {
 	gap: 0 clamp(24px, 3vw, 40px);
 }
 .st-root .st-story {
+	align-content: start;
 	padding: 16px 0;
 	border-bottom: 1px solid var(--hair);
 	display: grid;
@@ -4140,20 +4141,31 @@ button.st-pl-open {
 	max-width: 70ch;
 }
 @media (max-width: 640px) {
+	/* pinned in thumb reach while the whole war room scrolls under it */
 	.st-root .st-war-dock {
-		position: sticky;
+		position: fixed;
+		left: 0;
+		right: 0;
 		bottom: 0;
 		z-index: 3;
-		margin: 18px -16px 0;
-		padding: 16px 16px var(--dock-pad);
-		background: linear-gradient(to bottom, transparent, var(--bg) 16px);
+		margin: 0;
+		padding: 18px 16px var(--dock-pad);
+		background: linear-gradient(to bottom, transparent, var(--bg) 18px);
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: 8px;
 	}
+	.st-root .st-page.st-war {
+		padding-bottom: 160px;
+	}
 	.st-root .st-war-mock {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);
+		grid-template-columns: minmax(0, 1fr) minmax(0, 8.5em);
+	}
+	.st-root .st-war-mock .st-btn {
+		white-space: nowrap;
+		font-size: 15px;
+		padding-inline: 10px;
 	}
 	.st-root .st-war-mock select {
 		width: 100%;
@@ -4268,10 +4280,14 @@ button.st-pl-open {
 	display: grid;
 	gap: 2px;
 }
+/* one line, held from the start: a suggestion arriving moves nothing */
 .st-root .st-df-suggest {
 	color: var(--faint);
-	min-height: 1.5em;
-	overflow-wrap: anywhere;
+	height: 1.5em;
+	line-height: 1.5em;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 .st-root .st-df-outcome {
 	display: grid;
@@ -4321,7 +4337,7 @@ button.st-pl-open {
 .st-root .st-pr-seg button.blanked[aria-pressed="true"] {
 	color: var(--bad);
 }
-.st-root .st-df-check {
+.st-root .st-df label.st-df-check {
 	display: flex;
 	align-items: center;
 	gap: 10px;
@@ -4329,13 +4345,13 @@ button.st-pl-open {
 	color: var(--text);
 	min-height: var(--tap);
 }
-.st-root .st-df-check input {
+.st-root .st-df label.st-df-check input {
 	width: 20px;
 	height: 20px;
 	min-height: 0;
 	flex: none;
 }
-.st-root .st-df-check.off {
+.st-root .st-df label.st-df-check.off {
 	color: var(--muted);
 }
 .st-root .st-df-dock {
@@ -4525,8 +4541,14 @@ button.st-pl-open {
 	padding: 0;
 	margin-bottom: 8px;
 }
+/* the note under the question is one line whatever it says, so a grade changes nothing's height */
 .st-root .st-pr-grades legend .st-muted {
+	display: block;
 	font-weight: 400;
+	font-size: 13px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 .st-root .st-pr.revealed .st-pr-points,
 .st-root .st-pr.revealed .st-pr-grades {
@@ -4797,6 +4819,12 @@ button.st-pl-open {
 		size: A4;
 		margin: 12mm;
 	}
+	body:has(.st-sheet-root) {
+		background: #fff;
+	}
+	.st-root .st-sheet .st-small {
+		font-size: 9.5px;
+	}
 	.st-root.st-sheet-root {
 		padding: 0;
 		background: #fff;
@@ -4830,5 +4858,18 @@ button.st-pl-open {
 	}
 	.st-root .st-sheet-two {
 		grid-template-columns: 1fr 1fr;
+	}
+}
+
+/* the war room's readiness (last: it outranks the list rows above): room for "Not started" on one line */
+.st-root .st-war .st-ready-list li {
+	grid-template-columns: minmax(0, 1fr) clamp(72px, 22cqi, 120px) 76px;
+}
+.st-root .st-war .st-pct.none {
+	white-space: nowrap;
+}
+@container (max-width: 420px) {
+	.st-root .st-war .st-ready-list li {
+		grid-template-columns: minmax(0, 1fr) 76px;
 	}
 }

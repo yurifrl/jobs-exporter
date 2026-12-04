@@ -220,7 +220,9 @@ function Unlinked({ data, reload }: { data: WarRoomData; reload: () => void }) {
 					{error}
 				</p>
 			)}
-			<People data={data} />
+			<div className="st-war-gap">
+				<People data={data} />
+			</div>
 		</section>
 	);
 }

@@ -447,7 +447,17 @@ function TopicRow({
 		<li className={hot ? "hot" : undefined}>
 			<div className="st-role">
 				{title}
-				{detail.length > 0 && <small>{detail.join(" · ")}</small>}
+				{(detail.length > 0 || topic.asked !== null) && (
+					<small>
+						{detail.join(" · ")}
+						{topic.asked !== null && (
+							<span className={`st-asked ${topic.asked}`}>
+								{detail.length > 0 ? " · " : ""}asked in a debrief ·{" "}
+								{topic.asked}
+							</span>
+						)}
+					</small>
+				)}
 			</div>
 			<Bar value={topic.mastery} />
 			<div className={topic.mastery === null ? "st-pct none" : "st-pct"}>
