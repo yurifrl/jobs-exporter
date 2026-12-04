@@ -265,6 +265,17 @@ describe("shell rules", () => {
 		expect(problems[0]?.message).toContain("does not contain");
 	});
 
+	test("reference_fails: the accepted answer must be a whole word of the output", () => {
+		const data: ShellDataset = {
+			...dataset,
+			commands: [{ match: "count", output: "10" }],
+		};
+		const bad = props({ solution: ["count"], answer: { accept: ["1"] } });
+		expect(codes(shellDatasetRules(bad, data))).toEqual(["reference_fails"]);
+		const good = props({ solution: ["count"], answer: { accept: ["10"] } });
+		expect(shellDatasetRules(good, data)).toEqual([]);
+	});
+
 	test("reference_fails: a solution command that matches nothing, or a filter that is refused", () => {
 		const nothing = shellDatasetRules(
 			props({ solution: ["kubectl delete pod x"] }),

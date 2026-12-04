@@ -463,10 +463,7 @@ export function shellDatasetRules(
 		last = run.output;
 	});
 	const first = accept[0] as string;
-	if (
-		!problems.length &&
-		!fold(last, caseSensitive).includes(fold(first, caseSensitive))
-	)
+	if (!problems.length && !appearsIn(first, last, caseSensitive))
 		problems.push(
 			problem(
 				"reference_fails",
