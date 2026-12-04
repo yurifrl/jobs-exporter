@@ -11,7 +11,9 @@ import { useSyncExternalStore } from "react";
  * `#study/session?minutes=12`, `#study/drill/incident-response?block=checkout`,
  * and ST6's `#study/company/3` (the war room), `#study/debrief/12`,
  * `#study/stories`, `#study/probes`, `#study/sheet/12` and
- * `#study/session?minutes=20&submissionId=12&preset=mock&round=technical`.
+ * `#study/session?minutes=20&submissionId=12&preset=mock&round=technical`;
+ * `#study/library?kind=drill&new=1` (the Library, filters in the query) and
+ * `#study/topic/k8s-networking?block=deck` (scrolls to and focuses a block).
  * No router library.
  */
 export const VIEWS = [

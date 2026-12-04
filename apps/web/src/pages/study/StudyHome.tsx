@@ -297,6 +297,10 @@ function HomeBody({ home }: { home: Home }) {
 					<b>Story bank</b>
 					<span>Your STAR stories, and Claude's drafts to review</span>
 				</a>
+				<a href="#study/library">
+					<b>Library</b>
+					<span>Every page, deck, check and drill, searchable</span>
+				</a>
 				<a href="#study/probes">
 					<b>CV probes</b>
 					<span>Questions your CV invites, to answer aloud</span>
