@@ -67,7 +67,8 @@ export type SqlEngine = {
 	 * Runs each query in a fresh database holding the dataset. `dataset` names
 	 * the dataset and its version (`<id>@<updatedAt>`). Each query counts
 	 * toward `budget`. Throws `EngineBusy` when the queue is full, the
-	 * caller's places are taken or its budget is used up.
+	 * caller's places are taken or its budget is used up, and
+	 * `EngineUnavailable` when the engine did not start in time.
 	 */
 	run(input: {
 		dataset: string;
@@ -87,6 +88,20 @@ export class EngineBusy extends Error {
 	) {
 		super(message);
 		this.name = "EngineBusy";
+	}
+}
+
+/**
+ * The engine could not take the job: its process did not start in time or
+ * stopped while starting. Not a verdict on the query or the dataset, and
+ * nothing is recorded; the caller may try again.
+ */
+export class EngineUnavailable extends Error {
+	constructor(
+		message = "engine_unavailable: the exercise engine is not running; try again shortly",
+	) {
+		super(message);
+		this.name = "EngineUnavailable";
 	}
 }
 

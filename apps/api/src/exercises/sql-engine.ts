@@ -5,27 +5,43 @@
 // core and its memory after a timed-out query), while SIGKILL stops a
 // process at once and gives its memory back. Every query has a hard
 // deadline: past it the process is killed (PGlite ignores
-// `statement_timeout`, F3), and the next call starts a new one. A process
+// `statement_timeout`, F3), and the next call starts a new one. Starting
+// (spawning, loading PGlite's WASM, building the base template) has its own
+// deadline, and a job's clock starts only once the process said it is ready,
+// so a slow cold start is never a timed-out query or a refused dataset. A process
 // whose WASM memory or resident size passed its cap, or that failed a job,
 // is replaced too. Every stop is awaited inside a queue turn, so two engine
 // processes never overlap.
 import { type ChildProcess, fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import type {
-	EngineBudget,
-	SqlEngine,
-	SqlRun,
-	SqlStatement,
+import {
+	type EngineBudget,
+	EngineUnavailable,
+	type SqlEngine,
+	type SqlRun,
+	type SqlStatement,
 } from "@exporter/study";
 import { EngineQueue, type QueueOptions } from "./queue.ts";
-import type { QueryOutcome, WorkerJob, WorkerMessage } from "./sql-worker.ts";
+import type {
+	QueryOutcome,
+	WorkerJob,
+	WorkerMessage,
+	WorkerReady,
+} from "./sql-worker.ts";
 
 export type SqlEngineOptions = {
-	/** The most one query may take, from its start to its rows. */
+	/**
+	 * The most the engine process may take to start, from the spawn to its
+	 * "ready" (PGlite's WASM loaded, Postgres initialised, the base template
+	 * built). Past it the process is killed and the job is refused as
+	 * `EngineUnavailable`. A job's own deadlines start after it.
+	 */
+	startMs: number;
+	/** The most one query may take, from its start to its rows (the engine started). */
 	deadlineMs: number;
-	/** The most a dataset may take to load (study.putDataset's load test). */
+	/** The most a dataset may take to load (study.putDataset's load test), the engine started. */
 	loadMs: number;
-	/** The most a run may take to build its dataset's template before its first query. */
+	/** The most a run may take to build its dataset's template before its first query, the engine started. */
 	setupMs: number;
 	/** How long an unused worker lives. */
 	idleMs: number;
@@ -44,6 +60,7 @@ export type SqlEngineOptions = {
 };
 
 export const SQL_ENGINE_DEFAULTS: SqlEngineOptions = {
+	startMs: 30_000,
 	deadlineMs: 4_000,
 	loadMs: 3_000,
 	setupMs: 8_000,
@@ -74,6 +91,7 @@ export function createSqlEngine(
 ): ClosableSqlEngine {
 	const settings = { ...SQL_ENGINE_DEFAULTS, ...options };
 	const queue = new EngineQueue(settings.queue);
+	/** The engine process, once it said it is ready. */
 	let worker: ChildProcess | null = null;
 	let pending: Pending | null = null;
 	let idle: ReturnType<typeof setTimeout> | null = null;
@@ -90,9 +108,9 @@ export function createSqlEngine(
 			serialization: "json",
 		});
 		live.add(started);
-		started.on("message", (message: WorkerMessage) =>
-			pending?.onMessage(message),
-		);
+		started.on("message", (message: WorkerMessage | WorkerReady) => {
+			if (message.type !== "ready") pending?.onMessage(message);
+		});
 		started.on("error", (error: Error) => {
 			if (worker === started) worker = null;
 			if (pending?.worker === started) pending.fail(error);
@@ -106,6 +124,54 @@ export function createSqlEngine(
 		started.unref();
 		// Node keeps a process alive for an open IPC channel; Bun's has no unref.
 		(started.channel as { unref?: () => void } | undefined)?.unref?.();
+		return started;
+	}
+
+	/**
+	 * The ready engine process, started when there is none. Called inside a
+	 * queue turn, so the jobs behind wait in the queue, by its own rules.
+	 * A process that is not ready within `startMs`, or that stops first, is
+	 * killed and the job refused as `EngineUnavailable`.
+	 */
+	async function ready(): Promise<ChildProcess> {
+		if (worker) return worker;
+		const started = spawn();
+		await new Promise<void>((resolve, reject) => {
+			const done = () => {
+				clearTimeout(timer);
+				started.off("message", onMessage);
+				started.off("exit", onExit);
+				started.off("error", onExit);
+			};
+			const onMessage = (message: { type?: string }) => {
+				if (message?.type !== "ready") return;
+				done();
+				resolve();
+			};
+			const onExit = () => {
+				done();
+				reject(
+					new EngineUnavailable(
+						"engine_unavailable: the SQL exercise engine stopped while starting; try again shortly",
+					),
+				);
+			};
+			const timer = setTimeout(() => {
+				done();
+				const refusal = new EngineUnavailable(
+					`engine_unavailable: the SQL exercise engine did not start within ${settings.startMs} ms (the machine may be busy); try again shortly`,
+				);
+				// Rejected only once the process is gone, inside the queue turn.
+				end(started).then(
+					() => reject(refusal),
+					() => reject(refusal),
+				);
+			}, settings.startMs);
+			started.on("message", onMessage);
+			started.once("exit", onExit);
+			started.once("error", onExit);
+		});
+		worker = started;
 		return started;
 	}
 
@@ -151,18 +217,18 @@ export function createSqlEngine(
 
 	/**
 	 * Sends one job and collects its messages until `finished` says so. The
-	 * deadline restarts on each message with the time `budget` gives for
-	 * what comes next; when it passes, the worker is terminated.
+	 * deadline starts once the engine is ready, restarts on each message
+	 * with the time `budget` gives for what comes next, and when it passes,
+	 * the worker is terminated.
 	 */
-	function send<T>(
+	async function send<T>(
 		job: WorkerJob,
 		budget: (message: WorkerMessage | null) => number,
 		collect: (message: WorkerMessage) => T | undefined,
 		timedOut: () => T,
 	): Promise<T> {
 		if (idle) clearTimeout(idle);
-		worker ??= spawn();
-		const target = worker;
+		const target = await ready();
 		return new Promise<T>((resolve, reject) => {
 			let timer: ReturnType<typeof setTimeout>;
 			const arm = (message: WorkerMessage | null) => {
@@ -288,6 +354,8 @@ export function createSqlEngine(
 					);
 				} catch (error) {
 					await rest(null);
+					// Not started: no query ran, so there is no outcome to give.
+					if (error instanceof EngineUnavailable) throw error;
 					const message = error instanceof Error ? error.message : "failed";
 					return input.queries.map(
 						(_, i) =>
@@ -311,6 +379,8 @@ export function createSqlEngine(
 		close: async () => {
 			if (idle) clearTimeout(idle);
 			await stop();
+			// A process still starting is not `worker` yet.
+			await Promise.all([...live].map(end));
 		},
 		get alive() {
 			return worker !== null;

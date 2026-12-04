@@ -38,6 +38,7 @@ import {
 	deletePage,
 	EngineBusy,
 	type Engines,
+	EngineUnavailable,
 	type FlagWithTopic,
 	FOSDEM_SUBTITLES_FROM,
 	fosdemMedia,
@@ -512,6 +513,13 @@ async function answer<T>(name: string, run: () => Promise<T>): Promise<T> {
 			throw new ORPCError("TOO_MANY_REQUESTS", {
 				message: `Refused "${name}": ${error.message}`,
 				data: { reason: "engine_busy" },
+			});
+		}
+		// The engine did not start in time: no verdict on the query or the dataset.
+		if (error instanceof EngineUnavailable) {
+			throw new ORPCError("SERVICE_UNAVAILABLE", {
+				message: `Refused "${name}": ${error.message}`,
+				data: { reason: "engine_unavailable", retry: true },
 			});
 		}
 		if (

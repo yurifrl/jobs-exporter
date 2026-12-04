@@ -464,6 +464,33 @@ describe("a sql exercise on a topic page", () => {
 		await d.unmount();
 	});
 
+	test("an engine that did not start in time says so, not that SQL is switched off; the query is kept and Check works again", async () => {
+		let calls = 0;
+		const answer = mock(async (_block: string, given: Answer | object) => {
+			calls += 1;
+			if (calls === 1)
+				throw new ORPCError("SERVICE_UNAVAILABLE", {
+					message: "engine_unavailable",
+					data: { reason: "engine_unavailable", retry: true },
+				});
+			return sqlVerdict((given as { query: string }).query);
+		});
+		const d = await draw(answer, noRun);
+		const ex = d.block("per-service");
+		const editor = ex.querySelector("textarea") as HTMLTextAreaElement;
+		await d.type(editor, WITH_WHERE);
+		await d.click(d.button(ex, "Check"));
+		const said = ex.querySelector(".st-result")?.textContent ?? "";
+		expect(said).toContain("The SQL engine did not start in time");
+		expect(said).not.toContain("switched off");
+		expect(editor.value).toBe(WITH_WHERE);
+		await d.click(d.button(ex, "Check"));
+		expect(ex.querySelector(".st-result")?.textContent).toContain(
+			"Correct: your rows equal the expected ones.",
+		);
+		await d.unmount();
+	});
+
 	test("the typed query is kept in localStorage and comes back after a reload", async () => {
 		window.localStorage.clear();
 		let d = await draw(noAnswer, noRun);
