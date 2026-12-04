@@ -11,6 +11,7 @@
 //
 //   bun scripts/study-seed.ts --api http://127.0.0.1:4411
 //   bun scripts/study-seed.ts --api http://127.0.0.1:4411 --interview
+//   bun scripts/study-seed.ts --api http://127.0.0.1:4411 --home
 //
 // --interview also creates the data of the war room (ST6): a CV with two
 // experiences and a version that picks them; the company "Example Bank" with
@@ -21,6 +22,11 @@
 // four probes, one of them made stale by a later edit of its CV bullet; and
 // "Quiet Corp", a company with no linked application and an unlinked
 // application of that name, which the empty war room offers to link.
+//
+// --home also sets up the modular home (docs/designs/study-home.md): after
+// the seed it reads the Library (`study.library`), stars its first two
+// entries (`study.star`) and saves a layout with `hot` pinned and `history`
+// off (`study.setHomeLayout`).
 //
 // The `jobs` CLI can only speak as itself (`cli`). The one AI draft story is
 // the exception: it is sent as a direct request to the API with the header
@@ -54,7 +60,7 @@ import {
 /** The real local app's port: seeding it needs --i-know. */
 export const REAL_PORT = "4400";
 
-export type SeedArgs = { api: string; interview: boolean };
+export type SeedArgs = { api: string; interview: boolean; home: boolean };
 
 /** The arguments, or the reason they are refused. */
 export function parseArgs(
@@ -62,12 +68,14 @@ export function parseArgs(
 ): SeedArgs | { error: string } {
 	let api: string | undefined;
 	let interview = false;
+	let home = false;
 	let iKnow = false;
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];
 		if (arg === "--api") api = argv[++i];
 		else if (arg?.startsWith("--api=")) api = arg.slice("--api=".length);
 		else if (arg === "--interview") interview = true;
+		else if (arg === "--home") home = true;
 		else if (arg === "--i-know") iKnow = true;
 		else return { error: `unknown argument: ${arg}` };
 	}
@@ -92,7 +100,7 @@ export function parseArgs(
 			error: `refused: port ${REAL_PORT} is the real local app. Seed a throwaway API, or pass --i-know.`,
 		};
 	}
-	return { api: url.origin, interview };
+	return { api: url.origin, interview, home };
 }
 
 /**
@@ -652,7 +660,25 @@ export async function seed(args: SeedArgs, call: Call = cli(args.api)) {
 		}),
 	})) as { version: number };
 
+	let starredEntries: string[] = [];
+	if (args.home) {
+		// The home: two starred entries and a layout that is not the default.
+		const library = (await call(["study", "library"], { limit: 100 })) as {
+			entries: { id: string }[];
+		};
+		starredEntries = library.entries.slice(0, 2).map((e) => e.id);
+		for (const entryId of starredEntries)
+			await call(["study", "star"], { entryId, starred: true });
+		await call(["study", "setHomeLayout"], {
+			components: [
+				{ id: "hot", on: true, pinned: true },
+				{ id: "history", on: false, pinned: false },
+			],
+		});
+	}
+
 	return {
+		starredEntries,
 		sources: sources.length,
 		cards: cards.length,
 		pageVersion: page.version,
@@ -679,6 +705,10 @@ if (import.meta.main) {
 					: `, submission ${done.submissionId} with an interview in 3 days`
 			}.`,
 		);
+		if (done.starredEntries.length > 0)
+			console.log(
+				`study-seed: home: starred ${done.starredEntries.join(", ")}, layout with hot pinned and history off.`,
+			);
 		if (done.companyId !== undefined)
 			console.log(
 				`study-seed: war room: company ${done.companyId}, empty company ${done.emptyCompanyId}, submissions ${done.submissionIds?.join(",")}, stories ${done.storyIds?.join(",")}, draft story ${done.draftStoryId}, probes ${done.probeIds?.join(",")} (stale ${done.staleProbeId}), debrief ${done.debriefId}, CV version ${done.cvVersionId}.`,

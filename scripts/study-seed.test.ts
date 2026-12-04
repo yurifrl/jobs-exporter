@@ -16,6 +16,15 @@ describe("parseArgs", () => {
 		expect(parseArgs(["--api", "http://127.0.0.1:4400", "--i-know"])).toEqual({
 			api: "http://127.0.0.1:4400",
 			interview: false,
+			home: false,
+		});
+	});
+
+	it("takes --home", () => {
+		expect(parseArgs(["--api=http://127.0.0.1:4411", "--home"])).toEqual({
+			api: "http://127.0.0.1:4411",
+			interview: false,
+			home: true,
 		});
 	});
 
@@ -23,6 +32,7 @@ describe("parseArgs", () => {
 		expect(parseArgs(["--api=http://127.0.0.1:4411/", "--interview"])).toEqual({
 			api: "http://127.0.0.1:4411",
 			interview: true,
+			home: false,
 		});
 		expect(parseArgs(["--api", "ftp://x"])).toEqual({
 			error: expect.stringContaining("http or https"),
@@ -132,7 +142,10 @@ describe("seed", () => {
 			}
 			return {};
 		};
-		const done = await seed({ api: "http://x", interview: true }, call);
+		const done = await seed(
+			{ api: "http://x", interview: true, home: false },
+			call,
+		);
 		expect(calls).toEqual([
 			"study putSources",
 			"cv setItems",
@@ -284,6 +297,44 @@ describe("seed", () => {
 			["sql", 10],
 			["manifest", null],
 			["shell", 11],
+		]);
+	});
+});
+
+describe("seed --home", () => {
+	it("stars two library entries and saves a layout", async () => {
+		const calls: [string, unknown][] = [];
+		let nextId = 1;
+		const call = async (
+			command: [string, string],
+			flags: Record<string, unknown>,
+		) => {
+			calls.push([command.join(" "), flags]);
+			if (command[1] === "putSources")
+				return {
+					sources: (flags.sources as { title: string }[]).map((s) => ({
+						id: nextId++,
+						title: s.title,
+					})),
+				};
+			if (command[1] === "addCards") return { cards: [] };
+			if (command[1] === "putDataset") return { dataset: { id: nextId++ } };
+			if (command[1] === "putPage") return { version: 1 };
+			if (command[1] === "library")
+				return { entries: [{ id: "a" }, { id: "b" }, { id: "c" }] };
+			return {};
+		};
+		const done = await seed(
+			{ api: "http://x", interview: false, home: true },
+			call as never,
+		);
+		expect(done.starredEntries).toEqual(["a", "b"]);
+		const names = calls.map(([name]) => name);
+		expect(names.slice(-4)).toEqual([
+			"study library",
+			"study star",
+			"study star",
+			"study setHomeLayout",
 		]);
 	});
 });
