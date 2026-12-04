@@ -15,4 +15,6 @@ test("the profile package's values are the contract's and the submissions packag
 	expect(profile.MONEY_PERIODS).toEqual(contract.MONEY_PERIODS);
 	expect(profile.MONEY_PERIODS).toEqual(submissions.MONEY_PERIODS);
 	expect(profile.VALUE_PARTS).toEqual(submissions.VALUE_PARTS);
+	// ST6: the story bank's competencies.
+	expect([...profile.COMPETENCIES]).toEqual([...contract.COMPETENCIES]);
 });
