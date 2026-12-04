@@ -49,10 +49,19 @@ function readView(): View {
 	}
 }
 
-type Loaded = Pick<StudyLibraryOutput, "entries" | "total" | "all" | "counts">;
+type Loaded = Pick<
+	StudyLibraryOutput,
+	"entries" | "total" | "all" | "counts"
+> & {
+	/** The sort these results came in: day headers only for newest. */
+	sort: LibraryFilters["sort"];
+};
 
-function fetchPage(filters: LibraryFilters, offset: number) {
-	return client.study.library({
+async function fetchPage(
+	filters: LibraryFilters,
+	offset: number,
+): Promise<Loaded> {
+	const result = await client.study.library({
 		...(filters.kind === null ? {} : { kind: filters.kind }),
 		...(filters.topic === null ? {} : { topic: filters.topic }),
 		...(filters.starred ? { starred: "yes" as const } : {}),
@@ -63,6 +72,7 @@ function fetchPage(filters: LibraryFilters, offset: number) {
 		limit: PAGE_SIZE,
 		offset,
 	});
+	return { ...result, sort: filters.sort };
 }
 
 /** "Today · 4 December", "Yesterday · 3 December", then "2 December". */
@@ -410,7 +420,7 @@ function LibraryBody({ today }: { today: string }) {
 					) : (
 						<Entries
 							entries={data.entries}
-							grouped={filters.sort === "newest"}
+							grouped={data.sort === "newest"}
 							view={view}
 							today={today}
 						/>
@@ -482,7 +492,7 @@ function Entries({
 					.filter(Boolean)
 					.join(", ");
 				return (
-					<Fragment key={group.day}>
+					<Fragment key={`${group.day}-${group.entries[0]?.id}`}>
 						<h2 className="st-day-head">
 							{dayHeading(group.day, today)}
 							<small>{counts}</small>

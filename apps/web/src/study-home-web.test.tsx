@@ -512,6 +512,38 @@ describe("the Library", () => {
 		await m.done();
 	});
 
+	test("back to Newest from another sort shows each entry once, under one header per day", async () => {
+		const newest = [
+			entry("a"),
+			entry("b"),
+			entry("c", { addedDay: "2026-12-02", day: "2026-12-02" }),
+		];
+		// The shortest sort interleaves the days.
+		const shortest = [newest[0], newest[2], newest[1]] as EntryView[];
+		let release: () => void = () => {};
+		const later = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let calls = 0;
+		const { m } = await open(((input: Record<string, unknown>) => {
+			calls += 1;
+			if (input.sort === "shortest") return library(shortest);
+			// The second newest load answers only after a render with the old results.
+			return calls === 1 ? library(newest) : later.then(() => library(newest));
+		}) as never);
+		await m.click(button(m.host, "Shortest"));
+		await m.click(button(m.host, "Newest"));
+		// Until the newest results arrive, the old ones are not grouped by day.
+		expect(m.host.querySelectorAll(".st-day-head").length).toBe(0);
+		await m.act(async () => {
+			release();
+			await later;
+		});
+		expect(ids(m.host)).toEqual(["a", "b", "c"]);
+		expect(m.host.querySelectorAll(".st-day-head").length).toBe(2);
+		await m.done();
+	});
+
 	test("kind, topic, starred and new filters are sent and kept in the hash", async () => {
 		const { m, calls } = await open(() => library([entry("a")]));
 		expect(pressed(m.host, "All kinds")).toBe("true");
