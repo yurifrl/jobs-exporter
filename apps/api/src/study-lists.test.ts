@@ -23,9 +23,9 @@ test("the study package's callers, stages and tiers are the contract's and the t
 	// ST6: round kinds and outcomes.
 	expect([...study.ROUND_KINDS]).toEqual([...contract.ROUND_KINDS]);
 	expect([...study.OUTCOMES]).toEqual([...contract.OUTCOMES]);
-	expect([...study.PROBE_KINDS].every((k) => contract.CV_KINDS.includes(k))).toBe(
-		true,
-	);
+	expect(
+		[...study.PROBE_KINDS].every((k) => contract.CV_KINDS.includes(k)),
+	).toBe(true);
 });
 
 test("the contract's dataset cap is the blocks package's", () => {
