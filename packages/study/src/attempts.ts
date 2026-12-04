@@ -17,6 +17,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import { topicBySlug } from "./demand.ts";
 import {
+	budgetOf,
 	type Engines,
 	type ExerciseRun,
 	gradeSqlAnswer,
@@ -166,6 +167,7 @@ export async function answer(
 				input.block,
 				block.props,
 				input.answer.query,
+				budgetOf(options.startedBy),
 			);
 		} else {
 			const graded = gradeCheck(block.props, input.answer);
@@ -310,7 +312,7 @@ export async function answer(
 export async function runExercise(
 	db: Db,
 	input: { topic: string; block: string; version?: number; query: string },
-	options: { engines?: Engines },
+	options: { startedBy: StartedBy; engines?: Engines },
 ): Promise<ExerciseRun> {
 	const { block } = await answerTarget(db, input);
 	if (block.type !== "Check" || block.props.kind !== "sql")
@@ -324,5 +326,6 @@ export async function runExercise(
 		input.block,
 		block.props,
 		input.query,
+		budgetOf(options.startedBy),
 	);
 }

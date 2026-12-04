@@ -11,7 +11,12 @@
 // processes never overlap.
 import { type ChildProcess, fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import type { SqlEngine, SqlRun, SqlStatement } from "@exporter/study";
+import type {
+	EngineBudget,
+	SqlEngine,
+	SqlRun,
+	SqlStatement,
+} from "@exporter/study";
 import { EngineQueue, type QueueOptions } from "./queue.ts";
 import type { QueryOutcome, WorkerJob, WorkerMessage } from "./sql-worker.ts";
 
@@ -200,37 +205,43 @@ export function createSqlEngine(
 		});
 	}
 
-	async function load(plan: SqlStatement[]): Promise<string | null> {
-		return queue.schedule(async () => {
-			let memory: { heapBytes: number; rssBytes: number } | null = null;
-			let error: string | null | { timeout: true };
-			try {
-				error = await send<string | null | { timeout: true }>(
-					{ id: nextId++, type: "load", plan },
-					() => settings.loadMs,
-					(message) => {
-						if (message.type !== "loaded") return undefined;
-						memory = message;
-						return message.error;
-					},
-					() => ({ timeout: true }),
-				);
-			} catch (failure) {
-				await rest(null);
-				throw failure;
-			}
-			await rest(memory);
-			if (error !== null && typeof error === "object")
-				return `the dataset took longer than ${settings.loadMs} ms to load`;
-			return error;
-		});
+	async function load(
+		plan: SqlStatement[],
+		budget: EngineBudget = "none",
+	): Promise<string | null> {
+		return queue.schedule(
+			async () => {
+				let memory: { heapBytes: number; rssBytes: number } | null = null;
+				let error: string | null | { timeout: true };
+				try {
+					error = await send<string | null | { timeout: true }>(
+						{ id: nextId++, type: "load", plan },
+						() => settings.loadMs,
+						(message) => {
+							if (message.type !== "loaded") return undefined;
+							memory = message;
+							return message.error;
+						},
+						() => ({ timeout: true }),
+					);
+				} catch (failure) {
+					await rest(null);
+					throw failure;
+				}
+				await rest(memory);
+				if (error !== null && typeof error === "object")
+					return `the dataset took longer than ${settings.loadMs} ms to load`;
+				return error;
+			},
+			{ budget, evaluations: 1 },
+		);
 	}
 
 	async function run(input: {
 		dataset: string;
 		plan: SqlStatement[];
 		queries: string[];
-		limited: boolean;
+		budget: EngineBudget;
 	}): Promise<SqlRun[]> {
 		if (input.queries.length === 0) return [];
 		return queue.schedule(
@@ -290,7 +301,7 @@ export function createSqlEngine(
 				await rest(memory);
 				return input.queries.map((_, i) => outcomes[i] ?? timeout(i));
 			},
-			input.limited ? input.queries.length : 0,
+			{ budget: input.budget, evaluations: input.queries.length },
 		);
 	}
 

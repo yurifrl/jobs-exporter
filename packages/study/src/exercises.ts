@@ -24,6 +24,7 @@ import { type DatasetRow, datasetsByIds } from "./datasets.ts";
 import type { Db } from "./db.ts";
 import { type Block, sameJson, shapedBlocks } from "./page-document.ts";
 import { StudyRefusal } from "./refusal.ts";
+import { AI_CALLERS, type StartedBy } from "./tables.ts";
 
 export type { SqlStatement };
 
@@ -39,20 +40,38 @@ export type SqlRun =
 	  }
 	| { ok: false; code: "query_timeout"; message: string };
 
+/**
+ * Whose per-minute budget a call counts toward: "owner" (Yuri's answers and
+ * runs from the page or the CLI), "ai" (an AI caller's answers, runs, page
+ * gates and dataset loads; AI callers also hold at most half the engine's
+ * places), or "none" (Yuri's page gates and loads, bounded by their own caps).
+ */
+export type EngineBudget = "owner" | "ai" | "none";
+
+/** The budget of a caller's answers and runs. */
+export function budgetOf(startedBy: StartedBy): EngineBudget {
+	return AI_CALLERS.includes(startedBy) ? "ai" : "owner";
+}
+
+/** The budget of a caller's page gates and dataset loads: an AI caller's count. */
+export function gateBudgetOf(startedBy: StartedBy): EngineBudget {
+	return AI_CALLERS.includes(startedBy) ? "ai" : "none";
+}
+
 export type SqlEngine = {
 	/** Loads a dataset into a fresh database: null when it loads, else Postgres's message. */
-	load(plan: SqlStatement[]): Promise<string | null>;
+	load(plan: SqlStatement[], budget?: EngineBudget): Promise<string | null>;
 	/**
 	 * Runs each query in a fresh database holding the dataset. `dataset` names
-	 * the dataset and its version (`<id>@<updatedAt>`). `limited` calls (an
-	 * answer, a run) count toward the per-minute limit; page gates do not.
-	 * Throws `EngineBusy` when the queue is full or the limit is reached.
+	 * the dataset and its version (`<id>@<updatedAt>`). Each query counts
+	 * toward `budget`. Throws `EngineBusy` when the queue is full, the
+	 * caller's places are taken or its budget is used up.
 	 */
 	run(input: {
 		dataset: string;
 		plan: SqlStatement[];
 		queries: string[];
-		limited: boolean;
+		budget: EngineBudget;
 	}): Promise<SqlRun[]>;
 };
 
@@ -114,8 +133,8 @@ export async function prepareExercises(
 	options: {
 		budgetMs?: number;
 		now?: () => number;
-		/** Count the evaluations toward the engine's per-minute limit (an AI caller's write). */
-		limited?: boolean;
+		/** Whose budget the evaluations count toward (an AI caller's write: "ai"). */
+		budget?: EngineBudget;
 	} = {},
 ): Promise<Prepared> {
 	const prepared: Prepared = { problems: [], datasets: new Map() };
@@ -168,7 +187,7 @@ export async function prepareExercises(
 				dataset: datasetKey(row),
 				plan: sqlLoadPlan(row.data as SqlDataset),
 				queries: [props.solution, ...props.pitfalls.map((p) => p.query)],
-				limited: options.limited ?? false,
+				budget: options.budget ?? "none",
 			});
 		} catch (error) {
 			if (!(error instanceof EngineBusy)) throw error;
@@ -321,12 +340,13 @@ export async function gradeSqlAnswer(
 	block: string,
 	props: SqlCheck,
 	query: string,
+	budget: EngineBudget,
 ): Promise<SqlVerdict> {
 	const { engine, row } = await sqlSetup(db, engines, block, props);
 	const input = {
 		dataset: datasetKey(row),
 		plan: sqlLoadPlan(row.data as SqlDataset),
-		limited: true,
+		budget,
 	};
 	const [run] = await engine.run({ ...input, queries: [query] });
 	if (!run) throw new Error("the SQL engine returned no outcome");
@@ -371,6 +391,7 @@ export async function runSqlExercise(
 	block: string,
 	props: SqlCheck,
 	query: string,
+	budget: EngineBudget,
 ): Promise<ExerciseRun> {
 	const { engine, row } = await sqlSetup(db, engines, block, props);
 	const started = Date.now();
@@ -378,7 +399,7 @@ export async function runSqlExercise(
 		dataset: datasetKey(row),
 		plan: sqlLoadPlan(row.data as SqlDataset),
 		queries: [query],
-		limited: true,
+		budget,
 	});
 	if (!run) throw new Error("the SQL engine returned no outcome");
 	if (!run.ok) {

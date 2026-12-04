@@ -113,7 +113,7 @@ async function one(query: string, plan = PLAN): Promise<SqlRun> {
 		dataset: `test@${plan === PLAN ? 0 : ++version}`,
 		plan,
 		queries: [query],
-		limited: false,
+		budget: "none",
 	});
 	if (!run) throw new Error("no outcome");
 	return run;
@@ -180,7 +180,7 @@ describe("the SQL engine", () => {
 				"select txid_current()::text as x, pg_advisory_lock(7)::text as l",
 				"select txid_current()::text as x, (select count(*) from pg_locks where locktype = 'advisory')::text as l",
 			],
-			limited: false,
+			budget: "none",
 		});
 		// The same transaction ID twice: the second run started from the same
 		// template, not after the first. And the first run's lock is gone.
@@ -340,7 +340,7 @@ describe("the SQL engine's security suite", () => {
 					dataset: "test@0",
 					plan: PLAN,
 					queries: ["select 1"],
-					limited: true,
+					budget: "owner",
 				})
 				.then(
 					() => "served",
@@ -360,7 +360,7 @@ describe("the SQL engine's security suite", () => {
 					dataset: "test@0",
 					plan: PLAN,
 					queries: ["select 1", "select 2"],
-					limited: limitedCall,
+					budget: limitedCall ? "owner" : "none",
 				});
 			await call(true);
 			await expect(call(true)).rejects.toBeInstanceOf(EngineBusy);
@@ -377,14 +377,14 @@ describe("the SQL engine's security suite", () => {
 				dataset: "test@0",
 				plan: PLAN,
 				queries: ["select 1"],
-				limited: false,
+				budget: "none",
 			});
 			await expect(
 				slow.run({
 					dataset: "test@0",
 					plan: PLAN,
 					queries: ["select 1"],
-					limited: false,
+					budget: "none",
 				}),
 			).rejects.toBeInstanceOf(EngineBusy);
 			await first;
@@ -405,7 +405,7 @@ describe("the SQL engine's worker lifecycle", () => {
 				dataset: "x",
 				plan: [],
 				queries: ["select 1"],
-				limited: false,
+				budget: "none",
 			});
 			expect(run?.ok).toBe(false);
 			expect(broken.alive).toBe(false);
@@ -425,7 +425,7 @@ describe("the SQL engine's worker lifecycle", () => {
 				dataset: "x",
 				plan: [],
 				queries: ["select 1"],
-				limited: false,
+				budget: "none",
 			});
 			expect(run?.ok === false && run.code).toBe("query_timeout");
 			expect(stuck.workers).toBe(0);
@@ -440,7 +440,7 @@ describe("the SQL engine's worker lifecycle", () => {
 				dataset: "test@0",
 				plan: PLAN,
 				queries: ["select 1"],
-				limited: false,
+				budget: "none",
 			});
 		const roomy = createSqlEngine({ rssMaxBytes: 8e9 });
 		const tight = createSqlEngine({ rssMaxBytes: 50e6 });
@@ -463,7 +463,7 @@ describe("the SQL engine's worker lifecycle", () => {
 				dataset: "test@0",
 				plan: PLAN,
 				queries: ["select 1"],
-				limited: false,
+				budget: "none",
 			});
 			expect(brief.alive).toBe(true);
 			await new Promise((resolve) => setTimeout(resolve, 1_000));

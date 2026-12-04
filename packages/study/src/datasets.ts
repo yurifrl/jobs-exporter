@@ -12,7 +12,7 @@ import {
 } from "@exporter/blocks";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
-import type { Engines } from "./exercises.ts";
+import { type Engines, gateBudgetOf } from "./exercises.ts";
 import { blockDatasets, blocksEachShaped } from "./page-document.ts";
 import { StudyRefusal } from "./refusal.ts";
 import {
@@ -111,7 +111,10 @@ export async function putDataset(
 	if (checked.ok && input.kind === "sql") {
 		const engine = options.engines?.sql;
 		const message = engine
-			? await engine.load(sqlLoadPlan(data as SqlDataset))
+			? await engine.load(
+					sqlLoadPlan(data as SqlDataset),
+					gateBudgetOf(options.startedBy),
+				)
 			: null;
 		if (!engine)
 			problems.push(

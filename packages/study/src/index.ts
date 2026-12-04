@@ -23,6 +23,7 @@ export {
 	type TopicRow,
 } from "./demand.ts";
 export {
+	type EngineBudget,
 	EngineBusy,
 	type Engines,
 	type ExerciseRun,

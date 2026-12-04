@@ -37,7 +37,12 @@ import {
 	loadEvidence,
 	resolves,
 } from "./evidence.ts";
-import { type Engines, type Prepared, prepareExercises } from "./exercises.ts";
+import {
+	type Engines,
+	gateBudgetOf,
+	type Prepared,
+	prepareExercises,
+} from "./exercises.ts";
 import {
 	type ClipVideo,
 	clipVideo,
@@ -609,7 +614,7 @@ async function putOnce(
 		options.engines ?? {},
 		document,
 		read?.document ?? null,
-		{ limited: AI_CALLERS.includes(options.startedBy) },
+		{ budget: gateBudgetOf(options.startedBy) },
 	);
 	return db.transaction(async (tx) => {
 		await lockPages(tx);
@@ -690,7 +695,7 @@ async function patchOnce(
 		options.engines ?? {},
 		document,
 		read.document,
-		{ limited: AI_CALLERS.includes(options.startedBy) },
+		{ budget: gateBudgetOf(options.startedBy) },
 	);
 	return db.transaction(async (tx) => {
 		await lockPages(tx);

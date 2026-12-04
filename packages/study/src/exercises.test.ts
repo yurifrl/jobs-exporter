@@ -75,7 +75,7 @@ const ALL_ROWS = counts([
 function fakeEngine(
 	answers: Record<string, SqlRun> = {},
 	hooks: { onRun?: () => Promise<void> } = {},
-): SqlEngine & { runs: string[][]; loads: number } {
+): SqlEngine & { runs: string[][]; loads: number; budgets: string[] } {
 	const known: Record<string, SqlRun> = {
 		[SOLUTION]: { ok: true, result: RIGHT, ms: 3 },
 		[PITFALL]: { ok: true, result: ALL_ROWS, ms: 3 },
@@ -86,12 +86,16 @@ function fakeEngine(
 	const engine = {
 		runs: [] as string[][],
 		loads: 0,
-		async load() {
+		/** Each call's budget: `load:<budget>` or `run:<budget>`. */
+		budgets: [] as string[],
+		async load(_plan: unknown, budget = "none") {
 			engine.loads += 1;
+			engine.budgets.push(`load:${budget}`);
 			return null;
 		},
-		async run(input: { queries: string[] }) {
+		async run(input: { queries: string[]; budget: string }) {
 			engine.runs.push(input.queries);
+			engine.budgets.push(`run:${input.budget}`);
 			await hooks.onRun?.();
 			return input.queries.map(
 				(q) =>
@@ -320,19 +324,19 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 			]);
 		});
 
-		test("an AI caller's page write counts its evaluations toward the per-minute limit; Yuri's does not", async () => {
+		test("an AI caller's page write counts its evaluations toward the AI budget; Yuri's does not", async () => {
 			const { doc, put, engine } = await seed();
-			const limits: boolean[] = [];
+			const limits: string[] = [];
 			const run = engine.run.bind(engine);
 			engine.run = async (input) => {
-				limits.push((input as { limited: boolean }).limited);
+				limits.push(input.budget);
 				return run(input);
 			};
 			await put(doc(), "mcp");
 			const d = doc();
 			d.elements["per-service"].props.prompt = "Count per service.";
 			await put(d, "page");
-			expect(limits).toEqual([true, false]);
+			expect(limits).toEqual(["ai", "none"]);
 		});
 
 		test("checks left when the 20 s budget runs out get engine_timeout", async () => {
@@ -551,13 +555,58 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 			expect(await state.db.select().from(studyAttempts)).toEqual([]);
 		});
 
+		test("each caller's engine calls count toward its own budget: an AI caller's answers, runs and loads as ai, Yuri's answers and runs as owner, his loads not at all", async () => {
+			const { doc, put, engines, engine } = await seed();
+			await put(doc());
+			engine.budgets.length = 0;
+			const sql = { kind: "sql" as const, query: SOLUTION };
+			await answer(
+				state.db,
+				{ ...target("per-service"), answer: sql },
+				as("mcp", engines),
+			);
+			await answer(
+				state.db,
+				{ ...target("per-service"), answer: sql },
+				as("page", engines),
+			);
+			await runExercise(
+				state.db,
+				{ ...target("per-service"), query: SOLUTION },
+				{ startedBy: "chat", engines },
+			);
+			await runExercise(
+				state.db,
+				{ ...target("per-service"), query: SOLUTION },
+				{ startedBy: "cli", engines },
+			);
+			await putDataset(
+				state.db,
+				{ ...FIXTURE_SQL_DATASET, name: "incidents-ai" },
+				as("agent", engines),
+			);
+			await putDataset(
+				state.db,
+				{ ...FIXTURE_SQL_DATASET, name: "incidents-yuri" },
+				as("cli", engines),
+			);
+			expect(engine.budgets).toEqual([
+				"run:ai",
+				"run:owner",
+				"run:ai",
+				"run:owner",
+				"load:ai",
+				"load:none",
+			]);
+		});
+
 		test("runExercise shows Yuri's own rows, not compared; a failure is an error, not a refusal", async () => {
 			const { doc, put, engines } = await seed();
 			await put(doc());
 			const run = await runExercise(
 				state.db,
 				{ ...target("per-service"), query: PITFALL },
-				{ engines },
+				{ startedBy: "page", engines },
 			);
 			expect(run).toEqual({
 				result: {
@@ -576,7 +625,7 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 			const failed = await runExercise(
 				state.db,
 				{ ...target("per-service"), query: "SELEC 1" },
-				{ engines },
+				{ startedBy: "page", engines },
 			);
 			expect(failed.result).toBeNull();
 			expect(failed.error).toMatchObject({ code: "query_failed", position: 1 });
@@ -584,7 +633,7 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 				runExercise(
 					state.db,
 					{ ...target("probe-fix"), query: "select 1" },
-					{ engines },
+					{ startedBy: "page", engines },
 				),
 			);
 			expect(codes(wrongKind)).toEqual(["wrong_kind"]);

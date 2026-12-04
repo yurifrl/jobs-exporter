@@ -939,8 +939,10 @@ export function studyRouter({
 			),
 		),
 
-		runExercise: os.study.runExercise.handler(({ input }) =>
-			answer("study.runExercise", () => runExercise(db, input, { engines })),
+		runExercise: os.study.runExercise.handler(({ input, context }) =>
+			answer("study.runExercise", () =>
+				runExercise(db, input, { startedBy: context.startedBy, engines }),
+			),
 		),
 
 		flag: os.study.flag.handler(({ input, context }) =>
