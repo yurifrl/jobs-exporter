@@ -30,11 +30,7 @@ import {
 	type TopicView,
 } from "@exporter/contract";
 import { cvItems, cvPicks } from "@exporter/cv";
-import {
-	listStories,
-	profileStories,
-	type StoredStory,
-} from "@exporter/profile";
+import { listStories, type StoredStory } from "@exporter/profile";
 import { type FetchLike, fosdemFetch } from "@exporter/sources";
 import {
 	addCards,
@@ -62,7 +58,6 @@ import {
 	home,
 	type InterviewRow,
 	impliedStage,
-	interviewPicks,
 	lastPractice,
 	listCards,
 	listDatasets,
