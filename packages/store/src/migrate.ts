@@ -468,15 +468,34 @@ async function ensureReadOnlyRole(
 	await client.begin(async (tx) => {
 		const [existing] = await tx`SELECT 1 FROM pg_roles WHERE rolname = ${role}`;
 		if (!existing) await tx`CREATE ROLE ${tx(role)}`;
+		// Postgres 16 refuses even NOSUPERUSER, NOCREATEDB, NOREPLICATION and
+		// NOBYPASSRLS from a role that lacks the attribute (in the cluster,
+		// migrate runs as the database owner with CREATEROLE, not a
+		// superuser). A non-superuser sets only what it may, then checks the
+		// rest is already off.
+		const [me] = await tx<
+			{ superuser: boolean }[]
+		>`SELECT rolsuper AS superuser FROM pg_roles WHERE rolname = current_user`;
+		const attributes = me?.superuser
+			? "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
+			: "NOCREATEROLE NOINHERIT";
 		// ALTER ROLE takes no bind parameters, so the server quotes the values
 		// with format(): %I for the name, %L for the password.
 		const [statement] = await tx<{ sql: string }[]>`
 			SELECT format(
-				'ALTER ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT',
+				'ALTER ROLE %I WITH LOGIN PASSWORD %L ' || ${attributes}::text,
 				${role}::text, ${password}::text
 			) AS sql`;
 		if (!statement) throw new Error("format() returned no row");
 		await tx.unsafe(statement.sql);
+		const [unsafe] = await tx`
+			SELECT 1 FROM pg_roles WHERE rolname = ${role}
+			AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)`;
+		if (unsafe) {
+			throw new Error(
+				`role ${role} has SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS; it must have none`,
+			);
+		}
 		await tx`ALTER ROLE ${tx(role)} SET default_transaction_read_only = on`;
 
 		const [current] = await tx<
