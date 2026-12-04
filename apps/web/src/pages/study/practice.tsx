@@ -188,6 +188,13 @@ function Practice({
 		return () => clearInterval(timer);
 	}, [revealed]);
 
+	// The reveal button hides itself, so focus moves to the checklist itself (not
+	// a button: Enter and Space on a focused button would not reach the keys).
+	const pointsList = useRef<HTMLOListElement>(null);
+	useEffect(() => {
+		if (revealed) pointsList.current?.focus();
+	}, [revealed]);
+
 	const elapsed = Math.floor(((revealedAt ?? now) - startedAt.current) / 1000);
 	const left = seconds - elapsed;
 
@@ -263,7 +270,12 @@ function Practice({
 			<h2 className="st-pr-prompt">{prompt}</h2>
 			<p className="st-pr-last st-small">{last}</p>
 			<WhyChips chips={why} />
-			<ol className="st-pr-points" aria-hidden={!revealed}>
+			<ol
+				className="st-pr-points"
+				aria-hidden={!revealed}
+				ref={pointsList}
+				tabIndex={-1}
+			>
 				{points.map((point, i) => (
 					<li key={`${point.label ?? ""}:${point.text}`}>
 						<button

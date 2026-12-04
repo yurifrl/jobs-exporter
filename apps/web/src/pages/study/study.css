@@ -4873,3 +4873,8 @@ button.st-pl-open {
 		grid-template-columns: minmax(0, 1fr) 76px;
 	}
 }
+
+/* the checklist takes focus when it is revealed; it is not a control, so no ring */
+.st-root .st-pr-points:focus {
+	outline: none;
+}
