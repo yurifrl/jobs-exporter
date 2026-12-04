@@ -500,3 +500,13 @@ Built in the `study-st6` worktree: interviews with `kind` and `covers`, debriefs
 15. **Smaller additions to existing outputs:** `TopicView.cvEvidence`; `TopicSummary.asked` (the worst outcome in any debrief) and `cvFactor`; `Preview.stories` and `probes`; `StudyHome.debriefDue`; `StudySession.scope`, `preset` and `round`; `InterviewView.kind` and `covers`. `setInterview`'s `kind` and `covers` left out keep what is stored; null clears them. A question tagged when the debrief is saved has `tagged_by` the page or the CLI.
 16. **The debrief chip** of a round of kind `other` reads "asked in your C6 Bank round on 4 Dec · blanked" (no kind word).
 17. **The web (only so it type-checks, builds and passes):** the session player leaves story and probe items out (`playable` in `session.ts`, as ST4 did before its screens), and the debrief chip takes the interview chip's style until slice 4 gives it one.
+
+## Built differently (slice 4 and the sheet, the web; 2026-12-04)
+
+1. **The timeline merges stage rows and debriefs by date**, then the interview row last (a debrief is placed at the end of its day). The design's order "rows, then debriefs" would put a recruiter screen's debrief after a later interviewing row.
+2. **The submission page reads the interview from the war room** (`study.company`), so it shows the current interview only when the submission is linked to a company record; there is no read of one submission's interview. The "Next interview" form works either way.
+3. **"Practise these" on the probes page** plays the experience's fresh probes one after another on the page (`study.practice` with no session), because `nextSession` has no probes-only scope. The story bank's "Practise" works the same way for one story.
+4. **The topic page shows no debrief chip of its own**: its chips come from the page's `why` refs, which the skill writes. The debrief chip shows on session items (server chips) and the home's topic list shows "asked in a debrief · <outcome>" from `TopicSummary.asked`.
+5. **A probe's grade is suggested like a story's**, generalised: every point ticked is nailed, half or more (rounded up) is shaky, fewer is blanked. Both items get a two-minute timer.
+6. **On a phone the war room's two Start buttons and the round picker are fixed to the bottom of the screen** (not sticky: a sticky dock at the end of the page would never pin).
+7. **The seed** removes a new submission's own "saved" row after adding backdated stages, and sends its one AI draft straight to the throwaway API with `x-exporter-started-by: agent`, since the CLI speaks only as itself.
