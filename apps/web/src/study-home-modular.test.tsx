@@ -214,6 +214,8 @@ function home(over: Partial<StudyHome> = {}): StudyHome {
 			{ group: "topic", total: 4, new: 1, due: 0, done: 3 },
 			{ group: "cards", total: 3, new: 0, due: 2, done: 1 },
 			{ group: "check", total: 2, new: 0, due: 0, done: 2 },
+			{ group: "drill", total: 2, new: 0, due: 0, done: 0 },
+			{ group: "video", total: 3, new: 0, due: 0, done: 1 },
 		],
 		layout: layout(),
 		...over,
@@ -513,11 +515,15 @@ describe("the home's components", () => {
 			"#study/library?kind=topic",
 			"#study/library?kind=cards",
 			"#study/library?kind=check",
+			"#study/library?kind=drill",
+			"#study/library?kind=video",
 		]);
 		expect(tiles.map(text)).toEqual([
 			"4Topic pages1 new",
 			"3Cards2 due",
 			"2Checksall done",
+			"2Drills\u00a0",
+			"3Videos1 done",
 		]);
 		const links = [
 			...mod(m.host, "By kind").querySelectorAll(".st-mod-foot a"),

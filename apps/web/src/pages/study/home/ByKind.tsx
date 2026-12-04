@@ -12,7 +12,10 @@ function status(k: Kind): string {
 		k.new > 0 ? `${k.new} new` : null,
 		k.due > 0 ? `${k.due} due` : null,
 	].filter(Boolean);
-	return parts.length > 0 ? parts.join(" · ") : "all done";
+	if (parts.length > 0) return parts.join(" · ");
+	if (k.done === k.total) return "all done";
+	// Nothing new or due and not all done: a blank line keeps the tiles even.
+	return k.done > 0 ? `${k.done} done` : "\u00a0";
 }
 
 export function ByKind({ home, frame }: { home: StudyHome; frame: Frame }) {

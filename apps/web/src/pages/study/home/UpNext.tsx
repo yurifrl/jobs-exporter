@@ -156,7 +156,9 @@ export function UpNext({ home, frame }: { home: StudyHome; frame: Frame }) {
 					/>
 					<div className="st-mod-foot">
 						<span className="st-rail-pos" aria-live="polite">
-							{pos.first}–{pos.last} of {entries.length}
+							{pos.first === pos.last
+								? `${pos.first} of ${entries.length}`
+								: `${pos.first}–${pos.last} of ${entries.length}`}
 						</span>
 						<a href={buildLibraryHash({ ...NO_FILTERS, sort: "due" })}>
 							Everything due and in progress
