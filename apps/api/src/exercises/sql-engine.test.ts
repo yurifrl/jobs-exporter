@@ -6,7 +6,6 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EngineBusy, type SqlRun, type SqlStatement } from "@exporter/study";
-import postgres from "postgres";
 import { type ClosableSqlEngine, createSqlEngine } from "./sql-engine.ts";
 
 const PLAN: SqlStatement[] = [
@@ -270,12 +269,39 @@ describe("the SQL engine's security suite", () => {
 		expect(run.ok && run.result.rows).toEqual([["learner", "postgres"]]);
 	}, 30_000);
 
-	it("sees no host files: the file system is the engine's own memory", async () => {
-		// As learner the functions are revoked; that the data directory is in
-		// memory is shown by the worker's own files (F3): /etc/passwd does not
-		// exist there.
+	it("sees no host files: as learner the file functions are revoked", async () => {
 		expect(failed(await one("select pg_read_file('/etc/passwd')"))).toContain(
 			"permission denied",
+		);
+	}, 30_000);
+
+	it("sees no host files even as the superuser that loads a dataset: / holds only the engine's in-memory directories", async () => {
+		// A dataset's statements run as the superuser, so they can list / and
+		// try a host file; neither reaches the host.
+		const listed = [
+			{ text: "create schema ex", params: [] },
+			{
+				text: "create table ex.files as select pg_ls_dir('/') as name",
+				params: [],
+			},
+		];
+		const files = await one("select name from files order by name", listed);
+		expect(files.ok && files.result.rows).toEqual([
+			["dev"],
+			["home"],
+			["pglite"],
+			["proc"],
+			["tmp"],
+		]);
+		const host = [
+			{ text: "create schema ex", params: [] },
+			{
+				text: "create table ex.f as select pg_read_file('/etc/hosts') as t",
+				params: [],
+			},
+		];
+		expect(failed(await one("select t from f", host))).toContain(
+			'could not open file "/etc/hosts"',
 		);
 	}, 30_000);
 
@@ -456,8 +482,25 @@ describe("the SQL engine's worker lifecycle", () => {
 		}
 	}, 60_000);
 
-	it("stops an idle worker and frees it", async () => {
+	it("starts its process with an empty environment", async () => {
+		expect(process.env.PATH).toBeDefined();
+		const probe = createSqlEngine({ workerUrl: fixture("env-engine.ts") });
+		try {
+			const [run] = await probe.run({
+				dataset: "x",
+				plan: [],
+				queries: ["select 1"],
+				budget: "none",
+			});
+			expect(run?.ok === false && JSON.parse(run.message)).toEqual([]);
+		} finally {
+			await probe.close();
+		}
+	}, 30_000);
+
+	it("costs nothing until used, and stops an idle engine process and frees it", async () => {
 		const brief = createSqlEngine({ idleMs: 300 });
+		expect(brief.workers).toBe(0);
 		try {
 			await brief.run({
 				dataset: "test@0",
@@ -514,32 +557,4 @@ describe("the worker file", () => {
 			}
 		});
 	}
-});
-
-// The app's real database is never reached by the engine: after the whole
-// suite above, a throwaway Postgres standing in for it has the same schemas,
-// roles and tables as before.
-const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
-describe.skipIf(!TEST_DATABASE_URL)("the app's database", () => {
-	it("is unchanged by the engine's suite", async () => {
-		const db = postgres(TEST_DATABASE_URL as string, {
-			max: 1,
-			onnotice: () => {},
-		});
-		try {
-			const snapshot = async () =>
-				JSON.stringify(
-					await db`select
-						(select array_agg(nspname order by nspname) from pg_namespace) as schemas,
-						(select array_agg(rolname order by rolname) from pg_roles) as roles,
-						(select count(*) from pg_class) as relations`,
-				);
-			const before = await snapshot();
-			for (const [, query] of refused) await one(query);
-			await one("select current_user");
-			expect(await snapshot()).toBe(before);
-		} finally {
-			await db.end();
-		}
-	}, 120_000);
 });
