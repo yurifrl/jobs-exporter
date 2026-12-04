@@ -339,6 +339,21 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 			expect(limits).toEqual(["ai", "none"]);
 		});
 
+		test("a page refused for its structure is refused without running the engine", async () => {
+			const { doc, put, engine } = await seed();
+			// Seven sql checks: the shape holds, the page rules refuse it.
+			const d = doc();
+			for (let i = 2; i <= 7; i++) {
+				const key = `per-service-${i}`;
+				d.elements[key] = structuredClone(d.elements["per-service"]);
+				d.elements[key].props.prompt = `Count per service (${i}).`;
+				d.elements.page.children.push(key);
+			}
+			const error = await refusal(put(d));
+			expect(codes(error)).toContain("too_many_engine_checks");
+			expect(engine.runs).toEqual([]);
+		});
+
 		test("checks left when the 20 s budget runs out get engine_timeout", async () => {
 			const { doc, engines } = await seed();
 			const prepared = await prepareExercises(state.db, engines, doc(), null, {

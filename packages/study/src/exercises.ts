@@ -1,6 +1,6 @@
 // Exercises the server checks (ST5, docs/designs/study-st5.md §2 and §3):
 // what the study package needs from the engines, given by the caller as it
-// gives the tracker (the engines run untrusted queries in worker threads,
+// gives the tracker (the engines run untrusted queries in a child process,
 // which packages may not start, so they live in `apps/api/src/exercises/`);
 // the engine pre-pass of a page write (L40), which runs before the page's
 // transaction and lock, never inside them; and the engine side of an answer
@@ -8,6 +8,8 @@
 import {
 	type Cell,
 	canonicalCell,
+	checkPage,
+	ENGINE_CHECKS_MAX,
 	gradeSql,
 	type PageDocument,
 	type PageProblem,
@@ -123,7 +125,9 @@ export type Prepared = {
  * pitfall must run and must not. A check left as it was stored was proven at
  * its own save, and its dataset cannot have changed since (`dataset_in_use`).
  * A missing or non-`sql` dataset is left to `gatePage` (`dataset_unknown`).
- * Runs with no transaction and no lock; the whole pass has a 20 s budget.
+ * A page `checkPage` refuses is refused for that without running anything,
+ * and never more than ENGINE_CHECKS_MAX checks run. Runs with no
+ * transaction and no lock; the whole pass has a 20 s budget.
  */
 export async function prepareExercises(
 	db: Db,
@@ -150,6 +154,8 @@ export async function prepareExercises(
 	// appeared or changed since (`dataset_changed`).
 	for (const row of rows.values())
 		if (row.kind === "sql") prepared.datasets.set(row.id, row.updatedAt);
+	// The page is refused for its structure anyway: no engine work for it.
+	if (!checkPage(candidate).ok) return prepared;
 	const engine = engines.sql;
 	if (!engine) {
 		for (const [key] of checks)
@@ -167,7 +173,7 @@ export async function prepareExercises(
 	);
 	const now = options.now ?? (() => performance.now());
 	const deadline = now() + (options.budgetMs ?? PREPASS_MS);
-	for (const [key, props] of checks) {
+	for (const [key, props] of checks.slice(0, ENGINE_CHECKS_MAX)) {
 		const at = `/elements/${key}/props`;
 		const row = rows.get(props.dataset);
 		if (row?.kind !== "sql") continue;
