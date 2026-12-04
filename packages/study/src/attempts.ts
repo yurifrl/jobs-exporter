@@ -344,7 +344,7 @@ async function storedAttempt(
 /**
  * Runs Yuri's query on a `sql` check's dataset (`study.runExercise`): his
  * own rows, not compared and not recorded. Ungraded and unlimited but for
- * the engine's per-minute limit (L38).
+ * the caller's per-minute engine budget (L38).
  */
 export async function runExercise(
 	db: Db,

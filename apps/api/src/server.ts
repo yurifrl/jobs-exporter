@@ -120,7 +120,8 @@ const app = createApp({
 			runGws(args, { timeoutMs: GWS_TIMEOUT_MS, path: mailSettings.gwsPath }),
 	},
 	forms: { settings: formSettings, http: formsHttp(formSettings) },
-	// SQL exercises run in PGlite in a worker thread, started on first use.
+	// SQL exercises run in PGlite in a child process, started on first use and
+	// stopped after 2 idle minutes; off with SQL_EXERCISES=off.
 	engines: createEngines(process.env),
 	allowedHosts: allowedHosts(config.port, process.env.ALLOWED_HOSTS),
 	serverHosts: serverHosts(config.port),
