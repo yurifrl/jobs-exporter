@@ -16,7 +16,7 @@ Debriefs, interview rows and stories are Yuri's own data. You read them, tag, pi
 For each question whose topic is `null`:
 
 1. Call `study_suggestTopics { text }` with the question's text. It is a word match, not AI; it can miss.
-2. Prefer an existing slug from `study_listTopics` and `demand.md`. Tag it with `study_tagQuestion { questionId, topic }`. The app refuses a question that already has a tag (`already_tagged`): leave it alone. A tag never changes the text or the outcome.
+2. Prefer an existing slug from `study_listTopics` and `demand.md`. Tag it with `study_tagQuestion { questionId, topic }`. The app refuses a question that already has a tag (`already_tagged`): leave it alone. A tag never changes the text or the outcome. A question's ID stays the same when Yuri edits the debrief (questions are updated in place by position; only questions he removes from the end go), and your tag stays yours while he keeps its topic.
 3. Only when no existing topic fits, create one with `study_setDemand`: a new slug and title, and the question's own text as the quote for that debrief's submission. The question is Yuri's own report, so it is a true quote. Then tag the question with the new slug.
 4. A question that is not about a study topic (small talk, "why this company") stays untagged. Do not force it.
 
@@ -24,8 +24,8 @@ For each question whose topic is `null`:
 
 A claim on the CV lowers the topic's gap a little, and is what an interviewer will dig into.
 
-1. Read the items with `cv_listItems`. Use only items with `contentBy: yuri`. An item Claude wrote is not his claim.
-2. For a topic you are touching, add `cv: [{ cvItemId, quote }]` (up to 10) to its entry in `study_setDemand`. The quote is copied exactly from that item's current text, after whitespace is collapsed. Check each quote against the text before sending.
+1. Read the items with `cv_listItems`. Use only items with `contentBy: yuri` that a CV version picks; the app refuses an item no CV picks (`cv_item_unused`). An item Claude wrote is not his claim.
+2. For a topic you are touching, add `cv: [{ cvItemId, quote }]` (up to 10) to its entry in `study_setDemand`. The quote is copied exactly from that item's current text, after whitespace is collapsed, and is a phrase: at least 15 characters and 3 words. Check each quote against the text before sending.
 3. `cv` is replaced whole, like `demand`: send every entry the topic should keep.
 4. No item shows the topic: send no `cv`. Never stretch an item to fit.
 
@@ -85,7 +85,7 @@ Only as a draft, only from Yuri's own words.
 
 - The source is what he said in this conversation, or a debrief note he wrote. Nothing else: not the CV, not a posting, not your guess of what he might have done.
 - `profile_setStory` writes it as a draft (`origin: ai`, not reviewed). Fill `originNote` with where the words came from ("Yuri, this chat, 4 Dec: the on-call story" or "debrief 12 note"). The app refuses a draft without it.
-- At most 5 drafts a day, and 20 waiting in all (`draft_cap`).
+- At most 5 drafts created a day (deleting one does not give it back), and 20 waiting in all (`draft_cap`).
 - You may edit or delete only your own unreviewed drafts (`story_not_draft` for anything else). Never overwrite Yuri's story.
 - Keep his wording. Split it into situation, task, action and result without adding a detail he did not give. A part he did not give stays short and honest; if a part is missing, ask him instead of drafting.
 - Tell Yuri the drafts are waiting for his review. He reviews them on the page.

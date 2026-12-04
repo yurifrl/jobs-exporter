@@ -61,7 +61,7 @@ A recruiter's mail that says what an interview covers outranks the posting: add 
 **Debriefs, CV evidence, kind and covers** (`interview.md`):
 
 - A question Yuri was asked in a debrief outranks a posting as demand evidence. Tag untagged debrief questions with `study_tagQuestion`: existing slugs first (`study_suggestTopics` helps); create a topic with `study_setDemand` only when none fits, with the question as the quote.
-- Record CV evidence in `study_setDemand` `cv: [{ cvItemId, quote }]`, quotes copied exactly from `cv_listItems` text of items with `contentBy: yuri`.
+- Record CV evidence in `study_setDemand` `cv: [{ cvItemId, quote }]`, quotes (at least 15 characters and 3 words) copied exactly from `cv_listItems` text of items with `contentBy: yuri` that a CV version picks.
 - Set `kind` and `covers` on an interview only from a calendar event or a recruiter's mail, and quote it in the report.
 
 **Interview dates:** `study_setInterview` `{ submissionId, at, stageId? }` only from a calendar event or a recruiter's mail that gives the date and time. Never from a stage name, a guess or "next week". No evidence, no date.
