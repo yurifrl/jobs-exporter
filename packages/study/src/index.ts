@@ -75,7 +75,7 @@ export {
 } from "./pages.ts";
 export { progress } from "./progress.ts";
 export { StudyNotFound, StudyRefusal, VersionConflict } from "./refusal.ts";
-export { nextSession, type Session } from "./session.ts";
+export { type Available, nextSession, type Session } from "./session.ts";
 export { loadSnapshot, type Snapshot } from "./snapshot.ts";
 export { listSources, putSources, type SourceRow } from "./sources.ts";
 export {

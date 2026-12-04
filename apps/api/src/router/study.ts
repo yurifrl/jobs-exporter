@@ -703,6 +703,8 @@ export function studyRouter({
 		fosdemSleep ? { sleep: fosdemSleep } : {},
 	);
 	const snapshot = () => loadSnapshot(db, tracker, { now: now(), timeZone });
+	// What this server can check: sessions and home leave out what it cannot.
+	const available = { sql: engines.sql !== undefined };
 
 	async function pageVersions(
 		topicIds: number[],
@@ -909,7 +911,7 @@ export function studyRouter({
 		})),
 
 		nextSession: os.study.nextSession.handler(async ({ input }) =>
-			toSession(nextSession(input.minutes, await snapshot())),
+			toSession(nextSession(input.minutes, await snapshot(), available)),
 		),
 
 		grade: os.study.grade.handler(({ input, context }) =>
@@ -975,6 +977,7 @@ export function studyRouter({
 			const view = home(
 				snap,
 				await minutesByDay(db, { now: snap.now, timeZone }),
+				available,
 			);
 			return {
 				today: view.today,

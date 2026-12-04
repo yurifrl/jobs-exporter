@@ -821,6 +821,25 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 			expect(view.previews[30]).toMatchObject({ handsOn: 2, checks: 0 });
 		});
 
+		test("with no SQL engine, sessions and home previews leave sql checks out", async () => {
+			const { doc, put } = await seed();
+			await put(doc());
+			await deletePage(state.db, "k8s-networking");
+			const snapshot = await loadSnapshot(state.db, tracker, {
+				now: NOW,
+				timeZone: TZ,
+			});
+			const off = { sql: false };
+			const offered = handsOn(nextSession(30, snapshot, off).items);
+			expect(offered).not.toContain("per-service");
+			expect(offered.length).toBeGreaterThan(0);
+			expect(handsOn(nextSession(30, snapshot, { sql: true }).items)).toContain(
+				"per-service",
+			);
+			const view = home(snapshot, [], off);
+			expect(view.previews[30]).toMatchObject({ handsOn: offered.length });
+		});
+
 		test("a hands-on check whose dataset is missing is not offered", async () => {
 			const { doc, put, shell } = await seed();
 			await put(doc());

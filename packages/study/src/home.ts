@@ -7,6 +7,7 @@ import type { Db } from "./db.ts";
 import { isNew } from "./fsrs.ts";
 import { scoreTopics, type TopicScore } from "./score.ts";
 import {
+	type Available,
 	dueCards,
 	HANDS_ON_KINDS,
 	nextSession,
@@ -169,10 +170,11 @@ function earliestDue(snapshot: Snapshot): Date | null {
 export function home(
 	snapshot: Snapshot,
 	history: { day: string; minutes: number }[],
+	available: Available = { sql: true },
 ): Home {
 	const previews = Object.fromEntries(
 		PREVIEW_MINUTES.map((m) => {
-			const session = nextSession(m, snapshot);
+			const session = nextSession(m, snapshot, available);
 			const count = (kind: string) =>
 				session.items.filter((i) => i.kind === kind).length;
 			const handsOn = session.items.filter(

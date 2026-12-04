@@ -345,5 +345,17 @@ describe.skipIf(!TEST_DATABASE_URL)(
 				dataset: { kind: "sql", name: "incidents" },
 			});
 		}, 60_000);
+
+		test("with SQL exercises off, nextSession leaves sql checks out", async () => {
+			const { r, doc } = await seed();
+			await put(r, doc());
+			const off = router({ engines: {} });
+			const session = await call(off.study.nextSession, { minutes: 30 }, page);
+			expect(
+				session.items.some(
+					(i) => i.kind === "check" && i.block === "per-service",
+				),
+			).toBe(false);
+		}, 60_000);
 	},
 );

@@ -48,6 +48,13 @@ export const MINUTES = {
 } as const;
 /** The check kinds done by hand (L41): they share one place per 12 minutes. */
 export const HANDS_ON_KINDS = ["sql", "manifest", "shell"] as const;
+/**
+ * The engine-backed kinds this server can check: with no SQL engine
+ * (`SQL_EXERCISES=off`) a session offers no `sql` check. The caller passes
+ * it in, as it passes the engines.
+ */
+export type Available = { sql: boolean };
+
 /** Minutes of session per hands-on check. */
 export const HANDS_ON_EVERY_MINUTES = 12;
 /** Due cards take at most this share of a session whose rest topic material would fill. */
@@ -396,6 +403,7 @@ function topicMaterial(
 	snapshot: Snapshot,
 	topic: SnapshotTopic,
 	interview: SessionInterview | null,
+	available: Available,
 ): SessionItem[] {
 	if (!topic.page) return [];
 	const { page } = topic;
@@ -503,6 +511,8 @@ function topicMaterial(
 		} else if (block.type === "Check") {
 			const last = topic.latest.get(key);
 			const props = block.props;
+			// A check this server cannot grade is not offered.
+			if (props.kind === "sql" && !available.sql) continue;
 			const dataset =
 				props.kind === "sql" || props.kind === "shell"
 					? exerciseDataset(snapshot, props.dataset, props.kind)
@@ -604,12 +614,16 @@ function pickMaterial(
 	return picked;
 }
 
-/** The session for `minutes` (1 to 60) over the snapshot. */
-export function nextSession(minutes: number, snapshot: Snapshot): Session {
+/** The session for `minutes` (1 to 60) over the snapshot, with what this server can check. */
+export function nextSession(
+	minutes: number,
+	snapshot: Snapshot,
+	available: Available = { sql: true },
+): Session {
 	const interview = sessionInterview(snapshot);
 	const order = topicOrder(snapshot, interview);
 	const material = order.map((topic) =>
-		topicMaterial(snapshot, topic, interview),
+		topicMaterial(snapshot, topic, interview, available),
 	);
 	const allowance = (): Allowance => ({
 		newCards: Math.max(
