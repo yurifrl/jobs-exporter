@@ -16,3 +16,4 @@ process.on("message", (job: { id: number }) => {
 	});
 	process.send?.({ id: job.id, type: "done", heapBytes: 0, rssBytes: 0 });
 });
+process.send?.({ type: "ready" });

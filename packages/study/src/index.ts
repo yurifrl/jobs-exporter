@@ -47,6 +47,7 @@ export {
 	type EngineBudget,
 	EngineBusy,
 	type Engines,
+	EngineUnavailable,
 	type ExerciseRun,
 	prepareExercises,
 	type SqlEngine,

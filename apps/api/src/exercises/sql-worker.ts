@@ -53,6 +53,8 @@ export type WorkerMessage =
 	  }
 	| { id: number; type: "done"; heapBytes: number; rssBytes: number }
 	| { id: number; type: "failed"; error: string };
+/** Sent once, when PGlite is loaded and the base template built: jobs may come. */
+export type WorkerReady = { type: "ready" };
 
 /** The most rows a query returns, and the most characters of text in them. */
 export const ROWS_MAX = 1_000;
@@ -508,3 +510,12 @@ process.on("message", (job: WorkerJob) => {
 		} satisfies WorkerMessage);
 	});
 });
+
+// Starting: PGlite's WASM loads and Postgres initialises on the first
+// instance, and the base template is built. The host's start deadline covers
+// this; it sends the first job only after "ready", so no job's deadline pays
+// for it. A start that fails ends the process, which the host reports.
+baseTemplate().then(
+	() => process.send?.({ type: "ready" } satisfies WorkerReady),
+	() => process.exit(1),
+);

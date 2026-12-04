@@ -113,6 +113,8 @@ export function saveDraft(
 type Failure =
 	| { kind: "busy" }
 	| { kind: "unavailable" }
+	/** The engine did not start in time: worth trying again. */
+	| { kind: "not_started" }
 	/** The query failed or ran out of time on the server: not recorded. */
 	| {
 			kind: "query";
@@ -127,11 +129,14 @@ function failureOf(error: unknown): Failure {
 		const data = error.data as
 			| {
 					reason?: string;
+					/** engine_unavailable only: the engine did not start, and may next time. */
+					retry?: boolean;
 					problems?: { code?: string; message?: string }[];
 			  }
 			| undefined;
 		if (data?.reason === "engine_busy") return { kind: "busy" };
-		if (data?.reason === "engine_unavailable") return { kind: "unavailable" };
+		if (data?.reason === "engine_unavailable")
+			return data.retry ? { kind: "not_started" } : { kind: "unavailable" };
 		const problem = data?.problems?.[0];
 		if (
 			(problem?.code === "query_failed" || problem?.code === "query_timeout") &&
@@ -151,6 +156,8 @@ function failureOf(error: unknown): Failure {
 
 const BUSY =
 	"The SQL engine is busy with other queries. Your query is kept: try again in a moment.";
+const NOT_STARTED =
+	"The SQL engine did not start in time (the server may be busy). Your query is kept: try again in a moment.";
 const UNAVAILABLE =
 	"SQL exercises are switched off on this server, so this one cannot run here. Your query is kept.";
 
@@ -402,6 +409,8 @@ function failureText(failure: Failure): string {
 			return BUSY;
 		case "unavailable":
 			return UNAVAILABLE;
+		case "not_started":
+			return NOT_STARTED;
 		case "query":
 			return failure.message;
 		case "other":
