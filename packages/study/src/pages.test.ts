@@ -44,6 +44,7 @@ describe.skipIf(!databaseUrl)("pages (Postgres)", () => {
 			companyId: null,
 			stage: "interviewing",
 			stageIds: [5, 6],
+			stages: ["interviewing", "saved"],
 		},
 		{
 			id: 2,
@@ -52,6 +53,7 @@ describe.skipIf(!databaseUrl)("pages (Postgres)", () => {
 			companyId: null,
 			stage: "rejected",
 			stageIds: [7],
+			stages: ["rejected"],
 		},
 	]);
 	const cli: { startedBy: StartedBy; now: Date; timeZone: string } = {

@@ -418,6 +418,38 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		expect(listed.debriefs.map((d) => d.id)).toEqual([debrief.id]);
 	});
 
+	test("advanceStage on a submission saved today for a round three days ago, twice: one interviewing row, never a duplicate", async () => {
+		const r = router();
+		const s1 = await createSubmission(
+			db,
+			{ title: "SRE", companyName: "C6 Bank", setBy: "yuri" },
+			clock,
+		);
+		const debrief = (text: string) =>
+			call(
+				r.study.debrief,
+				{
+					submissionId: s1,
+					heldOn: "2026-12-01",
+					kind: "technical",
+					advanceStage: true,
+					questions: [{ text, outcome: "nailed" }],
+				},
+				cli,
+			);
+		const first = await debrief("First question");
+		const second = await debrief("Second question");
+		const rows = await db.execute<{ stage: string }>(
+			sql`select stage from submission_stages where submission_id = ${s1} order by entered_at, id`,
+		);
+		expect(rows.map((row) => row.stage).sort()).toEqual([
+			"interviewing",
+			"saved",
+		]);
+		expect(first.stage?.stage).toBe("interviewing");
+		expect(second.stage).toBeNull();
+	});
+
 	test("Yuri's debriefs are his: debrief, updateDebrief, deleteDebrief and reviewStory are refused from MCP and chat, listDebriefs is open, and MCP does not list them", async () => {
 		const r = router();
 		const s1 = await createSubmission(

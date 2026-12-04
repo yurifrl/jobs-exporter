@@ -254,6 +254,7 @@ export function submission(
 		companyId,
 		stage,
 		stageIds: [id * 10],
+		stages: [stage],
 	};
 }
 

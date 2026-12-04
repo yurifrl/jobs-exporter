@@ -20,7 +20,7 @@ import {
 	studyInterviews,
 	studyTopics,
 } from "./tables.ts";
-import { stageBefore, type Tracker } from "./tracker.ts";
+import { needsStage, type Tracker } from "./tracker.ts";
 
 export type DebriefQuestion = {
 	id: number;
@@ -213,7 +213,7 @@ async function write(
 	let added: number | null = null;
 	const target = impliedStage(input.kind);
 	// The submission row is locked first (by `addStage`), then study rows.
-	if (input.advanceStage && stageBefore(submission.stage, target)) {
+	if (input.advanceStage && needsStage(submission, target)) {
 		added = await tracker.addStage(tx, {
 			submissionId: submission.id,
 			stage: target,

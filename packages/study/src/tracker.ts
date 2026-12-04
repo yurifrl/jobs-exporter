@@ -14,6 +14,8 @@ export type TrackedSubmission = {
 	stage: Stage;
 	/** Every stage row of the submission. */
 	stageIds: number[];
+	/** The stage of every row, in any order: a backdated row is not current. */
+	stages: Stage[];
 };
 
 export type Tracker = {
@@ -44,6 +46,20 @@ export function isClosed(stage: Stage): boolean {
  * applied, screening, interviewing, offer). A closed application comes
  * before nothing: it is not moved on.
  */
+/**
+ * Whether a debrief's `advanceStage` adds `target`: the current stage comes
+ * before it and no row, current or backdated, is at or past it already.
+ */
+export function needsStage(
+	submission: Pick<TrackedSubmission, "stage" | "stages">,
+	target: Stage,
+): boolean {
+	return (
+		stageBefore(submission.stage, target) &&
+		submission.stages.every((s) => isClosed(s) || stageBefore(s, target))
+	);
+}
+
 export function stageBefore(stage: Stage, target: Stage): boolean {
 	if (isClosed(stage) || isClosed(target)) return false;
 	return STAGES.indexOf(stage) < STAGES.indexOf(target);

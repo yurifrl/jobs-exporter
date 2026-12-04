@@ -72,6 +72,7 @@ function submissions(): TrackedSubmission[] {
 		companyId,
 		stage,
 		stageIds: [id * 10],
+		stages: [stage],
 	});
 	return [
 		s(1, "saved", 7),

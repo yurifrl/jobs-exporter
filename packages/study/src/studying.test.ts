@@ -581,6 +581,7 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 				companyId: null,
 				stage: "interviewing",
 				stageIds: [11],
+				stages: ["interviewing"],
 			},
 			{
 				id: 2,
@@ -589,6 +590,7 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 				companyId: null,
 				stage: "saved",
 				stageIds: [21],
+				stages: ["saved"],
 			},
 			{
 				id: 3,
@@ -597,6 +599,7 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 				companyId: null,
 				stage: "saved",
 				stageIds: [31],
+				stages: ["saved"],
 			},
 			{
 				id: 4,
@@ -605,6 +608,7 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 				companyId: null,
 				stage: "saved",
 				stageIds: [41],
+				stages: ["saved"],
 			},
 			{
 				id: 5,
@@ -613,6 +617,7 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 				companyId: null,
 				stage: "saved",
 				stageIds: [51],
+				stages: ["saved"],
 			},
 		]);
 		const [primary] = await putSources(

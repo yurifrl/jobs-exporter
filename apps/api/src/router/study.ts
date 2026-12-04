@@ -370,6 +370,7 @@ export function trackerOn(
 				...row,
 				stage: own[0]?.stage ?? "saved",
 				stageIds: own.map((s) => s.id),
+				stages: own.map((s) => s.stage),
 			};
 		});
 	}

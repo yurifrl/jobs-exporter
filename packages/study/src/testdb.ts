@@ -149,6 +149,7 @@ export function fakeTracker(list: TrackedSubmission[] = []): Tracker & {
 			added.push({ ...input, id });
 			submission.stage = input.stage;
 			submission.stageIds = [id, ...submission.stageIds];
+			submission.stages = [input.stage, ...submission.stages];
 			return id;
 		},
 	};
