@@ -17,6 +17,10 @@ import type {
 	CardView,
 	ClipVideo,
 	SourceView,
+	StageRow,
+	StoryView,
+	StudyCompany as StudyCompanyData,
+	StudyDebriefInput,
 	StudyPage,
 	StudyTranscriptOutput,
 } from "@exporter/contract";
@@ -33,6 +37,7 @@ import {
 import type { RunOutput } from "./pages/study/exercise.tsx";
 import {
 	type DrillProgress,
+	type KeyAction,
 	SESSION_KEY,
 	type StoredSession,
 } from "./pages/study/session.ts";
@@ -1689,5 +1694,601 @@ describe("headings and prompts", () => {
 		expect(html.replace(/<[^>]+>/g, "")).toBe(
 			"dc-1 stopped at 14:02 and dc-2 a minute later; kube-controller-manager-leader-election lost us-east-1.",
 		);
+	});
+});
+
+// ST6: the war room, the debrief, the story bank, practice -------------------
+
+const ST6_NOW = new Date().toISOString();
+const LONG_TITLE =
+	"Pessoa Especialista Sênior de Engenharia de Plataformas | Observability & Runtime Engineering";
+
+function st6Story(id: number, title: string, reviewed: boolean): StoryView {
+	return {
+		id,
+		title,
+		situation: "The pager went off 140 times a week.",
+		task: "Cut the noise without missing incidents.",
+		action: "Moved alerts to SLO burn rates and deleted most rules.",
+		result: "31 pages a week and no missed incident.",
+		competencies: ["ownership", "delivery"],
+		cvItemId: null,
+		origin: reviewed ? "yuri" : "ai",
+		originNote: reviewed ? null : "From your debrief note",
+		reviewed,
+		reviewedAt: reviewed ? ST6_NOW : null,
+		createdAt: ST6_NOW,
+		updatedAt: ST6_NOW,
+	};
+}
+
+function stage(id: number, name: StageRow["stage"], day: string): StageRow {
+	return {
+		id,
+		stage: name,
+		enteredAt: `${day}T12:00:00.000Z`,
+		outcome: null,
+		note: null,
+		personId: null,
+		setBy: "yuri",
+	};
+}
+
+const EMPTY_PREVIEW = {
+	cards: 0,
+	clips: 0,
+	checks: 0,
+	handsOn: 0,
+	drills: 0,
+	readings: 0,
+	stories: 0,
+	probes: 0,
+	minutes: 0,
+};
+
+function warRoom(linked: boolean): StudyCompanyData {
+	const company = {
+		id: 7,
+		name: "Example Bank",
+		website: null,
+		linkedinUrl: null,
+		description: "A bank in São Paulo.",
+		notes: null,
+		createdAt: ST6_NOW,
+		updatedAt: ST6_NOW,
+	};
+	if (!linked) {
+		return {
+			company,
+			applications: [],
+			totalApplications: 0,
+			candidates: [
+				{
+					submissionId: 31,
+					title: "Backend Engineer",
+					companyName: "Example Bank",
+				},
+			],
+			focus: null,
+			shared: [],
+			noPosting: [],
+			asked: [],
+			stories: [],
+			preview: EMPTY_PREVIEW,
+			shakyProbes: [],
+			people: [],
+		};
+	}
+	const at = new Date(Date.now() + 3 * 86_400_000).toISOString();
+	return {
+		company,
+		applications: [
+			{
+				submissionId: 11,
+				title: "Site Reliability Engineer",
+				companyName: "Example Bank",
+				postingId: 4,
+				stage: "interviewing",
+				stages: [
+					stage(1, "applied", "2026-11-20"),
+					stage(2, "screening", "2026-11-26"),
+					stage(3, "interviewing", "2026-12-01"),
+				],
+				interview: {
+					at,
+					kind: "technical",
+					covers: "Kubernetes networking and SQL indexing",
+					stageId: 3,
+					setBy: "page",
+					stories: [],
+				},
+				debriefs: [
+					{
+						id: 5,
+						submissionId: 11,
+						title: "Site Reliability Engineer",
+						companyName: "Example Bank",
+						stageId: 2,
+						kind: "recruiter_screen",
+						heldOn: "2026-11-26",
+						note: null,
+						createdBy: "page",
+						createdAt: ST6_NOW,
+						updatedAt: ST6_NOW,
+						counts: { nailed: 1, shaky: 0, blanked: 1 },
+						questions: [],
+					},
+				],
+				readiness: 0.3,
+				weakest: "k8s-networking",
+				blankedTopics: 1,
+				topics: ["k8s-networking", "sql-indexes"],
+				weakTopics: [],
+				brief: null,
+			},
+			{
+				submissionId: 12,
+				title: LONG_TITLE,
+				companyName: "Example Bank",
+				postingId: null,
+				stage: "applied",
+				stages: [stage(4, "applied", "2026-11-24")],
+				interview: null,
+				debriefs: [],
+				readiness: null,
+				weakest: null,
+				blankedTopics: 0,
+				topics: ["k8s-networking"],
+				weakTopics: [],
+				brief: null,
+			},
+		],
+		totalApplications: 2,
+		candidates: [],
+		focus: 11,
+		shared: [
+			{
+				slug: "k8s-networking",
+				title: "Kubernetes networking",
+				count: 2,
+				of: 2,
+				mastery: 0.2,
+				asked: "blanked",
+				quotes: [{ submissionId: 11, quote: "Deep Kubernetes networking." }],
+			},
+		],
+		noPosting: [{ submissionId: 12, title: LONG_TITLE }],
+		asked: [
+			{
+				questionId: 9,
+				debriefId: 5,
+				submissionId: 11,
+				kind: "recruiter_screen",
+				heldOn: "2026-11-26",
+				text: "How does a Service route to a pod?",
+				outcome: "blanked",
+				topic: "k8s-networking",
+			},
+		],
+		stories: [{ picked: false, story: st6Story(1, "Halving the pager", true) }],
+		preview: { ...EMPTY_PREVIEW, checks: 3, probes: 1, minutes: 10 },
+		shakyProbes: [],
+		people: [
+			{
+				id: 2,
+				companyId: 7,
+				name: "Ana Souza",
+				role: "Technical recruiter",
+				linkedinUrl: "https://www.linkedin.com/in/example-recruiter",
+				email: "ana@example.com",
+				message: null,
+				notes: null,
+				createdAt: ST6_NOW,
+				updatedAt: ST6_NOW,
+			},
+		],
+	};
+}
+
+async function mount(node: React.ReactNode) {
+	const { act } = await import("react");
+	const { createRoot } = await import("react-dom/client");
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	await act(async () => {
+		root.render(node);
+	});
+	return {
+		host,
+		act,
+		click: async (el: Element | null | undefined) => {
+			if (!el) throw new Error("nothing to click");
+			await act(async () => {
+				(el as HTMLElement).click();
+			});
+		},
+		done: async () => {
+			await act(async () => root.unmount());
+			host.remove();
+		},
+	};
+}
+
+/** Every element whose own text, class or attributes say "sample". */
+function samples(host: Element): Element[] {
+	return [host, ...host.querySelectorAll("*")].filter((el) => {
+		const own = [...el.childNodes]
+			.filter((n) => n.nodeType === 3)
+			.map((n) => n.textContent ?? "")
+			.join(" ");
+		const attrs = [...el.attributes].map((a) => a.value).join(" ");
+		return /sample/i.test(`${own} ${attrs}`);
+	});
+}
+
+describe("the war room (ST6)", () => {
+	test("a seeded company: its real stage rows, the debrief, the round, and no element saying sample", async () => {
+		const { WarRoom } = await import("./pages/study/StudyCompany.tsx");
+		const m = await mount(<WarRoom data={warRoom(true)} />);
+		const cols = [...m.host.querySelectorAll(".st-tl-cols > li")];
+		expect(cols.map((c) => c.querySelector("h3")?.textContent)).toEqual([
+			"Applied",
+			"Screening",
+			"Recruiter screen · debrief",
+			"Interviewing",
+			"Technical round",
+		]);
+		expect(cols.at(-1)?.className).toContain("now");
+		expect(cols.at(-1)?.textContent).toContain(
+			"Kubernetes networking and SQL indexing",
+		);
+		// The shared topic, its count and its "asked" mark; the question asked.
+		expect(m.host.querySelector(".st-rank summary")?.textContent).toContain(
+			"2 / 2",
+		);
+		expect(m.host.querySelector(".st-asked")?.textContent).toBe(
+			"asked · blanked",
+		);
+		expect(m.host.querySelector(".st-asked-list")?.textContent).toContain(
+			"How does a Service route to a pod?",
+		);
+		// Both roles are named, the long Portuguese title whole.
+		expect(m.host.querySelector(".st-war-apps")?.textContent).toContain(
+			LONG_TITLE,
+		);
+		expect(m.host.querySelector(".st-people")?.textContent).toContain(
+			"Ana Souza",
+		);
+		expect(samples(m.host)).toEqual([]);
+		await m.done();
+	});
+
+	test("choosing the other application shows only its own stage row and the interview form", async () => {
+		const { WarRoom } = await import("./pages/study/StudyCompany.tsx");
+		const m = await mount(<WarRoom data={warRoom(true)} />);
+		const select = m.host.querySelector(
+			".st-war-select select",
+		) as HTMLSelectElement;
+		await m.act(async () => {
+			select.value = "12";
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+		});
+		const cols = [...m.host.querySelectorAll(".st-tl-cols > li")];
+		expect(cols.map((c) => c.querySelector("h3")?.textContent)).toEqual([
+			"Applied",
+			"No interview scheduled",
+		]);
+		expect(cols.at(-1)?.querySelector("form.st-ivform")).not.toBeNull();
+		await m.done();
+	});
+
+	test("each debrief on the timeline has an Edit link to its form", async () => {
+		const { WarRoom } = await import("./pages/study/StudyCompany.tsx");
+		const data = warRoom(true);
+		const app = data.applications[0];
+		const debrief = app?.debriefs[0];
+		if (!app || !debrief) throw new Error("no debrief in the fixture");
+		const m = await mount(<WarRoom data={data} />);
+		const edit = m.host.querySelector(
+			".st-col.debrief a.st-debrief-edit",
+		) as HTMLAnchorElement | null;
+		expect(edit?.textContent).toBe("Edit");
+		expect(edit?.getAttribute("href")).toBe(
+			`#study/debrief/${app.submissionId}?edit=${debrief.id}`,
+		);
+		await m.done();
+	});
+
+	test("an application with no stage row reads No stage recorded, never saved", async () => {
+		const { WarRoom } = await import("./pages/study/StudyCompany.tsx");
+		const data = warRoom(true);
+		const second = data.applications[1];
+		if (!second) throw new Error("no second application");
+		second.stage = null;
+		second.stages = [];
+		const m = await mount(<WarRoom data={data} />);
+		const select = m.host.querySelector(
+			".st-war-select select",
+		) as HTMLSelectElement;
+		expect(select.options[1]?.textContent).toContain("No stage recorded");
+		await m.act(async () => {
+			select.value = "12";
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+		});
+		expect(m.host.querySelector(".st-war-role")?.textContent).toContain(
+			"No stage recorded",
+		);
+		expect(m.host.querySelector(".st-war-role")?.textContent).not.toContain(
+			"Saved",
+		);
+		await m.done();
+	});
+
+	test("a company with no linked application: its empty state lists the candidates to link", async () => {
+		const { WarRoom } = await import("./pages/study/StudyCompany.tsx");
+		const m = await mount(<WarRoom data={warRoom(false)} />);
+		expect(m.host.textContent).toContain(
+			"No application is linked to this company yet.",
+		);
+		const li = m.host.querySelector(".st-war-list li");
+		expect(li?.textContent).toContain("Backend Engineer");
+		expect(li?.querySelector("button")?.textContent).toBe("Link");
+		expect(m.host.querySelector(".st-tl-cols")).toBeNull();
+		expect(m.host.textContent).toContain("No people recorded.");
+		expect(samples(m.host)).toEqual([]);
+		await m.done();
+	});
+});
+
+describe("the debrief form (ST6)", () => {
+	test("refuses Save until every question has an outcome, then sends advanceStage true by default", async () => {
+		const { DebriefForm } = await import("./pages/study/StudyDebrief.tsx");
+		const sent: StudyDebriefInput[] = [];
+		const m = await mount(
+			<DebriefForm
+				subject={{
+					id: 11,
+					title: "Site Reliability Engineer",
+					companyName: "Example Bank",
+					companyId: 7,
+					currentStage: "applied",
+					latestStageAt: null,
+				}}
+				today={new Date().toLocaleDateString("en-CA")}
+				interview={{
+					at: new Date(Date.now() - 86_400_000).toISOString(),
+					kind: "technical",
+				}}
+				topics={[{ slug: "k8s-networking", title: "Kubernetes networking" }]}
+				save={async (input) => {
+					sent.push(input);
+					return {};
+				}}
+				suggest={async () => ({ topics: [] })}
+			/>,
+		);
+		const save = () =>
+			m.host.querySelector('button[type="submit"]') as HTMLButtonElement;
+		const paste = m.host.querySelector(
+			".st-df-paste textarea",
+		) as HTMLTextAreaElement;
+		const { act } = m;
+		await act(async () => {
+			const setter = Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)?.set;
+			setter?.call(
+				paste,
+				"How does a Service route to a pod?\nTell me about an incident.",
+			);
+			paste.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		const add = [...m.host.querySelectorAll("button")].find(
+			(b) => b.textContent === "Add these as questions",
+		);
+		await m.click(add);
+		const rows = [...m.host.querySelectorAll(".st-df-row")];
+		expect(rows).toHaveLength(2);
+		expect(save().disabled).toBe(true);
+		expect(m.host.querySelector(".st-df-missing")?.textContent).toContain(
+			"how 2 questions went",
+		);
+		await m.click(rows[0]?.querySelector(".st-df-outcome .blanked"));
+		expect(save().disabled).toBe(true);
+		await m.click(rows[1]?.querySelector(".st-df-outcome .nailed"));
+		expect(save().disabled).toBe(false);
+		// The checkbox is ticked by default (L45).
+		const box = m.host.querySelector(".st-df-check input") as HTMLInputElement;
+		expect(box.checked).toBe(true);
+		expect(m.host.querySelector(".st-df-check")?.textContent).toContain(
+			"Also mark the application as interviewing",
+		);
+		await m.click(save());
+		expect(sent).toHaveLength(1);
+		expect(sent[0]).toMatchObject({
+			submissionId: 11,
+			kind: "technical",
+			advanceStage: true,
+			questions: [
+				{ text: "How does a Service route to a pod?", outcome: "blanked" },
+				{ text: "Tell me about an incident.", outcome: "nailed" },
+			],
+		});
+		expect(sent[0]?.questions[0]).not.toHaveProperty("topic");
+		await m.done();
+	});
+});
+
+describe("the story bank (ST6)", () => {
+	test("a draft is drawn only under Drafts from Claude, never with Yuri's stories", async () => {
+		const { StoryBank } = await import("./pages/study/StudyStories.tsx");
+		const noop = async () => ({});
+		const m = await mount(
+			<StoryBank
+				stories={[
+					st6Story(1, "Halving the pager", true),
+					st6Story(2, "A draft Claude wrote", false),
+				]}
+				cvItems={[]}
+				actions={{ save: noop, review: noop, remove: noop, practise: noop }}
+			/>,
+		);
+		const yours = m.host.querySelector('[aria-label="Your stories"]');
+		const drafts = m.host.querySelector('[aria-label="Drafts from Claude"]');
+		expect(drafts?.querySelector("h2")?.textContent).toBe(
+			"Drafts from Claude · not yours until you review them",
+		);
+		expect(yours?.textContent).toContain("Halving the pager");
+		expect(yours?.textContent).not.toContain("A draft Claude wrote");
+		expect(drafts?.textContent).toContain("A draft Claude wrote");
+		expect(drafts?.textContent).toContain("From your debrief note");
+		expect(drafts?.textContent).not.toContain("Halving the pager");
+		// Only Yuri's own stories can be practised.
+		expect(drafts?.textContent).not.toContain("Practise");
+		await m.done();
+	});
+
+	test("the war room lists only the stories study.company sends, never a draft from the bank", async () => {
+		const { WarRoom } = await import("./pages/study/StudyCompany.tsx");
+		const m = await mount(<WarRoom data={warRoom(true)} />);
+		const titles = [...m.host.querySelectorAll(".st-story h3")].map(
+			(h) => h.textContent,
+		);
+		expect(titles).toEqual(["Halving the pager"]);
+		await m.done();
+	});
+});
+
+describe("the study routes of ST6", () => {
+	test("the war room, the debrief, the story bank, the probes and the sheet", () => {
+		expect(parseHash("#study/company/7")).toMatchObject({
+			view: "study",
+			part: "company",
+			sub: "7",
+		});
+		expect(parseHash("#study/debrief/11")).toMatchObject({
+			part: "debrief",
+			sub: "11",
+		});
+		expect(parseHash("#study/stories")).toMatchObject({
+			part: "stories",
+			sub: null,
+		});
+		expect(parseHash("#study/probes").part).toBe("probes");
+		expect(parseHash("#study/sheet/11")).toMatchObject({
+			part: "sheet",
+			sub: "11",
+		});
+		const mock = parseHash(
+			"#study/session?minutes=20&submissionId=11&preset=mock&round=technical",
+		);
+		expect(mock.part).toBe("session");
+		expect(mock.params.get("preset")).toBe("mock");
+		expect(mock.params.get("round")).toBe("technical");
+	});
+});
+
+describe("story and probe practice (ST6)", () => {
+	test("a story: the timer shows, the checklist is held hidden, the ticks suggest a grade Yuri can change, and study.practice is called once", async () => {
+		const { StoryItem } = await import("./pages/study/practice.tsx");
+		const calls: { outcome: string; covered: number[] }[] = [];
+		const finished: string[] = [];
+		const m = await mount(
+			<StoryItem
+				mode="session"
+				story={st6Story(1, "Halving the pager", true)}
+				picked
+				last={null}
+				why={[]}
+				submit={async (p) => {
+					calls.push({ outcome: p.outcome, covered: p.covered });
+				}}
+				onDone={(p) => finished.push(p.outcome)}
+			/>,
+		);
+		const item = m.host.querySelector(".st-pr");
+		expect(m.host.querySelector('[role="timer"]')?.textContent).toContain(
+			"2:00 left",
+		);
+		// The four STAR parts are laid out before the reveal, so it moves nothing.
+		const points = m.host.querySelectorAll(".st-pr-points button");
+		expect(points).toHaveLength(4);
+		expect(
+			m.host.querySelector(".st-pr-points")?.getAttribute("aria-hidden"),
+		).toBe("true");
+		expect(item?.className).not.toContain("revealed");
+		const reveal = [...m.host.querySelectorAll("button")].find(
+			(b) => b.textContent === "Show the checklist",
+		);
+		await m.click(reveal);
+		expect(item?.className).toContain("revealed");
+		await m.click(points[0]);
+		await m.click(points[1]);
+		await m.click(points[2]);
+		const pressed = () =>
+			m.host.querySelector('.st-pr-seg [aria-pressed="true"]')?.className;
+		expect(pressed()).toBe("shaky");
+		expect(m.host.querySelector(".st-pr-grades legend")?.textContent).toContain(
+			"suggested from your ticks",
+		);
+		await m.click(m.host.querySelector(".st-pr-seg .nailed"));
+		expect(pressed()).toBe("nailed");
+		const save = [...m.host.querySelectorAll(".st-dock button")].find((b) =>
+			b.textContent?.startsWith("Save"),
+		);
+		await m.click(save);
+		await m.click(save);
+		expect(calls).toEqual([{ outcome: "nailed", covered: [0, 1, 2] }]);
+		expect(finished).toEqual(["nailed"]);
+		await m.done();
+	});
+
+	test("a probe: the CV line and question, its points ticked by keys, blanked suggested with none", async () => {
+		const { ProbeItem } = await import("./pages/study/practice.tsx");
+		const { createRef } = await import("react");
+		const handle = createRef<{ act: (a: KeyAction) => void }>();
+		const calls: { outcome: string; covered: number[] }[] = [];
+		const m = await mount(
+			<ProbeItem
+				ref={handle}
+				mode="session"
+				probe={{
+					id: 4,
+					question: "How did you measure 37%?",
+					points: ["Before and after", "Over what period", "Who checked it"],
+				}}
+				cvItem={{ id: 9, slug: "cut", title: "Acme", text: "Cut costs 37%." }}
+				last={null}
+				why={[]}
+				submit={async (p) => {
+					calls.push({ outcome: p.outcome, covered: p.covered });
+				}}
+				onDone={() => {}}
+			/>,
+		);
+		expect(m.host.querySelector(".st-cvline")?.textContent).toContain(
+			"Cut costs 37%.",
+		);
+		expect(m.host.querySelector("h2")?.textContent).toBe(
+			"How did you measure 37%?",
+		);
+		await m.act(async () => handle.current?.act({ type: "reveal" }));
+		expect(
+			m.host.querySelector('.st-pr-seg [aria-pressed="true"]')?.className,
+		).toBe("blanked");
+		await m.act(async () => handle.current?.act({ type: "tick", index: 1 }));
+		await m.act(async () => handle.current?.act({ type: "tick", index: 2 }));
+		expect(
+			m.host.querySelector('.st-pr-seg [aria-pressed="true"]')?.className,
+		).toBe("shaky");
+		await m.act(async () =>
+			handle.current?.act({ type: "rate", outcome: "blanked" }),
+		);
+		await m.act(async () => handle.current?.act({ type: "continue" }));
+		await m.act(async () => handle.current?.act({ type: "continue" }));
+		expect(calls).toEqual([{ outcome: "blanked", covered: [1, 2] }]);
+		await m.done();
 	});
 });

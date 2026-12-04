@@ -11,6 +11,7 @@ import {
 	type AnyPgColumn,
 	boolean,
 	check,
+	date,
 	doublePrecision,
 	index,
 	integer,
@@ -87,6 +88,28 @@ export type FlagResolution = (typeof FLAG_RESOLUTIONS)[number];
 /** One entry of a topic's demand: a submission that asks for it. */
 export type DemandEntry = { submissionId: number; quote: string };
 
+/**
+ * One CV item that shows a topic (ST6), with the words of its text that do:
+ * checked when written, and counted at read time only while still true.
+ */
+export type CvEvidence = { cvItemId: number; quote: string };
+
+/** The kinds of interview round (ST6): the contract's `ROUND_KINDS`. */
+export const ROUND_KINDS = [
+	"recruiter_screen",
+	"technical",
+	"system_design",
+	"coding",
+	"behavioural",
+	"hiring_manager",
+	"other",
+] as const;
+export type RoundKind = (typeof ROUND_KINDS)[number];
+
+/** How a question or a practice went (ST6), best first. */
+export const OUTCOMES = ["nailed", "shaky", "blanked"] as const;
+export type Outcome = (typeof OUTCOMES)[number];
+
 /** `'a', 'b'` for a check constraint. */
 const quoted = (values: readonly string[]) =>
 	sql.raw(values.map((value) => `'${value}'`).join(", "));
@@ -101,6 +124,11 @@ export const studyTopics = pgTable(
 		title: text("title").notNull(),
 		/** Replaced whole by `study.setDemand`. */
 		demand: jsonb("demand").$type<DemandEntry[]>().notNull().default([]),
+		/** The CV items that show the topic (ST6); replaced whole by `setDemand` when sent. */
+		cvEvidence: jsonb("cv_evidence")
+			.$type<CvEvidence[]>()
+			.notNull()
+			.default([]),
 		/** Null until the first `setDemand`. */
 		demandSetAt: at("demand_set_at"),
 		createdAt: at("created_at").notNull().defaultNow(),
@@ -128,6 +156,10 @@ export const studyInterviews = pgTable(
 		/** Refers to `submission_stages.id`; the key is in 0031_study_keys.sql. */
 		stageId: integer("stage_id"),
 		at: at("at").notNull(),
+		/** The kind of round (ST6); null when not known. */
+		kind: text("kind").$type<RoundKind>(),
+		/** What they said the round covers (ST6), 1 to 500 characters. */
+		covers: text("covers"),
 		setBy: text("set_by").$type<StartedBy>().notNull(),
 		createdAt: at("created_at").notNull().defaultNow(),
 		updatedAt: at("updated_at").notNull().defaultNow(),
@@ -136,6 +168,14 @@ export const studyInterviews = pgTable(
 		check(
 			"study_interviews_set_by_check",
 			sql`${t.setBy} in (${quoted(STARTED_BY)})`,
+		),
+		check(
+			"study_interviews_kind_check",
+			sql`${t.kind} in (${quoted(ROUND_KINDS)})`,
+		),
+		check(
+			"study_interviews_covers_check",
+			sql`char_length(${t.covers}) between 1 and 500`,
 		),
 	],
 );
@@ -466,6 +506,195 @@ export const studyFlags = pgTable(
 		check(
 			"study_flags_started_by_check",
 			sql`${t.startedBy} in (${quoted(STARTED_BY)})`,
+		),
+	],
+);
+
+/**
+ * What Yuri was asked in an interview round, and how it went (ST6): his own
+ * data, written only by the page and the CLI. The keys to `submissions` and
+ * `submission_stages` are in the store's hand-written migration.
+ */
+export const studyDebriefs = pgTable(
+	"study_debriefs",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		/** Refers to `submissions.id` (on delete cascade). */
+		submissionId: integer("submission_id").notNull(),
+		/** Refers to `submission_stages.id` (on delete set null). */
+		stageId: integer("stage_id"),
+		kind: text("kind").$type<RoundKind>().notNull(),
+		/** The day the round was held, not after today. */
+		heldOn: date("held_on", { mode: "string" }).notNull(),
+		note: text("note"),
+		createdBy: text("created_by").$type<StartedBy>().notNull(),
+		createdAt: at("created_at").notNull().defaultNow(),
+		updatedAt: at("updated_at").notNull().defaultNow(),
+	},
+	(t) => [
+		index("study_debriefs_submission_id_idx").on(t.submissionId),
+		check(
+			"study_debriefs_kind_check",
+			sql`${t.kind} in (${quoted(ROUND_KINDS)})`,
+		),
+		check(
+			"study_debriefs_note_check",
+			sql`char_length(${t.note}) between 1 and 2000`,
+		),
+		check(
+			"study_debriefs_created_by_check",
+			sql`${t.createdBy} in (${quoted(ATTENDED)})`,
+		),
+	],
+);
+
+/** One question of a debrief, its topic (null: untagged) and how it went. */
+export const studyDebriefQuestions = pgTable(
+	"study_debrief_questions",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		debriefId: integer("debrief_id")
+			.notNull()
+			.references(() => studyDebriefs.id, { onDelete: "cascade" }),
+		position: smallint("position").notNull(),
+		text: text("text").notNull(),
+		topicId: integer("topic_id").references(() => studyTopics.id, {
+			onDelete: "set null",
+		}),
+		/** Who set the tag. */
+		taggedBy: text("tagged_by").$type<StartedBy>(),
+		outcome: text("outcome").$type<Outcome>().notNull(),
+	},
+	(t) => [
+		unique("study_debrief_questions_debrief_id_position_unique").on(
+			t.debriefId,
+			t.position,
+		),
+		index("study_debrief_questions_topic_id_idx").on(t.topicId),
+		check(
+			"study_debrief_questions_text_check",
+			sql`char_length(${t.text}) between 1 and 500`,
+		),
+		check(
+			"study_debrief_questions_outcome_check",
+			sql`${t.outcome} in (${quoted(OUTCOMES)})`,
+		),
+		check(
+			"study_debrief_questions_tagged_by_check",
+			sql`${t.taggedBy} in (${quoted(STARTED_BY)})`,
+		),
+	],
+);
+
+/**
+ * The stories picked for an interview (ST6), at most 3. `story_id` refers to
+ * `profile_stories.id` (on delete cascade), the key in the store's
+ * hand-written migration.
+ */
+export const studyInterviewStories = pgTable(
+	"study_interview_stories",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		interviewId: integer("interview_id")
+			.notNull()
+			.references(() => studyInterviews.id, { onDelete: "cascade" }),
+		storyId: integer("story_id").notNull(),
+		position: smallint("position").notNull(),
+	},
+	(t) => [
+		unique("study_interview_stories_interview_id_story_id_unique").on(
+			t.interviewId,
+			t.storyId,
+		),
+		index("study_interview_stories_story_id_idx").on(t.storyId),
+		check(
+			"study_interview_stories_position_check",
+			sql`${t.position} between 0 and 2`,
+		),
+	],
+);
+
+/**
+ * A question an interviewer may ask about one of Yuri's CV lines (ST6), with
+ * what a strong answer covers. `cv_item_id` refers to `cv_items.id` (on
+ * delete cascade), the key in the store's hand-written migration.
+ */
+export const studyProbes = pgTable(
+	"study_probes",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		cvItemId: integer("cv_item_id").notNull(),
+		/** The item's title and text when written: a change makes the probe stale. */
+		itemText: text("item_text").notNull(),
+		question: text("question").notNull(),
+		/** 2 to 5 strings of 1 to 160 characters. */
+		points: jsonb("points").$type<string[]>().notNull(),
+		createdBy: text("created_by").$type<StartedBy>().notNull(),
+		retiredAt: at("retired_at"),
+		createdAt: at("created_at").notNull().defaultNow(),
+	},
+	(t) => [
+		index("study_probes_cv_item_id_idx").on(t.cvItemId),
+		check(
+			"study_probes_question_check",
+			sql`char_length(${t.question}) between 1 and 300`,
+		),
+		check(
+			"study_probes_points_check",
+			sql`jsonb_typeof(${t.points}) = 'array' and jsonb_array_length(${t.points}) between 2 and 5`,
+		),
+		check(
+			"study_probes_created_by_check",
+			sql`${t.createdBy} in (${quoted(STARTED_BY)})`,
+		),
+	],
+);
+
+/**
+ * One telling of a story or answer to a probe (ST6), self-graded by Yuri.
+ * `story_id` refers to `profile_stories.id` (on delete cascade), the key in
+ * the store's hand-written migration. Only the page and the CLI record.
+ */
+export const studyPractice = pgTable(
+	"study_practice",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		storyId: integer("story_id"),
+		probeId: integer("probe_id").references(() => studyProbes.id, {
+			onDelete: "cascade",
+		}),
+		outcome: text("outcome").$type<Outcome>().notNull(),
+		/** Indices of the points ticked (a story's STAR parts are 0 to 3). */
+		covered: smallint("covered").array().notNull(),
+		sessionId: uuid("session_id"),
+		durationMs: integer("duration_ms"),
+		startedBy: text("started_by").$type<StartedBy>().notNull(),
+		practicedAt: at("practiced_at").notNull(),
+	},
+	(t) => [
+		index("study_practice_story_id_idx").on(t.storyId),
+		index("study_practice_probe_id_idx").on(t.probeId),
+		uniqueIndex("study_practice_session_id_story_id_idx")
+			.on(t.sessionId, t.storyId)
+			.where(sql`${t.sessionId} is not null and ${t.storyId} is not null`),
+		uniqueIndex("study_practice_session_id_probe_id_idx")
+			.on(t.sessionId, t.probeId)
+			.where(sql`${t.sessionId} is not null and ${t.probeId} is not null`),
+		check(
+			"study_practice_target_check",
+			sql`num_nonnulls(${t.storyId}, ${t.probeId}) = 1`,
+		),
+		check(
+			"study_practice_outcome_check",
+			sql`${t.outcome} in (${quoted(OUTCOMES)})`,
+		),
+		check(
+			"study_practice_duration_ms_check",
+			sql`${t.durationMs} between 0 and 1800000`,
+		),
+		check(
+			"study_practice_started_by_check",
+			sql`${t.startedBy} in (${quoted(ATTENDED)})`,
 		),
 	],
 );

@@ -4,6 +4,7 @@ import { scoreTopics } from "./score.ts";
 import {
 	drillDue,
 	itemMinutes,
+	itemTopic,
 	nextSession,
 	type SessionItem,
 } from "./session.ts";
@@ -20,15 +21,14 @@ import {
 	topicOf,
 } from "./testsnapshot.ts";
 
-const topicOfItem = (item: SessionItem) =>
-	item.kind === "card" ? item.card.topic : item.topic;
+const topicOfItem = (item: SessionItem) => itemTopic(item);
 /** "c:topic" for a card, "clip:topic", "choice:topic" ... for the others. */
 const shape = (item: SessionItem) =>
 	item.kind === "card"
 		? `card:${item.card.topic}`
 		: item.kind === "check"
 			? `${item.props.kind}:${item.topic}`
-			: `${item.kind}:${item.topic}`;
+			: `${item.kind}:${itemTopic(item)}`;
 
 /**
  * The plan's scenario: A, B and C demanded by S1 (interviewing); D by four

@@ -29,13 +29,19 @@ import {
 import { putPage } from "./pages.ts";
 import { putSources } from "./sources.ts";
 import {
+	type Stage,
 	studyAttempts,
 	studyCards,
 	studyDatasets,
+	studyDebriefQuestions,
+	studyDebriefs,
 	studyFlags,
+	studyInterviewStories,
 	studyInterviews,
 	studyPageRevisions,
 	studyPages,
+	studyPractice,
+	studyProbes,
 	studyReviews,
 	studySources,
 	studyTopics,
@@ -84,6 +90,11 @@ export function useDatabase() {
 				studyAttempts,
 				studyFlags,
 				studyDatasets,
+				studyDebriefs,
+				studyDebriefQuestions,
+				studyInterviewStories,
+				studyProbes,
+				studyPractice,
 			}),
 		);
 		for (const statement of statements) {
@@ -100,7 +111,7 @@ export function useDatabase() {
 
 	beforeEach(async () => {
 		await state.client.unsafe(
-			"truncate study_datasets, study_flags, study_attempts, study_reviews, study_page_revisions, study_pages, study_cards, study_sources, study_interviews, study_topics restart identity cascade",
+			"truncate study_practice, study_probes, study_interview_stories, study_debrief_questions, study_debriefs, study_datasets, study_flags, study_attempts, study_reviews, study_page_revisions, study_pages, study_cards, study_sources, study_interviews, study_topics restart identity cascade",
 		);
 	});
 
@@ -110,14 +121,36 @@ export function useDatabase() {
 /** A tracker over a fixed list of submissions. */
 export function fakeTracker(list: TrackedSubmission[] = []): Tracker & {
 	list: TrackedSubmission[];
+	/** The stages `addStage` added, in order. */
+	added: { submissionId: number; stage: Stage; date: string; id: number }[];
 } {
+	const added: {
+		submissionId: number;
+		stage: Stage;
+		date: string;
+		id: number;
+	}[] = [];
 	return {
 		list,
+		added,
 		async submissions(ids) {
 			return list.filter((s) => ids.includes(s.id));
 		},
 		async countActive() {
 			return list.filter((s) => !isClosed(s.stage)).length;
+		},
+		async ofCompany(companyId) {
+			return list.filter((s) => s.companyId === companyId);
+		},
+		async addStage(_tx, input) {
+			const submission = list.find((s) => s.id === input.submissionId);
+			if (!submission) return null;
+			const id = 1000 + added.length;
+			added.push({ ...input, id });
+			submission.stage = input.stage;
+			submission.stageIds = [id, ...submission.stageIds];
+			submission.stages = [input.stage, ...submission.stages];
+			return id;
 		},
 	};
 }

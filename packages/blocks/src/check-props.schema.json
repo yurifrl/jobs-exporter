@@ -71,6 +71,21 @@
 							},
 							"required": ["kind", "ref"],
 							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "debrief"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^debrief:([1-9][0-9]{0,9})\\/topic:([a-z0-9]+(?:-[a-z0-9]+)*)$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
 						}
 					]
 				},
@@ -187,6 +202,21 @@
 								"ref": {
 									"type": "string",
 									"pattern": "^submission:([1-9][0-9]{0,9})\\/stage:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "debrief"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^debrief:([1-9][0-9]{0,9})\\/topic:([a-z0-9]+(?:-[a-z0-9]+)*)$"
 								}
 							},
 							"required": ["kind", "ref"],
@@ -314,6 +344,21 @@
 							},
 							"required": ["kind", "ref"],
 							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "debrief"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^debrief:([1-9][0-9]{0,9})\\/topic:([a-z0-9]+(?:-[a-z0-9]+)*)$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
 						}
 					]
 				},
@@ -424,6 +469,21 @@
 								"ref": {
 									"type": "string",
 									"pattern": "^submission:([1-9][0-9]{0,9})\\/stage:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "debrief"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^debrief:([1-9][0-9]{0,9})\\/topic:([a-z0-9]+(?:-[a-z0-9]+)*)$"
 								}
 							},
 							"required": ["kind", "ref"],
@@ -627,6 +687,21 @@
 								"ref": {
 									"type": "string",
 									"pattern": "^submission:([1-9][0-9]{0,9})\\/stage:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "debrief"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^debrief:([1-9][0-9]{0,9})\\/topic:([a-z0-9]+(?:-[a-z0-9]+)*)$"
 								}
 							},
 							"required": ["kind", "ref"],
@@ -1082,6 +1157,21 @@
 								"ref": {
 									"type": "string",
 									"pattern": "^submission:([1-9][0-9]{0,9})\\/stage:([1-9][0-9]{0,9})$"
+								}
+							},
+							"required": ["kind", "ref"],
+							"additionalProperties": false
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "debrief"
+								},
+								"ref": {
+									"type": "string",
+									"pattern": "^debrief:([1-9][0-9]{0,9})\\/topic:([a-z0-9]+(?:-[a-z0-9]+)*)$"
 								}
 							},
 							"required": ["kind", "ref"],

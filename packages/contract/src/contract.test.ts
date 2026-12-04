@@ -99,6 +99,10 @@ describe("the contract", () => {
 			"profile.review",
 			"profile.exportYaml",
 			"profile.importYaml",
+			"profile.listStories",
+			"profile.setStory",
+			"profile.deleteStory",
+			"profile.reviewStory",
 			"cv.listItems",
 			"cv.listTags",
 			"cv.setItems",
@@ -141,6 +145,18 @@ describe("the contract", () => {
 			"study.transcript",
 			"study.setDemand",
 			"study.setInterview",
+			"study.company",
+			"study.debrief",
+			"study.updateDebrief",
+			"study.deleteDebrief",
+			"study.listDebriefs",
+			"study.tagQuestion",
+			"study.suggestTopics",
+			"study.pickStories",
+			"study.addProbes",
+			"study.listProbes",
+			"study.retireProbe",
+			"study.practice",
 			"study.listCards",
 			"study.addCards",
 			"study.retireCard",
@@ -754,12 +770,12 @@ describe("profile", () => {
 		).toBe(false);
 	});
 
-	it("review is attended only; every other operation is open to MCP and the chat", () => {
+	it("review and reviewStory (ST6) are attended only; every other operation is open to MCP and the chat", () => {
 		const attended = procedures
 			.filter((p) => p.name.startsWith("profile."))
 			.filter((p) => p.procedure["~orpc"].meta.attendedOnly === true)
 			.map((p) => p.name);
-		expect(attended).toEqual(["profile.review"]);
+		expect(attended).toEqual(["profile.review", "profile.reviewStory"]);
 	});
 
 	it("review takes a list of IDs and exports and imports take text", () => {
@@ -1624,7 +1640,7 @@ describe("study", () => {
 	const input = (name: keyof typeof contract.study) =>
 		zodShape(contract.study[name]["~orpc"].inputSchema);
 
-	it("effects and routes are the design's; only the deletes are attended only", () => {
+	it("effects and routes are the design's; only the deletes and Yuri's debriefs are attended only", () => {
 		const reads = [
 			"catalog",
 			"listSources",
@@ -1638,6 +1654,10 @@ describe("study", () => {
 			"listFlags",
 			"home",
 			"runExercise",
+			"company",
+			"listDebriefs",
+			"suggestTopics",
+			"listProbes",
 		];
 		for (const { path, procedure } of study) {
 			expect(effectOf(procedure), path.join(".")).toBe(
@@ -1648,7 +1668,14 @@ describe("study", () => {
 			study
 				.filter((p) => p.procedure["~orpc"].meta.attendedOnly === true)
 				.map((p) => p.name),
-		).toEqual(["study.deleteCard", "study.deletePage", "study.resetProgress"]);
+		).toEqual([
+			"study.debrief",
+			"study.updateDebrief",
+			"study.deleteDebrief",
+			"study.deleteCard",
+			"study.deletePage",
+			"study.resetProgress",
+		]);
 		expect(contract.study.putPage["~orpc"].route).toMatchObject({
 			method: "PUT",
 			path: "/study/topics/{topic}/page",
@@ -1671,10 +1698,21 @@ describe("study", () => {
 	});
 
 	it("a session is 1 to 60 minutes, 12 by default; a flag names a card or a block, not both", () => {
-		expect(input("nextSession").parse({})).toEqual({ minutes: 12 });
+		// The router gives 12 minutes, or 20 for a mock, when none are sent.
+		expect(input("nextSession").parse({})).toEqual({});
 		expect(input("nextSession").parse({ minutes: "30" })).toEqual({
 			minutes: 30,
 		});
+		expect(
+			input("nextSession").parse({
+				companyId: "2",
+				preset: "mock",
+				round: "behavioural",
+			}),
+		).toEqual({ companyId: 2, preset: "mock", round: "behavioural" });
+		expect(input("nextSession").safeParse({ round: "panel" }).success).toBe(
+			false,
+		);
 		expect(input("nextSession").safeParse({ minutes: 61 }).success).toBe(false);
 		expect(input("flag").safeParse({ cardId: 3 }).success).toBe(true);
 		expect(
@@ -1859,5 +1897,160 @@ describe("pages.read and postings.findByUrl (ST3)", () => {
 		expect(
 			input?.["~standard"].validate({ id: 1, postingId: "fromFormUrl" }),
 		).toHaveProperty("issues");
+	});
+});
+
+describe("ST6: debriefs, stories, probes and practice", () => {
+	const study = (name: keyof typeof contract.study) =>
+		zodShape(contract.study[name]["~orpc"].inputSchema);
+	const profile = (name: keyof typeof contract.profile) =>
+		zodShape(contract.profile[name]["~orpc"].inputSchema);
+
+	it("only Yuri reviews a story: profile.reviewStory is attended only, the rest of the bank is open", () => {
+		const meta = (name: keyof typeof contract.profile) =>
+			contract.profile[name]["~orpc"].meta;
+		expect(meta("reviewStory").attendedOnly).toBe(true);
+		for (const name of ["listStories", "setStory", "deleteStory"] as const)
+			expect(meta(name).attendedOnly, name).toBeUndefined();
+		expect(
+			contract.study.tagQuestion["~orpc"].meta.attendedOnly,
+		).toBeUndefined();
+		expect(contract.study.practice["~orpc"].meta.attendedOnly).toBeUndefined();
+	});
+
+	it("a debrief has 1 to 20 questions, each with an outcome, a day held and an explicit advanceStage", () => {
+		const question = {
+			text: "How does a canary roll back?",
+			outcome: "blanked",
+		};
+		const debrief = {
+			submissionId: 1,
+			heldOn: "2026-12-04",
+			kind: "technical",
+			advanceStage: true,
+			questions: [question],
+		};
+		expect(study("debrief").safeParse(debrief).success).toBe(true);
+		expect(
+			study("debrief").safeParse({ ...debrief, questions: [] }).success,
+		).toBe(false);
+		expect(
+			study("debrief").safeParse({
+				...debrief,
+				questions: Array(21).fill(question),
+			}).success,
+		).toBe(false);
+		expect(
+			study("debrief").safeParse({
+				...debrief,
+				questions: [{ text: "Q" }],
+			}).success,
+		).toBe(false);
+		const { advanceStage: _, ...without } = debrief;
+		expect(study("debrief").safeParse(without).success).toBe(false);
+		expect(
+			study("debrief").safeParse({ ...debrief, heldOn: "4 Dec" }).success,
+		).toBe(false);
+		expect(
+			study("debrief").safeParse({ ...debrief, kind: "panel" }).success,
+		).toBe(false);
+	});
+
+	it("a CV quote in setDemand holds at least 15 characters and 3 words", () => {
+		const demand = (quote: string) =>
+			study("setDemand").safeParse({
+				topics: [
+					{
+						slug: "k8s",
+						title: "K8s",
+						demand: [],
+						cv: [{ cvItemId: 1, quote }],
+					},
+				],
+			}).success;
+		expect(demand("x")).toBe(false);
+		expect(demand("Kubernetes-platform")).toBe(false);
+		expect(demand("Cut costs 37%")).toBe(false);
+		expect(demand("Cut costs by 37%")).toBe(true);
+	});
+
+	it("practice names a story or a probe, never both; a story has 1 to 4 competencies from the list", () => {
+		expect(
+			study("practice").safeParse({
+				storyId: 1,
+				outcome: "nailed",
+				covered: [0, 1],
+			}).success,
+		).toBe(true);
+		expect(
+			study("practice").safeParse({
+				storyId: 1,
+				probeId: 2,
+				outcome: "nailed",
+				covered: [],
+			}).success,
+		).toBe(false);
+		expect(
+			study("practice").safeParse({ outcome: "nailed", covered: [] }).success,
+		).toBe(false);
+		expect(z.toJSONSchema(study("practice")).type).toBe("object");
+		const story = {
+			title: "Cut the bill",
+			situation: "S",
+			task: "T",
+			action: "A",
+			result: "R",
+			competencies: ["ownership"],
+		};
+		expect(profile("setStory").safeParse(story).success).toBe(true);
+		expect(
+			profile("setStory").safeParse({ ...story, competencies: [] }).success,
+		).toBe(false);
+		expect(
+			profile("setStory").safeParse({
+				...story,
+				competencies: [
+					"ownership",
+					"conflict",
+					"failure",
+					"delivery",
+					"influence",
+				],
+			}).success,
+		).toBe(false);
+		expect(
+			profile("setStory").safeParse({ ...story, competencies: ["depth"] })
+				.success,
+		).toBe(false);
+	});
+
+	it("caps probes: 1 to 15 per call, 2 to 5 points of at most 160 characters; picks 0 to 3", () => {
+		const probe = {
+			cvItemId: 1,
+			question: "How did you measure 37%?",
+			points: ["a", "b"],
+		};
+		expect(study("addProbes").safeParse({ probes: [probe] }).success).toBe(
+			true,
+		);
+		expect(
+			study("addProbes").safeParse({ probes: Array(16).fill(probe) }).success,
+		).toBe(false);
+		expect(
+			study("addProbes").safeParse({ probes: [{ ...probe, points: ["a"] }] })
+				.success,
+		).toBe(false);
+		expect(
+			study("addProbes").safeParse({
+				probes: [{ ...probe, points: ["a", "b".repeat(161)] }],
+			}).success,
+		).toBe(false);
+		expect(
+			study("pickStories").safeParse({
+				submissionId: 1,
+				storyIds: [1, 2, 3, 4],
+			}).success,
+		).toBe(false);
+		expect(study("listProbes").parse({})).toEqual({ stale: "all" });
 	});
 });

@@ -5,7 +5,7 @@
 // (L27: no `contract → blocks` edge).
 import * as z from "zod";
 import { STARTED_BY } from "./effect.ts";
-import { STAGES } from "./schemas.ts";
+import { Company, ORIGINS, Person, STAGES, StageRow } from "./schemas.ts";
 
 /** A stored row's ID in an output. */
 const Id = z.number().int().positive();
@@ -41,7 +41,47 @@ export type StudySourceTier = (typeof STUDY_SOURCE_TIERS)[number];
 export const CARD_STATES = ["new", "learning", "review", "relearning"] as const;
 export type CardStateName = (typeof CARD_STATES)[number];
 
-export const WHY_KINDS = ["demand", "source", "weakness", "interview"] as const;
+export const WHY_KINDS = [
+	"demand",
+	"source",
+	"weakness",
+	"interview",
+	"debrief",
+] as const;
+
+/** The kinds of interview round (ST6): `ROUND_KINDS` in `@exporter/study`. */
+export const ROUND_KINDS = [
+	"recruiter_screen",
+	"technical",
+	"system_design",
+	"coding",
+	"behavioural",
+	"hiring_manager",
+	"other",
+] as const;
+export type RoundKind = (typeof ROUND_KINDS)[number];
+
+/** How a question or a practice went (ST6): `OUTCOMES` in `@exporter/study`. */
+export const OUTCOMES = ["nailed", "shaky", "blanked"] as const;
+export type Outcome = (typeof OUTCOMES)[number];
+
+/** What a story can show (ST6): `COMPETENCIES` in `@exporter/profile`. */
+export const COMPETENCIES = [
+	"ownership",
+	"leadership",
+	"conflict",
+	"failure",
+	"ambiguity",
+	"influence",
+	"delivery",
+	"mentoring",
+	"prioritization",
+	"customer-focus",
+] as const;
+export type Competency = (typeof COMPETENCIES)[number];
+
+/** A local calendar day, `YYYY-MM-DD`. */
+const Day = z.iso.date();
 
 // Sources ----------------------------------------------------------------
 
@@ -89,12 +129,17 @@ export const DemandEntryView = z.object({
 	quote: z.string(),
 });
 
+/** A CV item that shows a topic (ST6), with the words of its text that do. */
+export const CvEvidenceView = z.object({ cvItemId: Id, quote: z.string() });
+
 export const TopicView = z.object({
 	id: Id,
 	slug: z.string(),
 	title: z.string(),
 	/** The submissions that ask for this topic, with the line that does. */
 	demand: z.array(DemandEntryView),
+	/** The CV items that show it (ST6), as recorded; a stale entry counts for nothing. */
+	cvEvidence: z.array(CvEvidenceView),
 	demandSetAt: Timestamp.nullable(),
 	/** Null while the topic has no page. */
 	pageVersion: z.number().int().nullable(),
@@ -117,6 +162,28 @@ export const StudySetDemandInput = z.object({
 						}),
 					)
 					.max(50),
+				/**
+				 * The CV items that show the topic (ST6): each item Yuri's
+				 * (contentBy yuri), the quote copied from its current text.
+				 * Replaces what is stored; left out keeps it.
+				 */
+				cv: z
+					.array(
+						z.object({
+							cvItemId: Id,
+							/** At least 15 characters and 3 words: a phrase, not a word. */
+							quote: z
+								.string()
+								.trim()
+								.min(15)
+								.max(300)
+								.refine((q) => q.split(/\s+/).length >= 3, {
+									message: "quote at least 3 words of the CV item",
+								}),
+						}),
+					)
+					.max(10)
+					.optional(),
 			}),
 		)
 		.min(1)
@@ -132,6 +199,10 @@ export const InterviewView = z.object({
 	submissionId: Id,
 	stageId: Id.nullable(),
 	at: Timestamp,
+	/** The kind of round (ST6); null when not known. */
+	kind: z.enum(ROUND_KINDS).nullable(),
+	/** What they said the round covers (ST6); null when not known. */
+	covers: z.string().nullable(),
 	setBy: z.enum(STARTED_BY),
 	title: z.string(),
 	companyName: z.string(),
@@ -145,6 +216,10 @@ export const StudySetInterviewInput = z.object({
 	stageId: Id.nullable().optional(),
 	/** When the interview is; null clears it. */
 	at: Timestamp.nullable(),
+	/** The kind of round (ST6): only from a calendar event or a recruiter's mail. Left out keeps it; null clears it. */
+	kind: z.enum(ROUND_KINDS).nullable().optional(),
+	/** What they said it covers (ST6), quoted. Left out keeps it; null clears it. */
+	covers: z.string().trim().min(1).max(500).nullable().optional(),
 });
 export type StudySetInterviewInput = z.input<typeof StudySetInterviewInput>;
 
@@ -460,6 +535,10 @@ export const TopicSummary = TopicView.extend({
 	demandShare: z.number(),
 	gap: z.number(),
 	urgency: z.number(),
+	/** The worst outcome of the topic in any debrief (ST6); null when never asked. */
+	asked: z.enum(OUTCOMES).nullable(),
+	/** 0.8 when a CV item still shows the topic, else 1 (ST6). */
+	cvFactor: z.number(),
 	cards: z.object({
 		live: z.number().int(),
 		new: z.number().int(),
@@ -508,8 +587,16 @@ export const StudyProgressOutput = z.object({
 });
 
 export const StudyNextSessionInput = z.object({
-	/** 1 to 60; 12 when not given. */
-	minutes: z.coerce.number().int().min(1).max(60).default(12),
+	/** 1 to 60; 12 when not given (20 for a mock). */
+	minutes: z.coerce.number().int().min(1).max(60).optional(),
+	/** Scope the session to a company's applications (ST6). */
+	companyId: IdInput.optional(),
+	/** Scope it to one application (and its interview); implies its company's topics are not added (ST6). */
+	submissionId: IdInput.optional(),
+	/** A mock's round kind; left out, the interview's, else other (ST6). */
+	round: z.enum(ROUND_KINDS).optional(),
+	/** `mock`: a mock interview, no flash cards, the round's mix (ST6). */
+	preset: z.enum(["mock"]).optional(),
 });
 export type StudyNextSessionInput = z.input<typeof StudyNextSessionInput>;
 
@@ -529,6 +616,64 @@ const PlaylistPart = z.discriminatedUnion("mode", [
 	z.object({ mode: z.literal("stops") }),
 	z.object({ mode: z.enum(["per-clip", "plain"]), item: z.string() }),
 ]);
+
+/** Yuri's latest practice of a story or probe (ST6). */
+const LastPracticeView = z.object({
+	outcome: z.enum(OUTCOMES),
+	at: Timestamp,
+});
+
+// The story bank (ST6) ------------------------------------------------------
+
+export const StoryView = z.object({
+	id: Id,
+	title: z.string(),
+	situation: z.string(),
+	task: z.string(),
+	action: z.string(),
+	result: z.string(),
+	competencies: z.array(z.enum(COMPETENCIES)),
+	cvItemId: Id.nullable(),
+	/** `ai` for a draft Claude wrote. */
+	origin: z.enum(ORIGINS),
+	/** Where a draft's words came from. */
+	originNote: z.string().nullable(),
+	/** False until Yuri reviews it: an unreviewed story is never shown or used as his. */
+	reviewed: z.boolean(),
+	reviewedAt: Timestamp.nullable(),
+	createdAt: Timestamp,
+	updatedAt: Timestamp,
+});
+export type StoryView = z.infer<typeof StoryView>;
+
+export const ProfileListStoriesInput = z.object({
+	/** `yes` the reviewed stories, `no` the drafts; left out, both. */
+	reviewed: z.enum(["yes", "no"]).optional(),
+});
+
+export const ProfileStoriesOutput = z.object({ stories: z.array(StoryView) });
+
+export const ProfileSetStoryInput = z.object({
+	/** Left out creates a story; given, replaces it whole. */
+	id: Id.optional(),
+	title: z.string().trim().min(1).max(120),
+	situation: z.string().trim().min(1).max(800),
+	task: z.string().trim().min(1).max(500),
+	action: z.string().trim().min(1).max(1500),
+	result: z.string().trim().min(1).max(800),
+	competencies: z.array(z.enum(COMPETENCIES)).min(1).max(4),
+	/** The CV item the story stands behind. */
+	cvItemId: Id.nullable().optional(),
+	/** Where the words came from; required for an AI caller's draft. */
+	originNote: z.string().trim().min(1).max(300).nullable().optional(),
+});
+export type ProfileSetStoryInput = z.input<typeof ProfileSetStoryInput>;
+
+export const ProfileStoryOutput = z.object({ story: StoryView });
+
+export const ProfileReviewStoryInput = z.object({
+	ids: z.array(Id).min(1).max(50),
+});
 
 export const SessionItem = z.discriminatedUnion("kind", [
 	z.object({
@@ -616,6 +761,33 @@ export const SessionItem = z.discriminatedUnion("kind", [
 			})
 			.nullable(),
 	}),
+	z.object({
+		/** "Tell it in two minutes" (ST6): a reviewed story, never a draft. */
+		kind: z.literal("story"),
+		story: StoryView,
+		/** Picked for the session's interview. */
+		picked: z.boolean(),
+		why: z.array(Chip),
+		last: LastPracticeView.nullable(),
+	}),
+	z.object({
+		/** "Answer as you would in the interview" (ST6): a question on Yuri's CV line. */
+		kind: z.literal("probe"),
+		probe: z.object({
+			id: Id,
+			question: z.string(),
+			/** What a strong answer covers. */
+			points: z.array(z.string()),
+		}),
+		cvItem: z.object({
+			id: Id,
+			slug: z.string(),
+			title: z.string().nullable(),
+			text: z.string().nullable(),
+		}),
+		why: z.array(Chip),
+		last: LastPracticeView.nullable(),
+	}),
 ]);
 export type SessionItem = z.infer<typeof SessionItem>;
 
@@ -634,6 +806,12 @@ export const StudySession = z.object({
 		}),
 	),
 	items: z.array(SessionItem),
+	/** A scoped session's submissions (ST6); empty when not scoped. */
+	scope: z.array(Id),
+	/** `mock` for a mock interview (ST6). */
+	preset: z.enum(["mock"]).nullable(),
+	/** A mock's round kind (ST6). */
+	round: z.enum(ROUND_KINDS).nullable(),
 });
 export type StudySession = z.infer<typeof StudySession>;
 
@@ -891,6 +1069,10 @@ const Preview = z.object({
 	handsOn: z.number().int(),
 	drills: z.number().int(),
 	readings: z.number().int(),
+	/** Stories to tell (ST6). */
+	stories: z.number().int(),
+	/** CV probes to answer (ST6). */
+	probes: z.number().int(),
 	minutes: z.number(),
 });
 
@@ -923,6 +1105,16 @@ export const StudyHome = z.object({
 	}),
 	/** The earliest due date of the live reviewed cards; null when none was reviewed. */
 	nextDueAt: Timestamp.nullable(),
+	/** "How did the <company> <kind> round go?" (ST6): interviews past with no debrief since, oldest first. */
+	debriefDue: z.array(
+		z.object({
+			submissionId: Id,
+			title: z.string(),
+			companyName: z.string(),
+			kind: z.enum(ROUND_KINDS).nullable(),
+			at: Timestamp,
+		}),
+	),
 });
 export type StudyHome = z.infer<typeof StudyHome>;
 
@@ -1009,3 +1201,316 @@ export const StudyTranscriptOutput = z.object({
 	total: z.object({ cues: z.number().int(), seconds: z.number() }),
 });
 export type StudyTranscriptOutput = z.infer<typeof StudyTranscriptOutput>;
+
+// Interviews, debriefs, probes and the war room (ST6) -----------------------
+// See docs/designs/study-st6.md.
+
+export const DebriefQuestionView = z.object({
+	id: Id,
+	position: z.number().int(),
+	text: z.string(),
+	/** The topic's slug; null when untagged. */
+	topic: z.string().nullable(),
+	/** Who set the tag. */
+	taggedBy: z.enum(STARTED_BY).nullable(),
+	outcome: z.enum(OUTCOMES),
+});
+export type DebriefQuestionView = z.infer<typeof DebriefQuestionView>;
+
+export const DebriefView = z.object({
+	id: Id,
+	submissionId: Id,
+	/** The submission's title and company, from the tracker. */
+	title: z.string(),
+	companyName: z.string(),
+	stageId: Id.nullable(),
+	kind: z.enum(ROUND_KINDS),
+	/** The day the round was held. */
+	heldOn: Day,
+	note: z.string().nullable(),
+	createdBy: z.enum(STARTED_BY),
+	createdAt: Timestamp,
+	updatedAt: Timestamp,
+	/** How many questions went each way. */
+	counts: z.object({
+		nailed: z.number().int(),
+		shaky: z.number().int(),
+		blanked: z.number().int(),
+	}),
+	/** By position. */
+	questions: z.array(DebriefQuestionView),
+});
+export type DebriefView = z.infer<typeof DebriefView>;
+
+const DebriefFields = {
+	submissionId: Id,
+	/** The day the round was held, not after today. */
+	heldOn: Day,
+	kind: z.enum(ROUND_KINDS),
+	/** A stage row of the submission the round belongs to. */
+	stageId: Id.nullable().optional(),
+	/**
+	 * Also move the application to the stage the round implies (screening for
+	 * a recruiter screen, interviewing for any other), dated heldOn, in the
+	 * same transaction; nothing is added when it is already there or past it.
+	 */
+	advanceStage: z.boolean(),
+	note: z.string().trim().min(1).max(2000).nullable().optional(),
+	questions: z
+		.array(
+			z.object({
+				text: z.string().trim().min(1).max(500),
+				/** A topic slug; left out or null, untagged. */
+				topic: StudySlug.nullable().optional(),
+				outcome: z.enum(OUTCOMES),
+			}),
+		)
+		.min(1)
+		.max(20)
+		.meta({ flag: "json", description: "The questions, as a JSON list" }),
+};
+
+export const StudyDebriefInput = z.object(DebriefFields);
+export type StudyDebriefInput = z.input<typeof StudyDebriefInput>;
+
+export const StudyUpdateDebriefInput = z.object({
+	id: IdInput,
+	...DebriefFields,
+});
+export type StudyUpdateDebriefInput = z.input<typeof StudyUpdateDebriefInput>;
+
+export const StudyDebriefOutput = z.object({
+	debrief: DebriefView,
+	/** The stage row advanceStage added; null when none was added. */
+	stage: z.object({ id: Id, stage: z.enum(STAGES) }).nullable(),
+});
+
+export const StudyListDebriefsInput = z.object({
+	submissionId: IdInput.optional(),
+	companyId: IdInput.optional(),
+});
+export type StudyListDebriefsInput = z.input<typeof StudyListDebriefsInput>;
+
+export const StudyListDebriefsOutput = z.object({
+	debriefs: z.array(DebriefView),
+});
+
+export const StudyTagQuestionInput = z.object({
+	questionId: IdInput,
+	topic: StudySlug,
+});
+
+export const StudyTagQuestionOutput = z.object({
+	question: DebriefQuestionView,
+});
+
+export const StudySuggestTopicsInput = z.object({
+	text: z.string().trim().min(1).max(500),
+});
+
+export const StudySuggestTopicsOutput = z.object({
+	/** At most 3, best first, each with the words of the question it matched. */
+	topics: z.array(
+		z.object({
+			slug: z.string(),
+			title: z.string(),
+			matched: z.array(z.string()),
+		}),
+	),
+});
+
+export const StudyPickStoriesInput = z.object({
+	submissionId: Id,
+	/** 0 to 3 reviewed stories, in order; an empty list clears the picks. */
+	storyIds: z.array(Id).max(3),
+});
+
+export const StudyPickStoriesOutput = z.object({
+	submissionId: Id,
+	stories: z.array(StoryView),
+});
+
+export const ProbeView = z.object({
+	id: Id,
+	cvItemId: Id,
+	/** The CV line as it is now; null when the item is gone. */
+	cvItem: z
+		.object({
+			slug: z.string(),
+			kind: z.string(),
+			title: z.string().nullable(),
+			text: z.string().nullable(),
+		})
+		.nullable(),
+	question: z.string(),
+	/** What a strong answer covers, never facts about Yuri. */
+	points: z.array(z.string()),
+	/** The CV line changed since this was written: left out of sessions, to be rewritten. */
+	stale: z.boolean(),
+	createdBy: z.enum(STARTED_BY),
+	createdAt: Timestamp,
+	retiredAt: Timestamp.nullable(),
+	last: LastPracticeView.nullable(),
+});
+export type ProbeView = z.infer<typeof ProbeView>;
+
+export const StudyAddProbesInput = z.object({
+	probes: z
+		.array(
+			z.object({
+				cvItemId: Id,
+				question: z.string().trim().min(1).max(300),
+				points: z.array(z.string().trim().min(1).max(160)).min(2).max(5),
+			}),
+		)
+		.min(1)
+		.max(15)
+		.meta({ flag: "json", description: "The probes, as a JSON list" }),
+});
+export type StudyAddProbesInput = z.input<typeof StudyAddProbesInput>;
+
+export const StudyProbesOutput = z.object({ probes: z.array(ProbeView) });
+
+export const StudyListProbesInput = z.object({
+	cvItemId: IdInput.optional(),
+	/** `yes` only the stale probes (to rewrite), `no` the fresh ones, `all` (the default) both. */
+	stale: z.enum(["yes", "no", "all"]).default("all"),
+});
+export type StudyListProbesInput = z.input<typeof StudyListProbesInput>;
+
+export const StudyProbeOutput = z.object({ probe: ProbeView });
+
+/** A story or a probe, ticked and graded. One object with a check, so its JSON Schema is an object. */
+export const StudyPracticeInput = z
+	.object({
+		storyId: Id.optional(),
+		probeId: Id.optional(),
+		outcome: z.enum(OUTCOMES),
+		/** Indices of the points said: a story's STAR parts 0 to 3, a probe's points. */
+		covered: z.array(z.number().int().min(0).max(4)).max(5),
+		/** The session's ID: practising it again in the session records nothing new. */
+		session: z.uuid().optional(),
+		durationMs: AnswerDurationMs.optional(),
+	})
+	.refine((v) => (v.storyId === undefined) !== (v.probeId === undefined), {
+		message: "practise either a story (storyId) or a probe (probeId)",
+	});
+export type StudyPracticeInput = z.input<typeof StudyPracticeInput>;
+
+export const StudyPracticeOutput = z.object({
+	/** False for an AI caller: only the page and the CLI record practice. */
+	recorded: z.boolean(),
+	practiceId: Id.nullable(),
+});
+
+export const StudyCompanyInput = z.object({ companyId: IdInput });
+
+/** `study.company` (ST6): the war room, only from what the data holds. */
+export const StudyCompany = z.object({
+	company: Company,
+	/** The company's applications (at most 50), by ID. */
+	applications: z.array(
+		z.object({
+			submissionId: Id,
+			title: z.string(),
+			companyName: z.string(),
+			/** Null when it has no stored posting. */
+			postingId: Id.nullable(),
+			/** The current stage; null when it has no stage row. */
+			stage: z.enum(STAGES).nullable(),
+			/** The real stage rows, oldest first. Nothing predicted. */
+			stages: z.array(StageRow),
+			/** The interview row, if one is set (past or to come). */
+			interview: z
+				.object({
+					at: Timestamp,
+					kind: z.enum(ROUND_KINDS).nullable(),
+					covers: z.string().nullable(),
+					stageId: Id.nullable(),
+					setBy: z.enum(STARTED_BY),
+					/** The reviewed stories picked for it, in order. */
+					stories: z.array(StoryView),
+				})
+				.nullable(),
+			/** Newest round first. */
+			debriefs: z.array(DebriefView),
+			/** Mean mastery of its topics, null counted as 0; null when it has no topic yet. */
+			readiness: z.number().nullable(),
+			weakest: z.string().nullable(),
+			blankedTopics: z.number().int(),
+			topics: z.array(z.string()),
+			/** For the night-before sheet: its 3 weakest topics with their pages' Summary lines. */
+			weakTopics: z.array(
+				z.object({
+					slug: z.string(),
+					title: z.string(),
+					mastery: z.number().nullable(),
+					summary: z.array(z.string()),
+				}),
+			),
+			/** The note's `== Company brief (agent) ==` section; null when there is none. */
+			brief: z
+				.object({
+					text: z.string(),
+					/** The brief's "Questions to ask them", as written by the agent; null when missing. */
+					questionsToAsk: z.string().nullable(),
+				})
+				.nullable(),
+		}),
+	),
+	/** How many applications are linked (more than 50 are not listed). */
+	totalApplications: z.number().int(),
+	/** With no linked application: the unlinked ones whose company name has the same key. */
+	candidates: z.array(
+		z.object({ submissionId: Id, title: z.string(), companyName: z.string() }),
+	),
+	/** The application the page opens on: the nearest interview, then the most advanced stage. */
+	focus: Id.nullable(),
+	/** Topics ranked by how many of the open applications ask for them. */
+	shared: z.array(
+		z.object({
+			slug: z.string(),
+			title: z.string(),
+			count: z.number().int(),
+			of: z.number().int(),
+			mastery: z.number().nullable(),
+			asked: z.enum(OUTCOMES).nullable(),
+			quotes: z.array(DemandEntryView),
+		}),
+	),
+	/** Applications with no stored posting: the study update cannot read their demand. */
+	noPosting: z.array(z.object({ submissionId: Id, title: z.string() })),
+	/** Every question of the company's debriefs, at most 200. */
+	asked: z.array(
+		z.object({
+			questionId: Id,
+			debriefId: Id,
+			submissionId: Id,
+			kind: z.enum(ROUND_KINDS),
+			heldOn: Day,
+			text: z.string(),
+			outcome: z.enum(OUTCOMES),
+			topic: z.string().nullable(),
+		}),
+	),
+	/** Reviewed stories for the next round: the picks, else the app's ranking. Never a draft. */
+	stories: z.array(z.object({ picked: z.boolean(), story: StoryView })),
+	/** What a 12-minute session scoped to the company would hold. */
+	preview: Preview,
+	/** For the sheet: probes whose last answer was blanked or shaky. */
+	shakyProbes: z.array(
+		z.object({
+			probeId: Id,
+			question: z.string(),
+			cvItem: z.object({
+				id: Id,
+				slug: z.string(),
+				title: z.string().nullable(),
+				text: z.string().nullable(),
+			}),
+			last: LastPracticeView,
+		}),
+	),
+	people: z.array(Person),
+});
+export type StudyCompany = z.infer<typeof StudyCompany>;

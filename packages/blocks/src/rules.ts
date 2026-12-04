@@ -988,7 +988,7 @@ export const PAGE_REFUSALS = {
 	duplicate_block: "a second Summary or Sources block",
 	block_topic_mismatch: "a block's topic differs from the page's",
 	ref_topic_mismatch:
-		"a demand or mastery ref names another topic than its block",
+		"a demand, mastery or debrief ref names another topic than its block",
 	clip_bad_range: "a clip whose end is not after its start",
 	clip_too_long: `a clip longer than ${CLIP_SECONDS_MAX} seconds (${STOPS_CLIP_SECONDS_MAX} for the clip of a stops playlist)`,
 	duplicate_options: "two choice options that read the same",
@@ -999,7 +999,7 @@ export const PAGE_REFUSALS = {
 	reference_fails: "a check whose own right answer is not graded correct",
 	topic_mismatch: "the Page's topic differs from the topic in the call",
 	ref_unresolved:
-		"a why.ref with no evidence behind it: no live demand, a source not on the page, no weak mastery (known and below 70%), or a stage not of that submission",
+		"a why.ref with no evidence behind it: no live demand, a source not on the page, no weak mastery (known and below 70%), a stage not of that submission, or a debrief that does not exist or has no question tagged with the topic",
 	source_unknown: "a source ID that is not a study source",
 	source_not_on_page:
 		"a source used by a check, clip, playlist, reading, drill, diagram, card or ref that the Sources block does not list",
@@ -1022,7 +1022,8 @@ export const PAGE_REFUSALS = {
 	too_many_readings: `more than ${READINGS_PER_PAGE_MAX} Reading blocks on a page`,
 	card_unknown: "a deck or drill card ID that does not exist",
 	card_retired: "a retired card in a deck or drill, or graded",
-	already_retired: "study.retireCard on a card that is already retired",
+	already_retired:
+		"study.retireCard on a card, or study.retireProbe on a probe, that is already retired",
 	retire_breaks_page:
 		"a retirement whose server-made page version would fail its checks (a 41st source, say)",
 	card_topic_mismatch: "a deck or drill card of another topic",
@@ -1036,9 +1037,10 @@ export const PAGE_REFUSALS = {
 	unknown_topic: "a card for a topic study.setDemand has not created",
 	duplicate_card: "a card front the topic's live cards already have",
 	card_cap: "the 21st new card by an AI caller today",
-	submission_unknown: "a demand for a submission that does not exist",
+	submission_unknown:
+		"a demand, interview or debrief for a submission that does not exist",
 	stage_unknown:
-		"an interview's stageId that is not a stage of that submission",
+		"an interview's or debrief's stageId that is not a stage of that submission",
 	linkedin_refused: "a LinkedIn source URL",
 	tier_not_allowed:
 		"a forum host (reddit, glassdoor, blind) with a tier other than anecdotal, or a talk page (FOSDEM, InfoQ presentations) as primary: talk transcripts are curated",
@@ -1149,6 +1151,41 @@ export const PAGE_REFUSALS = {
 		"a manifest answer that is not YAML within the caps, with its line; not recorded",
 	needs_server:
 		"a sql answer graded where the engine is not available (the page cannot grade it by itself)",
+	date_in_future:
+		"a debrief whose round was held after today (in the app's time zone)",
+	topic_unknown:
+		"a debrief question or tag naming a topic study.setDemand has not created",
+	duplicate_question:
+		"the same question twice in one debrief (lower case, spaces collapsed)",
+	already_tagged:
+		"study.tagQuestion by an AI caller on a question that already has a topic (only Yuri changes a tag)",
+	interview_unknown:
+		"study.pickStories for a submission with no interview set (study.setInterview first)",
+	story_unknown: "a story ID that is not in the story bank",
+	story_unreviewed:
+		"a story Yuri has not reviewed yet, picked for an interview or practised; a draft is never used as his",
+	story_not_draft:
+		"an AI caller editing or deleting a story that is not an unreviewed AI draft",
+	draft_cap:
+		"a sixth story draft by an AI caller today, or a 21st unreviewed draft in all",
+	origin_note_required:
+		"a story draft by an AI caller without originNote saying where its words came from",
+	duplicate_competency: "a competency listed twice on one story",
+	cv_item_unknown: "a CV item ID that does not exist",
+	cv_item_kind:
+		"a probe on a CV item that is not a bullet, experience, project, highlight or summary",
+	cv_item_not_yours:
+		"a CV item whose content Claude wrote and Yuri has not accepted (contentBy claude): not his claim",
+	cv_item_unused:
+		"a probe or CV evidence on a CV item no CV picks (a parked rewording or a declined draft)",
+	probe_item_full: "a CV item that would have more than 5 live probes",
+	duplicate_probe:
+		"a probe question a live probe of the same item already asks, or one sent twice (lower case, spaces collapsed)",
+	probe_cap: "the 16th probe by an AI caller today",
+	point_unknown:
+		"a practice tick that is not a point of its story (0 to 3, the STAR parts) or probe",
+	cv_quote_mismatch:
+		"a topic's CV evidence whose quote is not in the item's current text (whitespace collapsed)",
 } as const satisfies Record<string, string>;
 
 /** A refusal code: a key of `PAGE_REFUSALS`. */
@@ -1161,7 +1198,7 @@ export function pageWritingRules(): string {
 		.join("\n");
 	return `A study page is JSON of the form { "root": "page", "elements": { "page": { "type": "Page", "props": { "topic", "title" }, "children": ["<block key>", ...] }, "<block key>": block, ... } }. The tree is flat: the page lists 1 to ${PAGE_BLOCKS_MAX} blocks in order, and a block has no children and no "on". A block's key is its ID (lower case, digits and single hyphens, up to 64 characters); keep keys the same across versions, because answers and flags point at them. At most one Summary and one Sources block. Every block's topic is the page's topic. Only the study blocks below are allowed.
 
-why says what evidence a block stands on; the app writes the chip text from it. Its ref, by kind: demand "topic:<slug>/demand" (the topic has live demand); source "source:<id>" (listed in this page's Sources); weakness "topic:<slug>/mastery" (mastery known and below 70%); interview "submission:<id>/stage:<id>". A demand or weakness ref names the block's own topic.
+why says what evidence a block stands on; the app writes the chip text from it. Its ref, by kind: demand "topic:<slug>/demand" (the topic has live demand); source "source:<id>" (listed in this page's Sources); weakness "topic:<slug>/mastery" (mastery known and below 70%); interview "submission:<id>/stage:<id>"; debrief "debrief:<id>/topic:<slug>" (a question Yuri was asked in that debrief is tagged with the topic). A demand, weakness or debrief ref names the block's own topic.
 
 Video comes from FOSDEM talks of 2025 or later only: find the talk page, read its subtitles with study.transcript (which returns the room, the archive talk page address and whether the video files exist), cut the span from the subtitles, and put the talk page in study.putSources as curated. A Reading quotes a passage verbatim from an InfoQ talk transcript (https://www.infoq.com/presentations/<slug>, curated). Neither a clip nor a reading may back a card or a standalone Check.
 

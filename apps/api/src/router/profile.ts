@@ -2,22 +2,31 @@ import {
 	AI_CALLERS,
 	type ProfileEntry,
 	type StartedBy,
+	type StoryView,
 } from "@exporter/contract";
+import { cvItems } from "@exporter/cv";
 import {
 	deleteEntry,
+	deleteStory,
 	type EntryItem,
 	exportYaml,
 	FieldInputError,
 	getEntry,
 	listEntries,
+	listStories,
 	type Origin,
 	parseYaml,
 	reviewEntries,
+	reviewStories,
 	type StoredEntry,
+	type StoredStory,
+	StoryRefusal,
 	setEntries,
+	setStory,
 	valueText,
 	YamlError,
 } from "@exporter/profile";
+import { dayBounds } from "@exporter/study";
 import { submissions } from "@exporter/submissions";
 import { ORPCError } from "@orpc/server";
 import { inArray } from "drizzle-orm";
@@ -27,7 +36,57 @@ import { os } from "./base.ts";
 export type ProfileDeps = {
 	db: PostgresJsDatabase;
 	now: () => Date;
+	/** The app's time zone: an AI caller's daily story cap counts per local day. */
+	timeZone: string;
 };
+
+/** The most problems a story refusal's `data.problems` carries; `data.more` counts the rest. */
+const DATA_PROBLEMS = 100;
+
+/** A story write refused: every problem, in the study gates' shape (ST6). */
+function storyRefused(name: string, error: StoryRefusal) {
+	const { problems } = error;
+	return new ORPCError("BAD_REQUEST", {
+		message: `Refused "${name}": ${problems.length} ${problems.length === 1 ? "problem" : "problems"}. Fix these and send the story again:\n${problems
+			.slice(0, 20)
+			.map((p) => `- ${p.path}: ${p.message}`)
+			.join("\n")}`,
+		data: {
+			reason: "story_refused",
+			problems: problems.slice(0, DATA_PROBLEMS),
+			more: Math.max(0, problems.length - DATA_PROBLEMS),
+		},
+	});
+}
+
+/** Runs a story call, turning a `StoryRefusal` into its oRPC error. */
+async function story<T>(name: string, run: () => Promise<T>): Promise<T> {
+	try {
+		return await run();
+	} catch (error) {
+		if (error instanceof StoryRefusal) throw storyRefused(name, error);
+		throw error;
+	}
+}
+
+export function toStoryRow(row: StoredStory): StoryView {
+	return {
+		id: row.id,
+		title: row.title,
+		situation: row.situation,
+		task: row.task,
+		action: row.action,
+		result: row.result,
+		competencies: row.competencies,
+		cvItemId: row.cvItemId,
+		origin: row.origin,
+		originNote: row.originNote,
+		reviewed: row.reviewedAt !== null,
+		reviewedAt: row.reviewedAt?.toISOString() ?? null,
+		createdAt: row.createdAt.toISOString(),
+		updatedAt: row.updatedAt.toISOString(),
+	};
+}
 
 /** Who wrote an entry: everyone but the page and the CLI is AI (an agent too). */
 function originOf(startedBy: StartedBy): Origin {
@@ -58,7 +117,7 @@ function toEntry(entry: StoredEntry): ProfileEntry {
 	};
 }
 
-export function profileRouter({ db, now }: ProfileDeps) {
+export function profileRouter({ db, now, timeZone }: ProfileDeps) {
 	/** `profile.set` and `profile.importYaml` apply items the same way. */
 	async function apply(items: readonly EntryItem[], startedBy: StartedBy) {
 		const sources = [
@@ -146,5 +205,54 @@ export function profileRouter({ db, now }: ProfileDeps) {
 			}
 			return apply(items, context.startedBy);
 		}),
+
+		listStories: os.profile.listStories.handler(async ({ input }) => ({
+			stories: (
+				await listStories(db, {
+					reviewed:
+						input.reviewed === undefined ? undefined : input.reviewed === "yes",
+				})
+			).map(toStoryRow),
+		})),
+
+		setStory: os.profile.setStory.handler(({ input, context }) =>
+			story("profile.setStory", async () => {
+				const at = now();
+				return {
+					story: toStoryRow(
+						await setStory(db, input, {
+							origin: originOf(context.startedBy),
+							now: at,
+							dayStart: dayBounds(at, timeZone).start,
+							cvItemsFound: async (ids) =>
+								(
+									await db
+										.select({ id: cvItems.id })
+										.from(cvItems)
+										.where(inArray(cvItems.id, ids))
+								).map((r) => r.id),
+						}),
+					),
+				};
+			}),
+		),
+
+		deleteStory: os.profile.deleteStory.handler(({ input, context }) =>
+			story("profile.deleteStory", async () => {
+				if (
+					!(await deleteStory(db, input.id, {
+						origin: originOf(context.startedBy),
+					}))
+				)
+					throw notFound("story", input.id);
+				return {};
+			}),
+		),
+
+		reviewStory: os.profile.reviewStory.handler(({ input }) =>
+			story("profile.reviewStory", async () => ({
+				stories: (await reviewStories(db, input.ids, now())).map(toStoryRow),
+			})),
+		),
 	};
 }

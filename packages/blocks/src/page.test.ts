@@ -127,6 +127,24 @@ describe("checkPage", () => {
 		expect(codes(doc)).toEqual(["ref_topic_mismatch"]);
 	});
 
+	test("a debrief ref is a why of its own kind, and names the block's topic (ST6)", () => {
+		const doc = page();
+		const topic = doc.elements.summary.props.topic;
+		doc.elements.summary.props.why = {
+			kind: "debrief",
+			ref: `debrief:3/topic:${topic}`,
+		};
+		expect(codes(doc)).toEqual([]);
+		doc.elements.summary.props.why.ref = "debrief:3/topic:other-topic";
+		expect(codes(doc)).toEqual(["ref_topic_mismatch"]);
+		// A debrief ref under another kind breaks the schema.
+		doc.elements.summary.props.why = {
+			kind: "interview",
+			ref: `debrief:3/topic:${topic}`,
+		};
+		expect(codes(doc)).toEqual(["invalid_block"]);
+	});
+
 	test("clip_bad_range", () => {
 		const doc = page();
 		doc.elements["otel-clip"].props.end = 490;

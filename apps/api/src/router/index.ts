@@ -204,7 +204,7 @@ export function createRouter(deps: RouterDeps) {
 			startApplyRun: deps.startApplyRun,
 		}),
 		companies: companiesRouter({ db, now }),
-		profile: profileRouter({ db, now }),
+		profile: profileRouter({ db, now, timeZone: settings.timeZone }),
 		cv: cvRouter({ db, now }),
 		mail: mailRouter({ db, now, ...mailDeps }),
 		calendar: calendarRouter({ db, now, ...mailDeps }),

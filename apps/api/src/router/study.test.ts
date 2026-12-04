@@ -400,9 +400,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		expect(topics).toHaveLength(2);
 		const session = await call(r.study.nextSession, { minutes: 12 }, page);
 		expect(
-			session.items.filter(
-				(i) => i.kind !== "card" && i.topic === "k8s-networking",
-			),
+			session.items.filter((i) => "topic" in i && i.topic === "k8s-networking"),
 		).toEqual([]);
 		const read = await call(r.study.getPage, { topic: "k8s-networking" }, page);
 		expect(read.problems.map((p) => p.code)).toEqual(["invalid_block"]);
@@ -473,8 +471,11 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 			handsOn: 0,
 			drills: 0,
 			readings: 0,
+			stories: 0,
+			probes: 0,
 			minutes: 0,
 		});
+		expect(view.debriefDue).toEqual([]);
 		expect(view.minutesByDay).toHaveLength(14);
 	});
 

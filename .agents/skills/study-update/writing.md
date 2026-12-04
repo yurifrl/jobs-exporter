@@ -238,6 +238,13 @@ An incident scenario Yuri plays through: an alert fires, panels show the data, a
 - Step markers: `step` 1, 2, ... n on the edges, each used once, and a `steps` list of exactly n lines written from the source.
 - Bad: a node with no edge; one box per paragraph of text; a diagram that repeats the summary.
 
+## Probes (`study_addProbes`, `interview.md`)
+
+A probe asks about one line of Yuri's CV. Its points list what a strong answer contains, never facts about Yuri. A technical sub-question is a card or a check, not a probe.
+
+- Good point: "Say how you measured 37%: before and after, over what period".
+- Bad point: "The cost was $40k a month." (a fact about Yuri that the CV line does not state)
+
 ## Sources block
 
 `items`: the IDs of every source the page cites (cards' sources included); 1 to 40, no repeats. It carries no topic and no why. Every source used by a check, a clip, a drill, a diagram, a card in a deck or a drill, or a `source:` ref must be listed (`source_not_on_page`).

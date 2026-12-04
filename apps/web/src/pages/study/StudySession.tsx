@@ -12,7 +12,7 @@ import type {
 	SeriesDataset,
 	Verdict,
 } from "@exporter/blocks";
-import type { StudyHome } from "@exporter/contract";
+import type { Outcome, StudyHome } from "@exporter/contract";
 import {
 	type ReactNode,
 	useCallback,
@@ -27,6 +27,7 @@ import { DrillRun } from "./drill.tsx";
 import { ExerciseItem, type HandsOn } from "./exercise.tsx";
 import { CardItem, CheckItem, ClipItem, type ItemHandle } from "./items.tsx";
 import { type PartAnswer, PlaylistPart } from "./playlist.tsx";
+import { ProbeItem, StoryItem } from "./practice.tsx";
 import { ReadingItem } from "./reading.tsx";
 import {
 	advance,
@@ -43,8 +44,10 @@ import {
 	pct,
 	type Rating,
 	record,
+	type SessionScope,
 	type StoredSession,
 	saveSession,
+	scopeQuery,
 	sessionMinutes,
 	setDraft,
 	setDrill,
@@ -57,24 +60,45 @@ const MAX_DURATION_MS = 300_000;
 /** The longest an answer or a video item may say it took (the API's cap). */
 const MAX_ITEM_MS = 1_800_000;
 
+/** Where the session returns: the war room it was started from, else the study home. */
+export function backOf(scope: string | undefined): string {
+	const companyId = new URLSearchParams(scope ?? "").get("companyId");
+	return companyId !== null && /^\d+$/.test(companyId)
+		? `#study/company/${companyId}`
+		: "#study";
+}
+
 function newId(): string {
 	return crypto.randomUUID();
 }
 
-/** Loads the stored session, or asks the API for a new one. */
-export function StudySession({ minutes }: { minutes: number }) {
-	const [state, setState] = useState<StoredSession | null>(() =>
-		loadSession(localStorage, new Date()),
-	);
+/**
+ * Loads the stored session, or asks the API for a new one. A scope (ST6:
+ * a company, an application, the mock preset and its round) is part of the
+ * request; a stored session of another scope is not resumed.
+ */
+export function StudySession({
+	minutes,
+	scope = {},
+}: {
+	minutes: number;
+	scope?: SessionScope;
+}) {
+	const query = scopeQuery(scope);
+	const [state, setState] = useState<StoredSession | null>(() => {
+		const stored = loadSession(localStorage, new Date());
+		return stored !== null && (stored.scope ?? "") === query ? stored : null;
+	});
 	const [failure, setFailure] = useState<string | null>(null);
+	const scopeRef = useRef(scope);
 
 	useEffect(() => {
 		if (state !== null) return;
 		let cancelled = false;
-		client.study.nextSession({ minutes }).then(
+		client.study.nextSession({ minutes, ...scopeRef.current }).then(
 			(session) => {
 				if (cancelled) return;
-				const fresh = startSession(session, newId(), new Date());
+				const fresh = startSession(session, newId(), new Date(), query);
 				if (fresh.items.length > 0) saveSession(localStorage, fresh);
 				setState(fresh);
 			},
@@ -85,7 +109,7 @@ export function StudySession({ minutes }: { minutes: number }) {
 		return () => {
 			cancelled = true;
 		};
-	}, [state, minutes]);
+	}, [state, minutes, query]);
 
 	const update = useCallback((next: StoredSession) => {
 		if (isDone(next)) clearSession(localStorage);
@@ -124,8 +148,10 @@ function PlayerShell({
 	minutes,
 	meta,
 	topic,
+	back = "#study",
 	children,
 }: {
+	back?: string;
 	index: number;
 	total: number;
 	minutes: number;
@@ -138,7 +164,7 @@ function PlayerShell({
 			<div className="st-player-top">
 				<a
 					className="st-btn ghost"
-					href="#study"
+					href={back}
 					title="End session (progress is kept)"
 				>
 					<span aria-hidden="true">✕</span>
@@ -188,6 +214,7 @@ function Player({
 	const handle = useRef<ItemHandle>(null);
 	const latest = useRef(state);
 	latest.current = state;
+	const back = backOf(state.scope);
 
 	// A new item: back to asking, and its clock starts. A drill reports its
 	// own phase (it may resume at an answered step), from its own effect,
@@ -347,36 +374,57 @@ function Player({
 				return;
 			if (event.key === "Escape") {
 				event.preventDefault();
-				navigate("#study");
+				navigate(back);
 				return;
 			}
 			if (item === undefined) {
-				if (event.key === "Enter") navigate("#study");
+				if (event.key === "Enter") navigate(back);
 				return;
 			}
 			const action = keyAction(keyItem(item), phase, event.key);
 			if (action === null) return;
 			event.preventDefault();
-			if (action.type === "end") navigate("#study");
+			if (action.type === "end") navigate(back);
 			else handle.current?.act(action);
 		}
 		document.addEventListener("keydown", onKey);
 		return () => document.removeEventListener("keydown", onKey);
-	}, [item, phase]);
+	}, [item, phase, back]);
+
+	/** Records a story or probe practice with the session's ID (ST6). */
+	async function practise(
+		target: { storyId: number } | { probeId: number },
+		practised: { outcome: Outcome; covered: number[]; durationMs: number },
+	) {
+		await client.study.practice({
+			...target,
+			outcome: practised.outcome,
+			covered: practised.covered,
+			durationMs: practised.durationMs,
+			session: state.id,
+		});
+	}
 
 	const total = state.items.length;
 	if (total === 0) {
 		return (
-			<PlayerShell index={0} total={0} minutes={state.minutes} meta="">
+			<PlayerShell
+				index={0}
+				total={0}
+				minutes={state.minutes}
+				meta=""
+				back={back}
+			>
 				<section className="st-item end">
 					<h2 className="st-end-title">Nothing to study right now.</h2>
 					<p className="st-lead">
-						No card is due and every check, clip, playlist and reading is done
-						for now.
+						{state.scope
+							? "Nothing in this scope is due or waiting: no topic, story or probe for these roles needs practice now."
+							: "No card is due and every check, clip, playlist and reading is done for now."}
 					</p>
 					<div className="st-actions center">
-						<a className="st-btn primary big" href="#study">
-							Back to Study
+						<a className="st-btn primary big" href={back}>
+							{back === "#study" ? "Back to Study" : "Back to the war room"}
 						</a>
 					</div>
 				</section>
@@ -390,15 +438,22 @@ function Player({
 				total={total}
 				minutes={state.minutes}
 				meta="Done"
+				back={back}
 			>
-				<EndScreen state={state} update={update} />
+				<EndScreen state={state} update={update} back={back} />
 			</PlayerShell>
 		);
 	}
 
 	const meta = `Item ${state.index + 1} of ${total}`;
 	const topic =
-		item.kind === "card" ? titleOf(item.card.topic) : titleOf(item.topic);
+		item.kind === "card"
+			? titleOf(item.card.topic)
+			: item.kind === "story"
+				? "Story"
+				: item.kind === "probe"
+					? (item.cvItem.title ?? "Your CV")
+					: titleOf(item.topic);
 	const key = `${state.index}:${total}`;
 
 	return (
@@ -408,6 +463,7 @@ function Player({
 			minutes={state.minutes}
 			meta={"again" in item ? `${meta} · again` : meta}
 			topic={topic}
+			back={back}
 		>
 			{item.kind === "card" && (
 				<CardItem
@@ -544,6 +600,34 @@ function Player({
 					onPhase={setPhase}
 				/>
 			)}
+			{item.kind === "story" && (
+				<StoryItem
+					key={key}
+					ref={handle}
+					mode="session"
+					story={item.story}
+					picked={item.picked}
+					last={item.last}
+					why={item.why}
+					onPhase={setPhase}
+					submit={(p) => practise({ storyId: item.story.id }, p)}
+					onDone={(p) => finish({ kind: "practice", ...p })}
+				/>
+			)}
+			{item.kind === "probe" && (
+				<ProbeItem
+					key={key}
+					ref={handle}
+					mode="session"
+					probe={item.probe}
+					cvItem={item.cvItem}
+					last={item.last}
+					why={item.why}
+					onPhase={setPhase}
+					submit={(p) => practise({ probeId: item.probe.id }, p)}
+					onDone={(p) => finish({ kind: "practice", ...p })}
+				/>
+			)}
 			{item.kind === "drill" && (
 				<DrillRun
 					key={key}
@@ -596,9 +680,11 @@ function Player({
 function EndScreen({
 	state,
 	update,
+	back,
 }: {
 	state: StoredSession;
 	update: (next: StoredSession) => void;
+	back: string;
 }) {
 	const load = useCallback(() => client.study.home({}), []);
 	const home = useLoad(load);
@@ -622,6 +708,9 @@ function EndScreen({
 		(it, i) => isHandsOn(it) && state.results[i] !== null,
 	).length;
 	const minutes = sessionMinutes(state);
+	const scope = new URLSearchParams(state.scope ?? "");
+	const mock = scope.get("preset") === "mock";
+	const practice = practiceTally(state);
 	const after = (slug: string) =>
 		home.data?.topics.find((t) => t.slug === slug)?.mastery ?? null;
 	const moved = home.data
@@ -640,7 +729,9 @@ function EndScreen({
 
 	return (
 		<section className="st-item end">
-			<div className="st-item-kind center">Session done</div>
+			<div className="st-item-kind center">
+				{mock ? "Mock interview done" : "Session done"}
+			</div>
 			<h2 className="st-end-title">
 				{minutes} {minutes === 1 ? "minute" : "minutes"}, {done}{" "}
 				{done === 1 ? "item" : "items"}
@@ -671,6 +762,17 @@ function EndScreen({
 						.join(", ")
 						.replace(/, ([^,]*)$/, " and $1")}
 					.
+				</p>
+			)}
+			{practice !== null && <p className="st-lead st-end-drills">{practice}</p>}
+			{mock && scope.get("round") === "coding" && (
+				<p className="st-lead st-end-drills">
+					Coding practice is not in the app yet.
+				</p>
+			)}
+			{mock && (
+				<p className="st-small st-muted st-end-drills">
+					Every answer was graded by you; nothing was scored by a model.
 				</p>
 			)}
 			<div className="st-end-topics">
@@ -727,12 +829,36 @@ function EndScreen({
 						Show them again
 					</button>
 				)}
-				<a className="st-btn primary big" href="#study">
+				<a className="st-btn primary big" href={back}>
 					Done <kbd className="st-kbd">⏎</kbd>
 				</a>
 			</div>
 		</section>
 	);
+}
+
+/** "2 stories told and 3 probes answered: 2 nailed, 2 shaky, 1 blanked." (ST6) */
+export function practiceTally(state: StoredSession): string | null {
+	const done = state.items.flatMap((item, i) => {
+		const result = state.results[i];
+		return result?.kind === "practice" ? [{ item, result }] : [];
+	});
+	if (done.length === 0) return null;
+	const stories = done.filter((d) => d.item.kind === "story").length;
+	const probes = done.length - stories;
+	const parts = [
+		stories > 0
+			? `${stories} ${stories === 1 ? "story" : "stories"} told`
+			: null,
+		probes > 0
+			? `${probes} ${probes === 1 ? "probe" : "probes"} answered`
+			: null,
+	].filter(Boolean);
+	const counts = (["nailed", "shaky", "blanked"] as const)
+		.map((o) => [o, done.filter((d) => d.result.outcome === o).length] as const)
+		.filter(([, n]) => n > 0)
+		.map(([o, n]) => `${n} ${o}`);
+	return `${parts.join(" and ")}: ${counts.join(", ")}.`;
 }
 
 function DueLine({

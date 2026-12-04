@@ -23,6 +23,19 @@ export {
 	setEntries,
 } from "./store.ts";
 export {
+	deleteStory,
+	listStories,
+	reviewStories,
+	type StoredStory,
+	type StoryInput,
+	type StoryOptions,
+	type StoryProblem,
+	StoryRefusal,
+	setStory,
+} from "./stories.ts";
+export {
+	COMPETENCIES,
+	type Competency,
 	FIELD_TYPES,
 	type FieldType,
 	MONEY_PERIODS,
@@ -31,6 +44,8 @@ export {
 	type Origin,
 	profileEntries,
 	profileEntryValues,
+	profileStories,
+	profileStoryDrafts,
 	VALUE_PARTS,
 	type ValuePart,
 } from "./tables.ts";

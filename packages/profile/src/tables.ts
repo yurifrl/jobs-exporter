@@ -10,6 +10,7 @@ import {
 	boolean,
 	check,
 	date,
+	index,
 	integer,
 	numeric,
 	pgTable,
@@ -148,4 +149,101 @@ export const profileEntryValues = pgTable(
 			sql`num_nonnulls(${t.valueText}, ${t.valueNumber}, ${t.valueDate}, ${t.valueBoolean}) = 1`,
 		),
 	],
+);
+
+/**
+ * The competencies a story can show (ST6), fixed: the common behavioural
+ * rubrics. Technical depth is practised with checks and drills instead.
+ */
+export const COMPETENCIES = [
+	"ownership",
+	"leadership",
+	"conflict",
+	"failure",
+	"ambiguity",
+	"influence",
+	"delivery",
+	"mentoring",
+	"prioritization",
+	"customer-focus",
+] as const;
+export type Competency = (typeof COMPETENCIES)[number];
+
+/**
+ * A STAR story of Yuri's (ST6): the story bank. Under the reviewed rule of
+ * the entries, stricter for AI callers: they write only unreviewed drafts. A
+ * draft is never shown as his until he reviews it. `cv_item_id` refers to
+ * `cv_items.id` (on delete set null), the key in the store's hand-written
+ * migration.
+ */
+export const profileStories = pgTable(
+	"profile_stories",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		title: text("title").notNull(),
+		situation: text("situation").notNull(),
+		task: text("task").notNull(),
+		action: text("action").notNull(),
+		result: text("result").notNull(),
+		/** 1 to 4, distinct, from `COMPETENCIES`. */
+		competencies: text("competencies").array().$type<Competency[]>().notNull(),
+		cvItemId: integer("cv_item_id"),
+		origin: text("origin").$type<Origin>().notNull(),
+		/** Where an AI draft's words came from; required for `ai`. */
+		originNote: text("origin_note"),
+		/** Null until Yuri reviews it; only reviewed stories are used. */
+		reviewedAt: at("reviewed_at"),
+		createdAt: at("created_at").notNull().defaultNow(),
+		updatedAt: at("updated_at").notNull().defaultNow(),
+	},
+	(t) => [
+		index("profile_stories_cv_item_id_idx").on(t.cvItemId),
+		check(
+			"profile_stories_title_check",
+			sql`char_length(${t.title}) between 1 and 120`,
+		),
+		check(
+			"profile_stories_situation_check",
+			sql`char_length(${t.situation}) between 1 and 800`,
+		),
+		check(
+			"profile_stories_task_check",
+			sql`char_length(${t.task}) between 1 and 500`,
+		),
+		check(
+			"profile_stories_action_check",
+			sql`char_length(${t.action}) between 1 and 1500`,
+		),
+		check(
+			"profile_stories_result_check",
+			sql`char_length(${t.result}) between 1 and 800`,
+		),
+		check(
+			"profile_stories_competencies_check",
+			sql`cardinality(${t.competencies}) between 1 and 4 and ${t.competencies} <@ array[${quoted(COMPETENCIES)}]::text[]`,
+		),
+		check(
+			"profile_stories_origin_check",
+			sql`${t.origin} in (${quoted(ORIGINS)})`,
+		),
+		check(
+			"profile_stories_origin_note_check",
+			sql`char_length(${t.originNote}) between 1 and 300 and (${t.origin} = 'yuri' or ${t.originNote} is not null)`,
+		),
+	],
+);
+
+/**
+ * One row per AI story draft created, so the daily cap counts creations, not
+ * the drafts still there: an AI caller deleting its drafts, or Yuri editing
+ * one into his, frees nothing that day. Rows from before the day start are
+ * purged by the next AI draft.
+ */
+export const profileStoryDrafts = pgTable(
+	"profile_story_drafts",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		createdAt: at("created_at").notNull().defaultNow(),
+	},
+	(t) => [index("profile_story_drafts_created_at_idx").on(t.createdAt)],
 );

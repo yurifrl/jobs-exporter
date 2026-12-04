@@ -97,7 +97,7 @@ function toField(field: StoredField): Field {
 	return { ...field, updatedAt: field.updatedAt.toISOString() };
 }
 
-function toStageRow(row: StoredStage): StageRow {
+export function toStageRow(row: StoredStage): StageRow {
 	return { ...row, enteredAt: row.enteredAt.toISOString() };
 }
 

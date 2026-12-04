@@ -12,12 +12,32 @@ export {
 	retireCard,
 } from "./cards.ts";
 export {
+	type ApplicationStudy,
+	type AskedQuestion,
+	type CompanyStudy,
+	companyView,
+	type SharedTopic,
+} from "./company.ts";
+export {
 	type DatasetWithUse,
 	listDatasets,
 	putDataset,
 } from "./datasets.ts";
+export { dayBounds } from "./day.ts";
+export {
+	type Debrief,
+	type DebriefInput,
+	type DebriefQuestion,
+	deleteDebrief,
+	impliedStage,
+	loadDebriefs,
+	recordDebrief,
+	tagQuestion,
+	updateDebrief,
+} from "./debriefs.ts";
 export {
 	type InterviewRow,
+	listTopicRows,
 	setDemand,
 	setInterview,
 	type TopicRow,
@@ -62,8 +82,10 @@ export {
 } from "./fosdem.ts";
 export { RATINGS, type RatingName } from "./fsrs.ts";
 export {
+	type DebriefDue,
 	home,
 	minutesByDay,
+	type Preview,
 	type TopicSummary,
 	topicSummaries,
 } from "./home.ts";
@@ -74,26 +96,61 @@ export {
 	putPage,
 	type StoredPage,
 } from "./pages.ts";
+export type {
+	BankStory,
+	CvLibrary,
+	CvLine,
+	StoryBank,
+} from "./ports.ts";
+export {
+	type LastPractice,
+	lastPractice,
+	pickStories,
+	practice,
+} from "./practice.ts";
+export {
+	addProbes,
+	listProbes,
+	PROBE_KINDS,
+	type Probe,
+	retireProbe,
+} from "./probes.ts";
 export { progress } from "./progress.ts";
 export { StudyNotFound, StudyRefusal, VersionConflict } from "./refusal.ts";
-export { type Available, nextSession, type Session } from "./session.ts";
+export {
+	type Available,
+	MOCK_MINUTES,
+	nextSession,
+	type Session,
+	type SessionScope,
+} from "./session.ts";
 export { loadSnapshot, type Snapshot } from "./snapshot.ts";
 export { listSources, putSources, type SourceRow } from "./sources.ts";
+export { type Suggestion, suggestTopics } from "./suggest.ts";
 export {
 	AI_CALLERS,
 	ATTENDED,
 	DATASET_KINDS,
 	FLAG_RESOLUTIONS,
+	OUTCOMES,
+	type Outcome,
+	ROUND_KINDS,
+	type RoundKind,
 	SOURCE_TIERS,
 	STAGES,
 	STARTED_BY,
 	studyAttempts,
 	studyCards,
 	studyDatasets,
+	studyDebriefQuestions,
+	studyDebriefs,
 	studyFlags,
+	studyInterviewStories,
 	studyInterviews,
 	studyPageRevisions,
 	studyPages,
+	studyPractice,
+	studyProbes,
 	studyReviews,
 	studySources,
 	studyTopics,

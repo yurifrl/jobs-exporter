@@ -3,6 +3,7 @@ import {
 	type Field,
 	type FieldInput,
 	type FieldValue,
+	type InterviewView,
 	isCoverLetterLabel,
 	MONEY_PERIODS,
 	STAGES,
@@ -30,6 +31,7 @@ import { SubmissionCover } from "./SubmissionCover.tsx";
 import { ReadForm } from "./SubmissionForm.tsx";
 import { SubmissionMail } from "./SubmissionMail.tsx";
 import { lastSubmissionsHash } from "./Submissions.tsx";
+import { InterviewForm, ROUND_LABEL, whenText } from "./study/interview.tsx";
 
 /**
  * Runs one call at a time for one control: clears the last failure, shows
@@ -545,6 +547,7 @@ function Header({
 					<>
 						<span className="muted">· company record</span>
 						<a href={`#company/${company.id}`}>{company.name}</a>
+						<a href={`#study/company/${company.id}`}>War room</a>
 						<button
 							type="button"
 							className="sm-small-button"
@@ -1652,6 +1655,89 @@ function NoteText({
 
 // Stages ------------------------------------------------------------------
 
+/** Stages after which a round may have happened: the debrief button shows. */
+const ROUND_STAGES: readonly Stage[] = ["screening", "interviewing", "offer"];
+
+/**
+ * The study side of the stages (ST6): "What did they ask?" (the debrief)
+ * once a round may have happened, and the "Next interview" form. The
+ * interview is read from the company's war room, so it shows when the
+ * submission is linked to a company record.
+ */
+function StudyRound({ submission }: { submission: Submission }) {
+	const companyId = submission.companyId;
+	const load = useCallback(
+		() =>
+			companyId === null
+				? Promise.resolve(null)
+				: client.study.company({ companyId }),
+		[companyId],
+	);
+	const room = useLoad(load);
+	const [saved, setSaved] = useState<InterviewView | null | undefined>(
+		undefined,
+	);
+	const [open, setOpen] = useState(false);
+	const fromRoom =
+		room.data?.applications.find((a) => a.submissionId === submission.id)
+			?.interview ?? null;
+	const interview = saved === undefined ? fromRoom : saved;
+	const past = interview !== null && Date.parse(interview.at) < Date.now();
+	const debrief = ROUND_STAGES.includes(submission.currentStage) || past;
+	return (
+		<div className="sm-round">
+			<div className="sm-line">
+				{debrief && (
+					<a className="sm-round-ask" href={`#study/debrief/${submission.id}`}>
+						What did they ask?
+					</a>
+				)}
+				<span>
+					<strong>Next interview:</strong>{" "}
+					{room.loading && saved === undefined
+						? "…"
+						: interview === null
+							? "none scheduled"
+							: `${whenText(interview.at)}${interview.kind ? ` · ${ROUND_LABEL[interview.kind]}` : ""}`}
+				</span>
+				<button
+					type="button"
+					className="sm-small-button"
+					aria-expanded={open}
+					onClick={() => setOpen((v) => !v)}
+				>
+					{interview === null ? "Set it" : "Change"}
+				</button>
+				{interview !== null && !past && (
+					<a href={`#study/sheet/${submission.id}`}>Night-before sheet</a>
+				)}
+			</div>
+			{interview?.covers && (
+				<p className="muted small">They said it covers: {interview.covers}</p>
+			)}
+			{companyId === null && interview === null && (
+				<p className="muted small">
+					Link a company record to see this application's rounds in its war
+					room.
+				</p>
+			)}
+			{open && (
+				<div className="st-root sm-ivform-wrap">
+					<InterviewForm
+						key={interview?.at ?? "none"}
+						submissionId={submission.id}
+						interview={interview}
+						onSaved={(next) => {
+							setSaved(next);
+							setOpen(false);
+						}}
+					/>
+				</div>
+			)}
+		</div>
+	);
+}
+
 function stageLabel(stage: Stage): string {
 	return stage === "applied" ? "Mark as applied" : stage;
 }
@@ -1677,6 +1763,7 @@ function Stages({
 	return (
 		<div className="sm-section">
 			<h3>Stage</h3>
+			<StudyRound submission={submission} />
 			<div className="sm-form-row">
 				<label>
 					Date (optional)

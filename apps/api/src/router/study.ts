@@ -17,24 +17,34 @@ import {
 	type CardView,
 	type DatasetSummary,
 	type DatasetView,
+	type DebriefView,
 	type FlagView,
 	type InterviewView,
+	type ProbeView,
 	type SessionItem as SessionItemView,
 	type SourceView,
+	type StoryView,
 	type StudyPage,
 	type StudySession,
 	type TopicSummary as TopicSummaryView,
 	type TopicView,
 } from "@exporter/contract";
+import { cvItems, cvPicks } from "@exporter/cv";
+import { listStories, type StoredStory } from "@exporter/profile";
 import { type FetchLike, fosdemFetch } from "@exporter/sources";
 import {
 	addCards,
 	addFlag,
+	addProbes,
 	answer as answerBlock,
+	type BankStory,
 	type CardWithTopic,
 	type Cue,
+	type CvLibrary,
 	type DatasetWithUse,
+	type Debrief,
 	deleteCard,
+	deleteDebrief,
 	deletePage,
 	EngineBusy,
 	type Engines,
@@ -48,46 +58,64 @@ import {
 	grade,
 	home,
 	type InterviewRow,
+	impliedStage,
+	lastPractice,
 	listCards,
 	listDatasets,
 	listFlags,
+	listProbes,
 	listSources,
+	listTopicRows,
+	loadDebriefs,
 	loadSnapshot,
+	MOCK_MINUTES,
 	minutesByDay,
 	nextSession,
+	type Outcome,
+	type Probe,
 	parseVtt,
 	patchPage,
+	pickStories,
+	practice,
 	progress,
 	putDataset,
 	putPage,
 	putSources,
 	type RatingName,
+	recordDebrief,
 	resetProgress,
 	retireCard,
+	retireProbe,
 	runExercise,
 	type Session,
+	type SessionScope,
 	type Snapshot,
 	type SourceRow,
 	type StoredPage,
+	type StoryBank,
 	StudyNotFound,
 	StudyRefusal,
 	setDemand,
 	setInterview,
 	studyPages,
+	suggestTopics,
 	type TopicRow,
 	type TopicSummary,
 	type TrackedSubmission,
 	type Tracker,
+	tagQuestion,
 	topicSummaries,
+	updateDebrief,
 	VersionConflict,
 	windowCues,
 } from "@exporter/study";
-import { submissionStages, submissions } from "@exporter/submissions";
+import { addStage, submissionStages, submissions } from "@exporter/submissions";
 import { ORPCError } from "@orpc/server";
-import { desc, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { z } from "zod";
 import { os } from "./base.ts";
+import { companyRoom } from "./study-company.ts";
 
 export type StudyDeps = {
 	db: PostgresJsDatabase;
@@ -305,42 +333,84 @@ export function transcriptReader(
 	};
 }
 
+/** The most submissions of one company the study package reads. */
+const COMPANY_SUBMISSIONS_MAX = 50;
+
 /** The tracker as the study package sees it, on this database. */
-export function trackerOn(db: PostgresJsDatabase): Tracker {
+export function trackerOn(
+	db: PostgresJsDatabase,
+	clock: { now: () => Date; timeZone: string },
+): Tracker {
+	async function tracked(
+		rows: {
+			id: number;
+			title: string;
+			companyName: string;
+			companyId: number | null;
+		}[],
+	): Promise<TrackedSubmission[]> {
+		if (rows.length === 0) return [];
+		const stages = await db
+			.select({
+				id: submissionStages.id,
+				submissionId: submissionStages.submissionId,
+				stage: submissionStages.stage,
+			})
+			.from(submissionStages)
+			.where(
+				inArray(
+					submissionStages.submissionId,
+					rows.map((r) => r.id),
+				),
+			)
+			.orderBy(desc(submissionStages.enteredAt), desc(submissionStages.id));
+		return rows.map((row): TrackedSubmission => {
+			const own = stages.filter((s) => s.submissionId === row.id);
+			return {
+				...row,
+				stage: own[0]?.stage ?? "saved",
+				stageIds: own.map((s) => s.id),
+				stages: own.map((s) => s.stage),
+			};
+		});
+	}
+	const columns = {
+		id: submissions.id,
+		title: submissions.title,
+		companyName: submissions.companyName,
+		companyId: submissions.companyId,
+	};
 	return {
 		async submissions(ids) {
 			if (ids.length === 0) return [];
-			const rows = await db
-				.select({
-					id: submissions.id,
-					title: submissions.title,
-					companyName: submissions.companyName,
-				})
-				.from(submissions)
-				.where(inArray(submissions.id, ids));
-			if (rows.length === 0) return [];
-			const stages = await db
-				.select({
-					id: submissionStages.id,
-					submissionId: submissionStages.submissionId,
-					stage: submissionStages.stage,
-				})
-				.from(submissionStages)
-				.where(
-					inArray(
-						submissionStages.submissionId,
-						rows.map((r) => r.id),
-					),
-				)
-				.orderBy(desc(submissionStages.enteredAt), desc(submissionStages.id));
-			return rows.map((row): TrackedSubmission => {
-				const own = stages.filter((s) => s.submissionId === row.id);
-				return {
-					...row,
-					stage: own[0]?.stage ?? "saved",
-					stageIds: own.map((s) => s.id),
-				};
+			return tracked(
+				await db
+					.select(columns)
+					.from(submissions)
+					.where(inArray(submissions.id, ids)),
+			);
+		},
+		async ofCompany(companyId) {
+			return tracked(
+				await db
+					.select(columns)
+					.from(submissions)
+					.where(eq(submissions.companyId, companyId))
+					.orderBy(asc(submissions.id))
+					.limit(COMPANY_SUBMISSIONS_MAX),
+			);
+		},
+		async addStage(tx, input) {
+			// Inside the debrief's transaction: `addStage` opens a savepoint on it.
+			const stage = await addStage(tx as PostgresJsDatabase, {
+				submissionId: input.submissionId,
+				stage: input.stage,
+				date: input.date,
+				setBy: "yuri",
+				now: clock.now(),
+				timeZone: clock.timeZone,
 			});
+			return stage?.id ?? null;
 		},
 		async countActive() {
 			const [count] = await db.execute<{ n: number }>(sql`
@@ -354,6 +424,98 @@ export function trackerOn(db: PostgresJsDatabase): Tracker {
 				) current on true
 				where coalesce(current.stage, 'saved') not in ('rejected', 'withdrawn')`);
 			return Number(count?.n ?? 0);
+		},
+	};
+}
+
+/** A stored story as the study package reads it. */
+export function toBankStory(row: StoredStory): BankStory {
+	return {
+		id: row.id,
+		title: row.title,
+		situation: row.situation,
+		task: row.task,
+		action: row.action,
+		result: row.result,
+		competencies: row.competencies,
+		cvItemId: row.cvItemId,
+		origin: row.origin,
+		originNote: row.originNote,
+		reviewed: row.reviewedAt !== null,
+		reviewedAt: row.reviewedAt,
+		createdAt: row.createdAt,
+		updatedAt: row.updatedAt,
+	};
+}
+
+export function toStoryView(story: BankStory): StoryView {
+	return {
+		id: story.id,
+		title: story.title,
+		situation: story.situation,
+		task: story.task,
+		action: story.action,
+		result: story.result,
+		competencies: story.competencies as StoryView["competencies"],
+		cvItemId: story.cvItemId,
+		origin: story.origin,
+		originNote: story.originNote,
+		reviewed: story.reviewed,
+		reviewedAt: iso(story.reviewedAt),
+		createdAt: story.createdAt.toISOString(),
+		updatedAt: story.updatedAt.toISOString(),
+	};
+}
+
+/** The story bank as the study package sees it, on `packages/profile`. */
+export function storyBankOn(db: PostgresJsDatabase): StoryBank {
+	return {
+		async stories(ids) {
+			return (await listStories(db, { ids })).map(toBankStory);
+		},
+		async reviewed() {
+			return (await listStories(db, { reviewed: true })).map(toBankStory);
+		},
+	};
+}
+
+/**
+ * The CV library as the study package sees it, on `packages/cv`. An item is
+ * picked when a CV picks it with a settled pick (not one Claude proposed and
+ * Yuri has not settled).
+ */
+export function cvLibraryOn(db: PostgresJsDatabase): CvLibrary {
+	return {
+		async items(ids) {
+			if (ids.length === 0) return [];
+			const rows = await db
+				.select({
+					id: cvItems.id,
+					slug: cvItems.slug,
+					kind: cvItems.kind,
+					parentId: cvItems.parentId,
+					position: cvItems.position,
+					title: cvItems.title,
+					text: cvItems.text,
+					contentBy: cvItems.contentBy,
+				})
+				.from(cvItems)
+				.where(inArray(cvItems.id, ids));
+			if (rows.length === 0) return [];
+			const picked = await db
+				.selectDistinct({ itemId: cvPicks.itemId })
+				.from(cvPicks)
+				.where(
+					and(
+						inArray(
+							cvPicks.itemId,
+							rows.map((r) => r.id),
+						),
+						or(isNull(cvPicks.pending), ne(cvPicks.pending, "added")),
+					),
+				);
+			const pickedIds = new Set(picked.map((p) => p.itemId));
+			return rows.map((row) => ({ ...row, picked: pickedIds.has(row.id) }));
 		},
 	};
 }
@@ -381,6 +543,7 @@ export function toTopicView(
 		slug: row.slug,
 		title: row.title,
 		demand: row.demand,
+		cvEvidence: row.cvEvidence,
 		demandSetAt: iso(row.demandSetAt),
 		pageVersion,
 		createdAt: row.createdAt.toISOString(),
@@ -497,6 +660,10 @@ const AGAIN: Record<string, string> = {
 	demand_refused: "the topics",
 	dataset_refused: "the dataset",
 	interview_refused: "the interview",
+	debrief_refused: "the debrief",
+	question_refused: "the tag",
+	probes_refused: "the probes",
+	practice_refused: "the practice",
 };
 
 /** The most problems the message spells out. */
@@ -569,6 +736,8 @@ function toInterviewView(
 		submissionId: row.submissionId,
 		stageId: row.stageId,
 		at: row.at.toISOString(),
+		kind: row.kind,
+		covers: row.covers,
 		setBy: row.setBy,
 		title: submission?.title ?? "",
 		companyName: submission?.companyName ?? "",
@@ -592,6 +761,8 @@ function toTopicSummary(
 		demandShare: summary.demand,
 		gap: summary.gap,
 		urgency: summary.urgency,
+		asked: summary.asked,
+		cvFactor: summary.cvFactor,
 		cards: summary.cards,
 		nearestInterview: summary.interview
 			? toInterviewView(
@@ -612,8 +783,86 @@ function nextView(next: Record<RatingName, Date>) {
 	};
 }
 
+export function toDebriefView(
+	debrief: Debrief,
+	submission: TrackedSubmission | undefined,
+): DebriefView {
+	const count = (outcome: Outcome) =>
+		debrief.questions.filter((q) => q.outcome === outcome).length;
+	return {
+		id: debrief.id,
+		submissionId: debrief.submissionId,
+		title: submission?.title ?? "",
+		companyName: submission?.companyName ?? "",
+		stageId: debrief.stageId,
+		kind: debrief.kind,
+		heldOn: debrief.heldOn,
+		note: debrief.note,
+		createdBy: debrief.createdBy,
+		createdAt: debrief.createdAt.toISOString(),
+		updatedAt: debrief.updatedAt.toISOString(),
+		counts: {
+			nailed: count("nailed"),
+			shaky: count("shaky"),
+			blanked: count("blanked"),
+		},
+		questions: debrief.questions.map((q) => ({
+			id: q.id,
+			position: q.position,
+			text: q.text,
+			topic: q.topic,
+			taggedBy: q.taggedBy,
+			outcome: q.outcome,
+		})),
+	};
+}
+
+function toProbeView(
+	probe: Probe,
+	last: Map<string, { outcome: Outcome; at: Date }>,
+): ProbeView {
+	return {
+		id: probe.id,
+		cvItemId: probe.cvItemId,
+		cvItem: probe.item
+			? {
+					slug: probe.item.slug,
+					kind: probe.item.kind,
+					title: probe.item.title,
+					text: probe.item.text,
+				}
+			: null,
+		question: probe.question,
+		points: probe.points,
+		stale: probe.stale,
+		createdBy: probe.createdBy,
+		createdAt: probe.createdAt.toISOString(),
+		retiredAt: iso(probe.retiredAt),
+		last: lastView(last.get(`probe:${probe.id}`) ?? null),
+	};
+}
+
+const lastView = (last: { outcome: Outcome; at: Date } | null) =>
+	last ? { outcome: last.outcome, at: last.at.toISOString() } : null;
+
 function toSession(session: Session): StudySession {
 	const items = session.items.map((item): SessionItemView => {
+		if (item.kind === "story")
+			return {
+				kind: "story",
+				story: toStoryView(item.story),
+				picked: item.picked,
+				why: item.why,
+				last: lastView(item.last),
+			};
+		if (item.kind === "probe")
+			return {
+				kind: "probe",
+				probe: item.probe,
+				cvItem: item.cvItem,
+				why: item.why,
+				last: lastView(item.last),
+			};
 		if (item.kind === "card") {
 			return {
 				kind: "card",
@@ -685,6 +934,9 @@ function toSession(session: Session): StudySession {
 			: null,
 		topics: session.topics,
 		items,
+		scope: session.scope,
+		preset: session.preset,
+		round: session.round,
 	};
 }
 
@@ -710,14 +962,89 @@ export function studyRouter({
 	fosdemSleep,
 	engines = {},
 }: StudyDeps) {
-	const tracker = trackerOn(db);
+	const tracker = trackerOn(db, { now, timeZone });
+	const stories = storyBankOn(db);
+	const cv = cvLibraryOn(db);
 	const readTranscript = transcriptReader(
 		fosdemHttp,
 		fosdemSleep ? { sleep: fosdemSleep } : {},
 	);
-	const snapshot = () => loadSnapshot(db, tracker, { now: now(), timeZone });
+	const snapshot = (submissionIds?: readonly number[]) =>
+		loadSnapshot(db, tracker, {
+			now: now(),
+			timeZone,
+			stories,
+			cv,
+			submissionIds,
+		});
 	// What this server can check: sessions and home leave out what it cannot.
 	const available = { sql: engines.sql !== undefined };
+
+	/**
+	 * A session's scope from its input: a submission (its own interview), or
+	 * a company's applications. An unknown submission or a company with no
+	 * application gives an empty scope, so the session is not scoped.
+	 */
+	async function scopeOf(input: {
+		companyId?: number;
+		submissionId?: number;
+		preset?: "mock";
+		round?: SessionScope["round"];
+	}): Promise<SessionScope> {
+		const base = {
+			...(input.preset ? { preset: input.preset } : {}),
+			...(input.round ? { round: input.round } : {}),
+		};
+		if (input.submissionId !== undefined) {
+			const [submission] = await tracker.submissions([input.submissionId]);
+			if (!submission)
+				throw new StudyNotFound(`No submission with ID ${input.submissionId}`);
+			return {
+				...base,
+				submissionIds: [submission.id],
+				submissionId: submission.id,
+			};
+		}
+		if (input.companyId !== undefined) {
+			const list = await tracker.ofCompany(input.companyId);
+			return {
+				...base,
+				scoped: true,
+				submissionIds: list.map((s) => s.id),
+			};
+		}
+		return { ...base, submissionIds: [] };
+	}
+
+	/** Debriefs with their submissions' titles and companies. */
+	async function debriefViews(debriefs: Debrief[]): Promise<DebriefView[]> {
+		const tracked = new Map(
+			(
+				await tracker.submissions([
+					...new Set(debriefs.map((d) => d.submissionId)),
+				])
+			).map((s) => [s.id, s]),
+		);
+		return debriefs.map((d) => toDebriefView(d, tracked.get(d.submissionId)));
+	}
+
+	async function debriefOutput(debrief: Debrief, stageId: number | null) {
+		const [view] = await debriefViews([debrief]);
+		const stage =
+			stageId === null
+				? null
+				: {
+						id: stageId,
+						stage:
+							(
+								await db
+									.select({ stage: submissionStages.stage })
+									.from(submissionStages)
+									.where(eq(submissionStages.id, stageId))
+							)[0]?.stage ?? impliedStage(debrief.kind),
+					};
+		return { debrief: view as DebriefView, stage };
+	}
 
 	async function pageVersions(
 		topicIds: number[],
@@ -801,7 +1128,7 @@ export function studyRouter({
 
 		setDemand: os.study.setDemand.handler(({ input }) =>
 			answer("study.setDemand", async () => {
-				const topics = await setDemand(db, tracker, input.topics, now());
+				const topics = await setDemand(db, tracker, input.topics, now(), cv);
 				const versions = await pageVersions(topics.map((t) => t.id));
 				return {
 					topics: topics.map((t) => toTopicView(t, versions.get(t.id) ?? null)),
@@ -815,6 +1142,8 @@ export function studyRouter({
 					submissionId: input.submissionId,
 					stageId: input.stageId ?? null,
 					at: input.at === null ? null : new Date(input.at),
+					kind: input.kind,
+					covers: input.covers,
 					setBy: context.startedBy,
 					now: now(),
 				});
@@ -923,8 +1252,20 @@ export function studyRouter({
 			})),
 		})),
 
-		nextSession: os.study.nextSession.handler(async ({ input }) =>
-			toSession(nextSession(input.minutes, await snapshot(), available)),
+		nextSession: os.study.nextSession.handler(({ input }) =>
+			answer("study.nextSession", async () => {
+				const scope = await scopeOf(input);
+				const minutes =
+					input.minutes ?? (input.preset === "mock" ? MOCK_MINUTES : 12);
+				return toSession(
+					nextSession(
+						minutes,
+						await snapshot(scope.submissionIds),
+						available,
+						scope,
+					),
+				);
+			}),
 		),
 
 		grade: os.study.grade.handler(({ input, context }) =>
@@ -1010,8 +1351,140 @@ export function studyRouter({
 				minutesByDay: view.minutesByDay,
 				counts: view.counts,
 				nextDueAt: iso(view.nextDueAt),
+				debriefDue: view.debriefDue.map((d) => ({
+					...d,
+					at: d.at.toISOString(),
+				})),
 			};
 		}),
+
+		company: os.study.company.handler(({ input }) =>
+			answer("study.company", () =>
+				companyRoom({ db, tracker, snapshot, available }, input.companyId),
+			),
+		),
+
+		debrief: os.study.debrief.handler(({ input, context }) =>
+			answer("study.debrief", async () => {
+				const { debrief, stageId } = await recordDebrief(db, tracker, input, {
+					startedBy: context.startedBy,
+					now: now(),
+					timeZone,
+				});
+				return debriefOutput(debrief, stageId);
+			}),
+		),
+
+		updateDebrief: os.study.updateDebrief.handler(({ input, context }) =>
+			answer("study.updateDebrief", async () => {
+				const { id, ...fields } = input;
+				const { debrief, stageId } = await updateDebrief(
+					db,
+					tracker,
+					id,
+					fields,
+					{ startedBy: context.startedBy, now: now(), timeZone },
+				);
+				return debriefOutput(debrief, stageId);
+			}),
+		),
+
+		deleteDebrief: os.study.deleteDebrief.handler(({ input }) =>
+			answer("study.deleteDebrief", async () => {
+				await deleteDebrief(db, input.id);
+				return {};
+			}),
+		),
+
+		listDebriefs: os.study.listDebriefs.handler(({ input }) =>
+			answer("study.listDebriefs", async () => {
+				let ids: number[] | undefined;
+				if (input.companyId !== undefined)
+					ids = (await tracker.ofCompany(input.companyId)).map((s) => s.id);
+				if (input.submissionId !== undefined)
+					ids = (ids ?? [input.submissionId]).filter(
+						(id) => id === input.submissionId,
+					);
+				const debriefs = await loadDebriefs(
+					db,
+					ids === undefined ? {} : { submissionIds: ids },
+				);
+				return { debriefs: await debriefViews(debriefs) };
+			}),
+		),
+
+		tagQuestion: os.study.tagQuestion.handler(({ input, context }) =>
+			answer("study.tagQuestion", async () => ({
+				question: await tagQuestion(db, input, {
+					startedBy: context.startedBy,
+				}),
+			})),
+		),
+
+		suggestTopics: os.study.suggestTopics.handler(async ({ input }) => ({
+			topics: suggestTopics(
+				input.text,
+				(await listTopicRows(db)).map((t) => ({
+					slug: t.slug,
+					title: t.title,
+					quotes: t.demand.map((d) => d.quote),
+				})),
+			),
+		})),
+
+		pickStories: os.study.pickStories.handler(({ input }) =>
+			answer("study.pickStories", async () => {
+				const ids = await pickStories(db, stories, input);
+				const found = new Map(
+					(await stories.stories(ids)).map((s) => [s.id, s]),
+				);
+				return {
+					submissionId: input.submissionId,
+					stories: ids.flatMap((id) => {
+						const story = found.get(id);
+						return story ? [toStoryView(story)] : [];
+					}),
+				};
+			}),
+		),
+
+		addProbes: os.study.addProbes.handler(({ input, context }) =>
+			answer("study.addProbes", async () => ({
+				probes: (
+					await addProbes(db, cv, input.probes, {
+						startedBy: context.startedBy,
+						now: now(),
+						timeZone,
+					})
+				).map((p) => toProbeView(p, new Map())),
+			})),
+		),
+
+		listProbes: os.study.listProbes.handler(async ({ input }) => {
+			const [probes, last] = await Promise.all([
+				listProbes(db, cv, input),
+				lastPractice(db),
+			]);
+			return { probes: probes.map((p) => toProbeView(p, last)) };
+		}),
+
+		retireProbe: os.study.retireProbe.handler(({ input }) =>
+			answer("study.retireProbe", async () => ({
+				probe: toProbeView(
+					await retireProbe(db, cv, input.id, now()),
+					await lastPractice(db),
+				),
+			})),
+		),
+
+		practice: os.study.practice.handler(({ input, context }) =>
+			answer("study.practice", () =>
+				practice(db, stories, input, {
+					startedBy: context.startedBy,
+					now: now(),
+				}),
+			),
+		),
 
 		resetProgress: os.study.resetProgress.handler(({ input }) =>
 			answer("study.resetProgress", () =>

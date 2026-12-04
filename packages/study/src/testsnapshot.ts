@@ -9,12 +9,16 @@ import {
 	type PlaylistProps,
 } from "@exporter/blocks";
 import type { DatasetRow } from "./datasets.ts";
+import type { Debrief } from "./debriefs.ts";
 import type { InterviewRow } from "./demand.ts";
 import { emptyCard } from "./fsrs.ts";
 import type { CardRow } from "./pages.ts";
+import { type BankStory, type CvLine, lineText } from "./ports.ts";
+import type { LastPractice } from "./practice.ts";
+import type { Probe } from "./probes.ts";
 import type { BlockResult, Snapshot, SnapshotTopic } from "./snapshot.ts";
 import type { SourceRow } from "./sources.ts";
-import type { Stage } from "./tables.ts";
+import type { CvEvidence, Outcome, RoundKind, Stage } from "./tables.ts";
 import type { TrackedSubmission } from "./tracker.ts";
 
 export const NOW = new Date("2026-12-02T15:00:00Z");
@@ -199,6 +203,8 @@ export function topicOf(
 		cards?: (topicId: number) => CardRow[];
 		latest?: Record<string, BlockResult>;
 		watched?: string[];
+		cv?: CvEvidence[];
+		lastStudiedAt?: Date | null;
 	} = {},
 ): SnapshotTopic {
 	const id = nextTopicId++;
@@ -216,6 +222,7 @@ export function topicOf(
 				submissionId,
 				quote: slug,
 			})),
+			cvEvidence: options.cv ?? [],
 			demandSetAt: NOW,
 			createdAt: NOW,
 			updatedAt: NOW,
@@ -230,7 +237,7 @@ export function topicOf(
 				.map(([key]) => key),
 		),
 		mastery: options.mastery ?? null,
-		lastStudiedAt: null,
+		lastStudiedAt: options.lastStudiedAt ?? null,
 	};
 }
 
@@ -238,19 +245,132 @@ export function submission(
 	id: number,
 	stage: Stage,
 	companyName = `Company ${id}`,
+	companyId: number | null = null,
 ): TrackedSubmission {
-	return { id, title: "SRE", companyName, stage, stageIds: [id * 10] };
+	return {
+		id,
+		title: "SRE",
+		companyName,
+		companyId,
+		stage,
+		stageIds: [id * 10],
+		stages: [stage],
+	};
 }
 
-export function interview(submissionId: number, at: Date): InterviewRow {
+export function interview(
+	submissionId: number,
+	at: Date,
+	round: { kind?: RoundKind | null; covers?: string | null } = {},
+): InterviewRow {
 	return {
 		id: submissionId,
 		submissionId,
 		stageId: null,
 		at,
+		kind: round.kind ?? null,
+		covers: round.covers ?? null,
 		setBy: "cli",
 		createdAt: NOW,
 		updatedAt: NOW,
+	};
+}
+
+let nextDebriefId = 1;
+let nextQuestionId = 1;
+
+/** A debrief of a submission (ST6): questions as [topic id or null, outcome]. */
+export function debrief(
+	submissionId: number,
+	questions: [number | null, Outcome][],
+	options: {
+		heldOn?: string;
+		kind?: RoundKind;
+		createdAt?: Date;
+		topics?: Map<number, string>;
+	} = {},
+): Debrief {
+	const id = nextDebriefId++;
+	return {
+		id,
+		submissionId,
+		stageId: null,
+		kind: options.kind ?? "technical",
+		heldOn: options.heldOn ?? "2026-12-01",
+		note: null,
+		createdBy: "page",
+		createdAt: options.createdAt ?? NOW,
+		updatedAt: options.createdAt ?? NOW,
+		questions: questions.map(([topicId, outcome], position) => ({
+			id: nextQuestionId++,
+			position,
+			text: `Question ${position}`,
+			topicId,
+			topic: topicId === null ? null : (options.topics?.get(topicId) ?? null),
+			taggedBy: topicId === null ? null : "page",
+			outcome,
+		})),
+	};
+}
+
+/** A reviewed story (ST6). */
+export function story(
+	id: number,
+	competencies: string[] = ["ownership"],
+	title = `Story ${id}`,
+): BankStory {
+	return {
+		id,
+		title,
+		situation: "S",
+		task: "T",
+		action: "A",
+		result: "R",
+		competencies,
+		cvItemId: null,
+		origin: "yuri",
+		originNote: null,
+		reviewed: true,
+		reviewedAt: NOW,
+		createdAt: NOW,
+		updatedAt: NOW,
+	};
+}
+
+/** A CV line (ST6): Yuri's, picked. */
+export function cvLine(id: number, options: Partial<CvLine> = {}): CvLine {
+	return {
+		id,
+		slug: `item-${id}`,
+		kind: "bullet",
+		parentId: null,
+		position: id,
+		title: null,
+		text: `Cut costs by ${id}%`,
+		contentBy: "yuri",
+		picked: true,
+		...options,
+	};
+}
+
+/** A live probe on a CV line (ST6), fresh unless the line changed. */
+export function probe(
+	id: number,
+	line: CvLine,
+	options: { itemText?: string; points?: string[] } = {},
+): Probe {
+	const itemText = options.itemText ?? lineText(line);
+	return {
+		id,
+		cvItemId: line.id,
+		itemText,
+		question: `How did you do it (${id})?`,
+		points: options.points ?? ["before and after", "over what period"],
+		createdBy: "mcp",
+		retiredAt: null,
+		createdAt: NOW,
+		item: line,
+		stale: itemText !== lineText(line),
 	};
 }
 
@@ -260,6 +380,12 @@ export function snapshotOf(options: {
 	interviews?: InterviewRow[];
 	introducedToday?: number;
 	now?: Date;
+	debriefs?: Debrief[];
+	stories?: BankStory[];
+	probes?: Probe[];
+	practice?: Map<string, LastPractice>;
+	picks?: Map<number, number[]>;
+	cvLines?: CvLine[];
 }): Snapshot {
 	const submissions = options.submissions ?? [];
 	return {
@@ -278,5 +404,16 @@ export function snapshotOf(options: {
 			[3, INFOQ],
 		]),
 		datasets: new Map([[DATASET.id, DATASET]]),
+		debriefs: options.debriefs ?? [],
+		stories: options.stories ?? [],
+		probes: options.probes ?? [],
+		practice: options.practice ?? new Map(),
+		picks: options.picks ?? new Map(),
+		cvLines: new Map([
+			...(options.probes ?? []).flatMap((p) =>
+				p.item ? [[p.item.id, p.item] as const] : [],
+			),
+			...(options.cvLines ?? []).map((l) => [l.id, l] as const),
+		]),
 	};
 }

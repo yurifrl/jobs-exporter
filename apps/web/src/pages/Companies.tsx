@@ -20,6 +20,17 @@ const LIMIT = 500;
 export function Companies() {
 	const load = useCallback(() => client.companies.list({ limit: LIMIT }), []);
 	const companies = useLoad(load);
+	// How many applications each company has linked, for its War room link.
+	const loadLinked = useCallback(
+		() => client.submissions.list({ limit: LIMIT }),
+		[],
+	);
+	const linked = useLoad(loadLinked);
+	const linkedCount = new Map<number, number>();
+	for (const s of linked.data?.submissions ?? []) {
+		if (s.companyId !== null)
+			linkedCount.set(s.companyId, (linkedCount.get(s.companyId) ?? 0) + 1);
+	}
 
 	return (
 		<>
@@ -47,6 +58,7 @@ export function Companies() {
 												<th>Name</th>
 												<th>Website</th>
 												<th>Updated</th>
+												<th>Study</th>
 											</tr>
 										</thead>
 										<tbody>
@@ -69,6 +81,13 @@ export function Companies() {
 														</td>
 														<td className="nowrap">
 															{formatDate(company.updatedAt)}
+														</td>
+														<td className="nowrap">
+															{(linkedCount.get(company.id) ?? 0) > 0 && (
+																<a href={`#study/company/${company.id}`}>
+																	War room
+																</a>
+															)}
 														</td>
 													</tr>
 												);

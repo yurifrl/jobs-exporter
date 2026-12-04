@@ -5,16 +5,18 @@ import { and, gte, lt, sql } from "drizzle-orm";
 import { addDays, dayOf, startOfDay } from "./day.ts";
 import type { Db } from "./db.ts";
 import { isNew } from "./fsrs.ts";
-import { scoreTopics, type TopicScore } from "./score.ts";
+import { scoreTopics, type TopicScore, topicSubmissions } from "./score.ts";
 import {
 	type Available,
 	dueCards,
 	HANDS_ON_KINDS,
 	nextSession,
+	type Session,
 	type SessionInterview,
 	sessionInterview,
 } from "./session.ts";
 import type { Snapshot } from "./snapshot.ts";
+import type { RoundKind } from "./tables.ts";
 import { studyAttempts, studyReviews } from "./tables.ts";
 import { isClosed } from "./tracker.ts";
 
@@ -31,7 +33,19 @@ export type Preview = {
 	handsOn: number;
 	drills: number;
 	readings: number;
+	/** Stories to tell and CV probes to answer (ST6). */
+	stories: number;
+	probes: number;
 	minutes: number;
+};
+
+/** "How did the <company> <kind> round go?" (ST6): an interview past, with no debrief since. */
+export type DebriefDue = {
+	submissionId: number;
+	title: string;
+	companyName: string;
+	kind: RoundKind | null;
+	at: Date;
 };
 
 export type Readiness = {
@@ -63,6 +77,8 @@ export type Home = {
 	counts: { topics: number; pages: number; cards: number; due: number };
 	/** The earliest due date of the live reviewed cards; null when none was reviewed. */
 	nextDueAt: Date | null;
+	/** Rounds held with no debrief since, oldest first (ST6). */
+	debriefDue: DebriefDue[];
 };
 
 /** Each topic with its score and card counts, highest score first. */
@@ -86,13 +102,50 @@ export function topicSummaries(snapshot: Snapshot): TopicSummary[] {
 	});
 }
 
+/** The topics a submission asks for: its demand, and its debriefs' tags (ST6). */
+export function topicsOfSubmission(
+	snapshot: Snapshot,
+	submissionId: number,
+): Snapshot["topics"] {
+	return snapshot.topics.filter((t) =>
+		topicSubmissions(snapshot, t).some((s) => s.id === submissionId),
+	);
+}
+
+/** Interviews whose time passed, of open applications, with no debrief held on or after their day. */
+export function debriefDue(snapshot: Snapshot): DebriefDue[] {
+	return snapshot.interviews
+		.filter((i) => i.at.getTime() < snapshot.now.getTime())
+		.flatMap((i): DebriefDue[] => {
+			const submission = snapshot.submissions.get(i.submissionId);
+			if (!submission || isClosed(submission.stage)) return [];
+			const day = dayOf(i.at, snapshot.timeZone);
+			const debriefed = snapshot.debriefs.some(
+				(d) => d.submissionId === i.submissionId && d.heldOn >= day,
+			);
+			return debriefed
+				? []
+				: [
+						{
+							submissionId: submission.id,
+							title: submission.title,
+							companyName: submission.companyName,
+							kind: i.kind,
+							at: i.at,
+						},
+					];
+		})
+		.sort(
+			(a, b) =>
+				a.at.getTime() - b.at.getTime() || a.submissionId - b.submissionId,
+		);
+}
+
 export function readiness(snapshot: Snapshot): Readiness[] {
 	const out: Readiness[] = [];
 	for (const submission of snapshot.submissions.values()) {
 		if (isClosed(submission.stage)) continue;
-		const topics = snapshot.topics.filter((t) =>
-			t.row.demand.some((d) => d.submissionId === submission.id),
-		);
+		const topics = topicsOfSubmission(snapshot, submission.id);
 		if (topics.length === 0) continue;
 		const weakest = [...topics].sort(
 			(a, b) =>
@@ -167,34 +220,38 @@ function earliestDue(snapshot: Snapshot): Date | null {
 	return earliest;
 }
 
+/** What a session holds, counted by kind. */
+export function previewOf(session: Session): Preview {
+	const count = (kind: string) =>
+		session.items.filter((i) => i.kind === kind).length;
+	const handsOn = session.items.filter(
+		(i) =>
+			i.kind === "check" &&
+			(HANDS_ON_KINDS as readonly string[]).includes(i.props.kind),
+	).length;
+	return {
+		cards: count("card"),
+		clips: count("clip") + count("playlist"),
+		checks: count("check") - handsOn,
+		handsOn,
+		drills: count("drill"),
+		readings: count("reading"),
+		stories: count("story"),
+		probes: count("probe"),
+		minutes: session.plannedMinutes,
+	};
+}
+
 export function home(
 	snapshot: Snapshot,
 	history: { day: string; minutes: number }[],
 	available: Available = { sql: true },
 ): Home {
 	const previews = Object.fromEntries(
-		PREVIEW_MINUTES.map((m) => {
-			const session = nextSession(m, snapshot, available);
-			const count = (kind: string) =>
-				session.items.filter((i) => i.kind === kind).length;
-			const handsOn = session.items.filter(
-				(i) =>
-					i.kind === "check" &&
-					(HANDS_ON_KINDS as readonly string[]).includes(i.props.kind),
-			).length;
-			return [
-				m,
-				{
-					cards: count("card"),
-					clips: count("clip") + count("playlist"),
-					checks: count("check") - handsOn,
-					handsOn,
-					drills: count("drill"),
-					readings: count("reading"),
-					minutes: session.plannedMinutes,
-				},
-			];
-		}),
+		PREVIEW_MINUTES.map((m) => [
+			m,
+			previewOf(nextSession(m, snapshot, available)),
+		]),
 	) as Home["previews"];
 	return {
 		today: dayOf(snapshot.now, snapshot.timeZone),
@@ -210,5 +267,6 @@ export function home(
 			due: dueCards(snapshot).length,
 		},
 		nextDueAt: earliestDue(snapshot),
+		debriefDue: debriefDue(snapshot),
 	};
 }
