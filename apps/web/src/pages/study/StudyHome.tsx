@@ -1,13 +1,15 @@
 // The study home (`#study`): one Start button with the 5, 12 and 30 minute
-// choice and what each holds, the interview countdown, readiness by
-// application, the topics ranked by score, and the last 14 days. Every
-// empty state of the design's table ("Home screen") is here.
+// choice and what each holds and the interview countdown, then the modular
+// components in the saved order (`home/HomeModules.tsx`).
 
-import type { StudyHome as Home, TopicSummary } from "@exporter/contract";
+import type { StudyHome as Home } from "@exporter/contract";
 import { useCallback, useEffect, useState } from "react";
 import { client } from "../../client.ts";
 import { LoadGate, useLoad } from "../../components/ui.tsx";
 import { hashOf, navigate } from "../../route.ts";
+import { HomeModules } from "./home/HomeModules.tsx";
+import { READY_AT } from "./home/Readiness.tsx";
+import { StarProvider } from "./home/stars.tsx";
 import { ROUND_LABEL, roundWords } from "./interview.tsx";
 import {
 	clearSession,
@@ -15,13 +17,9 @@ import {
 	loadMinutes,
 	loadSession,
 	MINUTES_KEY,
-	pct,
 	type StoredSession,
 } from "./session.ts";
 import "./study.css";
-
-/** A topic counts as left before an interview below this mastery. */
-const READY_AT = 0.7;
 
 const NUMBER_WORDS = [
 	"Zero",
@@ -64,40 +62,17 @@ function inDays(days: number): string {
 	return days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
 }
 
-/** "Sat 5 Dec". */
-function shortDate(iso: string): string {
-	return new Date(iso).toLocaleDateString("en-GB", {
-		weekday: "short",
-		day: "numeric",
-		month: "short",
-	});
-}
-
-function barClass(mastery: number | null): string {
-	if (mastery === null || mastery < 0.5) return "st-bar warn";
-	return mastery >= READY_AT ? "st-bar good" : "st-bar";
-}
-
-function Bar({ value }: { value: number | null }) {
-	return (
-		<div className={barClass(value)} aria-hidden="true">
-			<i
-				className="st-fill"
-				style={{ width: `${Math.round((value ?? 0) * 100)}%` }}
-			/>
-		</div>
-	);
-}
-
 export function StudyHome() {
 	const load = useCallback(() => client.study.home({}), []);
 	const home = useLoad(load);
 	return (
 		<div className="st-root">
 			<div className="st-page">
-				<LoadGate loaded={home} what="study">
-					{(data) => <HomeBody home={data} />}
-				</LoadGate>
+				<StarProvider>
+					<LoadGate loaded={home} what="study">
+						{(data) => <HomeBody home={data} />}
+					</LoadGate>
+				</StarProvider>
 			</div>
 		</div>
 	);
@@ -132,19 +107,22 @@ function HomeBody({ home }: { home: Home }) {
 
 	if (home.counts.pages === 0) {
 		return (
-			<section className="st-hero">
-				<p className="st-greet">{longDate(home.today)}</p>
-				<h1>Nothing to study yet.</h1>
-				<p className="st-contains">
-					Topic pages are written by the study update, or through MCP (
-					<code>study.putPage</code>).
-				</p>
-				<div className="st-start-row">
-					<button type="button" className="st-btn primary big" disabled>
-						Start {minutes} minutes
-					</button>
-				</div>
-			</section>
+			<>
+				<section className="st-hero">
+					<p className="st-greet">{longDate(home.today)}</p>
+					<h1>Nothing to study yet.</h1>
+					<p className="st-contains">
+						Topic pages are written by the study update, or through MCP (
+						<code>study.putPage</code>).
+					</p>
+					<div className="st-start-row">
+						<button type="button" className="st-btn primary big" disabled>
+							Start {minutes} minutes
+						</button>
+					</div>
+				</section>
+				<HomeModules home={home} />
+			</>
 		);
 	}
 
@@ -248,50 +226,6 @@ function HomeBody({ home }: { home: Home }) {
 				)}
 			</section>
 
-			<div className="st-home-grid">
-				<section className="st-section">
-					<div className="st-section-title">
-						<h2>Readiness by application</h2>
-						<span className="st-muted">weakest topic under each</span>
-					</div>
-					{home.readiness.length === 0 ? (
-						<p className="st-empty">No application is linked to a topic yet.</p>
-					) : (
-						<ul className="st-ready-list">
-							{home.readiness.map((r) => {
-								const weakest = home.topics.find((t) => t.slug === r.weakest);
-								return (
-									<li key={r.submissionId}>
-										<div className="st-role">
-											{r.companyName} · {r.title}
-											<small>
-												weakest: {weakest?.title ?? r.weakest}
-												{r.interviewAt
-													? ` · interview ${shortDate(r.interviewAt)}`
-													: ""}
-											</small>
-										</div>
-										<Bar value={r.readiness} />
-										<div className="st-pct">
-											{Math.round(r.readiness * 100)}%
-										</div>
-									</li>
-								);
-							})}
-						</ul>
-					)}
-				</section>
-				<section className="st-section">
-					<div className="st-section-title">
-						<h2>Topics</h2>
-						<span className="st-muted">
-							{noDemand ? "by mastery" : "demand against mastery"}
-						</span>
-					</div>
-					<RankedTopics topics={home.topics} noDemand={noDemand} />
-				</section>
-			</div>
-
 			<nav className="st-home-more" aria-label="Interview practice">
 				<a href="#study/stories">
 					<b>Story bank</b>
@@ -307,13 +241,7 @@ function HomeBody({ home }: { home: Home }) {
 				</a>
 			</nav>
 
-			<section className="st-section st-days-section">
-				<div className="st-section-title">
-					<h2>Last 14 days</h2>
-					<span className="st-muted">minutes studied</span>
-				</div>
-				<Days days={home.minutesByDay} />
-			</section>
+			<HomeModules home={home} />
 		</>
 	);
 }
@@ -424,136 +352,5 @@ function CaughtUp({ nextDueAt }: { nextDueAt: string | null }) {
 					})}.`
 				: ""}
 		</>
-	);
-}
-
-function TopicRow({
-	topic,
-	noDemand,
-	hot,
-}: {
-	topic: TopicSummary;
-	noDemand: boolean;
-	hot: boolean;
-}) {
-	const linked = topic.pageVersion !== null;
-	const title = linked ? (
-		<a href={`#study/topic/${topic.slug}`}>{topic.title}</a>
-	) : (
-		<span>{topic.title}</span>
-	);
-	const detail = [
-		noDemand ? null : `in ${topic.inPlay} of ${topic.activeCount}`,
-		linked ? null : "no page yet",
-		topic.cards.due > 0 ? `${topic.cards.due} due` : null,
-	].filter(Boolean);
-	return (
-		<li className={hot ? "hot" : undefined}>
-			<div className="st-role">
-				{title}
-				{(detail.length > 0 || topic.asked !== null) && (
-					<small>
-						{detail.join(" · ")}
-						{topic.asked !== null && (
-							<span className={`st-asked ${topic.asked}`}>
-								{detail.length > 0 ? " · " : ""}asked in a debrief ·{" "}
-								{topic.asked}
-							</span>
-						)}
-					</small>
-				)}
-			</div>
-			<Bar value={topic.mastery} />
-			<div className={topic.mastery === null ? "st-pct none" : "st-pct"}>
-				{pct(topic.mastery)}
-			</div>
-		</li>
-	);
-}
-
-/**
- * The topic map as a ranked list (question 3): the topics to study first
- * (high demand, low mastery), then the rest, in the API's score order.
- */
-function RankedTopics({
-	topics,
-	noDemand,
-}: {
-	topics: TopicSummary[];
-	noDemand: boolean;
-}) {
-	if (topics.length === 0) {
-		return <p className="st-empty">No topics yet.</p>;
-	}
-	const isHot = (t: TopicSummary) =>
-		(t.mastery ?? 0) < 0.5 && (noDemand || t.demandShare >= 0.5);
-	const hot = topics.filter(isHot);
-	const rest = topics.filter((t) => !isHot(t));
-	return (
-		<div className="st-ranked">
-			{hot.length > 0 && (
-				<>
-					<p className="st-group">
-						Study these ·{" "}
-						{noDemand ? "lowest mastery" : "high demand, low mastery"}
-					</p>
-					<ul className="st-ready-list">
-						{hot.map((t) => (
-							<TopicRow key={t.slug} topic={t} noDemand={noDemand} hot />
-						))}
-					</ul>
-				</>
-			)}
-			{rest.length > 0 && (
-				<>
-					<p className="st-group rest">Everything else, by score</p>
-					<ul className="st-ready-list">
-						{rest.map((t) => (
-							<TopicRow
-								key={t.slug}
-								topic={t}
-								noDemand={noDemand}
-								hot={false}
-							/>
-						))}
-					</ul>
-				</>
-			)}
-		</div>
-	);
-}
-
-function Days({ days }: { days: Home["minutesByDay"] }) {
-	const max = Math.max(40, ...days.map((d) => d.minutes));
-	return (
-		<div
-			className="st-days"
-			role="img"
-			aria-label="Minutes studied each day, the last 14 days"
-		>
-			{days.map((d, i) => {
-				const today = i === days.length - 1;
-				const zero = d.minutes <= 0;
-				const minutes =
-					!zero && d.minutes < 1 ? "<1" : String(Math.round(d.minutes));
-				return (
-					<div
-						key={d.day}
-						className={today ? "today" : undefined}
-						title={`${d.day}: ${minutes} min`}
-					>
-						<i
-							className={zero ? "st-day zero" : "st-day"}
-							style={
-								zero
-									? undefined
-									: { height: `${Math.max(4, (d.minutes / max) * 100)}%` }
-							}
-						/>
-						<span>{today ? "today" : minutes}</span>
-					</div>
-				);
-			})}
-		</div>
 	);
 }
