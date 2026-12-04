@@ -110,11 +110,12 @@ describe("seed", () => {
 				return { debrief: { id: nextId++ }, stage: null };
 			if (name === "profile setStory") return { story: { id: nextId++ } };
 			if (name === "companies addPerson") return { id: nextId++ };
-			if (
-				name === "submissions create" ||
-				name === "companies create" ||
-				name === "cv createVersion"
-			)
+			if (name === "submissions create") {
+				// A new submission starts with its "saved" row, dated today.
+				const id = nextId++;
+				return { id, stages: [{ id: 1000 + id, stage: "saved" }] };
+			}
+			if (name === "companies create" || name === "cv createVersion")
 				return { id: nextId++ };
 			if (command[1] === "putDataset") {
 				datasets.push(flags as { name: string; kind: string });
@@ -145,9 +146,11 @@ describe("seed", () => {
 			"submissions addStage",
 			"submissions addStage",
 			"submissions addStage",
+			"submissions deleteStage",
 			"submissions create",
 			"submissions update",
 			"submissions addStage",
+			"submissions deleteStage",
 			"companies create",
 			"study setDemand",
 			"study setInterview",
@@ -205,6 +208,12 @@ describe("seed", () => {
 		expect(probed).toContain(edit?.[0]?.id as number);
 		// Quiet Corp's submission is made before its company record, so nothing links it.
 		expect(only("submissions create")[0]?.flags.companyName).toBe("Quiet Corp");
+		// The "saved" row a new submission starts with (today) is removed once its
+		// backdated rows are in, so the latest real stage is the current one.
+		expect(only("submissions deleteStage").map((l) => l.flags)).toEqual([
+			{ id: expect.any(Number), stageId: expect.any(Number) },
+			{ id: expect.any(Number), stageId: expect.any(Number) },
+		]);
 		expect(
 			only("submissions update").map((l) => l.flags.companyId),
 		).toHaveLength(2);

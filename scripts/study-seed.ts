@@ -215,6 +215,22 @@ const idsOf = (result: unknown, key: string): number[] =>
 	((result as Record<string, { id: number }[]>)[key] ?? []).map((x) => x.id);
 
 type Source = { id: number; title: string };
+
+/** A submission as `submissions create` answers: its first row is "saved", dated today. */
+type Created = { id: number; stages?: { id: number; stage: string }[] };
+
+/**
+ * Removes the "saved" row a new submission starts with. Its date is today,
+ * so after backdated rows it would stay the current stage.
+ */
+async function dropSaved(call: Call, created: Created): Promise<void> {
+	const saved = created.stages?.find((row) => row.stage === "saved");
+	if (saved !== undefined)
+		await call(["submissions", "deleteStage"], {
+			id: created.id,
+			stageId: saved.id,
+		});
+}
 type Card = { id: number; topic: string };
 
 export async function seed(args: SeedArgs, call: Call = cli(args.api)) {
@@ -322,7 +338,7 @@ export async function seed(args: SeedArgs, call: Call = cli(args.api)) {
 		const s1 = (await call(["submissions", "create"], {
 			title: S1_TITLE,
 			companyName: "Example Bank",
-		})) as { id: number };
+		})) as Created;
 		await call(["submissions", "update"], {
 			id: s1.id,
 			companyId,
@@ -339,16 +355,18 @@ export async function seed(args: SeedArgs, call: Call = cli(args.api)) {
 				date: dayAgo(ago),
 			});
 		}
+		await dropSaved(call, s1);
 		const s2 = (await call(["submissions", "create"], {
 			title: S2_TITLE,
 			companyName: "Example Bank",
-		})) as { id: number };
+		})) as Created;
 		await call(["submissions", "update"], { id: s2.id, companyId });
 		await call(["submissions", "addStage"], {
 			id: s2.id,
 			stage: "applied",
 			date: dayAgo(8),
 		});
+		await dropSaved(call, s2);
 		const { id: emptyCompanyId } = (await call(["companies", "create"], {
 			name: "Quiet Corp",
 			description: "A company with no application linked yet.",
