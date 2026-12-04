@@ -50,8 +50,7 @@ const CHIP_CLASS: Record<Chip["kind"], string> = {
 	source: "st-why source",
 	weakness: "st-why weak",
 	interview: "st-why interview",
-	// ST6's web task gives the debrief chip a style of its own.
-	debrief: "st-why interview",
+	debrief: "st-why debrief",
 };
 
 /** The why chips, with the text the API wrote. */

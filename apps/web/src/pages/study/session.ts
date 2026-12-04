@@ -3,7 +3,7 @@
 // resume), the keyboard map and the interval text under each grade. No React
 // and no DOM here, so the tests call it with literal sessions and clocks.
 
-import type { CardView, Chip, StudySession } from "@exporter/contract";
+import type { CardView, Chip, Outcome, StudySession } from "@exporter/contract";
 
 export const SESSION_KEY = "exporter.study.session";
 export const MINUTES_KEY = "exporter.study.minutes";
@@ -11,22 +11,12 @@ export const MINUTES_KEY = "exporter.study.minutes";
 export const RESUME_MS = 6 * 60 * 60 * 1000;
 export const LENGTHS = [5, 12, 30] as const;
 
-/** A session item as the server sends it: a card, a check, a clip, a playlist part, a reading or a drill. */
 /**
- * A session item the player draws. Stories and CV probes (ST6) have no
- * screen yet (the web task of ST6 adds them): `startSession` leaves them out.
+ * A session item as the server sends it: a card, a check, a clip, a playlist
+ * part, a reading, a drill, or (ST6) a story to tell or a CV probe to answer.
  */
-type ServerItem = Exclude<
-	StudySession["items"][number],
-	{ kind: "story" } | { kind: "probe" }
->;
+type ServerItem = StudySession["items"][number];
 
-/** Whether the player draws a session item (not a story or probe yet). */
-export function playable(
-	item: StudySession["items"][number],
-): item is ServerItem {
-	return item.kind !== "story" && item.kind !== "probe";
-}
 export type Rating = "again" | "hard" | "good" | "easy";
 export const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
 
@@ -67,6 +57,13 @@ export type ItemResult =
 			kind: "playlist" | "reading";
 			answered: number;
 			right: number;
+			durationMs: number;
+	  }
+	| {
+			/** A story told or a probe answered (ST6): the points ticked and Yuri's own grade. */
+			kind: "practice";
+			outcome: Outcome;
+			covered: number[];
 			durationMs: number;
 	  }
 	| {
@@ -119,7 +116,32 @@ export type StoredSession = {
 	partsRight?: string[];
 	/** What is typed in the exercise on screen (ST5); cleared when the player moves on. */
 	draft?: Draft;
+	/**
+	 * What the session was asked for besides its length (ST6): its scope and
+	 * preset as a hash query (`companyId=3&preset=mock&round=technical`), so
+	 * "Continue" opens the same session and another scope starts a new one.
+	 * Empty or left out for an ordinary session.
+	 */
+	scope?: string;
 };
+
+/** The parts of a session request besides its length (ST6). */
+export type SessionScope = {
+	companyId?: number;
+	submissionId?: number;
+	round?: StudySession["round"] & string;
+	preset?: "mock";
+};
+
+/** The scope as a stable hash query: `companyId=3&preset=mock&round=technical`. */
+export function scopeQuery(scope: SessionScope): string {
+	const query = new URLSearchParams();
+	for (const key of ["companyId", "submissionId", "preset", "round"] as const) {
+		const value = scope[key];
+		if (value !== undefined) query.set(key, String(value));
+	}
+	return query.toString();
+}
 
 /**
  * An exercise's typed state: the query or YAML in its editor, or a shell
@@ -142,9 +164,11 @@ export function startSession(
 	session: StudySession,
 	id: string,
 	now: Date,
+	scope = "",
 ): StoredSession {
-	const items = session.items.filter(playable);
+	const items = session.items;
 	return {
+		...(scope === "" ? {} : { scope }),
 		id,
 		minutes: session.minutes,
 		startedAt: now.toISOString(),
@@ -288,7 +312,8 @@ function isStored(value: unknown): value is StoredSession {
 				typeof v.draft.text === "string" &&
 				(v.draft.lines === undefined ||
 					(Array.isArray(v.draft.lines) &&
-						v.draft.lines.every((l) => typeof l === "string")))))
+						v.draft.lines.every((l) => typeof l === "string"))))) &&
+		(v.scope === undefined || typeof v.scope === "string")
 	);
 }
 
@@ -357,7 +382,11 @@ export type KeyAction =
 	| { type: "play" }
 	| { type: "skip" }
 	| { type: "flag" }
-	| { type: "end" };
+	| { type: "end" }
+	/** A story or probe (ST6): show the checklist, tick a point, grade. */
+	| { type: "reveal" }
+	| { type: "tick"; index: number }
+	| { type: "rate"; outcome: Outcome };
 
 type KeyItem =
 	| { kind: "card" }
@@ -370,6 +399,9 @@ type KeyItem =
 	| { kind: "reading" }
 	/** A hands-on check (sql, manifest, shell): its editor or terminal has its own keys. */
 	| { kind: "exercise" }
+	/** A story to tell (four STAR points) or a probe (2 to 5 points), ST6. */
+	| { kind: "story" }
+	| { kind: "probe"; points: number }
 	| { kind: "check"; check: "choice" | "numeric" | "order"; options?: number };
 
 /**
@@ -383,6 +415,18 @@ export function keyAction(
 ): KeyAction | null {
 	if (key === "Escape") return { type: "end" };
 	const lower = key.toLowerCase();
+	if (item.kind === "story" || item.kind === "probe") {
+		// Space shows the checklist; then 1 to 4 (5 for a probe) tick a point,
+		// N, S and B grade, and Enter saves the grade and goes on.
+		if (phase === "ask") return key === " " ? { type: "reveal" } : null;
+		if (key === "Enter") return { type: "continue" };
+		if (key.length !== 1) return null;
+		const points = item.kind === "story" ? 4 : item.points;
+		const n = "12345".indexOf(key);
+		if (n >= 0 && n < points) return { type: "tick", index: n };
+		const outcome = OUTCOME_KEYS[lower];
+		return outcome === undefined ? null : { type: "rate", outcome };
+	}
 	if (lower === "f" && item.kind !== "clip") return { type: "flag" };
 	if (item.kind === "card") {
 		if (phase === "ask") return key === " " ? { type: "flip" } : null;
@@ -449,6 +493,12 @@ export function keyAction(
 	return null;
 }
 
+const OUTCOME_KEYS: Record<string, Outcome> = {
+	n: "nailed",
+	s: "shaky",
+	b: "blanked",
+};
+
 /** The key item for a player item. */
 export function keyItem(item: PlayerItem): KeyItem {
 	if (item.kind === "playlist") {
@@ -459,6 +509,8 @@ export function keyItem(item: PlayerItem): KeyItem {
 				? { kind: "per-clip" }
 				: { kind: "plain" };
 	}
+	if (item.kind === "probe")
+		return { kind: "probe", points: item.probe.points.length };
 	if (item.kind !== "check") return { kind: item.kind };
 	if (isHandsOn(item)) return { kind: "exercise" };
 	const kind = item.props.kind;
@@ -469,6 +521,18 @@ export function keyItem(item: PlayerItem): KeyItem {
 	return options === undefined
 		? { kind: "check", check }
 		: { kind: "check", check, options };
+}
+
+// Practice (ST6) -------------------------------------------------------------
+
+/**
+ * The grade the ticks suggest: every point said is nailed; half or more
+ * (2 or 3 of a story's 4) is shaky; fewer is blanked. Yuri may change it.
+ */
+export function suggestedOutcome(ticked: number, points: number): Outcome {
+	if (points > 0 && ticked >= points) return "nailed";
+	if (ticked >= Math.max(1, Math.ceil(points / 2))) return "shaky";
+	return "blanked";
 }
 
 // Text -------------------------------------------------------------------

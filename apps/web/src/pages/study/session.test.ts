@@ -11,17 +11,18 @@ import {
 	loadSession,
 	type PlayerItem,
 	passOf,
-	playable,
 	RESUME_MS,
 	record,
 	resume,
 	SESSION_KEY,
 	saveSession,
+	scopeQuery,
 	sessionMinutes,
 	setDraft,
 	setDrill,
 	setParts,
 	startSession,
+	suggestedOutcome,
 } from "./session.ts";
 
 const NOW = new Date("2026-12-02T12:00:00.000Z");
@@ -171,7 +172,7 @@ describe("the stored session", () => {
 		expect(resume({ ...state, draft: { text: 4 } }, NOW)).toBeNull();
 	});
 
-	test("leaves stories and CV probes out until the player draws them (ST6)", () => {
+	test("keeps stories and CV probes, and the scope it was asked for (ST6)", () => {
 		const story = {
 			kind: "story" as const,
 			story: {
@@ -205,10 +206,17 @@ describe("the stored session", () => {
 			{ ...session, items: [story, ...session.items, probe] },
 			"s-1",
 			NOW,
+			scopeQuery({ companyId: 3, preset: "mock", round: "technical" }),
 		);
-		expect(state.items).toEqual(session.items.filter(playable));
-		expect(state.items).toHaveLength(session.items.length);
-		expect(state.results).toHaveLength(session.items.length);
+		expect(state.items).toEqual([story, ...session.items, probe]);
+		expect(state.results).toHaveLength(session.items.length + 2);
+		expect(state.scope).toBe("companyId=3&preset=mock&round=technical");
+		const storage = new MemoryStorage();
+		saveSession(storage, state);
+		expect(loadSession(storage, NOW)?.scope).toBe(state.scope);
+		expect(resume({ ...state, scope: 3 }, NOW)).toBeNull();
+		// An ordinary session stores no scope.
+		expect(startSession(session, "s-2", NOW).scope).toBeUndefined();
 	});
 
 	test("expires after 6 hours", () => {
@@ -363,6 +371,76 @@ describe("keyAction", () => {
 		expect(keyAction({ kind: "check", check: "order" }, "ask", "F")).toEqual({
 			type: "flag",
 		});
+	});
+});
+
+describe("keyAction for a story and a probe (ST6)", () => {
+	const story = { kind: "story" } as const;
+	const probe = { kind: "probe", points: 3 } as const;
+	test("Space reveals the checklist; nothing else works before it", () => {
+		expect(keyAction(story, "ask", " ")).toEqual({ type: "reveal" });
+		expect(keyAction(probe, "ask", " ")).toEqual({ type: "reveal" });
+		expect(keyAction(story, "ask", "1")).toBeNull();
+		expect(keyAction(story, "ask", "n")).toBeNull();
+		expect(keyAction(story, "ask", "Enter")).toBeNull();
+		expect(keyAction(story, "ask", "Escape")).toEqual({ type: "end" });
+	});
+	test("then 1 to 4 tick a STAR part, and a probe only its own points", () => {
+		expect(keyAction(story, "answered", "1")).toEqual({
+			type: "tick",
+			index: 0,
+		});
+		expect(keyAction(story, "answered", "4")).toEqual({
+			type: "tick",
+			index: 3,
+		});
+		expect(keyAction(story, "answered", "5")).toBeNull();
+		expect(keyAction(probe, "answered", "3")).toEqual({
+			type: "tick",
+			index: 2,
+		});
+		expect(keyAction(probe, "answered", "4")).toBeNull();
+	});
+	test("N, S and B grade; Enter saves and goes on; F flags nothing", () => {
+		expect(keyAction(story, "answered", "n")).toEqual({
+			type: "rate",
+			outcome: "nailed",
+		});
+		expect(keyAction(probe, "answered", "S")).toEqual({
+			type: "rate",
+			outcome: "shaky",
+		});
+		expect(keyAction(story, "answered", "b")).toEqual({
+			type: "rate",
+			outcome: "blanked",
+		});
+		expect(keyAction(story, "answered", "Enter")).toEqual({
+			type: "continue",
+		});
+		expect(keyAction(story, "answered", "f")).toBeNull();
+		expect(keyAction(story, "answered", " ")).toBeNull();
+	});
+	test("keyItem names a probe's points", () => {
+		expect(
+			keyItem({
+				kind: "probe",
+				probe: { id: 2, question: "Q?", points: ["a", "b"] },
+				cvItem: { id: 3, slug: "x", title: null, text: "x" },
+				why: [],
+				last: null,
+			}),
+		).toEqual({ kind: "probe", points: 2 });
+	});
+	test("the grade the ticks suggest", () => {
+		expect(suggestedOutcome(4, 4)).toBe("nailed");
+		expect(suggestedOutcome(3, 4)).toBe("shaky");
+		expect(suggestedOutcome(2, 4)).toBe("shaky");
+		expect(suggestedOutcome(1, 4)).toBe("blanked");
+		expect(suggestedOutcome(0, 4)).toBe("blanked");
+		expect(suggestedOutcome(2, 2)).toBe("nailed");
+		expect(suggestedOutcome(1, 2)).toBe("shaky");
+		expect(suggestedOutcome(2, 5)).toBe("blanked");
+		expect(suggestedOutcome(3, 5)).toBe("shaky");
 	});
 });
 
