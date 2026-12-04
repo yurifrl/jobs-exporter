@@ -225,6 +225,37 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 			expect(codes(error)).toEqual(["engine_unavailable"]);
 		});
 
+		test("with no SQL engine an edit that leaves the stored sql checks as they were is written; a new or changed one is refused", async () => {
+			const { doc, put } = await seed();
+			await put(doc());
+			const off = {} as never;
+			const other = doc();
+			other.elements["oom-pod"].props.prompt =
+				"A pod in checkout keeps restarting. Find out why it was last terminated.";
+			expect((await put(other, "cli", off)).version).toBe(2);
+			const patched = await patchPage(
+				state.db,
+				tracker,
+				{
+					topic: T,
+					ops: [
+						{
+							op: "replace",
+							path: "/elements/oom-pod/props/explain",
+							value: "Read the pod's last state.",
+						},
+					],
+				},
+				{ ...as("cli"), engines: {} },
+			);
+			expect(patched.version).toBe(3);
+			const changed = doc();
+			changed.elements["per-service"].props.prompt = "Count per service.";
+			const error = await refusal(put(changed, "cli", off));
+			expect(codes(error)).toEqual(["engine_unavailable"]);
+			expect(error.problems[0]?.path).toBe("/elements/per-service/props/kind");
+		});
+
 		test("a busy engine is engine_busy, a dataset of another kind is dataset_unknown", async () => {
 			const busy = fakeEngine();
 			busy.run = async () => {

@@ -156,29 +156,35 @@ export async function prepareExercises(
 		if (row.kind === "sql") prepared.datasets.set(row.id, row.updatedAt);
 	// The page is refused for its structure anyway: no engine work for it.
 	if (!checkPage(candidate).ok) return prepared;
-	const engine = engines.sql;
-	if (!engine) {
-		for (const [key] of checks)
-			add(
-				"engine_unavailable",
-				`/elements/${key}/props/kind`,
-				`"${key}" is a sql check, and this server runs no SQL engine (SQL_EXERCISES is off); write it as a choice check`,
-			);
-		return prepared;
-	}
 	const stored = new Map(
 		pageShape.safeParse(current).success
 			? shapedBlocks(current as PageDocument)
 			: [],
 	);
+	const unchanged = (key: string, props: SqlCheck) => {
+		const before = stored.get(key);
+		return before?.type === "Check" && sameJson(before.props, props);
+	};
+	const engine = engines.sql;
+	if (!engine) {
+		// A stored check was proven at its own save, and its dataset cannot
+		// have changed since: only a new or changed one needs the engine.
+		for (const [key, props] of checks)
+			if (!unchanged(key, props))
+				add(
+					"engine_unavailable",
+					`/elements/${key}/props/kind`,
+					`"${key}" is a new or changed sql check, and this server runs no SQL engine (SQL_EXERCISES is off); leave it as it is stored, or write it as a choice check`,
+				);
+		return prepared;
+	}
 	const now = options.now ?? (() => performance.now());
 	const deadline = now() + (options.budgetMs ?? PREPASS_MS);
 	for (const [key, props] of checks.slice(0, ENGINE_CHECKS_MAX)) {
 		const at = `/elements/${key}/props`;
 		const row = rows.get(props.dataset);
 		if (row?.kind !== "sql") continue;
-		const before = stored.get(key);
-		if (before?.type === "Check" && sameJson(before.props, props)) continue;
+		if (unchanged(key, props)) continue;
 		if (now() >= deadline) {
 			add(
 				"engine_timeout",
