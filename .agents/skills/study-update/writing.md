@@ -107,6 +107,8 @@ When the page is saved the app runs the solution and every pitfall on the datase
 - **The dataset is 5 to 30 rows that make the trap matter:** a sev 3 row that a missing `WHERE` counts, a NULL that `count(col)` skips, a tie that `rank` and `row_number` treat differently.
 - State the columns and their names in the prompt ("return service and n"), and the order when it matters. Set `ordered` only when the prompt asks for an order, and `key` (for example `["service"]`) when rows have a natural identity: then a wrong row shows which cell differs.
 - Prefer numbers to intervals (`extract(epoch from ...) / 60`). Times are UTC; say so in the dataset's `note`.
+- An expected value is read by the type of the column the query returns: in a `timestamp`, `timestamptz` or `jsonb` column a string is read as that type (`"2026-11-02 10:04:00+00"` equals `2026-11-02T10:04:00Z`), in a `text` column it is compared as written.
+- `tolerance` pairs each returned row with a different expected row (rows within the tolerance of two expected rows cannot both take one); under `ordered`, row i is compared with expected row i. Keep it as small as the rounding needs.
 - Pitfalls are the mistakes the dataset is built to expose. Each `hint` names the mechanism in one line ("WHERE runs before GROUP BY: without it every row is counted"), never the fixed query.
 - Yuri's query must be one `SELECT`, `WITH ... SELECT`, `VALUES` or `TABLE`; it runs read-only, as a role that can only read the dataset, stopped after 4 s.
 

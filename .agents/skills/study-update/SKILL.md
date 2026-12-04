@@ -119,7 +119,7 @@ A check that grades a wrong answer as right (a tolerance too wide, two options t
 
 For each hands-on exercise:
 
-- `sql`: `study_answer` with `{ "kind": "sql", "query": <solution> }` must be correct; then each pitfall's query must be wrong and show its own `hint`. If there is a `starter`, `study_runExercise { topic, block, query: <starter> }` must run (an `error` there means the starter is broken). `engine_busy` (429): wait a minute and go on; `engine_unavailable` (503): the server runs no SQL engine, so remove the check and log it.
+- `sql`: `study_answer` with `{ "kind": "sql", "query": <solution> }` must be correct; then each pitfall's query must be wrong and show its own `hint`. If there is a `starter`, `study_runExercise { topic, block, query: <starter> }` must run (an `error` there means the starter is broken). `engine_busy` (429): wait a minute and go on (AI callers have 30 engine queries a minute between them, a dataset load counting as one, and at most half the engine's queue). `engine_unavailable` (503): the server runs no SQL engine (`SQL_EXERCISES=off`, as on the cluster): add or change no `sql` check or `sql` dataset there, write the question as a `choice` check instead, and log it; `sql` checks already stored stay, and edits to other blocks of their page still go through.
 - `manifest`: `{ "kind": "manifest", "yaml": <solution> }` must be correct; `{ "kind": "manifest", "yaml": <starter> }` must be wrong, with the assertion the exercise teaches failing in `results`.
 - `shell`: `{ "kind": "shell", "text": <accept[0]> }` must be correct; a decoy from the outputs (another pod's name) must be wrong.
 
