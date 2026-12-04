@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EngineBusy, type SqlRun, type SqlStatement } from "@exporter/study";
 import postgres from "postgres";
-import { createSqlEngine } from "./sql-engine.ts";
+import { type ClosableSqlEngine, createSqlEngine } from "./sql-engine.ts";
 
 const PLAN: SqlStatement[] = [
 	{ text: "create schema ex", params: [] },
@@ -394,6 +394,87 @@ describe("the SQL engine's security suite", () => {
 	}, 60_000);
 });
 
+describe("the SQL engine's worker lifecycle", () => {
+	const fixture = (name: string) =>
+		new URL(`./fixtures/${name}`, import.meta.url);
+
+	it("stops a worker that failed a job, so the next job starts clean", async () => {
+		const broken = createSqlEngine({ workerUrl: fixture("failing-engine.ts") });
+		try {
+			const [run] = await broken.run({
+				dataset: "x",
+				plan: [],
+				queries: ["select 1"],
+				limited: false,
+			});
+			expect(run?.ok).toBe(false);
+			expect(broken.alive).toBe(false);
+			expect(broken.workers).toBe(0);
+		} finally {
+			await broken.close();
+		}
+	}, 30_000);
+
+	it("has terminated a worker past its deadline before the job returns", async () => {
+		const stuck = createSqlEngine({
+			workerUrl: fixture("hanging-engine.ts"),
+			setupMs: 300,
+		});
+		try {
+			const [run] = await stuck.run({
+				dataset: "x",
+				plan: [],
+				queries: ["select 1"],
+				limited: false,
+			});
+			expect(run?.ok === false && run.code).toBe("query_timeout");
+			expect(stuck.workers).toBe(0);
+		} finally {
+			await stuck.close();
+		}
+	}, 30_000);
+
+	it("replaces the engine process after a job when its resident size passed the cap", async () => {
+		const call = (engine: ClosableSqlEngine) =>
+			engine.run({
+				dataset: "test@0",
+				plan: PLAN,
+				queries: ["select 1"],
+				limited: false,
+			});
+		const roomy = createSqlEngine({ rssMaxBytes: 8e9 });
+		const tight = createSqlEngine({ rssMaxBytes: 50e6 });
+		try {
+			await call(roomy);
+			expect(roomy.alive).toBe(true);
+			await call(tight);
+			expect(tight.alive).toBe(false);
+			expect(tight.workers).toBe(0);
+		} finally {
+			await roomy.close();
+			await tight.close();
+		}
+	}, 60_000);
+
+	it("stops an idle worker and frees it", async () => {
+		const brief = createSqlEngine({ idleMs: 300 });
+		try {
+			await brief.run({
+				dataset: "test@0",
+				plan: PLAN,
+				queries: ["select 1"],
+				limited: false,
+			});
+			expect(brief.alive).toBe(true);
+			await new Promise((resolve) => setTimeout(resolve, 1_000));
+			expect(brief.alive).toBe(false);
+			expect(brief.workers).toBe(0);
+		} finally {
+			await brief.close();
+		}
+	}, 30_000);
+});
+
 describe("the worker file", () => {
 	const dir = import.meta.dirname;
 	const workers = readdirSync(dir).filter(
@@ -405,19 +486,14 @@ describe("the worker file", () => {
 	});
 
 	for (const name of workers) {
-		it(`${name} imports only its engine and worker_threads, and never reads the environment`, () => {
+		it(`${name} imports only its engine, and never reads the environment`, () => {
 			const text = readFileSync(join(dir, name), "utf8");
 			const imports = [
 				...text.matchAll(/^\s*import\b[^;]*?\bfrom\s*["']([^"']+)["']/gm),
 				...text.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g),
 				...text.matchAll(/\brequire\s*\(\s*["']([^"']+)["']\s*\)/g),
 			].map((m) => m[1]);
-			expect(imports.length).toBeGreaterThanOrEqual(2);
-			for (const target of imports) {
-				expect(["@electric-sql/pglite", "node:worker_threads"]).toContain(
-					target as string,
-				);
-			}
+			expect(imports).toEqual(["@electric-sql/pglite"]);
 			for (const banned of [
 				/@exporter\//,
 				// The app's database client, imported in any way (the import list

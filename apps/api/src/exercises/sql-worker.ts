@@ -1,9 +1,10 @@
-// The SQL exercise engine's worker thread (ST5, docs/designs/study-st5.md §3).
+// The SQL exercise engine's process (ST5, docs/designs/study-st5.md §3).
 // Learner- and agent-written SQL runs here, in PGlite: a separate Postgres
 // compiled to WASM, in memory, whose file system is Emscripten's own (no host
-// directory is mounted) and which has no sockets. This file imports only
-// PGlite and `node:worker_threads`, receives only statements and query text
-// by message, and never reads the environment; a test reads it to keep it so.
+// directory is mounted) and which has no sockets. The host forks it with an
+// empty environment. This file imports only PGlite, receives only statements
+// and query text by message, and never reads the environment; a test reads
+// it to keep it so.
 //
 // Every query runs in a database of its own: a new PGlite instance restored
 // from the dataset's template (a data directory dumped once per dataset), in
@@ -11,8 +12,7 @@
 // (only a SELECT, VALUES or TABLE) and the extended protocol (one statement).
 // The instance is closed afterwards, so nothing a query does survives it.
 // `statement_timeout` does not fire inside PGlite (F3), so the host's hard
-// deadline, which terminates this thread, bounds CPU time.
-import { parentPort } from "node:worker_threads";
+// deadline, which kills this process, bounds CPU time.
 
 // Nothing here may reach the network; PGlite loads its WASM from its own files.
 for (const name of ["fetch", "WebSocket", "XMLHttpRequest", "EventSource"]) {
@@ -44,8 +44,14 @@ export type QueryOutcome =
 export type WorkerMessage =
 	| { id: number; type: "started"; index: number }
 	| { id: number; type: "outcome"; index: number; outcome: QueryOutcome }
-	| { id: number; type: "loaded"; error: string | null; heapBytes: number }
-	| { id: number; type: "done"; heapBytes: number }
+	| {
+			id: number;
+			type: "loaded";
+			error: string | null;
+			heapBytes: number;
+			rssBytes: number;
+	  }
+	| { id: number; type: "done"; heapBytes: number; rssBytes: number }
 	| { id: number; type: "failed"; error: string };
 
 /** The most rows a query returns, and the most characters of text in them. */
@@ -59,7 +65,7 @@ const FIELD_BYTES = MESSAGE_MAX * 4 + 4;
 const DESCRIPTION_BYTES = 1_000_000;
 /** The most a message to the host may weigh as JSON; a bigger outcome is replaced by a refusal. */
 export const POST_MAX = 1_000_000;
-/** How many dataset templates this thread keeps (each about 40 MB). */
+/** How many dataset templates this process keeps (each about 40 MB). */
 const TEMPLATES_MAX = 2;
 
 /** Functions no learner may call (they read files, sleep or change settings). */
@@ -422,7 +428,7 @@ function post(message: WorkerMessage): void {
 					},
 				}
 			: message;
-	parentPort?.postMessage(sent);
+	process.send?.(sent);
 }
 
 async function handle(job: WorkerJob): Promise<void> {
@@ -433,6 +439,7 @@ async function handle(job: WorkerJob): Promise<void> {
 			type: "loaded",
 			error: "error" in loaded ? loaded.error : null,
 			heapBytes,
+			rssBytes: process.memoryUsage.rss(),
 		} satisfies WorkerMessage);
 		return;
 	}
@@ -452,7 +459,12 @@ async function handle(job: WorkerJob): Promise<void> {
 					},
 				} satisfies WorkerMessage);
 			});
-			post({ id: job.id, type: "done", heapBytes });
+			post({
+				id: job.id,
+				type: "done",
+				heapBytes,
+				rssBytes: process.memoryUsage.rss(),
+			});
 			return;
 		}
 		template = loaded.template;
@@ -480,11 +492,14 @@ async function handle(job: WorkerJob): Promise<void> {
 		id: job.id,
 		type: "done",
 		heapBytes,
+		rssBytes: process.memoryUsage.rss(),
 	} satisfies WorkerMessage);
 }
 
 // One job at a time: the host sends the next only after "done" or "loaded".
-parentPort?.on("message", (job: WorkerJob) => {
+// The host gone, nothing here outlives it.
+process.on("disconnect", () => process.exit(0));
+process.on("message", (job: WorkerJob) => {
 	handle(job).catch((error) => {
 		post({
 			id: job.id,
