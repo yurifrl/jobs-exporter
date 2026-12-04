@@ -1071,6 +1071,9 @@ export function nextSession(
 			round,
 		};
 	};
+	// A scope with no application (a company with none) has nothing to
+	// study, the mock included: never material from elsewhere.
+	if (scoped && scope.submissionIds.length === 0) return finish([], 0);
 	if (preset === "mock")
 		return finish(
 			mockItems(snapshot, minutes, round as RoundKind, order, ctx, available),

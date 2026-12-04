@@ -245,6 +245,19 @@ describe("a scoped session", () => {
 	});
 });
 
+describe("a company with no application", () => {
+	test("its scoped mock is empty: no stories, probes or checks from elsewhere", () => {
+		const session = nextSession(
+			20,
+			mockSnapshot(),
+			{ sql: true },
+			{ submissionIds: [], scoped: true, preset: "mock" },
+		);
+		expect(session.items).toEqual([]);
+		expect(session.scope).toEqual([]);
+	});
+});
+
 describe("the mock interview", () => {
 	const noCards = (items: SessionItem[]) =>
 		expect(items.filter((i) => i.kind === "card")).toEqual([]);
