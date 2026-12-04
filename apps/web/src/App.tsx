@@ -148,7 +148,15 @@ export function App() {
 					(route.part === "company" && studyId !== null ? (
 						<StudyCompany key={studyId} id={studyId} />
 					) : route.part === "debrief" && studyId !== null ? (
-						<StudyDebrief key={studyId} submissionId={studyId} />
+						<StudyDebrief
+							key={`${studyId}:${route.params.get("edit") ?? ""}`}
+							submissionId={studyId}
+							debriefId={
+								/^\d+$/.test(route.params.get("edit") ?? "")
+									? Number(route.params.get("edit"))
+									: null
+							}
+						/>
 					) : route.part === "stories" ? (
 						<StudyStories />
 					) : route.part === "probes" ? (

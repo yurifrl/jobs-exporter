@@ -2011,7 +2011,9 @@ describe("the debrief form (ST6)", () => {
 					companyName: "Example Bank",
 					companyId: 7,
 					currentStage: "applied",
+					latestStageAt: null,
 				}}
+				today={new Date().toLocaleDateString("en-CA")}
 				interview={{
 					at: new Date(Date.now() - 86_400_000).toISOString(),
 					kind: "technical",

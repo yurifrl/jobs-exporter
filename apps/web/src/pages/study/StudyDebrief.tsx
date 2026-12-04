@@ -3,8 +3,12 @@
 // preselected, changeable, or none) and how it went (no default: each must
 // be set before Save). "Also mark the application as …" is ticked by
 // default (L45). After saving, "Is there a next round?" sets the interview.
+// The same form edits a debrief (`#study/debrief/<submissionId>?edit=<id>`)
+// and deletes it. "Today" is the app's day from the server, and what is
+// typed is kept in localStorage until it is saved.
 
 import {
+	type DebriefView,
 	type InterviewView,
 	type Outcome,
 	ROUND_KINDS,
@@ -45,9 +49,39 @@ export function stageBefore(current: Stage, kind: RoundKind): boolean {
 	return at >= 0 && at < ORDER.indexOf(impliedStage(kind));
 }
 
-/** Today in this browser's time zone, `YYYY-MM-DD`. */
-function today(): string {
-	return new Date().toLocaleDateString("en-CA");
+/**
+ * Whether a stage row dated `heldOn` would land before the application's
+ * newest row, so it would never become current: the tracker dates a past day
+ * at 12:00 UTC and today at the moment it is added.
+ */
+function beforeNewestRow(
+	heldOn: string,
+	today: string,
+	latestStageAt: string | null,
+): boolean {
+	if (heldOn === "" || heldOn >= today || latestStageAt === null) return false;
+	return (
+		new Date(`${heldOn}T12:00:00.000Z`).getTime() <
+		new Date(latestStageAt).getTime()
+	);
+}
+
+/** What the form keeps in localStorage until it is saved. */
+type Draft = {
+	kind: RoundKind | "";
+	heldOn: string;
+	note: string;
+	advance: boolean;
+	rows: { text: string; topic: string | null; outcome: Outcome | null }[];
+};
+
+function readDraft(key: string): Draft | null {
+	try {
+		const text = localStorage.getItem(key);
+		return text === null ? null : (JSON.parse(text) as Draft);
+	} catch {
+		return null;
+	}
 }
 
 type Row = {
@@ -65,14 +99,31 @@ type Subject = {
 	companyName: string;
 	companyId: number | null;
 	currentStage: Stage;
+	/** When the newest stage row was entered; null when there is none. */
+	latestStageAt: string | null;
 };
 
-export function StudyDebrief({ submissionId }: { submissionId: number }) {
+export function StudyDebrief({
+	submissionId,
+	debriefId = null,
+}: {
+	submissionId: number;
+	/** The debrief to edit; null writes a new one. */
+	debriefId?: number | null;
+}) {
 	const load = useCallback(async () => {
-		const [submission, topics] = await Promise.all([
+		const [submission, topics, home, debriefs] = await Promise.all([
 			client.submissions.get({ id: submissionId }),
 			client.study.listTopics({}),
+			client.study.home({}),
+			debriefId === null ? null : client.study.listDebriefs({ submissionId }),
 		]);
+		const debrief =
+			debriefs === null
+				? null
+				: (debriefs.debriefs.find((d) => d.id === debriefId) ?? null);
+		if (debriefId !== null && debrief === null)
+			throw new Error(`There is no debrief ${debriefId} on this application.`);
 		const room =
 			submission.companyId === null
 				? null
@@ -80,14 +131,20 @@ export function StudyDebrief({ submissionId }: { submissionId: number }) {
 		const interview =
 			room?.applications.find((a) => a.submissionId === submissionId)
 				?.interview ?? null;
-		return { submission, topics: topics.topics, interview };
-	}, [submissionId]);
+		return {
+			submission,
+			topics: topics.topics,
+			interview,
+			today: home.today,
+			debrief,
+		};
+	}, [submissionId, debriefId]);
 	const loaded = useLoad(load);
 	return (
 		<div className="st-root">
 			<div className="st-page narrow st-df-page">
 				<LoadGate loaded={loaded} what="the application">
-					{({ submission, topics, interview }) => (
+					{({ submission, topics, interview, today, debrief }) => (
 						<DebriefForm
 							subject={{
 								id: submission.id,
@@ -95,10 +152,27 @@ export function StudyDebrief({ submissionId }: { submissionId: number }) {
 								companyName: submission.companyName,
 								companyId: submission.companyId,
 								currentStage: submission.currentStage,
+								latestStageAt:
+									submission.stages
+										.map((s) => s.enteredAt)
+										.sort()
+										.at(-1) ?? null,
 							}}
+							today={today}
 							interview={interview}
 							topics={topics.map((t) => ({ slug: t.slug, title: t.title }))}
-							save={(input) => client.study.debrief(input)}
+							debrief={debrief}
+							save={(input) =>
+								// The ID is the one the form was opened with.
+								debrief === null
+									? client.study.debrief(input)
+									: client.study.updateDebrief({ id: debrief.id, ...input })
+							}
+							remove={
+								debrief === null
+									? undefined
+									: () => client.study.deleteDebrief({ id: debrief.id })
+							}
 							suggest={(text) => client.study.suggestTopics({ text })}
 						/>
 					)}
@@ -111,26 +185,57 @@ export function StudyDebrief({ submissionId }: { submissionId: number }) {
 /** The form itself, with its calls injected; exported for the tests. */
 export function DebriefForm({
 	subject,
+	today: day,
 	interview,
 	topics,
+	debrief = null,
 	save,
+	remove,
 	suggest,
 }: {
 	subject: Subject;
+	/** Today in the app's time zone (`study.home`), `YYYY-MM-DD`. */
+	today: string;
 	interview: Pick<InterviewView, "at" | "kind"> | null;
 	topics: { slug: string; title: string }[];
+	/** The debrief being edited, filling the form; null for a new one. */
+	debrief?: DebriefView | null;
 	save: (input: StudyDebriefInput) => Promise<unknown>;
+	/** Deletes the debrief being edited. */
+	remove?: () => Promise<unknown>;
 	suggest: (text: string) => Promise<Suggested>;
 }) {
-	const day = today();
-	const interviewDay =
-		interview === null
-			? null
-			: new Date(interview.at).toLocaleDateString("en-CA");
-	const [kind, setKind] = useState<RoundKind | "">(interview?.kind ?? "");
-	const [heldOn, setHeldOn] = useState(
-		interviewDay !== null && interviewDay <= day ? interviewDay : day,
-	);
+	const draftKey = `st-debrief-draft:${subject.id}${debrief === null ? "" : `:${debrief.id}`}`;
+	// Read once: the draft, else the debrief being edited, else a blank form.
+	const [start] = useState((): Draft => {
+		const draft = readDraft(draftKey);
+		if (draft !== null) return draft;
+		if (debrief !== null)
+			return {
+				kind: debrief.kind,
+				heldOn: debrief.heldOn,
+				note: debrief.note ?? "",
+				advance: false,
+				rows: debrief.questions.map((q) => ({
+					text: q.text,
+					topic: q.topic ?? "",
+					outcome: q.outcome,
+				})),
+			};
+		const interviewDay =
+			interview === null
+				? null
+				: new Date(interview.at).toLocaleDateString("en-CA");
+		return {
+			kind: interview?.kind ?? "",
+			heldOn: interviewDay !== null && interviewDay <= day ? interviewDay : day,
+			note: "",
+			advance: true,
+			rows: [{ text: "", topic: null, outcome: null }],
+		};
+	});
+	const [kind, setKind] = useState<RoundKind | "">(start.kind);
+	const [heldOn, setHeldOn] = useState(start.heldOn);
 	const nextKey = useRef(1);
 	const blank = (text = ""): Row => ({
 		key: nextKey.current++,
@@ -139,15 +244,44 @@ export function DebriefForm({
 		suggestion: null,
 		outcome: null,
 	});
-	const [rows, setRows] = useState<Row[]>(() => [blank()]);
+	const [rows, setRows] = useState<Row[]>(() =>
+		start.rows.map((r) => ({
+			...blank(r.text),
+			topic: r.topic,
+			outcome: r.outcome,
+		})),
+	);
 	const [paste, setPaste] = useState("");
-	const [note, setNote] = useState("");
-	const [advance, setAdvance] = useState(true);
+	const [note, setNote] = useState(start.note);
+	const [advance, setAdvance] = useState(start.advance);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [saved, setSaved] = useState(false);
 
-	const canAdvance = kind !== "" && stageBefore(subject.currentStage, kind);
+	// What is typed survives a reload until it is saved.
+	useEffect(() => {
+		if (saved) return;
+		const draft: Draft = {
+			kind,
+			heldOn,
+			note,
+			advance,
+			rows: rows.map((r) => ({
+				text: r.text,
+				topic: r.topic,
+				outcome: r.outcome,
+			})),
+		};
+		try {
+			localStorage.setItem(draftKey, JSON.stringify(draft));
+		} catch {
+			// Storage full or off: the form still works, it is just not kept.
+		}
+	}, [draftKey, saved, kind, heldOn, note, advance, rows]);
+
+	const laterStage = beforeNewestRow(heldOn, day, subject.latestStageAt);
+	const canAdvance =
+		kind !== "" && stageBefore(subject.currentStage, kind) && !laterStage;
 	const filled = rows.filter((r) => r.text.trim() !== "");
 	const missing: string[] = [];
 	if (kind === "") missing.push("the kind of round");
@@ -201,6 +335,7 @@ export function DebriefForm({
 					};
 				}),
 			});
+			localStorage.removeItem(draftKey);
 			setSaved(true);
 		} catch (e) {
 			setError(describeError(e));
@@ -213,10 +348,27 @@ export function DebriefForm({
 			? `#submission/${subject.id}`
 			: `#study/company/${subject.companyId}`;
 
+	async function deleteIt() {
+		if (!remove) return;
+		if (!window.confirm("Delete this debrief and its questions?")) return;
+		setBusy(true);
+		setError(null);
+		try {
+			await remove();
+			localStorage.removeItem(draftKey);
+			window.location.hash = back;
+		} catch (e) {
+			setError(describeError(e));
+		}
+		setBusy(false);
+	}
+
 	if (saved) {
 		return (
 			<section className="st-df st-df-done">
-				<div className="st-eyebrow">Debrief saved</div>
+				<div className="st-eyebrow">
+					{debrief === null ? "Debrief saved" : "Debrief updated"}
+				</div>
 				<h1>
 					{subject.companyName} · {kind === "" ? "round" : ROUND_LABEL[kind]}
 				</h1>
@@ -264,7 +416,9 @@ export function DebriefForm({
 				</a>
 			</p>
 			<header className="st-df-head">
-				<div className="st-eyebrow">What did they ask?</div>
+				<div className="st-eyebrow">
+					{debrief === null ? "What did they ask?" : "Edit the debrief"}
+				</div>
 				<h1>{subject.companyName}</h1>
 				<p className="st-muted st-df-title">{subject.title}</p>
 			</header>
@@ -369,9 +523,11 @@ export function DebriefForm({
 				<span>
 					{kind === ""
 						? "Also mark the application's stage (pick the kind first)"
-						: canAdvance
-							? `Also mark the application as ${impliedStage(kind)} on ${dayText(heldOn || day)}`
-							: `The application is already at ${subject.currentStage}`}
+						: laterStage
+							? `Not marking the stage: the application already has a later stage than ${dayText(heldOn)}`
+							: canAdvance
+								? `Also mark the application as ${impliedStage(kind)} on ${dayText(heldOn || day)}`
+								: `The application is already at ${subject.currentStage}`}
 				</span>
 			</label>
 
@@ -381,6 +537,16 @@ export function DebriefForm({
 				</p>
 			)}
 			<div className="st-actions st-dock st-df-dock">
+				{remove && (
+					<button
+						type="button"
+						className="st-btn ghost"
+						disabled={busy}
+						onClick={() => void deleteIt()}
+					>
+						Delete this debrief
+					</button>
+				)}
 				<span className="st-df-missing st-small" aria-live="polite">
 					{ready ? "Ready to save." : `Still needed: ${missing.join(", ")}.`}
 				</span>
