@@ -353,10 +353,17 @@ export async function gradeSqlAnswer(
 	if (!run.ok) throw runRefusal(run);
 	const first = gradeSql(props, run.result);
 	if (first.correct) return first;
-	const pitfalls = await engine.run({
-		...input,
-		queries: props.pitfalls.map((p) => p.query),
-	});
+	// The hint is a nicety: when the pitfalls cannot run (the engine is busy
+	// or failed), the answer is graded with no hint rather than lost.
+	let pitfalls: SqlRun[];
+	try {
+		pitfalls = await engine.run({
+			...input,
+			queries: props.pitfalls.map((p) => p.query),
+		});
+	} catch {
+		return first;
+	}
 	// A pitfall that did not run stands in as null, so the hints keep their
 	// pitfalls' positions.
 	return gradeSql(

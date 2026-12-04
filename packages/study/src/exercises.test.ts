@@ -555,6 +555,35 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 			expect(await state.db.select().from(studyAttempts)).toEqual([]);
 		});
 
+		test("a wrong answer is graded and recorded with no hint when the pitfalls cannot run (engine busy or failing)", async () => {
+			const { doc, put, engines, engine } = await seed();
+			await put(doc());
+			const run = engine.run.bind(engine);
+			for (const failure of [
+				new EngineBusy(),
+				new Error("the exercise engine failed"),
+			]) {
+				let calls = 0;
+				engine.run = async (input) => {
+					calls += 1;
+					if (calls === 2) throw failure;
+					return run(input);
+				};
+				const wrong = await answer(
+					state.db,
+					{
+						...target("per-service"),
+						answer: { kind: "sql", query: PITFALL },
+					},
+					as("page", engines),
+				);
+				expect(calls).toBe(2);
+				expect(wrong.verdict).toMatchObject({ correct: false, hint: null });
+				expect(wrong.recorded).toBe(true);
+			}
+			expect(await state.db.select().from(studyAttempts)).toHaveLength(2);
+		});
+
 		test("each caller's engine calls count toward its own budget: an AI caller's answers, runs and loads as ai, Yuri's answers and runs as owner, his loads not at all", async () => {
 			const { doc, put, engines, engine } = await seed();
 			await put(doc());
