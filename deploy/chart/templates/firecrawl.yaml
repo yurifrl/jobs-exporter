@@ -13,6 +13,10 @@ spec:
     metadata:
       labels: {app: exporter-firecrawl}
     spec:
+      # The Services are named `api` and `firecrawl` (the code accepts only
+      # those hosts), so Kubernetes would inject API_PORT=tcp://... and
+      # break the API. No service-link env vars.
+      enableServiceLinks: false
       # The kubelet writes these into /etc/hosts; entrypoint.sh adds them too.
       hostAliases:
         - ip: "0.0.0.0"
