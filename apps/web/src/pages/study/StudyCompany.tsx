@@ -12,7 +12,7 @@ import {
 } from "@exporter/contract";
 import { useCallback, useState } from "react";
 import { client, describeError } from "../../client.ts";
-import { LoadGate, useLoad } from "../../components/ui.tsx";
+import { ExternalLink, LoadGate, useLoad } from "../../components/ui.tsx";
 import { hashOf, navigate } from "../../route.ts";
 import {
 	InterviewForm,
@@ -150,7 +150,7 @@ export function WarRoom({
 						/>
 						<People data={data} />
 					</div>
-					<StudyNext data={data} app={app} />
+					<StudyNext key={app.submissionId} data={data} app={app} />
 				</>
 			)}
 		</>
@@ -579,7 +579,7 @@ function Readiness({ data }: { data: WarRoomData }) {
 								/>
 							</div>
 							<div className={value === null ? "st-pct none" : "st-pct"}>
-								{value === null || value === 0
+								{value === null
 									? "Not started"
 									: `${Math.round(value * 100)}%`}
 							</div>
@@ -729,9 +729,7 @@ function People({ data }: { data: WarRoomData }) {
 								{p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}
 								{p.linkedinUrl && (
 									// A plain link: the app never opens or fetches it.
-									<a href={p.linkedinUrl} rel="noreferrer" target="_blank">
-										LinkedIn
-									</a>
+									<ExternalLink href={p.linkedinUrl}>LinkedIn</ExternalLink>
 								)}
 							</p>
 							{p.notes && <p className="st-small st-muted">{p.notes}</p>}
@@ -766,8 +764,9 @@ function previewText(preview: WarRoomData["preview"]): string {
 
 function StudyNext({ data, app }: { data: WarRoomData; app: Application }) {
 	const preview = previewText(data.preview);
-	const [round, setRound] = useState<RoundKind>(
-		app.interview?.kind ?? "technical",
+	// No kind on the interview means no round: the mock then sends "other".
+	const [round, setRound] = useState<RoundKind | null>(
+		app.interview?.kind ?? null,
 	);
 	function start(hash: string) {
 		clearSession(localStorage);
@@ -810,7 +809,7 @@ function StudyNext({ data, app }: { data: WarRoomData; app: Application }) {
 									companyId: data.company.id,
 									submissionId: app.submissionId,
 									preset: "mock",
-									round,
+									round: round ?? "other",
 								}),
 							)
 						}
@@ -820,9 +819,12 @@ function StudyNext({ data, app }: { data: WarRoomData; app: Application }) {
 					<label>
 						<span className="st-sr">Kind of round</span>
 						<select
-							value={round}
-							onChange={(e) => setRound(e.target.value as RoundKind)}
+							value={round ?? ""}
+							onChange={(e) =>
+								setRound(e.target.value === "" ? null : (e.target.value as RoundKind))
+							}
 						>
+							<option value="">No round set</option>
 							{ROUND_KINDS.map((k) => (
 								<option key={k} value={k}>
 									{ROUND_LABEL[k]}
