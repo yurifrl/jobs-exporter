@@ -43,6 +43,15 @@ export {
 	type TopicRow,
 } from "./demand.ts";
 export {
+	blockDates,
+	buildEntries,
+	type DatesCache,
+	ENTRY_GROUPS,
+	type Entry,
+	homeParts,
+	library,
+} from "./entries.ts";
+export {
 	type EngineBudget,
 	EngineBusy,
 	type Engines,
@@ -89,6 +98,13 @@ export {
 	type TopicSummary,
 	topicSummaries,
 } from "./home.ts";
+export {
+	getLayout,
+	HOME_COMPONENTS,
+	listStars,
+	setLayout,
+	star,
+} from "./layout.ts";
 export {
 	deletePage,
 	getPage,
@@ -145,6 +161,7 @@ export {
 	studyDebriefQuestions,
 	studyDebriefs,
 	studyFlags,
+	studyHomeLayout,
 	studyInterviewStories,
 	studyInterviews,
 	studyPageRevisions,
@@ -153,6 +170,7 @@ export {
 	studyProbes,
 	studyReviews,
 	studySources,
+	studyStars,
 	studyTopics,
 } from "./tables.ts";
 export type { TrackedSubmission, Tracker } from "./tracker.ts";

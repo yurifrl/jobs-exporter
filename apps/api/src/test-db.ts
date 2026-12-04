@@ -47,6 +47,7 @@ import {
 	studyDebriefQuestions,
 	studyDebriefs,
 	studyFlags,
+	studyHomeLayout,
 	studyInterviewStories,
 	studyInterviews,
 	studyPageRevisions,
@@ -55,6 +56,7 @@ import {
 	studyProbes,
 	studyReviews,
 	studySources,
+	studyStars,
 	studyTopics,
 } from "@exporter/study";
 import {
@@ -125,6 +127,8 @@ export const TABLES = {
 	studyInterviewStories,
 	studyProbes,
 	studyPractice,
+	studyStars,
+	studyHomeLayout,
 };
 
 /** Creates the tables, then the views over them, in an empty database. */
