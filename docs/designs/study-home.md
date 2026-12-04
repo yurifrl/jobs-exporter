@@ -186,4 +186,15 @@ One line in `.agents/skills/study-update/SKILL.md`: the home and the Library are
 
 ## Built differently
 
-(Filled in as built.)
+Server side:
+
+1. `packages/study` does not import the contract, so `entries.ts` and `layout.ts` repeat `ENTRY_GROUPS` and `HOME_COMPONENTS`; `apps/api/src/study-lists.test.ts` keeps them equal to the contract's. Entries carry `Date` timestamps and a `starredAt` (for the Starred order); the router turns the dates into ISO strings and strips `starredAt`.
+2. The `BlockDates` cache is a `DatesCache` (`Map<pageId, { version, dates }>`) in the study router's closure; `blockDates` also drops entries of pages that no longer exist. A page's revisions are reloaded whole when its version moves.
+3. War room and sheet dates need no extra query: the snapshot's interview, debrief and topic rows already carry `createdAt`, `updatedAt` and `demandSetAt`. With none of them (cannot happen for a sheet), a war room is dated now.
+4. War rooms and sheets are built only for applications not rejected or withdrawn. A war room's and a sheet's chip is the interview chip of its own next interview (the soonest not past, else the latest), however far away; the Highlight's interview preference and reason still use the near interview (`sessionInterview`, 14 days).
+5. A playlist in `stops` mode has `count` 1 (one clip) and `progress` "n of <stops>".
+6. A check whose latest attempt has no verdict (`correct` null) reads as not tried.
+7. `q` also matches the check or exercise kind and the playlist mode (`subtype`), besides title, summary, topic title and kind label. `counts.topics` is ordered by count descending, then slug.
+8. `study.star` refuses an unknown id before it cleans up, so a refused call deletes nothing; every accepted call (star or unstar) deletes the stars of vanished entries in one transaction. Re-starring keeps the first `created_at`.
+9. `normalizeLayout` also reads a missing `on` as on and a missing `pinned` as not pinned, and anything that is not `{ components: [...] }` as the default.
+10. `scripts/study-seed.ts --home` stars two entries and saves a layout with `hot` pinned and `history` off, through the CLI against the `--api` URL. The CLI needed nothing: it builds a command per contract procedure.
