@@ -69,7 +69,9 @@ export function EditHome({
 				onKeyDown={onKeyDown}
 			>
 				<div className="st-sheet-head">
-					<h2 id={titleId}>Edit home</h2>
+					<h2 id={titleId} className="st-sheet-title">
+						Edit home
+					</h2>
 					<button
 						type="button"
 						className="st-ibtn"
@@ -130,7 +132,7 @@ export function EditHome({
 										aria-label={`Show ${COMPONENT_NAME[slot.id]}`}
 										onClick={() => onSetOn(slot.id, !slot.on)}
 									>
-										<i />
+										<i className="st-switch-dot" />
 									</button>
 								</span>
 							</li>
