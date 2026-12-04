@@ -1,6 +1,6 @@
 # Study section: the modular home and the Library
 
-Status: design, written 2026-12-04 from Yuri's request ("make a modular home pages with link to generated modules and have a list page that list all entryes like blog posts home should be componentized like have a carosell a higlight part a list of new and a list of hot user can start components") and his answers of the same day, with the mocks `.agents/plans/study-mocks/home-modular.html` and `library.html` (and `mocks.js`, the entry shape and renderers) as the specification for look and behaviour. Anything that is not one of his answers is marked **proposed**.
+Status: design, written 2026-12-04 from Yuri's request ("make a modular home pages with link to generated modules and have a list page that list all entryes like blog posts home should be componentized like have a carosell a higlight part a list of new and a list of hot user can start components") and his answers of the same day, with the mocks `.agents/plans/study-mocks/home-modular.html` and `library.html` (and `mocks.js`, the entry shape and renderers) as the specification for look and behaviour. Anything that is not one of his answers is marked **proposed**. Built in the `study-home` worktree the same day (see "Built differently"); not merged, migration 0036 not applied to the real database.
 
 His answers:
 
@@ -208,3 +208,14 @@ Web side:
 15. "See all new" links to `#study/library?since=<latest day>` (the day's entries, tried or not) rather than `?new=1`; Up next's footer link is "Everything due and in progress" → `?sort=due`.
 16. The Library keeps the previous results on screen (dimmed, `aria-busy`) while a new filter loads, instead of a spinner; the search box writes `q` with `history.replaceState` after 250 ms, filter clicks push a hash entry, so Back walks the filters.
 17. Shared filter labels and the hash pair (`parseLibraryQuery`, `buildLibraryHash`, `GROUP_LABEL`) live in `apps/web/src/pages/study/libraryQuery.ts`, used by the Library and the home's links.
+
+Review and browser checks (coordinator, on the throwaway stack):
+
+18. **Up next takes at most two entries of one topic per group first** (`UP_NEXT_PER_TOPIC`), then the topic's other entries at the end of their group: with the design's plain score order, one topic's pieces filled all eight cards of the carousel.
+19. **`study.setHomeLayout`'s `components` is a JSON flag** (`.meta({ flag: "json" })`), so `jobs study setHomeLayout --components '[...]'` works and the seed's `--home` can save a layout; the CLI test had listed it as unsupported.
+20. **The Library groups by day only results that came in the newest sort** (the loaded page carries its sort, and a day group's key includes its first entry): switching from Shortest back to Newest drew the old results grouped by day, with duplicate group keys, and left 30 rows for 19 entries.
+21. **By kind says "all done" only when every entry of the group is done**; otherwise "N done" or nothing. The carousel reads "1 of 8" when one card is in view.
+22. **The Library's chip rows use `.st-lib-chips`**, not `.st-chips`, which the story bank already styles (blue pressed chips, 36 px high).
+23. **Every target the checks found under 44 px is 44 px**: the carousel arrows, the segmented buttons (the hero's 5/12/30 included) and the Edit home sheet's Show all and Done.
+24. **War rooms and sheets carry a topic chip** (their applications' highest-scoring topic), so the Library's topic filter finds them; the mock shows the company there.
+
