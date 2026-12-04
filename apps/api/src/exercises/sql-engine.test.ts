@@ -163,6 +163,15 @@ describe("the SQL engine", () => {
 		expect(run.position).toBe(8);
 	}, 30_000);
 
+	it("counts the position from Yuri's first character, leading blank lines included", async () => {
+		const query = "\n\n  select servce from incidents";
+		const run = await one(query);
+		if (run.ok || run.code !== "query_failed")
+			throw new Error("expected a failure");
+		expect(run.position).toBe(12);
+		expect(query.slice((run.position as number) - 1)).toStartWith("servce");
+	}, 30_000);
+
 	it("runs each query in a fresh database: nothing one run does is seen by the next", async () => {
 		const [a, b] = await engine.run({
 			dataset: "test@0",
@@ -279,6 +288,29 @@ describe("the SQL engine's security suite", () => {
 		// the job, and the next query starts a new one.
 		expect(engine.alive).toBe(false);
 		expect((await one("select 1")).ok).toBe(true);
+	}, 60_000);
+
+	it("cuts a 100 MB error message to 2,000 characters, keeping the position", async () => {
+		const run = await one("select repeat('x', 100000000)::int");
+		expect(run.ok).toBe(false);
+		if (run.ok || run.code !== "query_failed") throw new Error(failed(run));
+		expect(run.message).toStartWith("invalid input syntax for type integer");
+		expect(run.message.length).toBeLessThanOrEqual(2_001);
+		expect(run.message).toEndWith("…");
+		const cut = await one("select 1 + repeat('x', 100000000)::int + frm");
+		expect(failed(cut).length).toBeLessThan(2_100);
+	}, 60_000);
+
+	it("cuts a 10 MB value to the text cap without holding it (100 MB is refused by temp_file_limit)", async () => {
+		expect(failed(await one("select repeat('x', 100000000) as v"))).toContain(
+			"temp_file_limit",
+		);
+		const run = await one("select repeat('x', 10000000) as v");
+		expect(run.ok).toBe(true);
+		if (!run.ok) return;
+		expect(run.result.rows).toHaveLength(0);
+		expect(run.result.truncated).toBe(true);
+		expect(run.result.columns).toEqual([{ name: "v", oid: 25 }]);
 	}, 60_000);
 
 	it("cuts a result at 1,000 rows", async () => {
