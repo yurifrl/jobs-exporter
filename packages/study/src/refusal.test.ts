@@ -1,5 +1,5 @@
-// Every refusal code thrown in packages/blocks or packages/study is in
-// PAGE_REFUSALS, the list pageWritingRules() prints, so an agent is never
+// Every refusal code thrown in packages/blocks or packages/study, or by the
+// story bank in packages/profile (ST6), is in PAGE_REFUSALS, the list pageWritingRules() prints, so an agent is never
 // refused with a code the rules do not explain. `problem()` takes only those
 // codes at compile time; this test reads the sources as well, so a code that
 // reaches a refusal another way (a walk message, an Invalid) is caught too.
@@ -11,14 +11,23 @@ import { describe, expect, test } from "vitest";
 const here = import.meta.dirname;
 const DIRS = [here, join(here, "../../blocks/src")];
 
+/** The story bank throws study codes from its own package (it does not import blocks). */
+const FILES = [join(here, "../../profile/src/stories.ts")];
+
 function sources(): { file: string; text: string }[] {
-	return DIRS.flatMap((dir) =>
-		readdirSync(dir)
-			.filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
-			.map((f) => ({
-				file: join(dir, f),
-				text: readFileSync(join(dir, f), "utf8"),
-			})),
+	const files = FILES.map((file) => ({
+		file,
+		text: readFileSync(file, "utf8"),
+	}));
+	return files.concat(
+		DIRS.flatMap((dir) =>
+			readdirSync(dir)
+				.filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
+				.map((f) => ({
+					file: join(dir, f),
+					text: readFileSync(join(dir, f), "utf8"),
+				})),
+		),
 	);
 }
 
@@ -63,6 +72,10 @@ describe("refusal codes", () => {
 			"source_in_use",
 			"retire_breaks_page",
 			"already_retired",
+			"date_in_future",
+			"probe_item_full",
+			"story_not_draft",
+			"draft_cap",
 		]) {
 			expect(found, code).toContain(code);
 		}

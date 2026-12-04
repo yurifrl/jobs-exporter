@@ -18,7 +18,7 @@ import { home, minutesByDay } from "./home.ts";
 import { putPage } from "./pages.ts";
 import { progress } from "./progress.ts";
 import { StudyNotFound, StudyRefusal } from "./refusal.ts";
-import { nextSession } from "./session.ts";
+import { itemTopic, nextSession } from "./session.ts";
 import { loadSnapshot } from "./snapshot.ts";
 import { putSources } from "./sources.ts";
 import {
@@ -538,9 +538,7 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 			view.topics.find((t) => t.slug === "sql-indexes")?.pageProblems,
 		).toEqual([]);
 		const session = nextSession(30, snapshot);
-		const topics = session.items.map((i) =>
-			i.kind === "card" ? i.card.topic : i.topic,
-		);
+		const topics = session.items.map((i) => itemTopic(i));
 		expect(topics).toContain("sql-indexes");
 		expect(topics).not.toContain("k8s-networking");
 		expect(progress(snapshot)).toHaveLength(2);
@@ -760,9 +758,7 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 		expect(mastery["topic-b"]).toBeCloseTo(0.3, 12);
 		expect(mastery["topic-c"]).toBeGreaterThan(0.3);
 		const session = nextSession(12, snapshot);
-		const shapes = session.items.map(
-			(i) => `${i.kind}:${i.kind === "card" ? i.card.topic : i.topic}`,
-		);
+		const shapes = session.items.map((i) => `${i.kind}:${itemTopic(i)}`);
 		expect(shapes.slice(0, 3)).toEqual([
 			"card:topic-c",
 			"card:topic-c",
@@ -775,9 +771,7 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 			"check:topic-a",
 		]);
 		expect(shapes.indexOf("card:topic-d")).toBe(-1);
-		const all = nextSession(60, snapshot).items.map((i) =>
-			i.kind === "card" ? i.card.topic : i.topic,
-		);
+		const all = nextSession(60, snapshot).items.map((i) => itemTopic(i));
 		expect(all.indexOf("topic-d")).toBeGreaterThan(all.lastIndexOf("topic-c"));
 		expect(all.indexOf("topic-d")).toBeGreaterThan(all.lastIndexOf("topic-b"));
 
