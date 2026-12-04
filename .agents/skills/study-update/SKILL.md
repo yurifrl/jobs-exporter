@@ -12,6 +12,7 @@ Read these beside this file when the step needs them:
 - `sources.md`: where to look, the three tiers, how to judge a primary source.
 - `writing.md`: how to write each block well, with good and bad examples.
 - `demand.md`: how to read a posting into topics and quotes, and the topic slugs to reuse.
+- `interview.md`: debriefs, interview kind and covers, CV evidence, CV probes and the story bank (ST6).
 
 ## Hard limits (always)
 
@@ -41,7 +42,8 @@ Keep a run log as you go (topics, what was sent, what was dropped and why, what 
 
 - `submissions_list` (all), then `submissions_get` for each one that is not `rejected` or `withdrawn`: title, company, stage, `postingId`, `formUrl`.
 - `study_progress`, `study_listFlags` (open), `study_listTopics`, `study_listSources`.
-- `calendar_upcoming` and, per active submission, `mail_listThreads` (it takes the submission's `id`): only when they answer. When they say the calendar or mail is off, go on without them and note "calendar off" or "mail off" for the report (L18). There is no debrief operation yet (ST6).
+- `calendar_upcoming` and, per active submission, `mail_listThreads` (it takes the submission's `id`): only when they answer. When they say the calendar or mail is off, go on without them and note "calendar off" or "mail off" for the report (L18).
+- `study_listDebriefs` (Yuri's debriefs, each question with its outcome and topic), the interview rows with `kind` and `covers` (from `study_listTopics` and `study_home`), `profile_listStories`, and `study_listProbes { stale: "yes" }`.
 
 ### 2. Find the demand
 
@@ -55,6 +57,12 @@ For each active submission:
 Read each description into topics and quotes as `demand.md` says, reusing existing slugs from `study_listTopics` and the list in `demand.md`. Then one `study_setDemand` call with every topic touched: `{ topics: [{ slug, title, demand: [{ submissionId, quote }] }] }`. `setDemand` **replaces** a listed topic's demand, so send the full list of submissions for each topic you list, old ones included (read them from `study_listTopics` first).
 
 A recruiter's mail that says what an interview covers outranks the posting: add those topics with the mail's line as the quote.
+
+**Debriefs, CV evidence, kind and covers** (`interview.md`):
+
+- A question Yuri was asked in a debrief outranks a posting as demand evidence. Tag untagged debrief questions with `study_tagQuestion`: existing slugs first (`study_suggestTopics` helps); create a topic with `study_setDemand` only when none fits, with the question as the quote.
+- Record CV evidence in `study_setDemand` `cv: [{ cvItemId, quote }]`, quotes copied exactly from `cv_listItems` text of items with `contentBy: yuri`.
+- Set `kind` and `covers` on an interview only from a calendar event or a recruiter's mail, and quote it in the report.
 
 **Interview dates:** `study_setInterview` `{ submissionId, at, stageId? }` only from a calendar event or a recruiter's mail that gives the date and time. Never from a stage name, a guess or "next week". No evidence, no date.
 
@@ -141,7 +149,17 @@ For each open flag from `study_listFlags`:
 - **A block:** fix it with `study_patchPage` (rewrite the check or clip from its source), or remove it. Changing the block resolves the flag.
 - Note the flag's text in the report with what you did.
 
-### 9. Report
+### 9. Probes (`interview.md`)
+
+For each active submission's attached CV (or the default version), write probes for its picked bullets that have none: most recent experience first, at most 15 a day. Points list what a strong answer contains, never facts about Yuri. A fresh agent checks each probe before `study_addProbes`. Rewrite stale probes from `study_listProbes { stale: "yes" }`: add the new one, then `study_retireProbe`.
+
+### 10. Stories (`interview.md`)
+
+For each interview within 14 days, `study_pickStories` from reviewed stories only, chosen by `covers`, the round kind and the posting's language about values, and explained in the report. Draft a story with `profile_setStory` only from Yuri's own words in this conversation or a debrief note, with `originNote` naming where; at most 5 a day.
+
+**Limits for this part:** never invent a story, a question asked, an outcome, a round kind or a date; never call `study.debrief`, `study.updateDebrief`, `study.deleteDebrief` or `profile.reviewStory`; never treat an anecdotal report as a question asked.
+
+### 11. Report
 
 Send it to the Plannotator Inbox when the tool is there (`send_message`, one thread per run), else write it in the reply. Plain words, short:
 
@@ -149,7 +167,8 @@ Send it to the Plannotator Inbox when the tool is there (`send_message`, one thr
 - Pages written or patched (topic and version), cards added, checks, clips, playlists, readings, drills (with their dataset) and diagrams added, each with its source.
 - What was dropped and why: refusals (code), fact-check failures (the item and the agent's answer), self-test failures, caps reached.
 - Submissions with no posting ("no posting, not counted") and postings linked this run.
-- Interview dates set, with their evidence.
+- Interview dates set, with their evidence; kinds and covers set, with the mail or event words.
+- Debriefs read, questions tagged, CV evidence recorded, probes written and dropped, stories picked (why), and story drafts waiting for Yuri's review.
 - What was off: calendar, mail, Firecrawl, `study_transcript`, and anything that failed.
 - The link to open: `http://127.0.0.1:4400/#study`.
 

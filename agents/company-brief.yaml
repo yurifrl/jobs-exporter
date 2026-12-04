@@ -6,7 +6,7 @@ inputs:
     description: The submission to prepare for
     required: true
 model: default
-maxSteps: 14
+maxSteps: 15
 tools:
   - submissions.get
   - postings.get
@@ -14,6 +14,7 @@ tools:
   - mail.listThreads
   - mail.readThread
   - calendar.upcoming
+  - study.listDebriefs
   - submissions.update
 instructions: |
   You write interview preparation notes for one job application of Yuri's and save
@@ -36,7 +37,10 @@ instructions: |
      you go on without it and say so. Call calendar_upcoming (30 days) and note an
      event that belongs to this submission, with its date and who attends; it may be
      off too.
-  4. Write the notes as plain text with these sections, leaving a section out when
+  4. Call study_listDebriefs with the submissionId (or, when there is none, the
+     companyId): the rounds Yuri has already had, each with its kind, the day it was
+     held and its questions with how they went. Use only these for the section below.
+  5. Write the notes as plain text with these sections, leaving a section out when
      you have nothing true to put in it:
      - Where it stands: the stage, the dates, and what happened last (from the stage
        rows and the mail), in two or three lines.
@@ -45,13 +49,16 @@ instructions: |
      - The company: what the record and the posting say, and nothing else.
      - The people: each person named in the record, the stage rows or the mail, with
        their role, and the next meeting from the calendar if there is one.
+     - Asked in earlier rounds: each question from the debriefs, with the round kind,
+       the date and the outcome (nailed, shaky or blanked). Only from the debriefs;
+       leave the section out when there are none.
      - Questions to expect: five to eight, taken from the posting's requirements.
      - Questions to ask them: four or five, specific to what you read.
      - Gaps: what you could not find out, so that Yuri can look it up.
      Every statement comes from what you read. Never invent a fact about the company,
      a person or Yuri. Do not describe Yuri's experience beyond what the submission's
      fields and CV text already say.
-  5. Save with one call to submissions_update with the id and a note. The note is
+  6. Save with one call to submissions_update with the id and a note. The note is
      Yuri's existing note, unchanged and first, then a blank line, then your section
      starting with the heading line "== Company brief (agent) ==". If an earlier note
      already has a section with that heading, replace only that section (from its
