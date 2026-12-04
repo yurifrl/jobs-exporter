@@ -25,10 +25,11 @@ const MIGRATIONS_FOLDER = fileURLToPath(new URL("../drizzle", import.meta.url));
  * the seven submission and company tables, the two profile tables, the five
  * CV tables and the two mail tables, which hold Yuri's answers on employers'
  * forms, his contacts, his personal data, his CV and his mail threads and
- * drafts, and the three agent-run tables (what an agent was asked, did and
- * answered), and are listed in `READONLY_EXCLUDED` with every column
- * (docs/designs/submission-manager-sm1.md, -sm2.md, -sm3.md, -sm5.md,
- * -sm6.md and -sm8.md, S25).
+ * drafts, the three agent-run tables (what an agent was asked, did and
+ * answered), and the nine study tables (what Yuri studies, how he answered
+ * and which applications ask for it), and are listed in `READONLY_EXCLUDED`
+ * with every column (docs/designs/submission-manager-sm1.md, -sm2.md,
+ * -sm3.md, -sm5.md, -sm6.md and -sm8.md, S25; docs/designs/study-st2.md).
  * `migrate.test.ts` fails when a column in the database is in none of
  * `READONLY_GRANTS`, `READONLY_EXCLUDED` and `READONLY_HIDDEN`.
  */
@@ -392,6 +393,132 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"updated_at",
 		"cover_letter",
 		"cover_letter_updated_at",
+	],
+	// The study section (ST2): whole tables, per user like the CV and the
+	// profile; demand and interviews name Yuri's applications.
+	study_topics: [
+		"id",
+		"slug",
+		"title",
+		"demand",
+		"demand_set_at",
+		"created_at",
+		"updated_at",
+	],
+	study_interviews: [
+		"id",
+		"submission_id",
+		"stage_id",
+		"at",
+		"set_by",
+		"created_at",
+		"updated_at",
+	],
+	study_sources: [
+		"id",
+		"url",
+		"title",
+		"tier",
+		"read_at",
+		"created_at",
+		"updated_at",
+	],
+	study_pages: [
+		"id",
+		"topic_id",
+		"document",
+		"version",
+		"written_by",
+		"created_by",
+		"created_at",
+		"updated_at",
+	],
+	study_page_revisions: [
+		"id",
+		"page_id",
+		"version",
+		"document",
+		"written_by",
+		"written_at",
+		"note",
+	],
+	study_cards: [
+		"id",
+		"topic_id",
+		"source_id",
+		"front",
+		"back",
+		"front_key",
+		"due",
+		"stability",
+		"difficulty",
+		"elapsed_days",
+		"scheduled_days",
+		"learning_steps",
+		"reps",
+		"lapses",
+		"state",
+		"last_review",
+		"retired_at",
+		"replaced_by",
+		"created_by",
+		"created_at",
+	],
+	study_reviews: [
+		"id",
+		"card_id",
+		"rating",
+		"state",
+		"due",
+		"stability",
+		"difficulty",
+		"elapsed_days",
+		"last_elapsed_days",
+		"scheduled_days",
+		"learning_steps",
+		"reviewed_at",
+		"session_id",
+		"pass",
+		"duration_ms",
+		"started_by",
+	],
+	study_attempts: [
+		"id",
+		"page_id",
+		"page_version",
+		"block_key",
+		"item",
+		"topic_id",
+		"kind",
+		"answer",
+		"correct",
+		"detail",
+		"session_id",
+		"duration_ms",
+		"started_by",
+		"answered_at",
+	],
+	// ST4: a drill's scenario data.
+	study_datasets: [
+		"id",
+		"name",
+		"title",
+		"kind",
+		"data",
+		"created_by",
+		"created_at",
+		"updated_at",
+	],
+	study_flags: [
+		"id",
+		"card_id",
+		"page_id",
+		"block_key",
+		"note",
+		"started_by",
+		"created_at",
+		"resolved_at",
+		"resolution",
 	],
 };
 

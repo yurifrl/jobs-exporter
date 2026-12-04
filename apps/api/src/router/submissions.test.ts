@@ -341,6 +341,187 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			).toBe("NOT_FOUND");
 		});
 
+		describe("links the stored posting its form link names", () => {
+			/** A raw ATS row; `expired` marks it past its time to live. */
+			async function addAts(
+				id: string,
+				seed: { source?: string; expired?: boolean } = {},
+			): Promise<number> {
+				const [job] = await db.insert(jobs).values({}).returning();
+				const [row] = await db
+					.insert(rawPostings)
+					.values({
+						source: seed.source ?? "greenhouse",
+						sourcePostingId: `acme:${id}`,
+						jobId: job?.id as number,
+						url: `https://boards.greenhouse.io/acme/jobs/${id}`,
+						title: "SRE",
+						company: "Acme",
+						workplace: "remote",
+						description: "A job.",
+						firstSeenAt: new Date(),
+						lastSeenAt: new Date(),
+						expiredAt: seed.expired ? new Date() : null,
+					})
+					.returning({ id: rawPostings.id });
+				return row?.id as number;
+			}
+
+			test("on create, when exactly one stored job has that ATS id", async () => {
+				const stored = await addAts("4001");
+				const created = await call(
+					router().submissions.create,
+					{
+						title: "SRE",
+						companyName: "Acme",
+						formUrl: "https://boards.greenhouse.io/acme/jobs/4001#app",
+					},
+					cli,
+				);
+				expect(created).toMatchObject({
+					postingId: stored,
+					postingLinked: true,
+				});
+			});
+
+			test("not when nothing, an expired row, or only a page-address match is found", async () => {
+				const r = router();
+				const create = (formUrl: string) =>
+					call(
+						r.submissions.create,
+						{ title: "T", companyName: "A", formUrl },
+						cli,
+					);
+				expect(
+					await create("https://boards.greenhouse.io/acme/jobs/9"),
+				).toMatchObject({ postingId: null, postingLinked: false });
+				await addAts("4002", { expired: true });
+				expect(
+					await create("https://boards.greenhouse.io/acme/jobs/4002"),
+				).toMatchObject({ postingId: null, postingLinked: false });
+				// A row with the same page address but another source and id.
+				const [job] = await db.insert(jobs).values({}).returning();
+				await db.insert(rawPostings).values({
+					source: "remotive",
+					sourcePostingId: "r-1",
+					jobId: job?.id as number,
+					url: "https://careers.test/job/55",
+					title: "SRE",
+					company: "Acme",
+					workplace: "remote",
+					description: "A job.",
+					firstSeenAt: new Date(),
+					lastSeenAt: new Date(),
+				});
+				expect(await create("https://careers.test/job/55")).toMatchObject({
+					postingId: null,
+					postingLinked: false,
+				});
+			});
+
+			test("not when two stored rows have that ATS id", async () => {
+				await addAts("4003");
+				const [job] = await db.insert(jobs).values({}).returning();
+				await db.insert(rawPostings).values({
+					source: "greenhouse",
+					sourcePostingId: "other:4003",
+					jobId: job?.id as number,
+					url: "https://boards.greenhouse.io/other/jobs/4003",
+					title: "SRE",
+					company: "Other",
+					workplace: "remote",
+					description: "A job.",
+					firstSeenAt: new Date(),
+					lastSeenAt: new Date(),
+				});
+				const created = await call(
+					router().submissions.create,
+					{
+						title: "T",
+						companyName: "A",
+						formUrl: "https://boards.greenhouse.io/acme/jobs/4003",
+					},
+					cli,
+				);
+				expect(created).toMatchObject({
+					postingId: null,
+					postingLinked: false,
+				});
+			});
+
+			test("never for a LinkedIn address", async () => {
+				await addAts("4004");
+				const created = await call(
+					router().submissions.create,
+					{
+						title: "T",
+						companyName: "A",
+						formUrl:
+							"https://www.linkedin.com/jobs/view/1?url=https://boards.greenhouse.io/acme/jobs/4004",
+					},
+					cli,
+				);
+				expect(created).toMatchObject({
+					postingId: null,
+					postingLinked: false,
+				});
+			});
+
+			test("an explicit postingId is left as it is", async () => {
+				await addAts("4005");
+				const own = await addPosting();
+				const created = await call(
+					router().submissions.create,
+					{
+						postingId: own,
+						formUrl: "https://boards.greenhouse.io/acme/jobs/4005",
+					},
+					cli,
+				);
+				expect(created).toMatchObject({
+					postingId: own,
+					postingLinked: false,
+				});
+			});
+
+			test("on update, when the form link changes on a submission with no posting", async () => {
+				const stored = await addAts("4006");
+				const r = router();
+				const created = await call(
+					r.submissions.create,
+					{ title: "T", companyName: "A" },
+					cli,
+				);
+				expect(created).toMatchObject({ postingLinked: false });
+				const updated = await call(
+					r.submissions.update,
+					{
+						id: created.id,
+						formUrl: "https://boards.greenhouse.io/acme/jobs/4006",
+					},
+					cli,
+				);
+				expect(updated).toMatchObject({
+					postingId: stored,
+					postingLinked: true,
+				});
+				// A later change does not move a posting that is set.
+				await addAts("4007");
+				const again = await call(
+					r.submissions.update,
+					{
+						id: created.id,
+						formUrl: "https://boards.greenhouse.io/acme/jobs/4007",
+					},
+					cli,
+				);
+				expect(again).toMatchObject({
+					postingId: stored,
+					postingLinked: false,
+				});
+			});
+		});
+
 		test("the caller decides who set the first stage", async () => {
 			const created = await call(
 				router().submissions.create,

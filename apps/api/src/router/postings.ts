@@ -17,6 +17,7 @@ import {
 	writeLinks,
 } from "@exporter/filters";
 import {
+	findByLink,
 	OPEN_TO_BRAZIL,
 	postings,
 	rawPostings,
@@ -538,6 +539,41 @@ export function postingsRouter(deps: {
 			}
 			await setKeep(db, row.id, input.keep);
 			return { id: row.id, keep: input.keep };
+		}),
+
+		findByUrl: os.postings.findByUrl.handler(async ({ input }) => {
+			// Raw rows, matched by a filter or not (L17): a submission entered by
+			// hand needs the posting its form link names, even one no enabled
+			// filter matches. The view and `submissions` add what each row is.
+			const found = await findByLink(db, input.url);
+			const ids = found.map((p) => p.id);
+			const [inView, pointing] =
+				ids.length === 0
+					? [[], []]
+					: await Promise.all([
+							db
+								.select({ id: postings.id })
+								.from(postings)
+								.where(inArray(postings.id, ids)),
+							db
+								.select({
+									id: submissions.id,
+									postingId: submissions.postingId,
+								})
+								.from(submissions)
+								.where(inArray(submissions.postingId, ids))
+								.orderBy(asc(submissions.id)),
+						]);
+			const matched = new Set(inView.map((row) => row.id));
+			return {
+				postings: found.map((posting) => ({
+					...posting,
+					matchesFilter: matched.has(posting.id),
+					submissionIds: pointing
+						.filter((row) => row.postingId === posting.id)
+						.map((row) => row.id),
+				})),
+			};
 		}),
 
 		classify: os.postings.classify.handler(async ({ input }) => {

@@ -219,6 +219,20 @@ describe.skipIf(!databaseUrl)(
 				).toBeNull();
 			});
 
+			it("sets and clears the stored posting (L17)", async () => {
+				const id = await make();
+				const linked = await updateSubmission(db, id, { postingId: 42 }, LATER);
+				expect(linked).toMatchObject({ postingId: 42, updatedAt: LATER });
+				expect((await getSubmission(db, id))?.postingId).toBe(42);
+				const unlinked = await updateSubmission(
+					db,
+					id,
+					{ postingId: null },
+					LATER,
+				);
+				expect(unlinked?.postingId).toBeNull();
+			});
+
 			it("sets and clears the attached CV revision with the text, as one change", async () => {
 				const id = await make();
 				const attached = await updateSubmission(

@@ -146,9 +146,11 @@ export function safeUrl(url: string | null): string | null {
 export function ExternalLink({
 	href,
 	children,
+	className,
 }: {
 	href: string | null;
 	children: ReactNode;
+	className?: string;
 }) {
 	const url = safeUrl(href);
 	if (url === null) {
@@ -159,7 +161,12 @@ export function ExternalLink({
 		);
 	}
 	return (
-		<a href={url} target="_blank" rel="noopener noreferrer">
+		<a
+			href={url}
+			target="_blank"
+			rel="noopener noreferrer"
+			className={className}
+		>
 			{children}
 		</a>
 	);

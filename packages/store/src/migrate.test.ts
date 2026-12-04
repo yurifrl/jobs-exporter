@@ -122,6 +122,16 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 				"run_budget BASE TABLE",
 				"runs BASE TABLE",
 				"sources BASE TABLE",
+				"study_attempts BASE TABLE",
+				"study_cards BASE TABLE",
+				"study_datasets BASE TABLE",
+				"study_flags BASE TABLE",
+				"study_interviews BASE TABLE",
+				"study_page_revisions BASE TABLE",
+				"study_pages BASE TABLE",
+				"study_reviews BASE TABLE",
+				"study_sources BASE TABLE",
+				"study_topics BASE TABLE",
 				"submission_attempts BASE TABLE",
 				"submission_field_options BASE TABLE",
 				"submission_field_values BASE TABLE",
@@ -252,6 +262,23 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		await expect(
 			readonly`SELECT filter_id FROM filter_postings`,
 		).rejects.toMatchObject({ code: "42501" });
+	});
+
+	it("refuse the read-only role every study table at the grant level", async () => {
+		const study = Object.keys(READONLY_EXCLUDED).filter((t) =>
+			t.startsWith("study_"),
+		);
+		expect(study).toHaveLength(10);
+		for (const table of study) {
+			const [granted] = await owner`
+				SELECT has_table_privilege(${role}, ${table}, 'select') AS whole,
+				       has_any_column_privilege(${role}, ${table}, 'select') AS any`;
+			expect(granted, table).toEqual({ whole: false, any: false });
+			await expect(
+				readonly.unsafe(`SELECT id FROM ${table} LIMIT 1`),
+				table,
+			).rejects.toMatchObject({ code: "42501" });
+		}
 	});
 
 	it("refuse the read-only role the dismissals", async () => {
@@ -409,6 +436,18 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 					from: "agent_run_steps",
 					to: "agent_runs",
 					on_delete: "c",
+				},
+				{
+					name: "study_interviews_submission_id_submissions_id_fk",
+					from: "study_interviews",
+					to: "submissions",
+					on_delete: "c",
+				},
+				{
+					name: "study_interviews_stage_id_submission_stages_id_fk",
+					from: "study_interviews",
+					to: "submission_stages",
+					on_delete: "n",
 				},
 				{
 					name: "agent_run_steps_child_run_id_agent_runs_id_fk",
@@ -1172,6 +1211,103 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			expect(await up`SELECT number, unreviewed FROM cv_revisions`).toEqual([
 				{ number: 1, unreviewed: false },
 			]);
+		} finally {
+			await up.end({ timeout: 5 });
+			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
+		}
+	});
+
+	it("give existing study attempts an empty item, key answers by item and allow drill runs: data survives 0032", async () => {
+		const upgraded = `${database}_up32`;
+		await admin`CREATE DATABASE ${admin(upgraded)}`;
+		const upUrl = new URL(env.DATABASE_URL as string);
+		upUrl.pathname = `/${upgraded}`;
+		const up = postgres(upUrl.href, { max: 1, onnotice: () => {} });
+		try {
+			const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
+			const journal = JSON.parse(
+				readFileSync(`${folder}/meta/_journal.json`, "utf8"),
+			) as { entries: { tag: string }[] };
+			const apply = async (tag: string) => {
+				const file = readFileSync(`${folder}/${tag}.sql`, "utf8");
+				for (const statement of file.split("--> statement-breakpoint")) {
+					if (statement.trim()) await up.unsafe(statement);
+				}
+			};
+			const tags = journal.entries.map((entry) => entry.tag);
+			const last = tags.indexOf("0032_study_st4");
+			expect(last).toBeGreaterThan(0);
+			for (const tag of tags.slice(0, last)) await apply(tag);
+			// The 0031 state with study rows: a page, a card and two answers
+			// of one session (the real database has pages and cards).
+			const topic = one(
+				await up<{ id: number }[]>`
+					INSERT INTO study_topics (slug, title) VALUES ('incident-response', 'Incident response')
+					RETURNING id`,
+			).id;
+			const source = one(
+				await up<{ id: number }[]>`
+					INSERT INTO study_sources (url, title, tier) VALUES ('https://sre.google/sre-book/managing-incidents', 'SRE book ch. 14', 'primary')
+					RETURNING id`,
+			).id;
+			const page = one(
+				await up<{ id: number }[]>`
+					INSERT INTO study_pages (topic_id, document, version, written_by, created_by)
+					VALUES (${topic}, '{"root":"page","elements":{}}', 1, 'cli', 'cli') RETURNING id`,
+			).id;
+			await up`
+				INSERT INTO study_cards (topic_id, source_id, front, back, front_key, due, stability, difficulty,
+					elapsed_days, scheduled_days, learning_steps, reps, lapses, state, created_by, created_at)
+				VALUES (${topic}, ${source}, 'Q', 'A', 'q', now(), 0, 0, 0, 0, 0, 0, 0, 0, 'cli', now())`;
+			const session = "6f1c2a7e-8a4b-4c1e-9d2f-0a1b2c3d4e5f";
+			for (const block of ["dns", "mtu"]) {
+				await up`
+					INSERT INTO study_attempts (page_id, page_version, block_key, topic_id, kind, answer, correct, session_id, started_by, answered_at)
+					VALUES (${page}, 1, ${block}, ${topic}, 'choice', '{"kind":"choice","choice":1}', true, ${session}, 'page', now())`;
+			}
+			await apply("0032_study_st4");
+			expect(
+				await up`SELECT block_key, item FROM study_attempts ORDER BY id`,
+			).toEqual([
+				{ block_key: "dns", item: "" },
+				{ block_key: "mtu", item: "" },
+			]);
+			// A part of a block answered in the same session is a row of its own;
+			// the same part twice is not.
+			const insert = (item: string, kind = "choice", durationMs = 1000) => up`
+				INSERT INTO study_attempts (page_id, page_version, block_key, item, topic_id, kind, answer, session_id, duration_ms, started_by, answered_at)
+				VALUES (${page}, 1, 'dns', ${item}, ${topic}, ${kind}, '{}', ${session}, ${durationMs}, 'page', now())`;
+			await insert("stop-1");
+			await expect(insert("stop-1")).rejects.toMatchObject({ code: "23505" });
+			await expect(insert("")).rejects.toMatchObject({ code: "23505" });
+			await expect(insert("Bad Item")).rejects.toMatchObject({ code: "23514" });
+			await expect(insert("x".repeat(33))).rejects.toMatchObject({
+				code: "23514",
+			});
+			// A drill run, which may take up to 30 minutes.
+			await up`
+				INSERT INTO study_attempts (page_id, page_version, block_key, topic_id, kind, answer, correct, duration_ms, started_by, answered_at)
+				VALUES (${page}, 1, 'checkout', ${topic}, 'drill', '{"choices":[0,0,0]}', true, 1800000, 'page', now())`;
+			await expect(insert("stop-2", "choice", 1_800_001)).rejects.toMatchObject(
+				{ code: "23514" },
+			);
+			// Datasets: one per name, of a known kind.
+			await up`
+				INSERT INTO study_datasets (name, title, kind, data, created_by)
+				VALUES ('checkout-latency', 'Checkout latency', 'series', '{}', 'mcp')`;
+			await expect(
+				up`INSERT INTO study_datasets (name, title, kind, data, created_by)
+					VALUES ('checkout-latency', 'Again', 'series', '{}', 'mcp')`,
+			).rejects.toMatchObject({ code: "23505" });
+			await expect(
+				up`INSERT INTO study_datasets (name, title, kind, data, created_by)
+					VALUES ('db-load', 'DB load', 'sql', '{}', 'mcp')`,
+			).rejects.toMatchObject({ code: "23514" });
+			expect(
+				one(
+					await up<{ n: number }[]>`SELECT count(*)::int AS n FROM study_cards`,
+				),
+			).toEqual({ n: 1 });
 		} finally {
 			await up.end({ timeout: 5 });
 			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;

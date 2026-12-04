@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Study · Home (mock)</title>
 <link rel="stylesheet" href="mocks.css">
 </head>
 <body>
 <header class="topbar">
-	<a class="brand" href="index.html">exporter<span>/</span>Study</a>
+	<a class="brand" href="index.html"><span class="pre">exporter<i>/</i></span>Study</a>
 	<nav>
 		<a href="home.html" aria-current="page">Home</a>
 		<a href="topic.html">Topics</a>
+		<a href="playlist.html">Playlists</a>
 		<a href="company.html">C6 Bank</a>
 		<a href="drill.html">Drills</a>
 		<a href="exercises.html">Exercises</a>
@@ -108,6 +109,26 @@
 				<circle cx="117" cy="233" r="6"/><text class="lbl dim" x="130" y="237">GPU scheduling for AI</text>
 				<circle cx="140" cy="296" r="6"/><text class="lbl dim" x="153" y="300">eBPF datapath</text>
 			</svg>
+			<!-- the same eleven topics as a ranked list, shown instead of the scatter in narrow columns -->
+			<div class="map-ranked">
+				<p class="group">Study these · high demand, low mastery</p>
+				<ul class="ready-list">
+					<li class="hot"><div class="role">Kubernetes networking<small>9 of 11 postings</small></div><div class="bar warn"><i style="width:45%"></i></div><div class="pct">45%</div></li>
+					<li class="hot"><div class="role">PromQL<small>7 of 11</small></div><div class="bar warn"><i style="width:25%"></i></div><div class="pct">25%</div></li>
+					<li class="hot"><div class="role">GCP · GKE, IAM<small>6 of 11</small></div><div class="bar warn"><i style="width:30%"></i></div><div class="pct">30%</div></li>
+				</ul>
+				<p class="group rest">Everything else, by demand · mastery</p>
+				<ul class="ready-list">
+					<li><div class="role">Terraform<small>10 of 11</small></div><div class="bar good"><i style="width:90%"></i></div><div class="pct">90%</div></li>
+					<li><div class="role">Behavioural stories<small>10 of 11</small></div><div class="bar"><i style="width:60%"></i></div><div class="pct">60%</div></li>
+					<li><div class="role">Incident response<small>8 of 11</small></div><div class="bar good"><i style="width:80%"></i></div><div class="pct">80%</div></li>
+					<li><div class="role">SLOs &amp; error budgets<small>7 of 11</small></div><div class="bar good"><i style="width:70%"></i></div><div class="pct">70%</div></li>
+					<li><div class="role">Platform system design<small>6 of 11</small></div><div class="bar"><i style="width:62%"></i></div><div class="pct">62%</div></li>
+					<li><div class="role">GPU scheduling for AI<small>4 of 11</small></div><div class="bar"><i style="width:15%"></i></div><div class="pct">15%</div></li>
+					<li><div class="role">Postgres internals<small>3 of 11</small></div><div class="bar"><i style="width:50%"></i></div><div class="pct">50%</div></li>
+					<li><div class="role">eBPF datapath<small>2 of 11</small></div><div class="bar"><i style="width:20%"></i></div><div class="pct">20%</div></li>
+				</ul>
+			</div>
 		</section>
 	</div>
 

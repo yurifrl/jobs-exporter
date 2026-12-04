@@ -19,8 +19,10 @@ export {
 	AccessRefusedError,
 	appFetch,
 	type FetchLike,
+	type FosdemResponse,
 	feedFetch,
 	firecrawlFetch,
+	fosdemFetch,
 	isLinkedInHost,
 	isNonPublicPageHost,
 } from "./http.ts";

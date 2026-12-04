@@ -88,6 +88,8 @@ import {
 	PostingKeepOutput,
 	PostingsClassifyInput,
 	PostingsClassifyOutput,
+	PostingsFindByUrlInput,
+	PostingsFindByUrlOutput,
 	PostingsGetOutput,
 	PostingsListInput,
 	PostingsListOutput,
@@ -123,6 +125,7 @@ import {
 	Submission,
 	SubmissionAttempt,
 	SubmissionCreateInput,
+	SubmissionLinked,
 	SubmissionsListInput,
 	SubmissionsListOutput,
 	SubmissionText,
@@ -130,12 +133,57 @@ import {
 	SubmitInput,
 	SuggestionsOutput,
 } from "./schemas.ts";
+import {
+	FlagView,
+	PagesReadInput,
+	PagesReadOutput,
+	StudyAddCardsInput,
+	StudyAnswerInput,
+	StudyAnswerOutput,
+	StudyCardsOutput,
+	StudyCatalogOutput,
+	StudyDatasetOutput,
+	StudyFlagInput,
+	StudyFlagsOutput,
+	StudyGetPageInput,
+	StudyGradeInput,
+	StudyGradeOutput,
+	StudyHome,
+	StudyListCardsInput,
+	StudyListDatasetsInput,
+	StudyListDatasetsOutput,
+	StudyListFlagsInput,
+	StudyListSourcesInput,
+	StudyListTopicsOutput,
+	StudyNextSessionInput,
+	StudyPage,
+	StudyPatchPageInput,
+	StudyProgressInput,
+	StudyProgressOutput,
+	StudyPutDatasetInput,
+	StudyPutPageInput,
+	StudyPutSourcesInput,
+	StudyResetProgressInput,
+	StudyResetProgressOutput,
+	StudyRetireCardInput,
+	StudyRetireCardOutput,
+	StudySession,
+	StudySetDemandInput,
+	StudySetInterviewInput,
+	StudySetInterviewOutput,
+	StudySourcesOutput,
+	StudyTopicInput,
+	StudyTopicsOutput,
+	StudyTranscriptInput,
+	StudyTranscriptOutput,
+} from "./study.ts";
 
 export * from "./coverLetter.ts";
 export * from "./cron.ts";
 export * from "./effect.ts";
 export * from "./procedures.ts";
 export * from "./schemas.ts";
+export * from "./study.ts";
 export * from "./workflows.ts";
 
 /**
@@ -323,6 +371,15 @@ export const contract = {
 			})
 			.input(PostingKeepInput)
 			.output(PostingKeepOutput),
+		findByUrl: read
+			.route({
+				method: "GET",
+				path: "/postings/by-url",
+				summary:
+					"Find stored postings by an address (a submission's form link, a job page): the same Greenhouse, Lever or Ashby job, or the same page address, whether or not an enabled filter matches them (so also postings that are not in postings.list). Each with its source, title, company, whether a filter matches it, whether it expired and the submissions that point at it. Link one to a submission with submissions.update postingId; postings.get then reads its description. Nothing is fetched",
+			})
+			.input(PostingsFindByUrlInput)
+			.output(PostingsFindByUrlOutput),
 		classify: write
 			.route({
 				method: "POST",
@@ -501,10 +558,10 @@ export const contract = {
 				method: "POST",
 				path: "/submissions",
 				summary:
-					"Create a job application (submission) in stage saved, from a stored posting (postingId, which copies its title, company and form link) or from a title and companyName; optional formUrl, cvText, note. Then call submissions.setFields once with every field of the employer's form",
+					"Create a job application (submission) in stage saved, from a stored posting (postingId, which copies its title, company and form link) or from a title and companyName; optional formUrl, cvText, note. With a formUrl and no postingId, links the stored posting that names the same Greenhouse, Lever or Ashby job when exactly one (postingLinked says so). Then call submissions.setFields once with every field of the employer's form",
 			})
 			.input(SubmissionCreateInput)
-			.output(Submission),
+			.output(SubmissionLinked),
 		get: read
 			.route({
 				method: "GET",
@@ -528,10 +585,10 @@ export const contract = {
 				method: "PATCH",
 				path: "/submissions/{id}",
 				summary:
-					"Change a submission's title, company name, form link, company link (companyId), CV text or note; null clears where allowed",
+					"Change a submission's title, company name, form link, company link (companyId), stored posting (postingId: one postings.findByUrl found, matched by a filter or not; a posting with a submission never expires), CV text or note; null clears where allowed. A new formUrl on a submission with no posting links the stored posting for that ATS job when exactly one (postingLinked says so)",
 			})
 			.input(SubmissionUpdateInput)
-			.output(Submission),
+			.output(SubmissionLinked),
 		delete: write
 			.route({
 				method: "DELETE",
@@ -1176,6 +1233,254 @@ export const contract = {
 			})
 			.input(ById)
 			.output(AgentRun),
+	},
+
+	// The study section (ST2): topic pages of study blocks, sources, cards
+	// with FSRS, demand from the tracker and interview dates. Open to MCP and
+	// the chat (L16) except the deletes and the progress reset.
+	study: {
+		catalog: read
+			.route({
+				method: "GET",
+				path: "/study/catalog",
+				summary:
+					"How to write a study page: the page shape, the blocks (Summary, Sources, Deck, Check, Clip, Playlist, Reading, Drill, Diagram) and their fields, the why.ref grammar, the order of calls (study.putSources, study.setDemand, study.putDataset for a drill, study.addCards, study.putPage), every refusal code and examples; with the JSON Schema of a stored page and of a drill's dataset. Read it before writing a page",
+			})
+			.input(NoInput)
+			.output(StudyCatalogOutput),
+		listSources: read
+			.route({
+				method: "GET",
+				path: "/study/sources",
+				summary:
+					"List the study sources (the citations of pages, checks, clips and cards), optionally of one tier: primary (official docs, specs), curated (talks, books, good blogs) or anecdotal (forums)",
+			})
+			.input(StudyListSourcesInput)
+			.output(StudySourcesOutput),
+		putSources: write
+			.route({
+				method: "POST",
+				path: "/study/sources",
+				summary:
+					"Add or update up to 50 study sources by URL (normalized: lower-case host, no fragment, no utm_*, no trailing slash), all or nothing; returns them with their IDs. LinkedIn is refused; reddit, glassdoor and blind can only be anecdotal; a FOSDEM talk page (fosdem.org is stored as archive.fosdem.org) or an InfoQ presentation is curated at most; a source that live cards or a stored page need keeps its tier",
+			})
+			.input(StudyPutSourcesInput)
+			.output(StudySourcesOutput),
+		putDataset: write
+			.route({
+				method: "POST",
+				path: "/study/datasets",
+				summary:
+					"Add a drill's scenario data (kind series: a time axis on the scenario's own clock, up to 8 series, markers and log lines; see study.catalog's datasetSchema), or replace the title and data of one by name. A dataset a stored page's drill uses is refused (dataset_in_use: put it under a new name and point the drill at it), and a dataset's kind never changes. All or nothing; a refusal lists every problem",
+			})
+			.input(StudyPutDatasetInput)
+			.output(StudyDatasetOutput),
+		listDatasets: read
+			.route({
+				method: "GET",
+				path: "/study/datasets",
+				summary:
+					"List the drill datasets without their data: name, title, kind, the axis' points, the series keys, how many log lines, and usedBy (the topics whose current page has a drill on it)",
+			})
+			.input(StudyListDatasetsInput)
+			.output(StudyListDatasetsOutput),
+		transcript: read
+			.route({
+				method: "POST",
+				path: "/study/transcript",
+				summary:
+					"Read a FOSDEM talk's subtitles (2025 or later) to cut a clip: give the talk's .av1.webm, .mp4 or .vtt address on video.fosdem.org as its talk page links it, and optionally a window from and to in whole seconds. Returns the talk (year, room to copy into the clip, slug, talkUrl to put in study.putSources as curated), whether the video files exist (write no clip when both are false), and the cues that start in the window (seconds to 0.1), cut at 1,500 cues or 60,000 characters (truncated; call again with from: nextFrom, whole seconds, and every cue comes back once; a single cue longer than the cap comes back cut). The subtitles are machine-made: they choose the span and are never quoted as fact. POST because it calls out: one talk at a time, at least 1 s between requests to FOSDEM, simultaneous calls on one talk share its fetch, cached for 30 minutes. NOT_FOUND no_subtitles when the talk has no subtitle file (no clip from it), BAD_REQUEST transcript_refused for any other address, a year before 2025 or from not before to, BAD_GATEWAY transcript_failed when FOSDEM does not answer as expected, TOO_MANY_REQUESTS transcript_busy after 30 distinct talks fetched in the last hour (a talk already read still answers)",
+			})
+			.input(StudyTranscriptInput)
+			.output(StudyTranscriptOutput),
+		setDemand: write
+			.route({
+				method: "POST",
+				path: "/study/demand",
+				summary:
+					"Create study topics that do not exist and replace each listed topic's demand: the submissions (tracker IDs) that ask for it, each with the line of the posting that does (quote). Up to 50 topics, all or nothing; an unknown submission is refused",
+			})
+			.input(StudySetDemandInput)
+			.output(StudyTopicsOutput),
+		setInterview: write
+			.route({
+				method: "POST",
+				path: "/study/interviews",
+				summary:
+					"Set when a submission's next interview is (at, an ISO time with offset), optionally tied to one of its tracker stages; at null clears it. One upcoming interview per submission; the session puts its topics first in the 14 days before it",
+			})
+			.input(StudySetInterviewInput)
+			.output(StudySetInterviewOutput),
+		listCards: read
+			.route({
+				method: "GET",
+				path: "/study/cards",
+				summary:
+					"List study cards with their FSRS state, of one topic or all; live cards by default (retired: yes for retired ones, all for both)",
+			})
+			.input(StudyListCardsInput)
+			.output(StudyCardsOutput),
+		addCards: write
+			.route({
+				method: "POST",
+				path: "/study/cards",
+				summary:
+					"Create up to 20 flash cards (topic, front, back, a primary source), all or nothing; returns their IDs for a Deck block. A card is never edited: to change one, add a new card and call study.retireCard with replacedBy. AI callers may add 20 cards a day in all",
+			})
+			.input(StudyAddCardsInput)
+			.output(StudyCardsOutput),
+		retireCard: write
+			.route({
+				method: "POST",
+				path: "/study/cards/{id}/retire",
+				summary:
+					"Retire a card. With replacedBy (a live card of the same topic) the new card takes its place in every deck; without it the card leaves its decks (an emptied deck leaves the page). Each changed page gets a new version",
+			})
+			.input(StudyRetireCardInput)
+			.output(StudyRetireCardOutput),
+		deleteCard: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "DELETE",
+				path: "/study/cards/{id}",
+				summary:
+					"Delete a card with its reviews, taking it out of its decks with a new page version; page and CLI only",
+			})
+			.input(ById)
+			.output(NoOutput),
+		getPage: read
+			.route({
+				method: "GET",
+				path: "/study/topics/{topic}/page",
+				summary:
+					"Read a topic's page (or an earlier version) with its cards, sources, the chip each block shows, the last answer to each block and the blocks changed since the previous version",
+			})
+			.input(StudyGetPageInput)
+			.output(StudyPage),
+		putPage: write
+			.route({
+				method: "PUT",
+				path: "/study/topics/{topic}/page",
+				summary:
+					"Write a topic's whole page (see study.catalog). Every rule is checked; a refusal lists every problem at once and the page keeps its last good version. expectedVersion: the version you read (null: the page must be new). AI callers may create 3 new pages a day in all",
+			})
+			.input(StudyPutPageInput)
+			.output(StudyPage),
+		patchPage: write
+			.route({
+				method: "PATCH",
+				path: "/study/topics/{topic}/page",
+				summary:
+					"Change part of a topic's page with JSON Patch ops (add, remove, replace, test) on paths under /elements/, then check the whole page as study.putPage does. A missing path or an index past the end is refused",
+			})
+			.input(StudyPatchPageInput)
+			.output(StudyPage),
+		deletePage: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "DELETE",
+				path: "/study/topics/{topic}/page",
+				summary:
+					"Delete a topic's page with its versions, answers and block flags; page and CLI only",
+			})
+			.input(StudyTopicInput)
+			.output(NoOutput),
+		listTopics: read
+			.route({
+				method: "GET",
+				path: "/study/topics",
+				summary:
+					"List the study topics, highest score first: demand (how many applications in play ask for it, as N of M), mastery (0 to 1, null before any study), score (demand × gap × urgency), page version, live, new and due cards, and the nearest interview",
+			})
+			.input(NoInput)
+			.output(StudyListTopicsOutput),
+		progress: read
+			.route({
+				method: "GET",
+				path: "/study/progress",
+				summary:
+					"Study progress per topic (or one): mastery, live, new and due cards and lapses, the checks whose latest answer was wrong, and when the topic was last studied",
+			})
+			.input(StudyProgressInput)
+			.output(StudyProgressOutput),
+		nextSession: read
+			.route({
+				method: "GET",
+				path: "/study/session",
+				summary:
+					"The next study session for a number of minutes (1 to 60, 12 by default): due cards first (at most 60% of the time when new cards, a clip or checks would fill the rest), then the topics of the nearest interview in 14 days, weakest first, then the rest by score: new cards, a clip, checks. Nothing is stored; the same data and clock give the same items",
+			})
+			.input(StudyNextSessionInput)
+			.output(StudySession),
+		grade: write
+			.route({
+				method: "POST",
+				path: "/study/cards/{id}/grade",
+				summary:
+					"Grade a card again, hard, good or easy; FSRS sets its next due date. With session, a repeated grade of the same pass (0 the first showing, 1 the re-show after Again) records nothing new. Returns next, the due date of each grade for the card as graded. A retired card is refused. An AI caller's grade (chat, MCP, an agent) is not recorded: the card does not move and recorded is false",
+			})
+			.input(StudyGradeInput)
+			.output(StudyGradeOutput),
+		answer: write
+			.route({
+				method: "POST",
+				path: "/study/topics/{topic}/page/blocks/{block}/answers",
+				summary:
+					"Answer a check (choice, numeric or order), mark a clip watched or skipped, or send a drill run (choices: the option picked at each step, start to end; the verdict scores it against the rubric); the verdict comes from the block's own checker, against the page version given (or the current one). An answer the check cannot grade is refused as bad_answer and not recorded. An AI caller's answer (chat, MCP, an agent) gets its verdict but is not recorded (recorded is false): it never counts toward mastery, evidence or the score",
+			})
+			.input(StudyAnswerInput)
+			.output(StudyAnswerOutput),
+		flag: write
+			.route({
+				method: "POST",
+				path: "/study/flags",
+				summary:
+					"Flag a card (cardId) or a page block (topic and block) as wrong, with an optional note. A flag resolves itself when the card is retired or the block changes",
+			})
+			.input(StudyFlagInput)
+			.output(z.object({ flag: FlagView })),
+		listFlags: read
+			.route({
+				method: "GET",
+				path: "/study/flags",
+				summary:
+					"List study flags: open ones by default (open: no for resolved ones, all for both), each with its topic, card or block, note and how it was resolved",
+			})
+			.input(StudyListFlagsInput)
+			.output(StudyFlagsOutput),
+		home: read
+			.route({
+				method: "GET",
+				path: "/study/home",
+				summary:
+					"The study home screen: today, the nearest interview, what 5, 12 and 30 minutes would hold, readiness per application, the ranked topics, minutes studied in the last 14 days and the counts",
+			})
+			.input(NoInput)
+			.output(StudyHome),
+		resetProgress: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "POST",
+				path: "/study/progress/reset",
+				summary:
+					"Delete the reviews and answers of a topic (or of all) and put its cards back to new; page and CLI only",
+			})
+			.input(StudyResetProgressInput)
+			.output(StudyResetProgressOutput),
+	},
+
+	// Reading one web page through Firecrawl Local (L13, ST3), for the study
+	// update skill. Open to MCP, chat and agents; LinkedIn is never read.
+	pages: {
+		read: read
+			.route({
+				method: "POST",
+				path: "/pages/read",
+				summary:
+					"Read one public web page (official docs, a talk's page, an engineering blog) through Firecrawl Local and return it as markdown with its title and final address, cut at 60,000 characters (truncated: true). POST because it calls out. Refuses LinkedIn addresses (linkedin.com, lnkd.in) without any connection, and addresses that are not http or https or not public (localhost, private and loopback addresses, names with no dot). Answers PRECONDITION_FAILED when Firecrawl is not configured and BAD_GATEWAY when it does not answer. One page per call; nothing is saved",
+			})
+			.input(PagesReadInput)
+			.output(PagesReadOutput),
 	},
 };
 

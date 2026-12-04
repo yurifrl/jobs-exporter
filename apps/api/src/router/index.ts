@@ -6,6 +6,7 @@ import {
 } from "@exporter/contract";
 import type { Http } from "@exporter/forms";
 import type { Run } from "@exporter/mail";
+import type { FetchLike } from "@exporter/sources";
 import type { AnyContractRouter } from "@orpc/contract";
 import { type AnyProcedure, isProcedure } from "@orpc/server";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -38,6 +39,7 @@ import { cvRouter } from "./cv.ts";
 import { feedsRouter } from "./feeds.ts";
 import { filtersRouter } from "./filters.ts";
 import { calendarRouter, mailRouter } from "./mail.ts";
+import { pagesRouter } from "./pages.ts";
 import { ping } from "./ping.ts";
 import { pluginsRouter, postingsRouter } from "./postings.ts";
 import { profileRouter } from "./profile.ts";
@@ -47,6 +49,7 @@ import { schedulesRouter } from "./schedules.ts";
 import { sourcesRouter } from "./sources.ts";
 import { sqlRouter } from "./sql.ts";
 import { statsRouter } from "./stats.ts";
+import { studyRouter } from "./study.ts";
 import { submissionsRouter } from "./submissions.ts";
 
 export type { Admit, ApiContext } from "./base.ts";
@@ -106,11 +109,19 @@ export type RouterDeps = {
 	 */
 	mail?: { settings: MailSettings; run: Run };
 	/**
-	 * Reading a form's fields (SM4): Firecrawl's address and the HTTP the readers
-	 * use (`formsHttp`). Without it Firecrawl is not configured and no request
+	 * Reading a form's fields (SM4) and a page (`pages.read`, L13): Firecrawl's
+	 * address and the HTTP the readers use (`formsHttp`). Without it Firecrawl is not configured and no request
 	 * is made.
 	 */
 	forms?: { settings: FormSettings; http: Http };
+	/**
+	 * The HTTP under `fosdemFetch` for `study.transcript` (video.fosdem.org:
+	 * GET of a `.vtt`, HEAD of a video). Left out, `fosdemFetch` uses the
+	 * global fetch; tests inject one (`testDeps` refuses every request).
+	 */
+	fosdemHttp?: FetchLike;
+	/** How `study.transcript` waits between FOSDEM requests; tests skip the wait. */
+	fosdemSleep?: (ms: number) => Promise<void>;
 };
 
 /**
@@ -202,6 +213,14 @@ export function createRouter(deps: RouterDeps) {
 			startAgentRun: deps.startAgentRun,
 			cancelAgentRun: deps.cancelAgentRun,
 		}),
+		study: studyRouter({
+			db,
+			now,
+			timeZone: settings.timeZone,
+			fosdemHttp: deps.fosdemHttp,
+			fosdemSleep: deps.fosdemSleep,
+		}),
+		pages: pagesRouter({ forms: formsDeps }),
 	});
 }
 

@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Study · Incident drill (mock)</title>
 <link rel="stylesheet" href="mocks.css">
 </head>
 <body>
 <header class="topbar">
-	<a class="brand" href="index.html">exporter<span>/</span>Study</a>
+	<a class="brand" href="index.html"><span class="pre">exporter<i>/</i></span>Study</a>
 	<nav>
 		<a href="home.html">Home</a>
 		<a href="topic.html">Topics</a>
+		<a href="playlist.html">Playlists</a>
 		<a href="company.html">C6 Bank</a>
 		<a href="drill.html" aria-current="page">Drills</a>
 		<a href="exercises.html">Exercises</a>
@@ -91,10 +92,12 @@
 					<button class="choice" data-key="c" data-short="scaled to 6 replicas"><span class="k">C</span><span>Scale checkout from 3 to 6 replicas</span><span class="mark"></span></button>
 					<button class="choice" data-key="d" data-short="restarted Postgres"><span class="k">D</span><span>Restart the Postgres primary</span><span class="mark"></span></button>
 				</div>
-				<div class="consequence meh" data-for="a"><b>Nine minutes later</b> you find slow cart queries, but nobody else knows an incident is on, support is guessing, and at 14&times; the service spends about 2% of the month's budget every hour.</div>
-				<div class="consequence good" data-for="b"><b>Good.</b> People know, someone takes communications, and the deploy log is the first thing you open. It shows a rollout four minutes before latency rose.</div>
-				<div class="consequence bad" data-for="c"><b>Worse.</b> Six pods open more connections to a pool already at 100 of 100. Queueing grows and p99 climbs to 1.4 s.</div>
-				<div class="consequence bad" data-for="d"><b>Outage.</b> Failover takes about 40 seconds of failed writes, and when the database is back the pool fills up again: the cause was not the database.</div>
+				<div class="consequences">
+					<div class="consequence meh" data-for="a"><b>Nine minutes later</b> you find slow cart queries, but nobody else knows an incident is on, support is guessing, and at 14&times; the service spends about 2% of the month's budget every hour.</div>
+					<div class="consequence good" data-for="b"><b>Good.</b> People know, someone takes communications, and the deploy log is the first thing you open. It shows a rollout four minutes before latency rose.</div>
+					<div class="consequence bad" data-for="c"><b>Worse.</b> Six pods open more connections to a pool already at 100 of 100. Queueing grows and p99 climbs to 1.4 s.</div>
+					<div class="consequence bad" data-for="d"><b>Outage.</b> Failover takes about 40 seconds of failed writes, and when the database is back the pool fills up again: the cause was not the database.</div>
+				</div>
 				<div class="actions"><button class="btn primary" data-continue hidden>Next decision <kbd>&#9166;</kbd></button></div>
 			</section>
 
@@ -109,10 +112,12 @@
 					<button class="choice" data-key="c" data-short="raised the pool to 300"><span class="k">C</span><span>Raise the connection pool from 100 to 300</span><span class="mark"></span></button>
 					<button class="choice" data-key="d" data-short="waited"><span class="k">D</span><span>Wait ten minutes to see if it settles</span><span class="mark"></span></button>
 				</div>
-				<div class="consequence good" data-for="a"><b>Recovering.</b> The rollback finishes at 14:11 and the pool drains within a minute. You mitigated first; the N+1 query can be fixed calmly tomorrow.</div>
-				<div class="consequence meh" data-for="b"><b>Slow.</b> Review and CI take 25 minutes, users keep failing, and an untested change goes out under pressure.</div>
-				<div class="consequence bad" data-for="c"><b>The bottleneck moves.</b> Postgres CPU hits 100% under three times the connections and every service sharing the database slows down.</div>
-				<div class="consequence bad" data-for="d"><b>It does not settle.</b> The cause is a code path, not load. Ten more minutes at 14&times; burns another third of a percent of the budget.</div>
+				<div class="consequences">
+					<div class="consequence good" data-for="a"><b>Recovering.</b> The rollback finishes at 14:11 and the pool drains within a minute. You mitigated first; the N+1 query can be fixed calmly tomorrow.</div>
+					<div class="consequence meh" data-for="b"><b>Slow.</b> Review and CI take 25 minutes, users keep failing, and an untested change goes out under pressure.</div>
+					<div class="consequence bad" data-for="c"><b>The bottleneck moves.</b> Postgres CPU hits 100% under three times the connections and every service sharing the database slows down.</div>
+					<div class="consequence bad" data-for="d"><b>It does not settle.</b> The cause is a code path, not load. Ten more minutes at 14&times; burns another third of a percent of the budget.</div>
+				</div>
 				<div class="actions"><button class="btn primary" data-continue hidden>Next decision <kbd>&#9166;</kbd></button></div>
 			</section>
 
@@ -126,10 +131,12 @@
 					<button class="choice" data-key="c" data-short="redeployed v2.41.0"><span class="k">C</span><span>Redeploy v2.41.0 with more replicas to test the theory</span><span class="mark"></span></button>
 					<button class="choice" data-key="d" data-short="paged the DB team"><span class="k">D</span><span>Page the database team to look into Postgres</span><span class="mark"></span></button>
 				</div>
-				<div class="consequence good" data-for="a"><b>Clean close.</b> Stakeholders know it is mitigated and still watched; the postmortem has an owner and the timeline is already in the channel.</div>
-				<div class="consequence meh" data-for="b"><b>Premature.</b> Nothing is broken now, but nobody confirmed recovery against the SLI and the follow-up has no owner.</div>
-				<div class="consequence bad" data-for="c"><b>Second incident.</b> Testing a theory in production re-creates the outage.</div>
-				<div class="consequence meh" data-for="d"><b>Wasted page.</b> The database was a victim of the pool, not the cause; someone is woken for nothing.</div>
+				<div class="consequences">
+					<div class="consequence good" data-for="a"><b>Clean close.</b> Stakeholders know it is mitigated and still watched; the postmortem has an owner and the timeline is already in the channel.</div>
+					<div class="consequence meh" data-for="b"><b>Premature.</b> Nothing is broken now, but nobody confirmed recovery against the SLI and the follow-up has no owner.</div>
+					<div class="consequence bad" data-for="c"><b>Second incident.</b> Testing a theory in production re-creates the outage.</div>
+					<div class="consequence meh" data-for="d"><b>Wasted page.</b> The database was a victim of the pool, not the cause; someone is woken for nothing.</div>
+				</div>
 				<div class="actions"><button class="btn primary" data-continue hidden>See the debrief <kbd>&#9166;</kbd></button></div>
 			</section>
 

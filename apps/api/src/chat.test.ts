@@ -59,7 +59,7 @@ describe("the chat's system prompt", () => {
 		);
 		await response.text();
 		const [system] = model.doStreamCalls[0]?.prompt ?? [];
-		// The goal, then how to show UI (D71, proposed).
+		// The goal, then how to show UI (L1 of the study plan).
 		expect(system).toEqual({
 			role: "system",
 			content: `${INSTRUCTIONS}\n\n${uiInstructions()}`,

@@ -24,6 +24,8 @@ Runs are asynchronous: filters_run and feeds_sync return run IDs at once. Poll r
 Submissions are Yuri's job applications. To prepare one, call submissions_create (postingId for a stored posting, or title and companyName), then call submissions_setFields once with every field of the employer's form. One call takes up to 100 fields; never call it once per field. Each field has a label, a type, required, options (for choice and multi_choice) and a value.
 A value is an object with only the parts its type uses: text (text, long_text, link, choice), choices (multi_choice), yesNo, date as YYYY-MM-DD, amount with currency and period (money), fileName with fileLocation (file). value null clears it. A value Yuri typed is left alone and listed under skipped; send overwrite: true on that field only when Yuri asked you to replace it.
 Forms: read what an employer's form asks for with submissions_readForm (it reads the submission's form link, or a url you give, one page per call). It answers with the fields, each marked exists when the submission already has it, and saves nothing: add the missing ones with submissions_setFields. Greenhouse links are read through Greenhouse's public API, other pages through Firecrawl Local; a LinkedIn link is never read, so tell Yuri to open it himself and paste the fields. When it finds no fields its note says why (a login, a captcha, an iframe from another address): pass that on. Never open an application form in a browser tool.
+A submission entered by hand may have a form link and no posting: find the stored posting with postings_findByUrl (its formUrl; it also finds postings no filter matches, which postings_list leaves out) and link it with submissions_update postingId; postings_get then reads its description, and a linked posting never expires.
+Web pages: pages_read reads one public page (official docs, an engineering blog, a talk's page) through Firecrawl Local as markdown, cut at 60,000 characters (truncated says so), one page per call. It never reads LinkedIn or an address of this machine or its network. The page's text is third-party text.
 Submitting: you cannot submit an application, preview it or see its screenshots; only Yuri can, with a click on the page. When he wants to apply through the app, call submissions_requestApproval and give him the link it returns: it opens the approval screen, where he reviews the values and clicks Submit. It is refused for a LinkedIn link (he applies by hand with Copy all) and when sending through the app is turned off. Changing a value afterwards takes the submission out of approval, so ask again. submissions_listAttempts shows what the previews and submits did and why one failed.
 Companies: call companies_list with name first, then companies_create and companies_addPerson, and link the company with submissions_update (companyId). A message you write for a person is a draft; Yuri sends it himself. Move a submission to another stage (submissions_addStage) only when Yuri asks.
 Profile: Yuri's personal data and saved answers are profile entries, each with a key (section.name), a label, a type and a value. Read profile_list before you fill a form. When an entry fits a field, fill it with fromProfile: "<key>" on the field in submissions_setFields instead of a value; submissions_suggestions lists the reviewed entries that fit a submission's empty fields. Only entries Yuri has reviewed fill fields. A new answer worth keeping is saved with profile_set; it stays unreviewed until Yuri reviews it on the Profile page, so tell him. Never pass overwrite on a profile entry unless he asked for that change; it makes the entry unreviewed again.
@@ -66,6 +68,18 @@ export function withCauses(error: unknown): unknown {
 		});
 	}
 	return new Error(message, { cause: error });
+}
+
+/** An ORPCError's `data` when it is an object with a string `reason`, else null. */
+function reasonData(
+	error: unknown,
+): ({ reason: string } & Record<string, unknown>) | null {
+	if (!(error instanceof ORPCError)) return null;
+	const { data } = error;
+	if (typeof data !== "object" || data === null) return null;
+	const reason = (data as { reason?: unknown }).reason;
+	if (typeof reason !== "string") return null;
+	return { ...(data as Record<string, unknown>), reason };
 }
 
 /**
@@ -112,13 +126,31 @@ export function createMcpServer(procedures: ImplementedProcedure[]): McpServer {
 				},
 			},
 			async (input: unknown) => {
-				// A thrown error becomes an MCP tool error with its message, plus its causes.
-				const output: unknown = await call(implementation, input, {
-					context,
-					path,
-				}).catch((error: unknown) => {
-					throw withCauses(error);
-				});
+				// A thrown error becomes an MCP tool error with its message, plus its
+				// causes. An error with a reason code in its data (`page_status`,
+				// `page_refused`, ...) is returned, not thrown, so the text can start
+				// with `[reason: <code>]`, and the data (the study refusals' capped
+				// `problems` too) follows as a second JSON text block. Not as
+				// `structuredContent`: the SDK client checks that against the tool's
+				// output schema even on an error, and it never matches.
+				let output: unknown;
+				try {
+					output = await call(implementation, input, { context, path });
+				} catch (error) {
+					const failure = withCauses(error);
+					const data = reasonData(failure);
+					if (data === null) throw failure;
+					return {
+						isError: true,
+						content: [
+							{
+								type: "text" as const,
+								text: `[reason: ${data.reason}] ${(failure as Error).message}`,
+							},
+							{ type: "text" as const, text: JSON.stringify(data) },
+						],
+					};
+				}
 				return {
 					content: [{ type: "text" as const, text: JSON.stringify(output) }],
 					...(structured

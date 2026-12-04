@@ -25,7 +25,7 @@ import {
 	versionOfRevision,
 } from "@exporter/cv";
 import { FormReadError, type Http, labelKey, readForm } from "@exporter/forms";
-import { postings } from "@exporter/postings";
+import { findByLink, postings, rawPostings } from "@exporter/postings";
 import {
 	copyValue,
 	getEntryByKey,
@@ -248,6 +248,22 @@ export function submissionsRouter({
 	}
 
 	/** The submission as the contract shows it, with its company's name. */
+	/**
+	 * The stored posting a form link names, for a submission with none: only
+	 * when exactly one unexpired row is the same ATS job (`matchedBy: "ats"`),
+	 * never a looser match and never for a LinkedIn address. The `submissions`
+	 * and `postings` packages stay apart; this is where they meet.
+	 */
+	async function postingOfLink(formUrl: string | null | undefined) {
+		if (!formUrl || !URL.canParse(formUrl)) return undefined;
+		if (isLinkedInHost(new URL(formUrl).hostname)) return undefined;
+		const ats = (await findByLink(db, formUrl)).filter(
+			(match) => match.matchedBy === "ats",
+		);
+		const [only] = ats;
+		return ats.length === 1 && only && !only.expired ? only.id : undefined;
+	}
+
 	async function present(id: number): Promise<Submission> {
 		const stored = await getSubmission(db, id);
 		if (!stored) throw notFound("submission", id);
@@ -467,10 +483,14 @@ export function submissionsRouter({
 				if (!(error instanceof EmptyCompanyNameError)) throw error;
 			}
 
+			const linked =
+				input.postingId === undefined
+					? await postingOfLink(formUrl)
+					: undefined;
 			const id = await createSubmission(
 				db,
 				{
-					postingId: input.postingId,
+					postingId: input.postingId ?? linked,
 					companyId,
 					title,
 					companyName,
@@ -481,7 +501,7 @@ export function submissionsRouter({
 				},
 				now(),
 			);
-			return present(id);
+			return { ...(await present(id)), postingLinked: linked !== undefined };
 		}),
 
 		get: os.submissions.get.handler(({ input }) => present(input.id)),
@@ -503,9 +523,40 @@ export function submissionsRouter({
 					throw notFound("company", changes.companyId);
 				}
 			}
-			const updated = await updateSubmission(db, id, changes, now());
+			// Any stored posting, matched by a filter or not (L17); not an
+			// expired one, whose description is gone. Pointing at it is what keeps
+			// it from expiring (`notInASubmission`, retention.ts).
+			if (typeof changes.postingId === "number") {
+				const [posting] = await db
+					.select({ expiredAt: rawPostings.expiredAt })
+					.from(rawPostings)
+					.where(eq(rawPostings.id, changes.postingId));
+				if (!posting) throw notFound("posting", changes.postingId);
+				if (posting.expiredAt !== null) {
+					throw new ORPCError("BAD_REQUEST", {
+						message: `Posting ${changes.postingId} expired: its description is gone, so it is not linked`,
+					});
+				}
+			}
+			// A new form link on a submission with no posting looks for its posting.
+			let linked: number | undefined;
+			if (
+				typeof changes.formUrl === "string" &&
+				changes.postingId === undefined
+			) {
+				const current = await getSubmission(db, id);
+				if (current && current.postingId === null) {
+					linked = await postingOfLink(changes.formUrl);
+				}
+			}
+			const updated = await updateSubmission(
+				db,
+				id,
+				linked === undefined ? changes : { ...changes, postingId: linked },
+				now(),
+			);
 			if (!updated) throw notFound("submission", id);
-			return present(id);
+			return { ...(await present(id)), postingLinked: linked !== undefined };
 		}),
 
 		delete: os.submissions.delete.handler(async ({ input }) => {

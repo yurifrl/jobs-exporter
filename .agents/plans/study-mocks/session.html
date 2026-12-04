@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Study · Session (mock)</title>
 <link rel="stylesheet" href="mocks.css">
 </head>
@@ -51,12 +51,15 @@
 			<div class="a" data-f="a"></div>
 		</div>
 		<div class="whyrow" data-f="why"></div>
-		<div class="actions center flip-hint"><span class="keyhint"><kbd>space</kbd> show answer</span></div>
-		<div class="grades">
-			<button class="again"><b><kbd>1</kbd> Again</b><span></span></button>
-			<button><b><kbd>2</kbd> Hard</b><span></span></button>
-			<button><b><kbd>3</kbd> Good</b><span></span></button>
-			<button><b><kbd>4</kbd> Easy</b><span></span></button>
+		<div class="card-dock">
+			<div class="actions center flip-hint"><span class="keyhint"><kbd>space</kbd> show answer</span><button class="btn primary flip-btn" type="button">Show answer</button></div>
+			<div class="grades">
+				<button class="again"><b><kbd>1</kbd> Again</b><span></span></button>
+				<button><b><kbd>2</kbd> Hard</b><span></span></button>
+				<button><b><kbd>3</kbd> Good</b><span></span></button>
+				<button><b><kbd>4</kbd> Easy</b><span></span></button>
+				<p class="swipe-hint">or swipe the card: left for Again, right for Good</p>
+			</div>
 		</div>
 	</section>
 </template>
@@ -112,9 +115,9 @@
 </template>
 
 <template id="tpl-end">
-	<section class="item" style="text-align:center">
+	<section class="item end" style="text-align:center">
 		<div class="item-kind" style="justify-content:center">Session done</div>
-		<h2 style="font-size:40px;letter-spacing:-0.028em">12 minutes, 14 items, 2 topics moved.</h2>
+		<h2 class="end-title">12 minutes, 14 items, 2 topics moved.</h2>
 		<div style="max-width:460px;margin:36px auto 0;text-align:left" class="stack">
 			<div>
 				<div class="row small"><span>PromQL</span><span class="spacer"></span><span class="muted num">35% &#8594; 44%</span></div>
@@ -190,7 +193,7 @@ window.SESSION = [
 		result:
 			'<div class="result-box pass" style="margin-top:6px"><div class="head">Matches the expected series</div>' +
 			'<table class="t" style="margin-top:8px"><tr><th>series</th><th>returned</th><th>expected</th></tr>' +
-			'<tr class="ok"><td class="mono">{}</td><td class="mono">0.0226</td><td class="mono">0.0226</td></tr></table>' +
+			'<tr class="ok"><td class="mono">{}</td><td class="mono" data-label="returned">0.0226</td><td class="mono" data-label="expected">0.0226</td></tr></table>' +
 			'<p class="small muted">1.8 errors/s over 79.8 requests/s. Summing before dividing matters: a ratio per instance would return two series.</p></div>',
 	},
 	{
