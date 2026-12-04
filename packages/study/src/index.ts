@@ -24,6 +24,7 @@ export {
 	listDatasets,
 	putDataset,
 } from "./datasets.ts";
+export { dayBounds } from "./day.ts";
 export {
 	type Debrief,
 	type DebriefInput,
@@ -108,6 +109,7 @@ export {
 export {
 	interviewPicks,
 	type LastPractice,
+	lastPractice,
 	PICKS_MAX,
 	pickStories,
 	practice,

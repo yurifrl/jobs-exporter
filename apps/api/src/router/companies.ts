@@ -57,7 +57,7 @@ function badName(error: unknown): unknown {
 		: error;
 }
 
-function toCompany(row: StoredCompany): Company {
+export function toCompany(row: StoredCompany): Company {
 	return {
 		id: row.id,
 		name: row.name,
@@ -70,7 +70,7 @@ function toCompany(row: StoredCompany): Company {
 	};
 }
 
-function toPerson(row: StoredPerson): Person {
+export function toPerson(row: StoredPerson): Person {
 	return {
 		id: row.id,
 		companyId: row.companyId,

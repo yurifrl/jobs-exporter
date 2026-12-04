@@ -327,7 +327,12 @@ export function story(
 		result: "R",
 		competencies,
 		cvItemId: null,
+		origin: "yuri",
+		originNote: null,
 		reviewed: true,
+		reviewedAt: NOW,
+		createdAt: NOW,
+		updatedAt: NOW,
 	};
 }
 

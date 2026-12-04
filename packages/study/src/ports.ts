@@ -12,8 +12,14 @@ export type BankStory = {
 	result: string;
 	competencies: string[];
 	cvItemId: number | null;
+	/** `ai` for a draft Claude wrote. */
+	origin: "yuri" | "ai";
+	originNote: string | null;
 	/** False for an AI draft Yuri has not reviewed: never used as his. */
 	reviewed: boolean;
+	reviewedAt: Date | null;
+	createdAt: Date;
+	updatedAt: Date;
 };
 
 export type StoryBank = {

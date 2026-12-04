@@ -32,17 +32,26 @@ import {
 	rawPostings,
 	rawRetention,
 } from "@exporter/postings";
-import { profileEntries, profileEntryValues } from "@exporter/profile";
+import {
+	profileEntries,
+	profileEntryValues,
+	profileStories,
+} from "@exporter/profile";
 import { plugins, runBudget, runs, sources } from "@exporter/runs";
 import { POSTINGS_VIEWS_SQL } from "@exporter/store";
 import {
 	studyAttempts,
 	studyCards,
 	studyDatasets,
+	studyDebriefQuestions,
+	studyDebriefs,
 	studyFlags,
+	studyInterviewStories,
 	studyInterviews,
 	studyPageRevisions,
 	studyPages,
+	studyPractice,
+	studyProbes,
 	studyReviews,
 	studySources,
 	studyTopics,
@@ -87,6 +96,7 @@ export const TABLES = {
 	submissionFieldValues,
 	profileEntries,
 	profileEntryValues,
+	profileStories,
 	cvItems,
 	cvItemTags,
 	cvPicks,
@@ -108,6 +118,11 @@ export const TABLES = {
 	studyAttempts,
 	studyFlags,
 	studyDatasets,
+	studyDebriefs,
+	studyDebriefQuestions,
+	studyInterviewStories,
+	studyProbes,
+	studyPractice,
 };
 
 /** Creates the tables, then the views over them, in an empty database. */
@@ -155,7 +170,7 @@ export async function createTestDatabase(
 		async reset() {
 			await db.execute(
 				sql.raw(
-					"truncate runs, run_budget, plugins, sources, filter_source_sets, filters, filter_postings, filter_dismissals, jobs, raw_postings, raw_retention, posting_origins, posting_classifications, companies, company_people, submissions, submission_stages, submission_fields, submission_attempts, submission_field_options, submission_field_values, profile_entries, profile_entry_values, cv_items, cv_item_tags, cv_picks, cv_versions, cv_revisions, cv_revision_items, submission_threads, mail_drafts, agent_runs, agent_run_inputs, agent_run_steps, study_topics, study_interviews, study_sources, study_pages, study_page_revisions, study_cards, study_reviews, study_attempts, study_flags, study_datasets restart identity cascade",
+					"truncate runs, run_budget, plugins, sources, filter_source_sets, filters, filter_postings, filter_dismissals, jobs, raw_postings, raw_retention, posting_origins, posting_classifications, companies, company_people, submissions, submission_stages, submission_fields, submission_attempts, submission_field_options, submission_field_values, profile_entries, profile_entry_values, cv_items, cv_item_tags, cv_picks, cv_versions, cv_revisions, cv_revision_items, submission_threads, mail_drafts, agent_runs, agent_run_inputs, agent_run_steps, study_topics, study_interviews, study_sources, study_pages, study_page_revisions, study_cards, study_reviews, study_attempts, study_flags, study_datasets, study_debriefs, study_debrief_questions, study_interview_stories, study_probes, study_practice, profile_stories restart identity cascade",
 				),
 			);
 		},

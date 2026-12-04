@@ -137,12 +137,22 @@ import {
 	FlagView,
 	PagesReadInput,
 	PagesReadOutput,
+	ProfileListStoriesInput,
+	ProfileReviewStoryInput,
+	ProfileSetStoryInput,
+	ProfileStoriesOutput,
+	ProfileStoryOutput,
 	StudyAddCardsInput,
+	StudyAddProbesInput,
 	StudyAnswerInput,
 	StudyAnswerOutput,
 	StudyCardsOutput,
 	StudyCatalogOutput,
+	StudyCompany,
+	StudyCompanyInput,
 	StudyDatasetOutput,
+	StudyDebriefInput,
+	StudyDebriefOutput,
 	StudyFlagInput,
 	StudyFlagsOutput,
 	StudyGetPageInput,
@@ -152,12 +162,21 @@ import {
 	StudyListCardsInput,
 	StudyListDatasetsInput,
 	StudyListDatasetsOutput,
+	StudyListDebriefsInput,
+	StudyListDebriefsOutput,
 	StudyListFlagsInput,
+	StudyListProbesInput,
 	StudyListSourcesInput,
 	StudyListTopicsOutput,
 	StudyNextSessionInput,
 	StudyPage,
 	StudyPatchPageInput,
+	StudyPickStoriesInput,
+	StudyPickStoriesOutput,
+	StudyPracticeInput,
+	StudyPracticeOutput,
+	StudyProbeOutput,
+	StudyProbesOutput,
 	StudyProgressInput,
 	StudyProgressOutput,
 	StudyPutDatasetInput,
@@ -174,10 +193,15 @@ import {
 	StudySetInterviewInput,
 	StudySetInterviewOutput,
 	StudySourcesOutput,
+	StudySuggestTopicsInput,
+	StudySuggestTopicsOutput,
+	StudyTagQuestionInput,
+	StudyTagQuestionOutput,
 	StudyTopicInput,
 	StudyTopicsOutput,
 	StudyTranscriptInput,
 	StudyTranscriptOutput,
+	StudyUpdateDebriefInput,
 } from "./study.ts";
 
 export * from "./coverLetter.ts";
@@ -900,6 +924,46 @@ export const contract = {
 			})
 			.input(ProfileYaml)
 			.output(ProfileSetOutput),
+		// The story bank (ST6): Yuri's STAR stories. An AI caller writes only
+		// unreviewed drafts; reviewing is Yuri's alone.
+		listStories: read
+			.route({
+				method: "GET",
+				path: "/profile/stories",
+				summary:
+					"List the story bank: Yuri's STAR stories (title, situation, task, action, result, competencies, CV item), each with reviewed and origin; reviewed=yes only his reviewed stories, reviewed=no only drafts waiting for his review. A draft is not his until he reviews it: never present it as his",
+			})
+			.input(ProfileListStoriesInput)
+			.output(ProfileStoriesOutput),
+		setStory: write
+			.route({
+				method: "POST",
+				path: "/profile/stories",
+				summary:
+					"Write a STAR story (id left out creates one; given, replaces it whole). From the page or the CLI it is Yuri's and reviewed. From MCP, chat or an agent it is an unreviewed draft that needs originNote (where the words came from: Yuri's own words in the conversation or a debrief note; never invent a story); at most 5 drafts a day and 20 waiting in all (draft_cap), and only an unreviewed AI draft can be replaced (story_not_draft). Refusals list every problem",
+			})
+			.input(ProfileSetStoryInput)
+			.output(ProfileStoryOutput),
+		deleteStory: write
+			.route({
+				method: "DELETE",
+				path: "/profile/stories/{id}",
+				summary:
+					"Delete a story; its picks and practice go with it. MCP, chat and agents may delete only an unreviewed AI draft (story_not_draft)",
+			})
+			.input(ById)
+			.output(NoOutput),
+		// A person decides a story is his: not a chat or MCP tool.
+		reviewStory: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "POST",
+				path: "/profile/stories/review",
+				summary:
+					"Mark stories as reviewed by Yuri, so sessions, picks and the war room use them; page and CLI only",
+			})
+			.input(ProfileReviewStoryInput)
+			.output(ProfileStoriesOutput),
 	},
 
 	// The CV: a library of items, CVs that pick from it, snapshots of what was
@@ -1313,6 +1377,117 @@ export const contract = {
 			})
 			.input(StudySetInterviewInput)
 			.output(StudySetInterviewOutput),
+		company: read
+			.route({
+				method: "GET",
+				path: "/study/companies/{companyId}",
+				summary:
+					"The company war room: the company, its linked applications (at most 50) with their real stage rows, interview (kind, covers, picked stories), debriefs, readiness and the company-brief note section; the topics the open roles share, every question asked in Yuri's debriefs, reviewed stories for the next round, what a 12-minute session scoped to the company holds, and the people. Only what the data holds: no predicted stage, nothing filled in when missing. With no linked application, candidates lists the unlinked ones with the same company name",
+			})
+			.input(StudyCompanyInput)
+			.output(StudyCompany),
+		// Yuri's own report of an interview: page and CLI only.
+		debrief: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "POST",
+				path: "/study/debriefs",
+				summary:
+					"Record what Yuri was asked in an interview round (kind, the day held, not after today) and how each question went (nailed, shaky, blanked), each optionally tagged with a topic; advanceStage also moves the application to the stage the round implies, dated that day. Page and CLI only",
+			})
+			.input(StudyDebriefInput)
+			.output(StudyDebriefOutput),
+		updateDebrief: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "PUT",
+				path: "/study/debriefs/{id}",
+				summary:
+					"Replace a debrief whole, its questions included; page and CLI only",
+			})
+			.input(StudyUpdateDebriefInput)
+			.output(StudyDebriefOutput),
+		deleteDebrief: write
+			.meta({ effect: "write", attendedOnly: true })
+			.route({
+				method: "DELETE",
+				path: "/study/debriefs/{id}",
+				summary: "Delete a debrief and its questions; page and CLI only",
+			})
+			.input(ById)
+			.output(NoOutput),
+		listDebriefs: read
+			.route({
+				method: "GET",
+				path: "/study/debriefs",
+				summary:
+					"List Yuri's debriefs (newest round first), of one submission or of a company's applications, or all: kind, the day held, the note and each question with its outcome and topic slug (null when untagged). A question asked in an interview outranks a posting as demand evidence",
+			})
+			.input(StudyListDebriefsInput)
+			.output(StudyListDebriefsOutput),
+		tagQuestion: write
+			.route({
+				method: "POST",
+				path: "/study/debriefs/questions/{questionId}/tag",
+				summary:
+					"Tag a debrief question with a study topic. MCP, chat and agents may tag only an untagged question (already_tagged); the text and the outcome never change",
+			})
+			.input(StudyTagQuestionInput)
+			.output(StudyTagQuestionOutput),
+		suggestTopics: read
+			.route({
+				method: "GET",
+				path: "/study/suggest",
+				summary:
+					"Suggest up to 3 study topics for a question asked in an interview, by the words it shares with each topic's slug, title and demand quotes (no AI), each with the words matched",
+			})
+			.input(StudySuggestTopicsInput)
+			.output(StudySuggestTopicsOutput),
+		pickStories: write
+			.route({
+				method: "POST",
+				path: "/study/interviews/stories",
+				summary:
+					"Pick 0 to 3 reviewed stories for a submission's interview, in order, replacing the picks; the interview must be set (interview_unknown) and a draft is refused (story_unreviewed)",
+			})
+			.input(StudyPickStoriesInput)
+			.output(StudyPickStoriesOutput),
+		addProbes: write
+			.route({
+				method: "POST",
+				path: "/study/probes",
+				summary:
+					"Add up to 15 probes, all or nothing: a question an interviewer may ask about one of Yuri's own CV lines (a bullet, experience, project, highlight or summary that a CV picks and that Yuri wrote or accepted), with 2 to 5 points a strong answer covers (what to say, never facts about Yuri). At most 5 live probes per item, no repeated question; AI callers may add 15 a day in all",
+			})
+			.input(StudyAddProbesInput)
+			.output(StudyProbesOutput),
+		listProbes: read
+			.route({
+				method: "GET",
+				path: "/study/probes",
+				summary:
+					"List the live probes with their CV lines as they are now, of one CV item or all; stale=yes lists those whose CV line changed since they were written (rewrite: add a new probe, then study.retireProbe)",
+			})
+			.input(StudyListProbesInput)
+			.output(StudyProbesOutput),
+		retireProbe: write
+			.route({
+				method: "POST",
+				path: "/study/probes/{id}/retire",
+				summary:
+					"Retire a probe: it leaves sessions and lists; its practice stays",
+			})
+			.input(ById)
+			.output(StudyProbeOutput),
+		practice: write
+			.route({
+				method: "POST",
+				path: "/study/practice",
+				summary:
+					"Record a practice of a reviewed story or a live probe: the points said (covered: a story's STAR parts 0 to 3, a probe's points) and Yuri's own grade (nailed, shaky, blanked). Only the page and the CLI record it: MCP, chat and agents are answered with recorded false",
+			})
+			.input(StudyPracticeInput)
+			.output(StudyPracticeOutput),
 		listCards: read
 			.route({
 				method: "GET",
@@ -1410,7 +1585,7 @@ export const contract = {
 				method: "GET",
 				path: "/study/session",
 				summary:
-					"The next study session for a number of minutes (1 to 60, 12 by default): due cards first (at most 60% of the time when new cards, a clip or checks would fill the rest), then the topics of the nearest interview in 14 days, weakest first, then the rest by score: new cards, a clip, checks. Nothing is stored; the same data and clock give the same items",
+					"The next study session for a number of minutes (1 to 60, 12 by default): due cards first (at most 60% of the time when new cards, a clip or checks would fill the rest), then the topics of the nearest interview in 14 days (those a debrief marked blanked, then shaky, first), weakest first, then the rest by score: new cards, a clip, checks, and with an interview within 7 days one story or CV probe per 12 minutes. companyId or submissionId scope it to those applications' topics and interview; preset mock (20 minutes by default) is a mock interview: no flash cards, the mix of the round kind (round, else the interview's). Nothing is stored; the same data and clock give the same items",
 			})
 			.input(StudyNextSessionInput)
 			.output(StudySession),
