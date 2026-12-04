@@ -1983,6 +1983,23 @@ describe("the war room (ST6)", () => {
 		await m.done();
 	});
 
+	test("each debrief on the timeline has an Edit link to its form", async () => {
+		const { WarRoom } = await import("./pages/study/StudyCompany.tsx");
+		const data = warRoom(true);
+		const app = data.applications[0];
+		const debrief = app?.debriefs[0];
+		if (!app || !debrief) throw new Error("no debrief in the fixture");
+		const m = await mount(<WarRoom data={data} />);
+		const edit = m.host.querySelector(
+			".st-col.debrief a.st-debrief-edit",
+		) as HTMLAnchorElement | null;
+		expect(edit?.textContent).toBe("Edit");
+		expect(edit?.getAttribute("href")).toBe(
+			`#study/debrief/${app.submissionId}?edit=${debrief.id}`,
+		);
+		await m.done();
+	});
+
 	test("an application with no stage row reads No stage recorded, never saved", async () => {
 		const { WarRoom } = await import("./pages/study/StudyCompany.tsx");
 		const data = warRoom(true);

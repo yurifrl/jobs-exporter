@@ -336,6 +336,12 @@ function WhereYouAre({
 										{col.debrief.counts.blanked} blanked
 									</span>
 								</p>
+								<a
+									className="st-debrief-edit"
+									href={`${debriefHref}?edit=${col.debrief.id}`}
+								>
+									Edit
+								</a>
 							</div>
 						</li>
 					),
