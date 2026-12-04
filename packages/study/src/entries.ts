@@ -6,6 +6,7 @@ import { attemptKey, playlistState } from "@exporter/blocks";
 import { asc, inArray } from "drizzle-orm";
 import { dayOf, daysBetween } from "./day.ts";
 import type { Db } from "./db.ts";
+import type { InterviewRow } from "./demand.ts";
 import {
 	type Chip,
 	chipFor,
@@ -551,7 +552,7 @@ function addPrep(
 		const debriefs = snapshot.debriefs.filter((d) => ids.has(d.submissionId));
 		const topic = best(ids);
 		const name = (apps[0] as TrackedSubmission).companyName;
-		const near = sessionInterview(snapshot);
+		const near = nextInterview(snapshot, interviews);
 		add({
 			id: `company/${companyId}`,
 			kind: "warroom",
@@ -565,18 +566,17 @@ function addPrep(
 					.join(", ")}`,
 			),
 			topic: topic && { slug: topic.slug, title: topic.title },
-			why:
-				near && ids.has(near.submissionId)
-					? {
-							kind: "interview",
-							text: interviewText(
-								near.submission,
-								near,
-								snapshot.now,
-								snapshot.timeZone,
-							),
-						}
-					: null,
+			why: near
+				? {
+						kind: "interview",
+						text: interviewText(
+							snapshot.submissions.get(near.submissionId) as TrackedSubmission,
+							near,
+							snapshot.now,
+							snapshot.timeZone,
+						),
+					}
+				: null,
 			...span([
 				...interviews.flatMap((i) => [i.createdAt, i.updatedAt]),
 				...debriefs.map((d) => d.createdAt),
@@ -596,12 +596,10 @@ function addPrep(
 	}
 
 	for (const s of open) {
-		const rounds = snapshot.interviews
-			.filter((i) => i.submissionId === s.id)
-			.sort((a, b) => a.at.getTime() - b.at.getTime());
-		const interview =
-			rounds.find((i) => i.at.getTime() >= snapshot.now.getTime()) ??
-			rounds[rounds.length - 1];
+		const interview = nextInterview(
+			snapshot,
+			snapshot.interviews.filter((i) => i.submissionId === s.id),
+		);
 		if (!interview) continue;
 		const topic = best(new Set([s.id]));
 		const label = interview.kind ? ROUND_LABEL[interview.kind] : "";
@@ -633,6 +631,21 @@ function addPrep(
 			start: { to: "sheet", submissionId: s.id },
 		});
 	}
+}
+
+/** The soonest interview not yet past, else the latest; null with none. */
+function nextInterview(
+	snapshot: Snapshot,
+	interviews: readonly InterviewRow[],
+): InterviewRow | null {
+	const rounds = [...interviews].sort(
+		(a, b) => a.at.getTime() - b.at.getTime(),
+	);
+	return (
+		rounds.find((i) => i.at.getTime() >= snapshot.now.getTime()) ??
+		rounds[rounds.length - 1] ??
+		null
+	);
 }
 
 /** The newest `day` of any entry; null with none. */

@@ -533,6 +533,16 @@ describe("prep entries", () => {
 		expect(e.get("sheet/7")?.score).toBe(e.get("prep-t")?.score);
 	});
 
+	test("a war room carries its interview's chip even when the interview is weeks away", () => {
+		const e = byId(
+			build({
+				interviews: [interview(7, daysFromNow(30), { kind: "technical" })],
+			}),
+		);
+		expect(e.get("company/3")?.why?.text).toContain("interview in 30 days");
+		expect(e.get("sheet/7")?.why?.text).toContain("interview in 30 days");
+	});
+
 	test("war room dates span interviews, debriefs and demand; sheet dates are the interview row's", () => {
 		const e = byId(build());
 		expect(e.get("sheet/7")?.addedAt).toEqual(NOW);
