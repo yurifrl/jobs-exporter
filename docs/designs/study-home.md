@@ -217,5 +217,4 @@ Review and browser checks (coordinator, on the throwaway stack):
 21. **By kind says "all done" only when every entry of the group is done**; otherwise "N done" or nothing. The carousel reads "1 of 8" when one card is in view.
 22. **The Library's chip rows use `.st-lib-chips`**, not `.st-chips`, which the story bank already styles (blue pressed chips, 36 px high).
 23. **Every target the checks found under 44 px is 44 px**: the carousel arrows, the segmented buttons (the hero's 5/12/30 included) and the Edit home sheet's Show all and Done.
-24. **War rooms and sheets carry a topic chip** (their applications' highest-scoring topic), so the Library's topic filter finds them; the mock shows the company there.
 
