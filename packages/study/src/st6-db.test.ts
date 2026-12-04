@@ -297,6 +297,64 @@ describe.skipIf(!databaseUrl)("ST6 (Postgres)", () => {
 		);
 	});
 
+	test("updateDebrief edits questions in place: an MCP tag and the question IDs survive the owner editing another question; a removed tail question goes", async () => {
+		const tracker = await topics();
+		const { debrief } = await recordDebrief(
+			state.db,
+			tracker,
+			input({
+				questions: [
+					{ text: "One", outcome: "blanked" },
+					{ text: "Two", outcome: "nailed" },
+					{ text: "Three", outcome: "shaky" },
+				],
+			}),
+			page,
+		);
+		const [one, two] = debrief.questions;
+		await tagQuestion(
+			state.db,
+			{ questionId: two?.id as number, topic: T },
+			{ startedBy: "mcp" },
+		);
+		const updated = await updateDebrief(
+			state.db,
+			tracker,
+			debrief.id,
+			input({
+				questions: [
+					{ text: "One, reworded", outcome: "blanked" },
+					{ text: "Two", topic: T, outcome: "nailed" },
+				],
+			}),
+			page,
+		);
+		expect(
+			updated.debrief.questions.map((q) => [q.id, q.text, q.topic, q.taggedBy]),
+		).toEqual([
+			[one?.id, "One, reworded", null, null],
+			[two?.id, "Two", T, "mcp"],
+		]);
+		const retagged = await updateDebrief(
+			state.db,
+			tracker,
+			debrief.id,
+			input({
+				questions: [
+					{ text: "One, reworded", topic: T, outcome: "blanked" },
+					{ text: "Two", topic: "sql-indexes", outcome: "nailed" },
+				],
+			}),
+			page,
+		);
+		expect(
+			retagged.debrief.questions.map((q) => [q.id, q.topic, q.taggedBy]),
+		).toEqual([
+			[one?.id, T, "page"],
+			[two?.id, "sql-indexes", "page"],
+		]);
+	});
+
 	test("tagQuestion: an AI caller tags only an untagged question; the page may retag (rule: already_tagged)", async () => {
 		const tracker = await topics();
 		const { debrief } = await recordDebrief(state.db, tracker, input(), page);

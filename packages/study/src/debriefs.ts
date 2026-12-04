@@ -4,7 +4,7 @@
 // question. Nothing else is stored: scoring reads debriefs at read time. See
 // "4. The debrief" in docs/designs/study-st6.md.
 import { type PageProblem, problem } from "@exporter/blocks";
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import { dayOf } from "./day.ts";
 import type { Db } from "./db.ts";
 import { textKey } from "./ports.ts";
@@ -245,24 +245,47 @@ async function write(
 			.update(studyDebriefs)
 			.set(values)
 			.where(eq(studyDebriefs.id, existing));
-		await tx
-			.delete(studyDebriefQuestions)
-			.where(eq(studyDebriefQuestions.debriefId, existing));
 		id = existing;
 	}
-	await tx.insert(studyDebriefQuestions).values(
-		input.questions.map((q, position) => {
-			const topic = q.topic ? (topicId.get(q.topic) ?? null) : null;
-			return {
-				debriefId: id,
-				position,
-				text: q.text,
-				topicId: topic,
-				taggedBy: topic === null ? null : options.startedBy,
-				outcome: q.outcome,
-			};
-		}),
+	// An edit updates questions in place by position: a surviving position
+	// keeps its ID, and its tag keeps who set it while the topic is unchanged.
+	const before = new Map(
+		(existing === null
+			? []
+			: await tx
+					.select()
+					.from(studyDebriefQuestions)
+					.where(eq(studyDebriefQuestions.debriefId, existing))
+		).map((q) => [q.position, q]),
 	);
+	const fresh = [];
+	for (const [position, q] of input.questions.entries()) {
+		const topic = q.topic ? (topicId.get(q.topic) ?? null) : null;
+		const old = before.get(position);
+		const taggedBy =
+			topic === null
+				? null
+				: old !== undefined && old.topicId === topic
+					? old.taggedBy
+					: options.startedBy;
+		const row = { text: q.text, topicId: topic, taggedBy, outcome: q.outcome };
+		if (old === undefined) fresh.push({ debriefId: id, position, ...row });
+		else
+			await tx
+				.update(studyDebriefQuestions)
+				.set(row)
+				.where(eq(studyDebriefQuestions.id, old.id));
+	}
+	if (existing !== null)
+		await tx
+			.delete(studyDebriefQuestions)
+			.where(
+				and(
+					eq(studyDebriefQuestions.debriefId, existing),
+					gte(studyDebriefQuestions.position, input.questions.length),
+				),
+			);
+	if (fresh.length > 0) await tx.insert(studyDebriefQuestions).values(fresh);
 	const [interview] = await tx
 		.select()
 		.from(studyInterviews)
