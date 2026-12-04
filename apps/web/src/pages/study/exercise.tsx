@@ -775,19 +775,25 @@ function QueryError({
 	);
 }
 
-/** The line holding the 1-based character `position`, and its column. */
+/**
+ * The line holding Postgres's 1-based `position`, and its column. Postgres
+ * counts characters (code points), so an emoji is one, where a JS string
+ * holds two UTF-16 units; the column is in characters too.
+ */
 export function caretAt(
 	query: string,
 	position: number,
 ): { line: number; column: number; text: string } | null {
-	if (!(position >= 1) || position > query.length + 1) return null;
-	const before = query.slice(0, position - 1);
-	const line = before.split("\n").length;
-	const start = before.lastIndexOf("\n") + 1;
+	const chars = Array.from(query);
+	if (!(position >= 1) || position > chars.length + 1) return null;
+	const before = chars.slice(0, position - 1);
+	const newline = before.lastIndexOf("\n");
+	const line = before.filter((c) => c === "\n").length + 1;
+	const start = before.slice(0, newline + 1).join("").length;
 	const end = query.indexOf("\n", start);
 	return {
 		line,
-		column: position - start,
+		column: position - (newline + 1),
 		text: query.slice(start, end === -1 ? undefined : end),
 	};
 }

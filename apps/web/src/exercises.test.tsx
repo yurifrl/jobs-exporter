@@ -200,6 +200,27 @@ const noRun = async (): Promise<RunOutput> => {
 	throw new Error("not run in this test");
 };
 
+describe("the error caret", () => {
+	test("points at Postgres's position after leading blank lines", async () => {
+		const { caretAt } = await import("./pages/study/exercise.tsx");
+		// Postgres counts from the first character Yuri typed: frm is at 12.
+		expect(caretAt("\n\n  select frm t", 12)).toEqual({
+			line: 3,
+			column: 10,
+			text: "  select frm t",
+		});
+	});
+
+	test("reads Postgres's position in characters, not UTF-16 units, after an emoji", async () => {
+		const { caretAt } = await import("./pages/study/exercise.tsx");
+		// "select '🙂', frm": Postgres puts frm at character 13 (the emoji is one).
+		const query = "select '🙂', frm";
+		expect(caretAt(query, 13)).toEqual({ line: 1, column: 13, text: query });
+		expect(caretAt(query, 17)).toBeNull();
+		expect(caretAt(query, 16)).toEqual({ line: 1, column: 16, text: query });
+	});
+});
+
 describe("the code editor", () => {
 	test("Tab inserts two spaces, Shift+Tab takes them away, and Escape leaves the editor", async () => {
 		const { indent } = await import("./pages/study/code.tsx");
