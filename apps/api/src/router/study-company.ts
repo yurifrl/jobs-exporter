@@ -175,11 +175,11 @@ export async function companyRoom(
 				title: s.title,
 				companyName: s.companyName,
 				postingId: s.postingId,
-				// The newest row, as the tracker orders them; saved when there is none.
+				// The newest row, as the tracker orders them; null when there is none.
 				stage:
 					[...own].sort(
 						(a, b) => b.enteredAt.localeCompare(a.enteredAt) || b.id - a.id,
-					)[0]?.stage ?? "saved",
+					)[0]?.stage ?? null,
 				stages: own,
 				interview: interview
 					? {

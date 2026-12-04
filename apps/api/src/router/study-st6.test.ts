@@ -284,6 +284,17 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		]);
 	});
 
+	test("an application with no stage rows has stage null, not saved", async () => {
+		const { r, company, s2 } = await seedCompany();
+		await db.execute(
+			sql`delete from submission_stages where submission_id = ${s2}`,
+		);
+		const room = await call(r.study.company, { companyId: company.id }, mcp);
+		const app = room.applications.find((a) => a.submissionId === s2);
+		expect(app?.stages).toEqual([]);
+		expect(app?.stage).toBeNull();
+	});
+
 	test("a company with no linked application: empty lists, and the unlinked submissions with the same name key as candidates", async () => {
 		const r = router();
 		const company = await call(r.companies.create, { name: "Acme Inc" }, page);

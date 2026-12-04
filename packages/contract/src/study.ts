@@ -1416,8 +1416,8 @@ export const StudyCompany = z.object({
 			companyName: z.string(),
 			/** Null when it has no stored posting. */
 			postingId: Id.nullable(),
-			/** The current stage. */
-			stage: z.enum(STAGES),
+			/** The current stage; null when it has no stage row. */
+			stage: z.enum(STAGES).nullable(),
 			/** The real stage rows, oldest first. Nothing predicted. */
 			stages: z.array(StageRow),
 			/** The interview row, if one is set (past or to come). */

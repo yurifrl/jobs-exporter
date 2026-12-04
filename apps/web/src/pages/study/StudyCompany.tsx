@@ -286,7 +286,8 @@ function WhereYouAre({
 					>
 						{apps.map((a) => (
 							<option key={a.submissionId} value={a.submissionId}>
-								{a.title} · {STAGE_LABEL[a.stage]}
+								{a.title} ·{" "}
+								{a.stage === null ? "No stage recorded" : STAGE_LABEL[a.stage]}
 							</option>
 						))}
 					</select>
@@ -294,8 +295,8 @@ function WhereYouAre({
 			)}
 			<p className="st-war-role">
 				<a href={`#submission/${app.submissionId}`}>{app.title}</a>
-				<span className={`st-stage-badge ${app.stage}`}>
-					{STAGE_LABEL[app.stage]}
+				<span className={`st-stage-badge ${app.stage ?? "none"}`}>
+					{app.stage === null ? "No stage recorded" : STAGE_LABEL[app.stage]}
 				</span>
 			</p>
 			<ol

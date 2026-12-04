@@ -1983,6 +1983,31 @@ describe("the war room (ST6)", () => {
 		await m.done();
 	});
 
+	test("an application with no stage row reads No stage recorded, never saved", async () => {
+		const { WarRoom } = await import("./pages/study/StudyCompany.tsx");
+		const data = warRoom(true);
+		const second = data.applications[1];
+		if (!second) throw new Error("no second application");
+		second.stage = null;
+		second.stages = [];
+		const m = await mount(<WarRoom data={data} />);
+		const select = m.host.querySelector(
+			".st-war-select select",
+		) as HTMLSelectElement;
+		expect(select.options[1]?.textContent).toContain("No stage recorded");
+		await m.act(async () => {
+			select.value = "12";
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+		});
+		expect(m.host.querySelector(".st-war-role")?.textContent).toContain(
+			"No stage recorded",
+		);
+		expect(m.host.querySelector(".st-war-role")?.textContent).not.toContain(
+			"Saved",
+		);
+		await m.done();
+	});
+
 	test("a company with no linked application: its empty state lists the candidates to link", async () => {
 		const { WarRoom } = await import("./pages/study/StudyCompany.tsx");
 		const m = await mount(<WarRoom data={warRoom(false)} />);
