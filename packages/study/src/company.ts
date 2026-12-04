@@ -236,6 +236,8 @@ export function companyView(
 	const preview = previewOf(
 		nextSession(COMPANY_PREVIEW_MINUTES, snapshot, available, {
 			submissionIds,
+			// No application: an empty preview, not the unscoped session's.
+			scoped: true,
 		}),
 	);
 

@@ -311,6 +311,14 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		expect(view.candidates).toEqual([
 			{ submissionId: same, title: "SRE", companyName: "ACME" },
 		]);
+		// Its scoped session is empty, not the unscoped one.
+		expect(view.preview.minutes).toBe(0);
+		const scopedSession = await call(
+			r.study.nextSession,
+			{ companyId: company.id },
+			page,
+		);
+		expect(scopedSession.items).toEqual([]);
 		const missing = await failure(
 			call(r.study.company, { companyId: 999 }, page),
 		);

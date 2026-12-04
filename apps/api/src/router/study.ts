@@ -998,7 +998,11 @@ export function studyRouter({
 		}
 		if (input.companyId !== undefined) {
 			const list = await tracker.ofCompany(input.companyId);
-			return { ...base, submissionIds: list.map((s) => s.id) };
+			return {
+				...base,
+				scoped: true,
+				submissionIds: list.map((s) => s.id),
+			};
 		}
 		return { ...base, submissionIds: [] };
 	}

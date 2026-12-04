@@ -721,8 +721,10 @@ function pickMaterial(
  * applications, and for a mock interview the preset and round kind.
  */
 export type SessionScope = {
-	/** The scoped submissions; empty means no scope. */
+	/** The scoped submissions; empty means no scope, unless `companyId` is set. */
 	submissionIds: readonly number[];
+	/** True: scoped even with no submission (a company with no application gives an empty session). */
+	scoped?: boolean;
 	/** One submission was asked for: the interview is its own. */
 	submissionId?: number;
 	preset?: "mock";
@@ -1031,7 +1033,7 @@ export function nextSession(
 	available: Available = { sql: true },
 	scope: SessionScope = { submissionIds: [] },
 ): Session {
-	const scoped = scope.submissionIds.length > 0;
+	const scoped = scope.scoped === true || scope.submissionIds.length > 0;
 	const interview = scoped
 		? scopedInterview(snapshot, scope)
 		: sessionInterview(snapshot);
