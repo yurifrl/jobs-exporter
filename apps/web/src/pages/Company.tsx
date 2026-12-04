@@ -94,6 +94,7 @@ function Body({
 			<div className="sm-header">
 				<h2>{company.name}</h2>
 				<div className="sm-line">
+					<a href={`#study/company/${company.id}`}>War room</a>
 					<button
 						type="button"
 						disabled={remove.busy}
