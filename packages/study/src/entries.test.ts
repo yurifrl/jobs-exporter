@@ -18,6 +18,7 @@ import {
 	interview,
 	NOW,
 	newCard,
+	SUBMITTED,
 	snapshotOf,
 	submission,
 	topicOf,
@@ -543,14 +544,89 @@ describe("prep entries", () => {
 		expect(e.get("sheet/7")?.why?.text).toContain("interview in 30 days");
 	});
 
-	test("war room dates span interviews, debriefs and demand; sheet dates are the interview row's", () => {
+	test("war room dates span its applications, interviews, debriefs and demand; sheet dates are the interview row's", () => {
 		const e = byId(build());
 		expect(e.get("sheet/7")?.addedAt).toEqual(NOW);
-		expect(e.get("company/3")?.addedAt).toEqual(NOW);
+		expect(e.get("company/3")?.addedAt).toEqual(SUBMITTED);
+		expect(e.get("company/3")?.changedAt).toEqual(NOW);
 		const d = debrief(7, [], { createdAt: new Date("2026-12-05T00:00:00Z") });
 		const later = byId(build({ debriefs: [d] }));
 		expect(later.get("company/3")?.changedAt).toEqual(d.createdAt);
 		expect(later.get("company/3")?.state).toBe("inProgress");
+	});
+
+	test("a war room with no interview, debrief or demand takes its applications' dates, never the clock (review case)", () => {
+		const page = topicOf("nr-t", {
+			page: [{ check: "choice", key: "a" }],
+		});
+		const T30 = new Date("2026-11-30T12:00:00Z");
+		const snap = snapshotOf({
+			topics: [page],
+			submissions: [
+				submission(1, "rejected", "Acme", 7),
+				submission(2, "applied", "Acme", 7, new Date("2026-11-27T12:00:00Z")),
+			],
+			debriefs: [debrief(1, [], { createdAt: T30 })],
+		});
+		const e = byId(buildEntries(snap, datesOf([page], T30), new Map()));
+		expect(e.get("company/7")?.addedAt).toEqual(
+			new Date("2026-11-27T12:00:00Z"),
+		);
+		expect(e.get("company/7")?.changedAt).toEqual(
+			new Date("2026-11-27T12:00:00Z"),
+		);
+		expect(e.get("company/7")?.state).toBe("notTried");
+		// The latest update day is the page's: its pieces stay new.
+		expect(e.get("nr-t/a")?.state).toBe("new");
+		expect(e.get("nr-t")?.state).toBe("new");
+		// An hour later, the same dates.
+		const later = byId(
+			buildEntries(
+				{ ...snap, now: new Date(snap.now.getTime() + 3_600_000) },
+				datesOf([page], T30),
+				new Map(),
+			),
+		);
+		expect(later.get("company/7")?.changedAt).toEqual(
+			e.get("company/7")?.changedAt,
+		);
+		expect(later.get("company/7")?.addedAt).toEqual(
+			e.get("company/7")?.addedAt,
+		);
+	});
+
+	test("a stage row dates the war room too", () => {
+		const s = submission(2, "screening", "Acme", 7);
+		s.enteredAt = [new Date("2026-11-28T12:00:00Z"), SUBMITTED];
+		const e = byId(
+			buildEntries(
+				snapshotOf({ topics: [topic], submissions: [s] }),
+				datesOf([topic]),
+				new Map(),
+			),
+		);
+		expect(e.get("company/7")?.changedAt).toEqual(
+			new Date("2026-11-28T12:00:00Z"),
+		);
+	});
+
+	test("editing an interview today does not hide yesterday's new pieces", () => {
+		const yesterday = new Date("2026-12-01T12:00:00Z");
+		const edited = { ...interview(7, at), updatedAt: NOW };
+		const e = byId(
+			buildEntries(
+				snapshotOf({
+					topics: [topic],
+					submissions: subs,
+					interviews: [edited],
+				}),
+				datesOf([topic], yesterday),
+				new Map(),
+			),
+		);
+		expect(e.get("prep-t/a")?.state).toBe("new");
+		expect(e.get("sheet/7")?.day).toBe("2026-12-02");
+		expect(e.get("sheet/7")?.state).toBe("notTried");
 	});
 
 	test("a snapshot with no companies or interviews has no prep entries", () => {

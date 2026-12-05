@@ -154,6 +154,10 @@ export function fakeTracker(list: TrackedSubmission[] = []): Tracker & {
 			submission.stage = input.stage;
 			submission.stageIds = [id, ...submission.stageIds];
 			submission.stages = [input.stage, ...submission.stages];
+			submission.enteredAt = [
+				new Date(`${input.date}T12:00:00Z`),
+				...submission.enteredAt,
+			];
 			return id;
 		},
 	};

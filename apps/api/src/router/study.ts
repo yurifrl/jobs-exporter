@@ -358,6 +358,7 @@ export function trackerOn(
 			title: string;
 			companyName: string;
 			companyId: number | null;
+			createdAt: Date;
 		}[],
 	): Promise<TrackedSubmission[]> {
 		if (rows.length === 0) return [];
@@ -366,6 +367,7 @@ export function trackerOn(
 				id: submissionStages.id,
 				submissionId: submissionStages.submissionId,
 				stage: submissionStages.stage,
+				enteredAt: submissionStages.enteredAt,
 			})
 			.from(submissionStages)
 			.where(
@@ -382,6 +384,7 @@ export function trackerOn(
 				stage: own[0]?.stage ?? "saved",
 				stageIds: own.map((s) => s.id),
 				stages: own.map((s) => s.stage),
+				enteredAt: own.map((s) => s.enteredAt),
 			};
 		});
 	}
@@ -390,6 +393,7 @@ export function trackerOn(
 		title: submissions.title,
 		companyName: submissions.companyName,
 		companyId: submissions.companyId,
+		createdAt: submissions.createdAt,
 	};
 	return {
 		async submissions(ids) {

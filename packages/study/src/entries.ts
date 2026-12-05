@@ -391,8 +391,6 @@ function pieceOf(
 	}
 }
 
-const orNow = (d: Dates | undefined, fallback: Dates): Dates => d ?? fallback;
-
 /**
  * Every entry of the snapshot (design section 1): each topic page and its
  * pieces, then war rooms, then night-before sheets. A page that fails
@@ -443,7 +441,7 @@ export function buildEntries(
 			pieces.push({
 				...piece,
 				id: `${slug}/${key}`,
-				dates: orNow(pageDates?.blocks.get(key), own),
+				dates: pageDates?.blocks.get(key) ?? own,
 				start:
 					piece.kind === "drill"
 						? { to: "drill", topic: slug, block: key }
@@ -530,14 +528,13 @@ function addPrep(
 		}
 		return pick;
 	};
+	/** The earliest and newest of these rows' dates (never empty: an application always has one). */
 	const span = (times: Date[]): Dates => {
 		const ms = times.map((t) => t.getTime());
-		return times.length === 0
-			? { addedAt: snapshot.now, changedAt: snapshot.now }
-			: {
-					addedAt: new Date(Math.min(...ms)),
-					changedAt: new Date(Math.max(...ms)),
-				};
+		return {
+			addedAt: new Date(Math.min(...ms)),
+			changedAt: new Date(Math.max(...ms)),
+		};
 	};
 
 	const companies = new Map<number, TrackedSubmission[]>();
@@ -578,6 +575,7 @@ function addPrep(
 					}
 				: null,
 			...span([
+				...apps.flatMap((a) => [a.createdAt, ...a.enteredAt]),
 				...interviews.flatMap((i) => [i.createdAt, i.updatedAt]),
 				...debriefs.map((d) => d.createdAt),
 				...snapshot.topics.flatMap((t) =>
@@ -648,10 +646,15 @@ function nextInterview(
 	);
 }
 
-/** The newest `day` of any entry; null with none. */
+/**
+ * The latest update day: the newest `day` of a topic page or a piece; null
+ * with none. War rooms and sheets are not written by the update run, so an
+ * interview edited today does not move it.
+ */
 function latestDay(entries: readonly Entry[]): string | null {
 	let latest: string | null = null;
-	for (const e of entries) if (!latest || e.day > latest) latest = e.day;
+	for (const e of entries)
+		if (e.group !== "prep" && (!latest || e.day > latest)) latest = e.day;
 	return latest;
 }
 

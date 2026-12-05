@@ -45,6 +45,11 @@ describe.skipIf(!databaseUrl)("pages (Postgres)", () => {
 			stage: "interviewing",
 			stageIds: [5, 6],
 			stages: ["interviewing", "saved"],
+			createdAt: new Date("2026-11-25T12:00:00Z"),
+			enteredAt: [
+				new Date("2026-11-25T12:00:00Z"),
+				new Date("2026-11-25T12:00:00Z"),
+			],
 		},
 		{
 			id: 2,
@@ -54,6 +59,8 @@ describe.skipIf(!databaseUrl)("pages (Postgres)", () => {
 			stage: "rejected",
 			stageIds: [7],
 			stages: ["rejected"],
+			createdAt: new Date("2026-11-25T12:00:00Z"),
+			enteredAt: [new Date("2026-11-25T12:00:00Z")],
 		},
 	]);
 	const cli: { startedBy: StartedBy; now: Date; timeZone: string } = {

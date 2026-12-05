@@ -582,6 +582,8 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 				stage: "interviewing",
 				stageIds: [11],
 				stages: ["interviewing"],
+				createdAt: new Date("2026-11-25T12:00:00Z"),
+				enteredAt: [new Date("2026-11-25T12:00:00Z")],
 			},
 			{
 				id: 2,
@@ -591,6 +593,8 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 				stage: "saved",
 				stageIds: [21],
 				stages: ["saved"],
+				createdAt: new Date("2026-11-25T12:00:00Z"),
+				enteredAt: [new Date("2026-11-25T12:00:00Z")],
 			},
 			{
 				id: 3,
@@ -600,6 +604,8 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 				stage: "saved",
 				stageIds: [31],
 				stages: ["saved"],
+				createdAt: new Date("2026-11-25T12:00:00Z"),
+				enteredAt: [new Date("2026-11-25T12:00:00Z")],
 			},
 			{
 				id: 4,
@@ -609,6 +615,8 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 				stage: "saved",
 				stageIds: [41],
 				stages: ["saved"],
+				createdAt: new Date("2026-11-25T12:00:00Z"),
+				enteredAt: [new Date("2026-11-25T12:00:00Z")],
 			},
 			{
 				id: 5,
@@ -618,6 +626,8 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 				stage: "saved",
 				stageIds: [51],
 				stages: ["saved"],
+				createdAt: new Date("2026-11-25T12:00:00Z"),
+				enteredAt: [new Date("2026-11-25T12:00:00Z")],
 			},
 		]);
 		const [primary] = await putSources(
