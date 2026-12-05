@@ -693,6 +693,15 @@ describe("prep entries", () => {
 		expect(e.get("sheet/7")?.state).toBe("notTried");
 	});
 
+	test("a night-before sheet lives until a day after its interview", () => {
+		const sheetAt = (when: Date) =>
+			byId(build({ interviews: [interview(7, when)] })).has("sheet/7");
+		expect(sheetAt(daysFromNow(3))).toBe(true);
+		expect(sheetAt(new Date(NOW.getTime() - 12 * 3_600_000))).toBe(true);
+		expect(sheetAt(new Date(NOW.getTime() - 25 * 3_600_000))).toBe(false);
+		expect(sheetAt(daysFromNow(-5))).toBe(false);
+	});
+
 	test("a snapshot with no companies or interviews has no prep entries", () => {
 		const e = buildEntries(
 			snapshotOf({ topics: [topic] }),

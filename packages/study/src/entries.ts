@@ -127,6 +127,7 @@ const EXERCISE_KINDS = ["sql", "manifest", "shell"];
 const SUMMARY_CHARS = 240;
 /** A night-before sheet takes about this long to read (proposed, design 1.2). */
 const SHEET_MINUTES = 4;
+const DAY_MS = 86_400_000;
 /** A diagram takes about this long to read (proposed, design 1.2). */
 const DIAGRAM_MINUTES = 2;
 
@@ -622,7 +623,9 @@ function addPrep(
 			snapshot,
 			snapshot.interviews.filter((i) => i.submissionId === s.id),
 		);
-		if (!interview) continue;
+		// A sheet is for the night before: it lives until a day after the round.
+		if (!interview || interview.at.getTime() < snapshot.now.getTime() - DAY_MS)
+			continue;
 		const topic = best(new Set([s.id]));
 		const label = interview.kind ? ROUND_LABEL[interview.kind] : "";
 		const round = label ? `${label} round` : "round";
