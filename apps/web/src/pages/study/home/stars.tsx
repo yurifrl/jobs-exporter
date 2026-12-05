@@ -1,7 +1,9 @@
 // Stars: one small store of overrides (entry id -> starred), so every
 // instance of an entry on a page stays in sync and the home's Starred list
 // follows. A page wraps itself in a `StarProvider`; the server's own value
-// (`entry.starred`) is the base, an override wins over it.
+// (`entry.starred`) is the base, an override wins over it. The store also
+// sends the `study.star` calls, one at a time per entry, so the same entry
+// shown in several places never sends racing calls.
 
 import type { EntryView } from "@exporter/contract";
 import {
@@ -9,7 +11,6 @@ import {
 	type ReactNode,
 	useContext,
 	useMemo,
-	useRef,
 	useState,
 	useSyncExternalStore,
 } from "react";
@@ -28,14 +29,66 @@ export type StarStore = {
 	set(entryId: string, starred: boolean, entry?: EntryView): void;
 	/** Marks these ids starred unless something already overrode them. */
 	seed(entryIds: readonly string[]): void;
+	/**
+	 * Shows `starred` at once and saves it: one call at a time per entry, each
+	 * with the newest choice (clicks made while one is in flight are sent
+	 * together after it). Resolves false when the newest call failed and the
+	 * star went back to the last saved value; true when saved or superseded
+	 * by a later click. `was` is what the star showed before.
+	 */
+	toggle(
+		entryId: string,
+		starred: boolean,
+		was: boolean,
+		entry?: EntryView,
+	): Promise<boolean>;
 };
 
-export function createStarStore(): StarStore {
+type Flight = {
+	saving: boolean;
+	pending: { starred: boolean; done: (ok: boolean) => void } | null;
+	/** The last value the server saved. */
+	confirmed: boolean;
+};
+
+export function createStarStore(
+	send: (input: { entryId: string; starred: boolean }) => Promise<unknown> = (
+		input,
+	) => client.study.star(input),
+): StarStore {
 	let state: StarState = { overrides: new Map(), entries: new Map() };
 	const listeners = new Set<() => void>();
 	const emit = (next: StarState) => {
 		state = next;
 		for (const listener of listeners) listener();
+	};
+	const set = (entryId: string, starred: boolean, entry?: EntryView) => {
+		const entries = new Map(state.entries);
+		if (entry !== undefined) entries.set(entryId, entry);
+		emit({
+			overrides: new Map(state.overrides).set(entryId, starred),
+			entries,
+		});
+	};
+	const flights = new Map<string, Flight>();
+	const flush = async (entryId: string, flight: Flight) => {
+		flight.saving = true;
+		while (flight.pending !== null) {
+			const { starred, done } = flight.pending;
+			flight.pending = null;
+			try {
+				await send({ entryId, starred });
+				flight.confirmed = starred;
+				done(true);
+			} catch {
+				if (flight.pending !== null) done(true);
+				else {
+					set(entryId, flight.confirmed);
+					done(false);
+				}
+			}
+		}
+		flight.saving = false;
 	};
 	return {
 		getState: () => state,
@@ -43,12 +96,19 @@ export function createStarStore(): StarStore {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
 		},
-		set(entryId, starred, entry) {
-			const entries = new Map(state.entries);
-			if (entry !== undefined) entries.set(entryId, entry);
-			emit({
-				overrides: new Map(state.overrides).set(entryId, starred),
-				entries,
+		set,
+		toggle(entryId, starred, was, entry) {
+			set(entryId, starred, entry);
+			const flight = flights.get(entryId) ?? {
+				saving: false,
+				pending: null,
+				confirmed: was,
+			};
+			flights.set(entryId, flight);
+			flight.pending?.done(true);
+			return new Promise<boolean>((done) => {
+				flight.pending = { starred, done };
+				if (!flight.saving) void flush(entryId, flight);
 			});
 		},
 		seed(entryIds) {
@@ -111,8 +171,9 @@ const STAR_PATH =
 	"M12 3.6l2.55 5.17 5.7.83-4.12 4.02.97 5.68L12 16.62l-5.1 2.68.97-5.68L3.75 9.6l5.7-.83z";
 
 /**
- * A star toggle: optimistic, one `study.star` call per click, rolled back with
- * a notice when the call fails. Its box never changes size.
+ * A star toggle: optimistic, saved through the store (one call at a time per
+ * entry), rolled back with a notice when the newest call fails. Its box never
+ * changes size.
  */
 export function StarButton({
 	entryId,
@@ -130,22 +191,10 @@ export function StarButton({
 	const store = useStarStore();
 	const on = useStarred(entryId, starred);
 	const [failed, setFailed] = useState(false);
-	const busy = useRef(false);
 
 	const toggle = async () => {
-		if (busy.current) return;
-		busy.current = true;
-		const next = !on;
 		setFailed(false);
-		store.set(entryId, next, entry);
-		try {
-			await client.study.star({ entryId, starred: next });
-		} catch {
-			store.set(entryId, !next, entry);
-			setFailed(true);
-		} finally {
-			busy.current = false;
-		}
+		if (!(await store.toggle(entryId, !on, on, entry))) setFailed(true);
 	};
 
 	return (

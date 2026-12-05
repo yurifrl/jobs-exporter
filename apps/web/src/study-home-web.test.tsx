@@ -377,6 +377,55 @@ describe("the star toggle", () => {
 		await m.done();
 	});
 
+	test("star then unstar from two places sends the calls one after the other, in order", async () => {
+		const answers: ((v: unknown) => void)[] = [];
+		const { m, seen } = await list([entry("a"), entry("a")], {
+			"study.star": (input) =>
+				new Promise((resolve) => answers.push(() => resolve(input))),
+		});
+		const [first, second] = [...m.host.querySelectorAll("button.st-star")];
+		await m.click(first);
+		await m.click(second);
+		// Both show the newest choice at once; the second call waits for the first.
+		expect(first?.getAttribute("aria-pressed")).toBe("false");
+		expect(second?.getAttribute("aria-pressed")).toBe("false");
+		const calls = () =>
+			seen.filter((s) => s.op === "study.star").map((s) => s.input);
+		expect(calls()).toEqual([{ entryId: "a", starred: true }]);
+		await m.act(async () => answers[0]?.(undefined));
+		expect(calls()).toEqual([
+			{ entryId: "a", starred: true },
+			{ entryId: "a", starred: false },
+		]);
+		await m.act(async () => answers[1]?.(undefined));
+		expect(first?.getAttribute("aria-pressed")).toBe("false");
+		expect(second?.getAttribute("aria-pressed")).toBe("false");
+		await m.done();
+	});
+
+	test("a failed earlier star call does not undo a later one that saved", async () => {
+		const answers: { ok: () => void; fail: () => void }[] = [];
+		const { m } = await list([entry("a"), entry("a")], {
+			"study.star": (input) =>
+				new Promise((resolve, reject) =>
+					answers.push({
+						ok: () => resolve(input),
+						fail: () => reject(new Error("offline")),
+					}),
+				),
+		});
+		const [first, second] = [...m.host.querySelectorAll("button.st-star")];
+		await m.click(first);
+		await m.click(second);
+		await m.click(first);
+		await m.act(async () => answers[0]?.fail());
+		await m.act(async () => answers[1]?.ok());
+		expect(first?.getAttribute("aria-pressed")).toBe("true");
+		expect(second?.getAttribute("aria-pressed")).toBe("true");
+		expect(m.host.querySelector('[role="alert"]')).toBeNull();
+		await m.done();
+	});
+
 	test("the starred list follows a star set elsewhere", async () => {
 		fakeClient({ "study.star": (input) => input });
 		const { EntryRow } = await import("./pages/study/home/entries.tsx");
