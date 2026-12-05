@@ -89,10 +89,20 @@ export function startLabel(state: EntryState): string {
 			: "Start";
 }
 
-/** The state's badge text; none for a diagram not tried (it has nothing to try). */
+/**
+ * Why Start would lead to nothing to do, said instead of the button; null
+ * when there is something to do.
+ */
+export function idleText(entry: EntryView): string | null {
+	if (entry.kind === "cards" && entry.count === 0) return "No cards";
+	return null;
+}
+
+/** The state's badge text; none for a diagram not tried (it has nothing to try), nor for an idle entry. */
 export function badgeOf(
 	entry: EntryView,
 ): { text: string; tone: "new" | "due" | "prog" | "pass" } | null {
+	if (idleText(entry)) return null;
 	switch (entry.state) {
 		case "new":
 			return { text: "New", tone: "new" };
@@ -169,9 +179,13 @@ export function EntryRow({
 					<span className="st-num">{entry.minutes} min</span>
 				</div>
 			</div>
-			<a className="st-btn small st-e-start" href={href}>
-				{startLabel(entry.state)}
-			</a>
+			{idleText(entry) ? (
+				<span className="st-e-quiet">{idleText(entry)}</span>
+			) : (
+				<a className="st-btn small st-e-start" href={href}>
+					{startLabel(entry.state)}
+				</a>
+			)}
 			<span className="st-e-star">
 				<StarButton
 					entryId={entry.id}
@@ -217,9 +231,13 @@ export function EntryCard({
 			)}
 			{entry.why && <WhyChips chips={[entry.why]} />}
 			<div className="st-e-foot">
-				<a className="st-btn small" href={href}>
-					{startLabel(entry.state)}
-				</a>
+				{idleText(entry) ? (
+					<span className="st-e-quiet">{idleText(entry)}</span>
+				) : (
+					<a className="st-btn small" href={href}>
+						{startLabel(entry.state)}
+					</a>
+				)}
 				<Badge entry={entry} />
 				<span className="st-num">{entry.minutes} min</span>
 			</div>

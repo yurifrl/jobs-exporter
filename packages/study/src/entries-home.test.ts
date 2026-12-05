@@ -489,6 +489,48 @@ describe("homeParts", () => {
 		});
 	});
 
+	test("nothing to do is never recommended: diagrams, decks with no live cards, topic pages with only those", () => {
+		const t = (slug: string) => ({ slug, title: slug.toUpperCase() });
+		const idle = [
+			entry("idle/diagram", {
+				kind: "diagram",
+				group: "diagram",
+				subtype: null,
+				topic: t("idle"),
+				score: 9,
+			}),
+			entry("idle/deck", {
+				kind: "cards",
+				group: "cards",
+				subtype: null,
+				count: 0,
+				topic: t("idle"),
+				score: 9,
+			}),
+			entry("idle", {
+				kind: "topic",
+				group: "topic",
+				subtype: null,
+				topic: t("idle"),
+				score: 9,
+			}),
+		];
+		const work = entry("alpha/c1", { score: 1 });
+		const snapshot = snapshotOf({
+			topics: [topicOf("idle", { demand: [7] }), topicOf("alpha")],
+			submissions: subs,
+		});
+		const parts = homeParts(snapshot, [...idle, work]);
+		expect(parts.highlight?.entry.id).toBe("alpha/c1");
+		expect(parts.upNext.map((e) => e.id)).toEqual(["alpha/c1"]);
+		expect(parts.hot.map((h) => h.entry.id)).toEqual(["alpha/c1"]);
+		// Only idle entries: nothing to recommend at all.
+		const none = homeParts(snapshot, idle);
+		expect(none.highlight).toBeNull();
+		expect(none.upNext).toEqual([]);
+		expect(none.hot).toEqual([]);
+	});
+
 	test("everything done leaves no highlight", () => {
 		const done = [entry("x", { state: "done" })];
 		expect(homeParts(snapshotOf({ topics: [] }), done).highlight).toBeNull();

@@ -439,6 +439,24 @@ describe("state", () => {
 		expect(at([calm({})]).get("tp-t")?.state).toBe("notTried");
 	});
 
+	test("a deck with no live cards does not keep its topic page from done", () => {
+		const topic = topicOf("ed-t", {
+			page: [{ deck: [99] }, { check: "choice", key: "a" }],
+			latest: { a: { correct: true, at: NOW } },
+		});
+		const e = byId(
+			buildEntries(
+				snapshotOf({ topics: [topic] }),
+				datesOf([topic]),
+				new Map(),
+			),
+		);
+		const deck = [...e.values()].find((x) => x.kind === "cards");
+		expect(deck?.count).toBe(0);
+		expect(e.get("ed-t")?.state).toBe("done");
+		expect(e.get("ed-t")?.progress).toBe("1 of 1 pieces");
+	});
+
 	test("new: not tried and changed on the latest update day only", () => {
 		const topic = topicOf("nw-t", {
 			page: [

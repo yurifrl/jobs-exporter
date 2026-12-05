@@ -214,6 +214,15 @@ function line(text: string): string {
 
 const minutesOf = (m: number) => Math.max(1, Math.round(m));
 
+/**
+ * Whether a piece's Start leads to something to do: a diagram records
+ * nothing, and a deck with no live cards has nothing to review. Such pieces
+ * stay entries (the Library, New) but are never recommended and do not keep
+ * a topic page from done.
+ */
+const hasWork = (e: Pick<Entry, "kind" | "count">) =>
+	e.kind !== "diagram" && !(e.kind === "cards" && e.count === 0);
+
 type Piece = Pick<
 	Entry,
 	| "kind"
@@ -448,7 +457,7 @@ export function buildEntries(
 						: { to: "block", topic: slug, block: key },
 			});
 		}
-		const counted = pieces.filter((p) => p.kind !== "diagram");
+		const counted = pieces.filter(hasWork);
 		const tried = counted.filter((p) => p.state !== "notTried").length;
 		const dueCount = pieces.reduce((sum, p) => sum + (p.due ?? 0), 0);
 		add({
@@ -855,11 +864,26 @@ export function homeParts(
 ): HomeParts {
 	const scores = new Map(scoreTopics(snapshot).map((s) => [s.slug, s]));
 	const day = latestDay(entries);
+	// Only what Start leads to something to do is recommended: a topic page
+	// counts when one of its pieces does.
+	const busy = new Set(
+		entries.flatMap((e) =>
+			e.kind !== "topic" && e.group !== "prep" && e.topic && hasWork(e)
+				? [e.topic.slug]
+				: [],
+		),
+	);
+	const doable = (e: Entry) =>
+		e.kind === "topic" ? busy.has(e.topic?.slug ?? "") : hasWork(e);
 
 	// Highlight: not done, no topic pages, no prep; near an interview, its
 	// topics' drills and exercises first when any is not done.
 	const candidates = entries.filter(
-		(e) => e.state !== "done" && e.kind !== "topic" && e.group !== "prep",
+		(e) =>
+			e.state !== "done" &&
+			e.kind !== "topic" &&
+			e.group !== "prep" &&
+			doable(e),
 	);
 	const near = sessionInterview(snapshot);
 	const nearTopics = new Set(
@@ -888,7 +912,7 @@ export function homeParts(
 	// topic's pieces do not fill the carousel; its others follow at the end
 	// of the group.
 	const ranked = entries
-		.filter((e) => e.group !== "prep" && next(e) < 3)
+		.filter((e) => e.group !== "prep" && next(e) < 3 && doable(e))
 		.sort((a, b) => next(a) - next(b) || b.score - a.score || byId(a, b));
 	const upNext = [0, 1, 2]
 		.flatMap((group) => {
@@ -913,7 +937,7 @@ export function homeParts(
 	const seen = new Set<string>();
 	const hot: HotEntry[] = [];
 	for (const e of entries
-		.filter((e) => e.state !== "done" && e.topic !== null)
+		.filter((e) => e.state !== "done" && e.topic !== null && doable(e))
 		.sort((a, b) => SORTS.hot(a, b) || byId(a, b))) {
 		const score = scores.get((e.topic as { slug: string }).slug);
 		if (!score || seen.has(score.slug)) continue;

@@ -5120,6 +5120,15 @@ button.st-pl-open {
 	grid-area: start;
 	min-height: var(--tap);
 }
+/* said instead of Start when there is nothing to do (no cards, switched off) */
+.st-root .st-e-quiet {
+	grid-area: start;
+	align-self: center;
+	font-size: 13px;
+	color: var(--muted);
+	max-width: 14ch;
+	text-align: right;
+}
 .st-root .st-entry-row > .st-e-star {
 	grid-area: star;
 	justify-self: end;
@@ -5139,7 +5148,8 @@ button.st-pl-open {
 		grid-template-columns: 26px minmax(0, 1fr) auto;
 		grid-template-areas: "rank body star" "rank body start";
 	}
-	.st-root .st-e-start {
+	.st-root .st-e-start,
+	.st-root .st-e-quiet {
 		align-self: end;
 		justify-self: end;
 	}

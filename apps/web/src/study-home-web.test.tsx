@@ -218,6 +218,30 @@ describe("EntryRow", () => {
 		}
 	});
 
+	test("a deck with no live cards says No cards instead of Start, in the row and the card", async () => {
+		const e = entry("deck", {
+			kind: "cards",
+			group: "cards",
+			subtype: null,
+			count: 0,
+		});
+		const m = await row(e);
+		expect(m.host.querySelector(".st-e-start")).toBeNull();
+		expect(m.host.querySelector(BADGE)).toBeNull();
+		expect(text(m.host.querySelector(".st-e-quiet"))).toBe("No cards");
+		await m.done();
+		const { EntryCard } = await import("./pages/study/home/entries.tsx");
+		const { StarProvider } = await import("./pages/study/home/stars.tsx");
+		const c = await mount(
+			<StarProvider>
+				<EntryCard entry={e} today={TODAY} />
+			</StarProvider>,
+		);
+		expect(c.host.querySelector(".st-e-foot .st-btn")).toBeNull();
+		expect(text(c.host.querySelector(".st-e-quiet"))).toBe("No cards");
+		await c.done();
+	});
+
 	test("links the title and Start to the entry, and says when and how long", async () => {
 		const m = await row(
 			entry("e1", {
