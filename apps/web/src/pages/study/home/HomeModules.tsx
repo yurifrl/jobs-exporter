@@ -1,8 +1,10 @@
 // The home's components in the saved order, hidden ones left out, and the
-// layout changes: each one computes the whole new layout, shows it at once and
-// sends it to `study.setHomeLayout`; a failed save puts the old layout back
-// with a notice. The menu moves a component among the visible ones; the
-// Edit home sheet moves among all of them.
+// layout changes: each one computes the whole new layout and shows it at once.
+// Saves go one at a time through `study.setHomeLayout`, each with the newest
+// layout (changes made while one is in flight are sent together after it);
+// when the newest save fails, the layout goes back to the last one the server
+// confirmed, with a notice. The menu moves a component among the visible
+// ones; the Edit home sheet moves among all of them.
 
 import type { HomeComponentId, StudyHome } from "@exporter/contract";
 import { useCallback, useRef, useState } from "react";
@@ -52,19 +54,44 @@ export function HomeModules({ home }: { home: StudyHome }) {
 	const editButton = useRef<HTMLButtonElement>(null);
 	const opener = useRef<HTMLElement | null>(null);
 
-	const apply = useCallback(async (next: Slot[]) => {
-		const previous = current.current;
+	/** The last layout the server saved, and the newest one not yet sent. */
+	const confirmed = useRef(slots);
+	const pending = useRef<Slot[] | null>(null);
+	const saving = useRef(false);
+
+	const show = useCallback((next: Slot[]) => {
 		current.current = next;
 		setSlots(next);
-		setNotice(null);
-		try {
-			await client.study.setHomeLayout({ components: next });
-		} catch {
-			current.current = previous;
-			setSlots(previous);
-			setNotice("Could not save the layout. It is back as it was.");
-		}
 	}, []);
+
+	const flush = useCallback(async () => {
+		saving.current = true;
+		while (pending.current !== null) {
+			const sending = pending.current;
+			pending.current = null;
+			try {
+				const saved = await client.study.setHomeLayout({ components: sending });
+				confirmed.current = saved.components;
+				if (pending.current === null) show(saved.components);
+			} catch {
+				if (pending.current === null) {
+					show(confirmed.current);
+					setNotice("Could not save the layout. It is back as it was.");
+				}
+			}
+		}
+		saving.current = false;
+	}, [show]);
+
+	const apply = useCallback(
+		(next: Slot[]) => {
+			show(next);
+			setNotice(null);
+			pending.current = next;
+			if (!saving.current) void flush();
+		},
+		[show, flush],
+	);
 
 	function open() {
 		opener.current = document.activeElement as HTMLElement | null;
@@ -105,10 +132,10 @@ export function HomeModules({ home }: { home: StudyHome }) {
 						const Component = COMPONENTS[slot.id];
 						const frame: Frame = {
 							pinned: slot.pinned,
-							onTogglePin: () => apply(togglePin(slots, slot.id)),
-							onMoveUp: () => apply(move(slots, slot.id, -1, true)),
-							onMoveDown: () => apply(move(slots, slot.id, 1, true)),
-							onHide: () => apply(setOn(slots, slot.id, false)),
+							onTogglePin: () => apply(togglePin(current.current, slot.id)),
+							onMoveUp: () => apply(move(current.current, slot.id, -1, true)),
+							onMoveDown: () => apply(move(current.current, slot.id, 1, true)),
+							onHide: () => apply(setOn(current.current, slot.id, false)),
 							canMoveUp: canMove(slots, slot.id, -1, true),
 							canMoveDown: canMove(slots, slot.id, 1, true),
 						};

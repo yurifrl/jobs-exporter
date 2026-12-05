@@ -641,6 +641,100 @@ describe("layout changes", () => {
 	});
 });
 
+describe("the layout save queue", () => {
+	async function open(
+		m: Awaited<ReturnType<typeof mount>>,
+		title: string,
+		item: string,
+	) {
+		await m.click(mod(m.host, title).querySelector("button.st-menu-btn"));
+		await m.click(
+			button(mod(m.host, title).querySelector(".st-mod-menu") as Element, item),
+		);
+	}
+	/** A setHomeLayout whose answers the test releases one by one. */
+	function held() {
+		const waiting: {
+			input: Sent;
+			ok: () => void;
+			fail: () => void;
+		}[] = [];
+		const handler = (input: unknown) =>
+			new Promise((resolve, reject) => {
+				waiting.push({
+					input: input as Sent,
+					ok: () => resolve(input),
+					fail: () => reject(new Error("offline")),
+				});
+			});
+		return { waiting, handler };
+	}
+	const saves = (seen: Seen[]) =>
+		seen.filter((c) => c.op === "study.setHomeLayout");
+
+	test("two quick moves send one save at a time, the second with the newest layout, and end on the server's", async () => {
+		const q = held();
+		const { m, seen } = await modules(home(), {
+			"study.setHomeLayout": q.handler,
+		});
+		await open(m, "Hot", "Move up");
+		await open(m, "Hot", "Move up");
+		expect(saves(seen)).toHaveLength(1);
+		expect(titles(m.host).slice(0, 3)).toEqual([
+			"Highlight",
+			"Hot",
+			"Continue and up next",
+		]);
+		await m.act(async () => q.waiting[0]?.ok());
+		expect(saves(seen)).toHaveLength(2);
+		const newest = (saves(seen)[1]?.input as Sent | undefined)?.components.map(
+			(c) => c.id,
+		);
+		expect(newest?.slice(0, 3)).toEqual(["highlight", "hot", "upNext"]);
+		await m.act(async () => q.waiting[1]?.ok());
+		expect(saves(seen)).toHaveLength(2);
+		expect(titles(m.host).slice(0, 3)).toEqual([
+			"Highlight",
+			"Hot",
+			"Continue and up next",
+		]);
+		expect(m.host.querySelector('[role="alert"]')).toBeNull();
+		await m.done();
+	});
+
+	test("a failed first save does not undo a newer change that then saves", async () => {
+		const q = held();
+		const { m } = await modules(home(), { "study.setHomeLayout": q.handler });
+		await open(m, "Hot", "Hide from home");
+		await open(m, "New", "Hide from home");
+		await m.act(async () => q.waiting[0]?.fail());
+		await m.act(async () => q.waiting[1]?.ok());
+		expect(titles(m.host)).not.toContain("Hot");
+		expect(titles(m.host)).not.toContain("New");
+		expect(m.host.querySelector('[role="alert"]')).toBeNull();
+		await m.done();
+	});
+
+	test("when the newest save fails, the layout goes back to the last one the server confirmed", async () => {
+		const q = held();
+		const { m } = await modules(home(), { "study.setHomeLayout": q.handler });
+		await open(m, "Hot", "Hide from home");
+		await m.act(async () => q.waiting[0]?.ok());
+		await open(m, "New", "Hide from home");
+		await open(m, "Starred", "Hide from home");
+		await m.act(async () => q.waiting[1]?.fail());
+		// The newest (Starred hidden) is still to be sent.
+		await m.act(async () => q.waiting[2]?.fail());
+		expect(titles(m.host)).not.toContain("Hot");
+		expect(titles(m.host)).toContain("New");
+		expect(titles(m.host)).toContain("Starred");
+		expect(m.host.querySelector('[role="alert"]')?.textContent).toContain(
+			"Could not save the layout",
+		);
+		await m.done();
+	});
+});
+
 describe("Edit home", () => {
 	async function sheet(data = home(), handlers: Record<string, Handler> = {}) {
 		const r = await modules(data, handlers);
