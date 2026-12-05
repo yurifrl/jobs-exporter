@@ -461,15 +461,6 @@
 	}
 }
 
-.st-home-grid {
-	display: grid;
-	gap: var(--gap-l) clamp(32px, 4vw, 56px);
-	margin-top: 24px;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
-}
-.st-home-grid > * {
-	min-width: 0;
-}
 .st-section-title {
 	display: flex;
 	align-items: baseline;
@@ -482,9 +473,6 @@
 }
 .st-section-title .st-muted {
 	font-size: 13.5px;
-}
-.st-days-section {
-	margin-top: clamp(40px, 6vw, 56px);
 }
 
 .st-ready-list {
