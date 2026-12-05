@@ -1237,7 +1237,9 @@ export const StudyLibraryOutput = z.object({
 			z.object({ slug: z.string(), title: z.string(), n: z.number().int() }),
 		),
 	}),
-	/** The newest local day any entry was added or changed on; null with none. */
+	/** Today in the app's time zone, for the Library's "Today" and "Yesterday". */
+	today: Day,
+	/** The newest local day a topic page or piece was added or changed on; null with none. */
 	latestDay: Day.nullable(),
 	latestCounts: z.object({
 		added: z.number().int(),

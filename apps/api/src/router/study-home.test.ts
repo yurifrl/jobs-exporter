@@ -162,6 +162,9 @@ describe.skipIf(!TEST_DATABASE_URL)("study home and library (Postgres)", () => {
 			expect(new Date(entry.changedAt).toISOString()).toBe(entry.changedAt);
 			expect("starredAt" in entry).toBe(false);
 		}
+		// The app's day, so the Library's Today and Yesterday agree with the home.
+		expect(library.today).toBe(home.today);
+		expect(library.today).toBe("2026-12-02");
 		const only = await call(r.study.library, { kind: "topic" }, page);
 		expect(only.entries.every((e) => e.group === "topic")).toBe(true);
 		expect(only.total).toBe(only.entries.length);

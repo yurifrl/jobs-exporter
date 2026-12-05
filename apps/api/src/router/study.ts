@@ -47,6 +47,7 @@ import {
 	type DatasetWithUse,
 	type DatesCache,
 	type Debrief,
+	dayOf,
 	deleteCard,
 	deleteDebrief,
 	deletePage,
@@ -1366,8 +1367,13 @@ export function studyRouter({
 		})),
 
 		library: os.study.library.handler(async ({ input }) => {
-			const result = library(await entriesOf(await snapshot()), input);
-			return { ...result, entries: result.entries.map(toEntryView) };
+			const snap = await snapshot();
+			const result = library(await entriesOf(snap), input);
+			return {
+				...result,
+				entries: result.entries.map(toEntryView),
+				today: dayOf(snap.now, timeZone),
+			};
 		}),
 
 		star: os.study.star.handler(({ input }) =>

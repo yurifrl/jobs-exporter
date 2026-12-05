@@ -23,7 +23,7 @@ export {
 	listDatasets,
 	putDataset,
 } from "./datasets.ts";
-export { dayBounds } from "./day.ts";
+export { dayBounds, dayOf } from "./day.ts";
 export {
 	type Debrief,
 	type DebriefInput,
