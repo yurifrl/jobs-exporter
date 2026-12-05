@@ -180,7 +180,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study home and library (Postgres)", () => {
 		expect(minutes).toEqual([...minutes].sort((a, b) => a - b));
 	});
 
-	test("a star round trip, an unknown id, and a star whose entry vanished", async () => {
+	test("a star round trip, an unknown id, and a star whose entry vanished is kept", async () => {
 		const r = await seed();
 		const library = await call(r.study.library, { limit: 100 }, page);
 		const piece = library.entries.find((e) => e.id.includes("/"));
@@ -208,7 +208,8 @@ describe.skipIf(!TEST_DATABASE_URL)("study home and library (Postgres)", () => {
 			),
 		).toEqual({ entryId: "nope/nothing", starred: false });
 
-		// The page goes: the star is ignored, then removed by the next call.
+		// The page goes: the star is ignored by reads, and another star call
+		// leaves it alone (it comes back if the page does).
 		await call(r.study.deletePage, { topic: "k8s-networking" }, page);
 		expect(await stars()).toEqual([id]);
 		expect((await call(r.study.home, {}, page)).starred).toEqual([]);
@@ -216,7 +217,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study home and library (Postgres)", () => {
 			(await call(r.study.library, { starred: "yes" }, page)).entries,
 		).toEqual([]);
 		await call(r.study.star, { entryId: "nope/nothing", starred: false }, page);
-		expect(await stars()).toEqual([]);
+		expect(await stars()).toEqual([id]);
 	});
 
 	test("setHomeLayout normalises and home returns it", async () => {
