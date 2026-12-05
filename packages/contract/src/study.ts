@@ -1121,6 +1121,7 @@ export const HOME_COMPONENTS = [
 	"upNext",
 	"new",
 	"hot",
+	"topics",
 	"starred",
 	"byKind",
 	"readiness",

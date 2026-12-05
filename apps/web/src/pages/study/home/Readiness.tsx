@@ -2,9 +2,7 @@
 
 import type { StudyHome } from "@exporter/contract";
 import { type Frame, Module } from "./Module.tsx";
-
-/** A topic counts as left before an interview below this mastery. */
-export const READY_AT = 0.7;
+import { Bar } from "./mastery.tsx";
 
 /** "Sat 5 Dec". */
 function shortDate(iso: string): string {
@@ -13,22 +11,6 @@ function shortDate(iso: string): string {
 		day: "numeric",
 		month: "short",
 	});
-}
-
-function barClass(mastery: number | null): string {
-	if (mastery === null || mastery < 0.5) return "st-bar warn";
-	return mastery >= READY_AT ? "st-bar good" : "st-bar";
-}
-
-function Bar({ value }: { value: number | null }) {
-	return (
-		<div className={barClass(value)} aria-hidden="true">
-			<i
-				className="st-fill"
-				style={{ width: `${Math.round((value ?? 0) * 100)}%` }}
-			/>
-		</div>
-	);
 }
 
 export function Readiness({ home, frame }: { home: StudyHome; frame: Frame }) {

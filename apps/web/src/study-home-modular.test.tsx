@@ -16,6 +16,7 @@ import type {
 	HomeComponentId,
 	HomeLayout,
 	StudyHome,
+	TopicSummary,
 } from "@exporter/contract";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
@@ -133,6 +134,7 @@ const IDS: HomeComponentId[] = [
 	"upNext",
 	"new",
 	"hot",
+	"topics",
 	"starred",
 	"byKind",
 	"readiness",
@@ -221,6 +223,38 @@ function home(over: Partial<StudyHome> = {}): StudyHome {
 		layout: layout(),
 		...over,
 	} as StudyHome;
+}
+
+function topic(
+	slug: string,
+	title: string,
+	over: Partial<TopicSummary> = {},
+): TopicSummary {
+	return {
+		id: slug.length,
+		slug,
+		title,
+		demand: [],
+		cvEvidence: [],
+		demandSetAt: null,
+		pageVersion: 1,
+		createdAt: NOW,
+		updatedAt: NOW,
+		demandCount: 0,
+		inPlay: 0,
+		activeCount: 0,
+		mastery: null,
+		score: 1,
+		demandShare: 0,
+		gap: 1,
+		urgency: 1,
+		asked: null,
+		cvFactor: 1,
+		cards: { live: 0, new: 0, due: 0 },
+		nearestInterview: null,
+		pageProblems: [],
+		...over,
+	};
 }
 
 const text = (el: Element | null | undefined) => el?.textContent ?? "";
@@ -443,7 +477,8 @@ describe("the home's components", () => {
 				byKind: [{ group: "topic", total: 2, new: 0, due: 0, done: 2 }],
 			}),
 		);
-		expect(titles(m.host)).toHaveLength(8);
+		expect(titles(m.host)).toHaveLength(9);
+		expect(text(mod(m.host, "Topics"))).toContain("No topics yet.");
 		expect(text(mod(m.host, "Highlight"))).toContain(
 			"Nothing to highlight: everything is done.",
 		);
@@ -477,6 +512,85 @@ describe("the home's components", () => {
 			"By kind",
 		])
 			expect(text(mod(m.host, title))).toContain(none);
+		await m.done();
+	});
+
+	test("Topics ranks every topic: the ones to study first, mastery, demand, due cards, debriefs, no page yet", async () => {
+		const { m } = await modules(
+			home({
+				topics: [
+					topic("k8s", "Kubernetes", {
+						mastery: 0.2,
+						demandShare: 0.6,
+						inPlay: 9,
+						activeCount: 14,
+						demandCount: 9,
+						cards: { live: 10, new: 2, due: 3 },
+						asked: "blanked",
+					}),
+					topic("tf", "Terraform", {
+						mastery: null,
+						demandShare: 0.1,
+						inPlay: 1,
+						activeCount: 14,
+						demandCount: 1,
+						pageVersion: null,
+					}),
+					topic("pg", "Postgres", {
+						mastery: 0.8,
+						demandShare: 0.2,
+						inPlay: 0,
+						activeCount: 14,
+						demandCount: 1,
+					}),
+				],
+			}),
+		);
+		const box = mod(m.host, "Topics");
+		const groups = [...box.querySelectorAll(".st-group")].map(text);
+		expect(groups).toEqual([
+			"Study these · high demand, low mastery",
+			"Everything else, by score",
+		]);
+		const rows = [...box.querySelectorAll(".st-ready-list li")];
+		expect(
+			rows.map((r) => text(r.querySelector(".st-role a, .st-role > span"))),
+		).toEqual(["Kubernetes", "Terraform", "Postgres"]);
+		expect(rows[0]?.className).toBe("hot");
+		expect(text(rows[0]?.querySelector("small"))).toBe(
+			"in 9 of 14 applications · 3 cards due · asked in a debrief · blanked",
+		);
+		expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe(
+			"#study/topic/k8s",
+		);
+		expect(text(rows[0]?.querySelector(".st-pct"))).toBe("20%");
+		expect(text(rows[1]?.querySelector("small"))).toBe(
+			"in 1 of 14 applications · no page yet",
+		);
+		expect(rows[1]?.querySelector("a")).toBeNull();
+		expect(text(rows[1]?.querySelector(".st-pct"))).toBe("not started");
+		expect(text(rows[2]?.querySelector("small"))).toBe(
+			"in 0 of 14 applications",
+		);
+		await m.done();
+	});
+
+	test("Topics with no demand anywhere ranks by mastery and says one card due", async () => {
+		const { m } = await modules(
+			home({
+				topics: [
+					topic("k8s", "Kubernetes", {
+						mastery: 0.3,
+						cards: { live: 1, new: 0, due: 1 },
+					}),
+				],
+			}),
+		);
+		const box = mod(m.host, "Topics");
+		expect(text(box.querySelector(".st-group"))).toBe(
+			"Study these · lowest mastery",
+		);
+		expect(text(box.querySelector("li small"))).toBe("1 card due");
 		await m.done();
 	});
 
@@ -586,6 +700,7 @@ describe("layout changes", () => {
 			"upNext",
 			"hot",
 			"new",
+			"topics",
 			"starred",
 			"byKind",
 			"readiness",
@@ -602,7 +717,7 @@ describe("layout changes", () => {
 			order(seen)
 				.map((s) => s.id)
 				.slice(2, 5),
-		).toEqual(["hot", "starred", "new"]);
+		).toEqual(["hot", "topics", "new"]);
 		await open(m, "Starred", "Pin to top");
 		const pinned = order(seen);
 		expect(pinned[0]).toEqual({ id: "starred", on: true, pinned: true });
@@ -754,7 +869,7 @@ describe("Edit home", () => {
 		expect(text(label)).toBe("Edit home");
 		expect(document.activeElement).toBe(dialog);
 		const rows = [...dialog.querySelectorAll(".st-edit-list li")];
-		expect(rows).toHaveLength(9);
+		expect(rows).toHaveLength(10);
 		expect(text(rows[0])).toContain("Start button");
 		expect(rows[0]?.querySelector("button")).toBeNull();
 		await m.done();
@@ -848,7 +963,8 @@ describe("the home page", () => {
 			"Start 12 minutes",
 		);
 		expect(m.host.querySelector(".st-home-more")).not.toBeNull();
-		expect(titles(m.host)).toHaveLength(8);
+		expect(titles(m.host)).toHaveLength(9);
+		expect(text(mod(m.host, "Topics"))).toContain("No topics yet.");
 		// the same entry in two components shares one star
 		await m.click(
 			m.host.querySelector(

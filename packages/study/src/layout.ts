@@ -15,6 +15,7 @@ export const HOME_COMPONENTS = [
 	"upNext",
 	"new",
 	"hot",
+	"topics",
 	"starred",
 	"byKind",
 	"readiness",
@@ -35,8 +36,10 @@ const isComponent = (id: unknown): id is HomeComponentId =>
 
 /**
  * Any value (a stored layout from an older list of ids, garbage) as a layout:
- * unknown ids and duplicates dropped (the first wins), missing ids appended
- * in default order (on, not pinned), pinned ones moved first.
+ * unknown ids and duplicates dropped (the first wins), a missing id (on, not
+ * pinned) placed right after the one before it in the default order when
+ * that one was given, else at the end in default order, so a layout saved
+ * before Topics existed gains it after Hot; pinned ones moved first.
  */
 export function normalizeLayout(raw: unknown): HomeLayout {
 	const items =
@@ -58,9 +61,17 @@ export function normalizeLayout(raw: unknown): HomeLayout {
 			pinned: typeof pinned === "boolean" ? pinned : false,
 		});
 	}
-	for (const id of HOME_COMPONENTS) {
-		if (!seen.has(id)) kept.push({ id, on: true, pinned: false });
-	}
+	HOME_COMPONENTS.forEach((id, i) => {
+		if (seen.has(id)) return;
+		const before = HOME_COMPONENTS[i - 1];
+		const after =
+			before && seen.has(before) ? kept.findIndex((c) => c.id === before) : -1;
+		kept.splice(after === -1 ? kept.length : after + 1, 0, {
+			id,
+			on: true,
+			pinned: false,
+		});
+	});
 	return {
 		components: [
 			...kept.filter((c) => c.pinned),

@@ -8,7 +8,7 @@ import { client } from "../../client.ts";
 import { LoadGate, useLoad } from "../../components/ui.tsx";
 import { hashOf, navigate } from "../../route.ts";
 import { HomeModules } from "./home/HomeModules.tsx";
-import { READY_AT } from "./home/Readiness.tsx";
+import { READY_AT } from "./home/mastery.tsx";
 import { StarProvider } from "./home/stars.tsx";
 import { ROUND_LABEL, roundWords } from "./interview.tsx";
 import {

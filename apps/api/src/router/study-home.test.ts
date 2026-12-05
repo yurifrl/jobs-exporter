@@ -137,6 +137,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study home and library (Postgres)", () => {
 			"upNext",
 			"new",
 			"hot",
+			"topics",
 			"starred",
 			"byKind",
 			"readiness",
@@ -238,7 +239,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study home and library (Postgres)", () => {
 		);
 		expect(saved.components[0]).toEqual({ id: "hot", on: false, pinned: true });
 		expect(saved.components.map((c) => c.id)).not.toContain("bogus");
-		expect(saved.components).toHaveLength(8);
+		expect(saved.components).toHaveLength(9);
 		expect((await call(r.study.home, {}, page)).layout).toEqual(saved);
 	});
 

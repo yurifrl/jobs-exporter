@@ -26,12 +26,13 @@ import {
 const IDS = DEFAULT_LAYOUT.components.map((c) => c.id);
 
 describe("normalizeLayout", () => {
-	test("the default is the eight in order, all on, none pinned", () => {
+	test("the default is the nine in order, all on, none pinned", () => {
 		expect(IDS).toEqual([
 			"highlight",
 			"upNext",
 			"new",
 			"hot",
+			"topics",
 			"starred",
 			"byKind",
 			"readiness",
@@ -68,7 +69,38 @@ describe("normalizeLayout", () => {
 			on: true,
 			pinned: false,
 		});
-		expect(out.components).toHaveLength(8);
+		expect(out.components).toHaveLength(9);
+	});
+
+	test("a saved layout of the first eight gains Topics after Hot, switched on", () => {
+		const eight = [
+			"history",
+			"hot",
+			"highlight",
+			"upNext",
+			"new",
+			"starred",
+			"byKind",
+			"readiness",
+		].map((id) => ({ id, on: id !== "byKind", pinned: id === "history" }));
+		const out = normalizeLayout({ components: eight });
+		expect(out.components.map((c) => c.id)).toEqual([
+			"history",
+			"hot",
+			"topics",
+			"highlight",
+			"upNext",
+			"new",
+			"starred",
+			"byKind",
+			"readiness",
+		]);
+		expect(out.components[2]).toEqual({
+			id: "topics",
+			on: true,
+			pinned: false,
+		});
+		expect(out.components.find((c) => c.id === "byKind")?.on).toBe(false);
 	});
 
 	test("appends missing ids in default order, on and not pinned", () => {
@@ -122,10 +154,11 @@ describe.skipIf(!databaseUrl)("layout and stars (Postgres)", () => {
 		});
 		expect(saved.components.map((c) => c.id)).toEqual([
 			"hot",
+			"topics",
 			"history",
-			...IDS.filter((id) => id !== "hot" && id !== "history"),
+			...IDS.filter((id) => !["hot", "topics", "history"].includes(id)),
 		]);
-		expect(saved.components[1]).toEqual({
+		expect(saved.components[2]).toEqual({
 			id: "history",
 			on: false,
 			pinned: false,
@@ -150,7 +183,7 @@ describe.skipIf(!databaseUrl)("layout and stars (Postgres)", () => {
 			)}::jsonb)`,
 		);
 		const layout = await getLayout(state.db);
-		expect(layout.components).toHaveLength(8);
+		expect(layout.components).toHaveLength(9);
 		expect(layout.components[0]).toEqual({
 			id: "readiness",
 			on: false,

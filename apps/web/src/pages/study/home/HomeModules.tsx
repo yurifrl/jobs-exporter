@@ -27,6 +27,7 @@ import type { Frame } from "./Module.tsx";
 import { NewList } from "./NewList.tsx";
 import { Readiness } from "./Readiness.tsx";
 import { Starred } from "./Starred.tsx";
+import { Topics } from "./Topics.tsx";
 import { UpNext } from "./UpNext.tsx";
 
 const COMPONENTS: Record<
@@ -37,6 +38,7 @@ const COMPONENTS: Record<
 	upNext: UpNext,
 	new: NewList,
 	hot: Hot,
+	topics: Topics,
 	starred: Starred,
 	byKind: ByKind,
 	readiness: Readiness,
