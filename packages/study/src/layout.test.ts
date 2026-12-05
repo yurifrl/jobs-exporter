@@ -1,17 +1,27 @@
 // The home layout and the stars against Postgres, and the pure
 // normalisation. See sections 4 and 5 of docs/designs/study-home.md.
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
+import { blockDates, buildEntries } from "./entries.ts";
 import {
 	DEFAULT_LAYOUT,
 	getLayout,
 	listStars,
 	normalizeLayout,
+	STARS_MAX,
 	setLayout,
 	star,
 } from "./layout.ts";
-import { StudyNotFound } from "./refusal.ts";
-import { databaseUrl, useDatabase } from "./testdb.ts";
+import { StudyNotFound, StudyRefusal } from "./refusal.ts";
+import { loadSnapshot } from "./snapshot.ts";
+import { studyPages } from "./tables.ts";
+import {
+	databaseUrl,
+	fakeTracker,
+	seedFixtures,
+	TZ,
+	useDatabase,
+} from "./testdb.ts";
 
 const IDS = DEFAULT_LAYOUT.components.map((c) => c.id);
 
@@ -186,14 +196,79 @@ describe.skipIf(!databaseUrl)("layout and stars (Postgres)", () => {
 		);
 	});
 
-	test("the next star call deletes stars whose entries vanished", async () => {
+	test("a star call never deletes other stars, even of entries missing now", async () => {
 		await star(state.db, { entryId: "a", starred: true }, ENTRIES);
 		await star(state.db, { entryId: "b", starred: true }, ENTRIES);
-		// "a" is no longer an entry.
+		// "a" is not an entry right now (its page is broken, say).
 		await star(state.db, { entryId: "c", starred: true }, new Set(["b", "c"]));
-		expect([...(await listStars(state.db)).keys()].sort()).toEqual(["b", "c"]);
-		// An unstar call cleans up too.
 		await star(state.db, { entryId: "c", starred: false }, new Set(["c"]));
-		expect((await listStars(state.db)).size).toBe(0);
+		expect([...(await listStars(state.db)).keys()].sort()).toEqual(["a", "b"]);
+	});
+
+	test("star_cap: a new star beyond STARS_MAX is refused; re-starring and unstarring still work", async () => {
+		await state.client`insert into study_stars (entry_id) select 'x' || g from generate_series(1, ${STARS_MAX}::int) g`;
+		const refused = await star(
+			state.db,
+			{ entryId: "a", starred: true },
+			ENTRIES,
+		).catch((e: unknown) => e);
+		expect(refused).toBeInstanceOf(StudyRefusal);
+		expect((refused as StudyRefusal).reason).toBe("star_cap");
+		expect((refused as StudyRefusal).problems.map((p) => p.code)).toEqual([
+			"star_cap",
+		]);
+		// Re-starring one already starred is not a new star.
+		await star(state.db, { entryId: "x1", starred: true }, new Set(["x1"]));
+		await star(state.db, { entryId: "x1", starred: false }, ENTRIES);
+		await star(state.db, { entryId: "a", starred: true }, ENTRIES);
+		expect((await listStars(state.db)).size).toBe(STARS_MAX);
+	});
+
+	test("a star on a piece survives its page being broken for a while (review sequence)", async () => {
+		const tracker = fakeTracker();
+		await seedFixtures(state.db, tracker, new Date("2026-12-01T12:00:00Z"));
+		const ids = async () => {
+			const snap = await loadSnapshot(state.db, tracker, {
+				now: new Date("2026-12-03T15:00:00Z"),
+				timeZone: TZ,
+			});
+			const pages = snap.topics.flatMap((t) =>
+				t.page ? [{ id: t.page.id, version: t.page.version }] : [],
+			);
+			return new Set(
+				buildEntries(
+					snap,
+					await blockDates(state.db, pages, new Map()),
+					new Map(),
+				).map((e) => e.id),
+			);
+		};
+		await star(
+			state.db,
+			{ entryId: "k8s-networking/dns", starred: true },
+			await ids(),
+		);
+		const [row] = await state.db.select().from(studyPages);
+		if (!row) throw new Error("no page");
+		const original = structuredClone(row.document);
+		const broken = structuredClone(row.document) as {
+			elements: Record<string, { props: Record<string, unknown> }>;
+		};
+		(broken.elements.dns as { props: Record<string, unknown> }).props.prompt =
+			5;
+		await state.db
+			.update(studyPages)
+			.set({ document: broken })
+			.where(eq(studyPages.id, row.id));
+		const during = await ids();
+		expect(during.has("k8s-networking/dns")).toBe(false);
+		await star(state.db, { entryId: "k8s-networking", starred: true }, during);
+		await state.db
+			.update(studyPages)
+			.set({ document: original })
+			.where(eq(studyPages.id, row.id));
+		expect([...(await listStars(state.db)).keys()]).toContain(
+			"k8s-networking/dns",
+		);
 	});
 });

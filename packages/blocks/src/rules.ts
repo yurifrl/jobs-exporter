@@ -1184,6 +1184,8 @@ export const PAGE_REFUSALS = {
 	probe_cap: "the 16th probe by an AI caller today",
 	point_unknown:
 		"a practice tick that is not a point of its story (0 to 3, the STAR parts) or probe",
+	star_cap:
+		"study.star on a new entry when 2,000 are starred already (unstar some first)",
 	cv_quote_mismatch:
 		"a topic's CV evidence whose quote is not in the item's current text (whitespace collapsed)",
 } as const satisfies Record<string, string>;

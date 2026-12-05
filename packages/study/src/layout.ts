@@ -3,9 +3,10 @@
 // `HOME_COMPONENTS`, because packages never import each other;
 // `apps/api/src/study-lists.test.ts` is where such lists are kept equal.
 
-import { notInArray, sql } from "drizzle-orm";
+import { problem } from "@exporter/blocks";
+import { count, eq, sql } from "drizzle-orm";
 import type { Db } from "./db.ts";
-import { StudyNotFound } from "./refusal.ts";
+import { StudyNotFound, StudyRefusal } from "./refusal.ts";
 import { studyHomeLayout, studyStars } from "./tables.ts";
 
 /** The home's components, in the default order: the contract's `HOME_COMPONENTS`. */
@@ -96,36 +97,49 @@ export async function listStars(db: Db): Promise<Map<string, Date>> {
 	return new Map(rows.map((r) => [r.entryId, r.createdAt]));
 }
 
+/** At most this many stars are kept; a new one beyond it is refused `star_cap`. */
+export const STARS_MAX = 2000;
+
 /**
  * Stars or unstars an entry. `entryIds` are the current entries' ids: an id
- * outside it cannot be starred (`StudyNotFound`), unstarring always works,
- * and stars of entries that no longer exist are deleted by every call.
+ * outside it cannot be starred (`StudyNotFound`), and unstarring always
+ * works. Nothing else is deleted: a star whose entry is missing now (a page
+ * broken for a while, a block removed) is ignored by reads and comes back
+ * when its entry does. A new star beyond `STARS_MAX` is refused `star_cap`.
  */
 export async function star(
 	db: Db,
 	input: { entryId: string; starred: boolean },
 	entryIds: ReadonlySet<string>,
 ): Promise<{ entryId: string; starred: boolean }> {
-	if (input.starred && !entryIds.has(input.entryId)) {
+	if (!input.starred) {
+		await db.delete(studyStars).where(eq(studyStars.entryId, input.entryId));
+		return { entryId: input.entryId, starred: false };
+	}
+	if (!entryIds.has(input.entryId)) {
 		throw new StudyNotFound(`no entry ${input.entryId}`);
 	}
-	const live = [...entryIds];
 	await db.transaction(async (tx) => {
+		// One writer at a time, so two calls cannot both take the last place.
+		await tx.execute(sql`lock table ${studyStars} in share row exclusive mode`);
+		const [had] = await tx
+			.select({ id: studyStars.entryId })
+			.from(studyStars)
+			.where(eq(studyStars.entryId, input.entryId));
+		if (had) return;
+		const [row] = await tx.select({ n: count() }).from(studyStars);
+		if ((row?.n ?? 0) >= STARS_MAX)
+			throw new StudyRefusal("star_cap", [
+				problem(
+					"star_cap",
+					"/entryId",
+					`${STARS_MAX} entries are starred already; unstar some before starring another`,
+				),
+			]);
 		await tx
-			.delete(studyStars)
-			.where(
-				live.length > 0 ? notInArray(studyStars.entryId, live) : sql`true`,
-			);
-		if (input.starred) {
-			await tx
-				.insert(studyStars)
-				.values({ entryId: input.entryId })
-				.onConflictDoNothing();
-		} else {
-			await tx
-				.delete(studyStars)
-				.where(sql`${studyStars.entryId} = ${input.entryId}`);
-		}
+			.insert(studyStars)
+			.values({ entryId: input.entryId })
+			.onConflictDoNothing();
 	});
-	return { entryId: input.entryId, starred: input.starred };
+	return { entryId: input.entryId, starred: true };
 }
