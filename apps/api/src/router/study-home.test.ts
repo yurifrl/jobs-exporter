@@ -48,6 +48,7 @@ const as = (startedBy: StartedBy) => ({ context: { startedBy } });
 const page = as("page");
 const mcp = as("mcp");
 const chat = as("chat");
+const agent = as("agent");
 
 async function failure(promise: Promise<unknown>) {
 	const error = await promise.then(
@@ -224,6 +225,18 @@ describe.skipIf(!TEST_DATABASE_URL)("study home and library (Postgres)", () => {
 		expect(await stars()).toEqual([id]);
 	});
 
+	test("a new star beyond 2,000 is refused star_cap", async () => {
+		const r = await seed();
+		await db.execute(
+			sql`insert into study_stars (entry_id) select 'x' || g from generate_series(1, 2000) g`,
+		);
+		const refused = await failure(
+			call(r.study.star, { entryId: "k8s-networking", starred: true }, page),
+		);
+		expect(refused.code).toBe("BAD_REQUEST");
+		expect(refused.data?.reason).toBe("star_cap");
+	});
+
 	test("setHomeLayout normalises and home returns it", async () => {
 		const r = router();
 		const saved = await call(
@@ -264,7 +277,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study home and library (Postgres)", () => {
 
 	test("star and setHomeLayout are attended only; library is open", async () => {
 		const r = await seed();
-		for (const who of [mcp, chat]) {
+		for (const who of [mcp, chat, agent]) {
 			const star = await failure(
 				call(r.study.star, { entryId: "k8s-networking", starred: true }, who),
 			);
