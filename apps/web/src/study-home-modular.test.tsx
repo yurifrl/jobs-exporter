@@ -122,6 +122,7 @@ function entry(id: string, over: Partial<EntryView> = {}): EntryView {
 		progress: null,
 		score: 1,
 		starred: false,
+		off: false,
 		start: { to: "block", topic: "k8s", block: id },
 		...over,
 	};

@@ -1166,6 +1166,8 @@ export const EntryView = z.object({
 	progress: z.string().nullable(),
 	score: z.number(),
 	starred: z.boolean(),
+	/** Switched off on this server: an sql exercise while SQL exercises are off. */
+	off: z.boolean(),
 	start: EntryStart,
 });
 export type EntryView = z.infer<typeof EntryView>;

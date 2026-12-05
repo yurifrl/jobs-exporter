@@ -94,6 +94,7 @@ export function startLabel(state: EntryState): string {
  * when there is something to do.
  */
 export function idleText(entry: EntryView): string | null {
+	if (entry.off) return "Switched off on this server";
 	if (entry.kind === "cards" && entry.count === 0) return "No cards";
 	return null;
 }

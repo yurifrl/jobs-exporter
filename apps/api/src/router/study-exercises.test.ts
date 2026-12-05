@@ -412,6 +412,18 @@ describe.skipIf(!TEST_DATABASE_URL)(
 					(i) => i.kind === "check" && i.block === "per-service",
 				),
 			).toBe(false);
+			// The home does not recommend it, and the Library marks it off.
+			const id = "sql-indexes/per-service";
+			const upNext = async (router: typeof r) =>
+				(await call(router.study.home, {}, page)).upNext.map((e) => e.id);
+			expect(await upNext(r)).toContain(id);
+			expect(await upNext(off)).not.toContain(id);
+			const offIn = async (router: typeof r) =>
+				(await call(router.study.library, { limit: 100 }, page)).entries
+					.filter((e) => e.off)
+					.map((e) => e.id);
+			expect(await offIn(r)).toEqual([]);
+			expect(await offIn(off)).toEqual([id]);
 		}, 60_000);
 	},
 );

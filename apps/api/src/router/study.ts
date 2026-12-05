@@ -1001,6 +1001,8 @@ export function studyRouter({
 			cv,
 			submissionIds,
 		});
+	// What this server can check: sessions, home and entries leave out what it cannot.
+	const available = { sql: engines.sql !== undefined };
 	// Block dates by page, kept between calls (the package refreshes a page's
 	// only when its version moved).
 	const datesCache: DatesCache = new Map();
@@ -1013,10 +1015,9 @@ export function studyRouter({
 			snap,
 			await blockDates(db, pages, datesCache),
 			await listStars(db),
+			available,
 		);
 	}
-	// What this server can check: sessions and home leave out what it cannot.
-	const available = { sql: engines.sql !== undefined };
 
 	/**
 	 * A session's scope from its input: a submission (its own interview), or

@@ -46,6 +46,7 @@ function entry(id: string, over: Partial<Entry> = {}): Entry {
 		score: 0.5,
 		starred: false,
 		starredAt: null,
+		off: false,
 		start: { to: "block", topic: "alpha", block: id },
 		...over,
 	};
@@ -529,6 +530,39 @@ describe("homeParts", () => {
 		expect(none.highlight).toBeNull();
 		expect(none.upNext).toEqual([]);
 		expect(none.hot).toEqual([]);
+	});
+
+	test("an entry switched off on this server (an sql exercise with SQL off) is not recommended", () => {
+		const t = { slug: "sqlt", title: "SQLT" };
+		const sql = entry("sqlt/q", {
+			kind: "exercise",
+			group: "exercise",
+			subtype: "sql",
+			topic: t,
+			score: 9,
+			off: true,
+		});
+		const page = entry("sqlt", {
+			kind: "topic",
+			group: "topic",
+			subtype: null,
+			topic: t,
+			score: 9,
+		});
+		const other = entry("alpha/c1", { score: 1 });
+		const snapshot = snapshotOf({
+			topics: [topicOf("sqlt", { demand: [7] }), topicOf("alpha")],
+			submissions: subs,
+		});
+		const parts = homeParts(snapshot, [sql, page, other]);
+		expect(parts.highlight?.entry.id).toBe("alpha/c1");
+		expect(parts.upNext.map((e) => e.id)).toEqual(["alpha/c1"]);
+		expect(parts.hot.map((h) => h.entry.id)).toEqual(["alpha/c1"]);
+		// Switched on, it is the pick.
+		expect(
+			homeParts(snapshot, [{ ...sql, off: false }, page, other]).highlight
+				?.entry.id,
+		).toBe("sqlt/q");
 	});
 
 	test("everything done leaves no highlight", () => {

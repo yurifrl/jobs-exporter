@@ -205,6 +205,52 @@ describe("entries of every block kind", () => {
 	const drillTitle =
 		drillElement?.type === "Drill" ? drillElement.props.title : "";
 
+	test("with SQL exercises off, sql exercises are off and do not count toward the topic page", () => {
+		const off = byId(
+			buildEntries(
+				snapshotOf({ topics: [topic] }),
+				datesOf([topic]),
+				new Map(),
+				{
+					sql: false,
+				},
+			),
+		);
+		expect([...off.values()].filter((x) => x.off).map((x) => x.id)).toEqual([
+			"all-kinds/sql",
+		]);
+		expect(e.get("all-kinds/sql")?.off).toBe(false);
+		const base = topicOf("so-t", {
+			page: [{ check: "choice", key: "a" }],
+			latest: { a: { correct: true, at: NOW } },
+		});
+		const sqlTopic = extend(base, {
+			sql: {
+				type: "Check",
+				props: {
+					...exampleSqlCheck,
+					dataset: 1,
+					...topicProps("so-t"),
+					source: 1,
+				},
+			} as never,
+		});
+		const build = (sql: boolean) =>
+			byId(
+				buildEntries(
+					snapshotOf({ topics: [sqlTopic] }),
+					datesOf([sqlTopic]),
+					new Map(),
+					{ sql },
+				),
+			).get("so-t");
+		expect(build(true)?.state).toBe("inProgress");
+		expect(build(false)).toMatchObject({
+			state: "done",
+			progress: "1 of 1 pieces",
+		});
+	});
+
 	test("titles: a deck without a title, a check's prompt, a topic's title", () => {
 		expect(e.get("all-kinds/deck-0")?.title).toBe("2 cards on ALL-KINDS");
 		expect(e.get("all-kinds/pick")?.title).toBe("?");

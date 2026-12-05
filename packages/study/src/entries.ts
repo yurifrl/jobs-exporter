@@ -99,8 +99,13 @@ export type Entry = {
 	starred: boolean;
 	/** When it was starred, for the home's newest-first order; the router strips it. */
 	starredAt: Date | null;
+	/** Switched off on this server: an sql exercise while SQL exercises are off. */
+	off: boolean;
 	start: EntryStart;
 };
+
+/** What this server can check (the router's `available`). */
+export type Available = { sql: boolean };
 
 /** The kind labels the Library's search reads (the mock's, `mocks.js`). */
 const KIND_LABEL: Record<EntryKind, string> = {
@@ -220,8 +225,8 @@ const minutesOf = (m: number) => Math.max(1, Math.round(m));
  * stay entries (the Library, New) but are never recommended and do not keep
  * a topic page from done.
  */
-const hasWork = (e: Pick<Entry, "kind" | "count">) =>
-	e.kind !== "diagram" && !(e.kind === "cards" && e.count === 0);
+const hasWork = (e: Pick<Entry, "kind" | "count" | "off">) =>
+	e.kind !== "diagram" && !(e.kind === "cards" && e.count === 0) && !e.off;
 
 type Piece = Pick<
 	Entry,
@@ -405,19 +410,23 @@ function pieceOf(
  * pieces, then war rooms, then night-before sheets. A page that fails
  * `checkPage` gives its topic entry and no pieces. A block with no dates
  * falls back to its page's. Days are in the snapshot's zone. The same
- * snapshot and clock give the same entries; a duplicate ID is dropped.
+ * snapshot and clock give the same entries; a duplicate ID is dropped. An
+ * sql exercise is `off` when `available.sql` is false.
  */
 export function buildEntries(
 	snapshot: Snapshot,
 	dates: ReadonlyMap<number, PageDates>,
 	stars: ReadonlyMap<string, Date>,
+	available: Available = { sql: true },
 ): Entry[] {
 	const zone = snapshot.timeZone;
 	const scores = new Map(scoreTopics(snapshot).map((s) => [s.slug, s.score]));
 	const due = new Set(dueCards(snapshot).map((c) => c.id));
 	const entries = new Map<string, Entry>();
+	const off = (e: Pick<Entry, "kind" | "subtype">) =>
+		e.kind === "exercise" && e.subtype === "sql" && !available.sql;
 	const add = (
-		entry: Omit<Entry, "day" | "addedDay" | "starred" | "starredAt"> & {
+		entry: Omit<Entry, "day" | "addedDay" | "starred" | "starredAt" | "off"> & {
 			state: EntryState;
 		},
 	) => {
@@ -428,6 +437,7 @@ export function buildEntries(
 			addedDay: dayOf(entry.addedAt, zone),
 			starred: stars.has(entry.id),
 			starredAt: stars.get(entry.id) ?? null,
+			off: off(entry),
 		});
 	};
 
@@ -442,14 +452,19 @@ export function buildEntries(
 			changedAt: topic.row.updatedAt,
 		};
 		const evidence = evidenceOf(snapshot, topic);
-		const pieces: (Piece & { id: string; dates: Dates; start: EntryStart })[] =
-			[];
+		const pieces: (Piece & {
+			id: string;
+			off: boolean;
+			dates: Dates;
+			start: EntryStart;
+		})[] = [];
 		for (const [key, block] of orderedBlocks(topic.page.document)) {
 			const piece = pieceOf(snapshot, topic, key, block, due, evidence);
 			if (!piece) continue;
 			pieces.push({
 				...piece,
 				id: `${slug}/${key}`,
+				off: off(piece),
 				dates: pageDates?.blocks.get(key) ?? own,
 				start:
 					piece.kind === "drill"
@@ -485,7 +500,7 @@ export function buildEntries(
 			score,
 			start: { to: "topic", topic: slug },
 		});
-		for (const { id, dates: d, start, ...piece } of pieces)
+		for (const { id, dates: d, start, off: _, ...piece } of pieces)
 			add({ id, ...piece, topic: ref, ...d, score, start });
 	}
 
@@ -514,7 +529,7 @@ function addPrep(
 	snapshot: Snapshot,
 	scores: ReadonlyMap<string, number>,
 	add: (
-		entry: Omit<Entry, "day" | "addedDay" | "starred" | "starredAt"> & {
+		entry: Omit<Entry, "day" | "addedDay" | "starred" | "starredAt" | "off"> & {
 			state: EntryState;
 		},
 	) => void,

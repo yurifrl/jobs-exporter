@@ -134,6 +134,7 @@ function entry(id: string, over: Partial<EntryView> = {}): EntryView {
 		progress: null,
 		score: 1,
 		starred: false,
+		off: false,
 		start: { to: "block", topic: "k8s", block: id },
 		...over,
 	};
@@ -240,6 +241,22 @@ describe("EntryRow", () => {
 		expect(c.host.querySelector(".st-e-foot .st-btn")).toBeNull();
 		expect(text(c.host.querySelector(".st-e-quiet"))).toBe("No cards");
 		await c.done();
+	});
+
+	test("an entry switched off on this server says so quietly instead of Start", async () => {
+		const m = await row(
+			entry("q", {
+				kind: "exercise",
+				group: "exercise",
+				subtype: "sql",
+				off: true,
+			}),
+		);
+		expect(m.host.querySelector(".st-e-start")).toBeNull();
+		expect(text(m.host.querySelector(".st-e-quiet"))).toBe(
+			"Switched off on this server",
+		);
+		await m.done();
 	});
 
 	test("links the title and Start to the entry, and says when and how long", async () => {
