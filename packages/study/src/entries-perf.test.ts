@@ -1,6 +1,7 @@
 // How long buildEntries takes over a large library: 64 topic pages of 23
 // pieces (about 1,550 entries), the review's synthetic snapshot. Every home,
 // Library and star call builds the entries, so this bounds their CPU time.
+import type { PageDocument } from "@exporter/blocks";
 import { describe, expect, test } from "vitest";
 import { buildEntries } from "./entries.ts";
 import type { SnapshotTopic } from "./snapshot.ts";
@@ -36,7 +37,8 @@ function largeSnapshot() {
 		});
 		// Ten cards in each deck.
 		let k = 0;
-		for (const element of Object.values(topic.page?.document.elements ?? {}))
+		const document = topic.page?.document as PageDocument;
+		for (const element of Object.values(document.elements))
 			if (element.type === "Deck") {
 				element.props.cards = topic.cards.slice(k, k + 10).map((c) => c.id);
 				k += 10;
