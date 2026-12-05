@@ -610,6 +610,17 @@ describe("the home's components", () => {
 		await m.done();
 	});
 
+	test("Hot's counts agree in number: one of one application, none of many", async () => {
+		const { hotReason } = await import("./pages/study/home/Hot.tsx");
+		const row = home().hot[0] as StudyHome["hot"][number];
+		expect(hotReason({ ...row, inPlay: 1, activeCount: 1 })).toBe(
+			"in 1 of 1 application · mastery 20% · score 5.7",
+		);
+		expect(hotReason({ ...row, inPlay: 0, activeCount: 14 })).toBe(
+			"in 0 of 14 applications · mastery 20% · score 5.7",
+		);
+	});
+
 	test("New says what the day brought and links to it", async () => {
 		const { m } = await modules(home());
 		const foot = mod(m.host, "New").querySelector(".st-mod-foot");

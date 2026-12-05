@@ -267,7 +267,8 @@ function pieceOf(
 				group: "cards",
 				count: live.length,
 				title:
-					block.props.title ?? `${live.length} cards on ${topic.row.title}`,
+					block.props.title ??
+					`${live.length} ${live.length === 1 ? "card" : "cards"} on ${topic.row.title}`,
 				summary: live[0] ? line(live[0].front) : null,
 				minutes: minutesOf(live.length * MINUTES.card),
 				due: due > 0 ? due : null,
@@ -497,7 +498,10 @@ export function buildEntries(
 							? "inProgress"
 							: "notTried",
 			due: dueCount > 0 ? dueCount : null,
-			progress: tried > 0 ? `${tried} of ${counted.length} pieces` : null,
+			progress:
+				tried > 0
+					? `${tried} of ${counted.length} ${counted.length === 1 ? "piece" : "pieces"}`
+					: null,
 			score,
 			start: { to: "topic", topic: slug },
 		});

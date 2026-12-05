@@ -247,7 +247,7 @@ describe("entries of every block kind", () => {
 		expect(build(true)?.state).toBe("inProgress");
 		expect(build(false)).toMatchObject({
 			state: "done",
-			progress: "1 of 1 pieces",
+			progress: "1 of 1 piece",
 		});
 	});
 
@@ -485,6 +485,25 @@ describe("state", () => {
 		expect(at([calm({})]).get("tp-t")?.state).toBe("notTried");
 	});
 
+	test("counts say one in the singular: one card on a deck, one open application", () => {
+		const topic = topicOf("one-t", {
+			page: [{ deck: [1] }],
+			cards: (id) => [newCard(id, 1)],
+		});
+		const e = byId(
+			buildEntries(
+				snapshotOf({
+					topics: [topic],
+					submissions: [submission(5, "applied", "Solo", 9)],
+				}),
+				datesOf([topic]),
+				new Map(),
+			),
+		);
+		expect(e.get("one-t/deck-0")?.title).toBe("1 card on ONE-T");
+		expect(e.get("company/9")?.summary).toBe("1 open application: SRE");
+	});
+
 	test("a deck with no live cards does not keep its topic page from done", () => {
 		const topic = topicOf("ed-t", {
 			page: [{ deck: [99] }, { check: "choice", key: "a" }],
@@ -500,7 +519,7 @@ describe("state", () => {
 		const deck = [...e.values()].find((x) => x.kind === "cards");
 		expect(deck?.count).toBe(0);
 		expect(e.get("ed-t")?.state).toBe("done");
-		expect(e.get("ed-t")?.progress).toBe("1 of 1 pieces");
+		expect(e.get("ed-t")?.progress).toBe("1 of 1 piece");
 	});
 
 	test("new: not tried and changed on the latest update day only", () => {

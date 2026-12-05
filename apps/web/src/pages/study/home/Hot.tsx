@@ -7,11 +7,11 @@ import { EmptyNote, type Frame, Module } from "./Module.tsx";
 
 type HotRow = StudyHome["hot"][number];
 
-/** "in 9 of 14 applications · mastery 20% · score 5.7" */
+/** "in 9 of 14 applications · mastery 20% · score 5.7" ("in 1 of 1 application"). */
 export function hotReason(row: HotRow): string {
 	const parts = [
 		row.activeCount > 0
-			? `in ${row.inPlay} of ${row.activeCount} applications`
+			? `in ${row.inPlay} of ${row.activeCount} ${row.activeCount === 1 ? "application" : "applications"}`
 			: null,
 		row.mastery === null
 			? "not studied"
