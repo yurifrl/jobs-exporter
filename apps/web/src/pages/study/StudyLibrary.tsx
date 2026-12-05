@@ -19,6 +19,7 @@ import {
 	type LibraryFilters,
 	NO_FILTERS,
 	parseLibraryQuery,
+	SEARCH_MAX,
 } from "./libraryQuery.ts";
 import "./study.css";
 
@@ -273,6 +274,7 @@ function LibraryBody() {
 								type="search"
 								placeholder="Search the library"
 								autoComplete="off"
+								maxLength={SEARCH_MAX}
 								value={text}
 								onChange={(event) => type(event.target.value)}
 							/>

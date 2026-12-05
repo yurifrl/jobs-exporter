@@ -6,6 +6,7 @@ import {
 	type EntryGroup,
 	LIBRARY_SORTS,
 	type LibrarySort,
+	StudyLibraryInput,
 } from "@exporter/contract";
 import { hashOf } from "../../route.ts";
 
@@ -30,9 +31,18 @@ export const NO_FILTERS: LibraryFilters = {
 	sort: "newest",
 };
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** The longest search the server takes (`StudyLibraryInput`'s `q`). */
+export const SEARCH_MAX = 200;
 
-/** The filters in a hash query (with or without its `?`); bad values are dropped. */
+/** The value when the server would take it, else null: a bad link never breaks the page. */
+function valid<T>(
+	schema: { safeParse(v: unknown): { success: boolean } },
+	value: T | null,
+): T | null {
+	return value !== null && schema.safeParse(value).success ? value : null;
+}
+
+/** The filters in a hash query (with or without its `?`); bad values are dropped, a long search is cut. */
 export function parseLibraryQuery(
 	search: string | URLSearchParams,
 ): LibraryFilters {
@@ -45,11 +55,11 @@ export function parseLibraryQuery(
 	const since = params.get("since");
 	return {
 		kind: ENTRY_GROUPS.find((g) => g === kind) ?? null,
-		topic: params.get("topic") || null,
+		topic: valid(StudyLibraryInput.shape.topic, params.get("topic")),
 		starred: params.get("starred") === "1",
 		fresh: params.get("new") === "1",
-		since: since !== null && DAY.test(since) ? since : null,
-		q: params.get("q")?.trim() ?? "",
+		since: valid(StudyLibraryInput.shape.since, since),
+		q: params.get("q")?.trim().slice(0, SEARCH_MAX).trim() ?? "",
 		sort: LIBRARY_SORTS.find((s) => s === sort) ?? "newest",
 	};
 }

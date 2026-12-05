@@ -152,7 +152,7 @@ function library(
 			groups: { check: 3, drill: 2, cards: 1 },
 			topics: [
 				{ slug: "k8s", title: "Kubernetes", n: 4 },
-				{ slug: "tf", title: "Terraform", n: 2 },
+				{ slug: "terraform", title: "Terraform", n: 2 },
 			],
 		},
 		today: TODAY,
@@ -490,6 +490,23 @@ describe("library query", () => {
 	});
 });
 
+describe("library query, bad values", () => {
+	test("a topic that is not a slug, a day that is not a date and an overlong search are dropped or cut", async () => {
+		const { parseLibraryQuery, NO_FILTERS } = await import(
+			"./pages/study/libraryQuery.ts"
+		);
+		for (const topic of ["Bad Topic!", "../x", "a", "x".repeat(61), "a--b"])
+			expect(
+				parseLibraryQuery(new URLSearchParams({ topic, kind: "drill" })),
+			).toEqual({ ...NO_FILTERS, kind: "drill" });
+		expect(parseLibraryQuery("since=2026-13-45").since).toBeNull();
+		expect(parseLibraryQuery(`q=${"y".repeat(300)}`).q).toHaveLength(200);
+		expect(parseLibraryQuery("topic=k8s-networking").topic).toBe(
+			"k8s-networking",
+		);
+	});
+});
+
 describe("the Library", () => {
 	async function open(
 		reply: (
@@ -617,7 +634,7 @@ describe("the Library", () => {
 		await m.click(button(m.host, "New only"));
 		expect(calls().at(-1)).toMatchObject({
 			kind: "drill",
-			topic: "tf",
+			topic: "terraform",
 			starred: "yes",
 			new: "yes",
 			limit: 18,
@@ -625,7 +642,7 @@ describe("the Library", () => {
 		});
 		const hash = location.hash;
 		expect(hash).toContain("kind=drill");
-		expect(hash).toContain("topic=tf");
+		expect(hash).toContain("topic=terraform");
 		expect(hash).toContain("starred=1");
 		expect(hash).toContain("new=1");
 		expect(pressed(m.host, "Starred only")).toBe("true");
@@ -647,6 +664,19 @@ describe("the Library", () => {
 		expect(pressed(m.host, "All kinds")).toBe("true");
 		expect(pressed(m.host, "New only")).toBe("false");
 		expect(calls().at(-1)?.kind).toBeUndefined();
+		await m.done();
+	});
+
+	test("a bad topic in the link opens the Library without it; the search box takes at most 200 characters", async () => {
+		location.hash = "#study/library?kind=drill&topic=Not%20A%20Slug";
+		const { m, calls } = await open(() => library([entry("a")]));
+		expect(calls()[0]).toMatchObject({ kind: "drill" });
+		expect(calls()[0]?.topic).toBeUndefined();
+		expect(ids(m.host)).toEqual(["a"]);
+		expect(m.host.querySelector(".st-error, [role=alert]")).toBeNull();
+		expect(
+			m.host.querySelector('input[type="search"]')?.getAttribute("maxlength"),
+		).toBe("200");
 		await m.done();
 	});
 
@@ -801,7 +831,7 @@ describe("the Library", () => {
 	});
 
 	test("an empty result says what matched nothing and clears the filters", async () => {
-		location.hash = "#study/library?kind=drill&topic=tf&new=1";
+		location.hash = "#study/library?kind=drill&topic=terraform&new=1";
 		const { m, calls } = await open((input) =>
 			input.kind === undefined
 				? library([entry("a")])
