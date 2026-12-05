@@ -10,13 +10,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { client, type Failure, failureOf } from "../../client.ts";
 import { ErrorNote } from "../../components/ui.tsx";
 import { navigate, parseHash, useHash } from "../../route.ts";
-import {
-	daysAgo,
-	dayText,
-	EntryCard,
-	EntryRow,
-	localToday,
-} from "./home/entries.tsx";
+import { daysAgo, dayText, EntryCard, EntryRow } from "./home/entries.tsx";
 import { StarProvider } from "./home/stars.tsx";
 import {
 	buildLibraryHash,
@@ -51,7 +45,7 @@ function readView(): View {
 
 type Loaded = Pick<
 	StudyLibraryOutput,
-	"entries" | "total" | "all" | "counts"
+	"entries" | "total" | "all" | "counts" | "today"
 > & {
 	/** The sort these results came in: day headers only for newest. */
 	sort: LibraryFilters["sort"];
@@ -113,16 +107,15 @@ function describe(filters: LibraryFilters, topicTitle: string | null): string {
 	return parts.length === 0 ? last : `${parts.join(", ")} and ${last}`;
 }
 
-/** `today` is the local date (YYYY-MM-DD); tests pass their own. */
-export function StudyLibrary({ today }: { today?: string }) {
+export function StudyLibrary() {
 	return (
 		<StarProvider>
-			<LibraryBody today={today ?? localToday()} />
+			<LibraryBody />
 		</StarProvider>
 	);
 }
 
-function LibraryBody({ today }: { today: string }) {
+function LibraryBody() {
 	const hash = useHash();
 	const [filters, setFilters] = useState<LibraryFilters>(() =>
 		parseLibraryQuery(parseHash(location.hash).params),
@@ -422,7 +415,7 @@ function LibraryBody({ today }: { today: string }) {
 							entries={data.entries}
 							grouped={data.sort === "newest"}
 							view={view}
-							today={today}
+							today={data.today}
 						/>
 					)}
 					{data !== null && data.entries.length < data.total && (

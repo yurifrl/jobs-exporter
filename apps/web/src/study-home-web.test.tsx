@@ -155,6 +155,7 @@ function library(
 				{ slug: "tf", title: "Terraform", n: 2 },
 			],
 		},
+		today: TODAY,
 		latestDay: TODAY,
 		latestCounts: { added: 1, changed: 0 },
 		...over,
@@ -491,15 +492,16 @@ describe("library query", () => {
 
 describe("the Library", () => {
 	async function open(
-		reply: (input: Record<string, unknown>) => StudyLibraryOutput,
-		today = TODAY,
+		reply: (
+			input: Record<string, unknown>,
+		) => StudyLibraryOutput | Promise<StudyLibraryOutput>,
 	) {
 		const seen = fakeClient({
 			"study.library": (input) => reply(input as Record<string, unknown>),
 			"study.star": (input) => input,
 		});
 		const { StudyLibrary } = await import("./pages/study/StudyLibrary.tsx");
-		const m = await mount(<StudyLibrary today={today} />);
+		const m = await mount(<StudyLibrary />);
 		const calls = () =>
 			seen
 				.filter((s) => s.op === "study.library")
@@ -540,6 +542,27 @@ describe("the Library", () => {
 		expect(text(m.host.querySelector(".st-lib-status"))).toContain(
 			"Showing 4 of 4 (9 in all)",
 		);
+		await m.done();
+	});
+
+	test("Today and Yesterday follow the server's day, not the browser's, and move with each answer", async () => {
+		let today = "2026-12-05";
+		const { m } = await open(() =>
+			library(
+				[entry("a"), entry("c", { addedDay: "2026-12-03", day: "2026-12-03" })],
+				{ today },
+			),
+		);
+		const heads = () =>
+			[...m.host.querySelectorAll(".st-day-head")].map(
+				(h) => h.firstChild?.textContent,
+			);
+		expect(heads()).toEqual(["Yesterday · 4 December", "3 December"]);
+		// Past midnight, the next answer moves the headers along.
+		today = "2026-12-04";
+		await m.click(button(m.host, "Starred only"));
+		await m.click(button(m.host, "Starred only"));
+		expect(heads()).toEqual(["Today · 4 December", "Yesterday · 3 December"]);
 		await m.done();
 	});
 
@@ -667,7 +690,7 @@ describe("the Library", () => {
 		});
 		expect(seen).toBeDefined();
 		const { StudyLibrary } = await import("./pages/study/StudyLibrary.tsx");
-		const m = await mount(<StudyLibrary today={TODAY} />);
+		const m = await mount(<StudyLibrary />);
 		await m.click(button(m.host, "Drills"));
 		const results = m.host.querySelector(".st-lib-results");
 		expect(results?.getAttribute("aria-busy")).toBe("true");
