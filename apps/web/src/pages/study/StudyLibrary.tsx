@@ -47,8 +47,8 @@ type Loaded = Pick<
 	StudyLibraryOutput,
 	"entries" | "total" | "all" | "counts" | "today"
 > & {
-	/** The sort these results came in: day headers only for newest. */
-	sort: LibraryFilters["sort"];
+	/** The filters these results came for: Load more asks with the same, and day headers show only for newest. */
+	filters: LibraryFilters;
 };
 
 async function fetchPage(
@@ -66,7 +66,7 @@ async function fetchPage(
 		limit: PAGE_SIZE,
 		offset,
 	});
-	return { ...result, sort: filters.sort };
+	return { ...result, filters };
 }
 
 /** "Today · 4 December", "Yesterday · 3 December", then "2 December". */
@@ -206,15 +206,22 @@ function LibraryBody() {
 		}
 	};
 
+	// Load more waits for any load in flight, asks with the filters the shown
+	// results came for, and drops a page that came for other filters.
 	const loadMore = useCallback(() => {
-		if (data === null) return;
+		if (data === null || loading || loadingMore) return;
 		const id = ++call.current;
 		setLoadingMore(true);
-		fetchPage(filters, data.entries.length).then(
+		fetchPage(data.filters, data.entries.length).then(
 			(result) => {
 				if (id !== call.current) return;
 				setData((previous) => {
 					if (previous === null) return result;
+					if (
+						buildLibraryHash(previous.filters) !==
+						buildLibraryHash(result.filters)
+					)
+						return previous;
 					const have = new Set(previous.entries.map((e) => e.id));
 					return {
 						...result,
@@ -232,7 +239,7 @@ function LibraryBody() {
 				setLoadingMore(false);
 			},
 		);
-	}, [data, filters]);
+	}, [data, loading, loadingMore]);
 
 	const active = filtersActive(filters) || text.trim() !== "";
 	const clear = () => apply({ ...NO_FILTERS, sort: filters.sort, q: "" });
@@ -413,7 +420,7 @@ function LibraryBody() {
 					) : (
 						<Entries
 							entries={data.entries}
-							grouped={data.sort === "newest"}
+							grouped={data.filters.sort === "newest"}
 							view={view}
 							today={data.today}
 						/>
@@ -423,7 +430,7 @@ function LibraryBody() {
 							<button
 								type="button"
 								className="st-btn"
-								disabled={loadingMore}
+								disabled={loading || loadingMore}
 								onClick={loadMore}
 							>
 								Load more

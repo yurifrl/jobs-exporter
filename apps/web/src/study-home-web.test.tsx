@@ -729,6 +729,77 @@ describe("the Library", () => {
 		await m.done();
 	});
 
+	test("Load more is disabled while a filter loads, so two result sets never mix", async () => {
+		const all = Array.from({ length: 20 }, (_, i) => entry(`e${i}`));
+		let release: (v: StudyLibraryOutput) => void = () => {};
+		const { m, calls } = await open((input) => {
+			if (input.kind === "drill")
+				return new Promise<StudyLibraryOutput>((resolve) => {
+					release = resolve;
+				});
+			const offset = Number(input.offset ?? 0);
+			return library(all.slice(offset, offset + 18), { total: 20, all: 20 });
+		});
+		await m.click(button(m.host, "Drills"));
+		const more = button(m.host, "Load more") as HTMLButtonElement;
+		expect(more.disabled).toBe(true);
+		await m.click(more);
+		expect(calls().filter((c) => c.offset === 18)).toEqual([]);
+		await m.act(async () =>
+			release(library([entry("d1"), entry("d2")], { total: 30, all: 20 })),
+		);
+		expect(ids(m.host)).toEqual(["d1", "d2"]);
+		await m.click(button(m.host, "Load more"));
+		expect(calls().at(-1)).toMatchObject({ kind: "drill", offset: 2 });
+		await m.done();
+	});
+
+	test("a Load more answer for other filters is dropped", async () => {
+		const all = Array.from({ length: 20 }, (_, i) => entry(`e${i}`));
+		let releaseMore: (v: StudyLibraryOutput) => void = () => {};
+		let releaseDrill: (v: StudyLibraryOutput) => void = () => {};
+		const { m } = await open((input) => {
+			if (input.kind === "drill")
+				return new Promise<StudyLibraryOutput>((resolve) => {
+					releaseDrill = resolve;
+				});
+			if (Number(input.offset ?? 0) === 18)
+				return new Promise<StudyLibraryOutput>((resolve) => {
+					releaseMore = resolve;
+				});
+			return library(all.slice(0, 18), { total: 20, all: 20 });
+		});
+		await m.click(button(m.host, "Load more"));
+		await m.click(button(m.host, "Drills"));
+		await m.act(async () =>
+			releaseDrill(library([entry("d1")], { total: 1, all: 20 })),
+		);
+		await m.act(async () =>
+			releaseMore(library(all.slice(18), { total: 20, all: 20 })),
+		);
+		expect(ids(m.host)).toEqual(["d1"]);
+		await m.done();
+	});
+
+	test("a slower earlier answer never overwrites a newer one", async () => {
+		let releaseSlow: (v: StudyLibraryOutput) => void = () => {};
+		const { m } = await open((input) => {
+			if (input.kind === "drill")
+				return new Promise<StudyLibraryOutput>((resolve) => {
+					releaseSlow = resolve;
+				});
+			if (input.kind === "check") return library([entry("c1")]);
+			return library([entry("a")]);
+		});
+		await m.click(button(m.host, "Drills"));
+		await m.click(button(m.host, "Checks"));
+		expect(ids(m.host)).toEqual(["c1"]);
+		await m.act(async () => releaseSlow(library([entry("d1")])));
+		expect(ids(m.host)).toEqual(["c1"]);
+		expect(pressed(m.host, "Checks")).toBe("true");
+		await m.done();
+	});
+
 	test("an empty result says what matched nothing and clears the filters", async () => {
 		location.hash = "#study/library?kind=drill&topic=tf&new=1";
 		const { m, calls } = await open((input) =>
