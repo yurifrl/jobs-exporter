@@ -104,7 +104,7 @@ describe("the Host and Origin check", () => {
 	});
 
 	test("accepts configured public hosts, with either scheme", () => {
-		const pub = allowedHosts(4400, "Exporter.Syscd.Tech, other.example:8443");
+		const pub = allowedHosts(4400, "Exporter.Syscd.Space, other.example:8443");
 		const of = (headers: Record<string, string>) =>
 			checkOrigin(new Headers(headers), pub);
 		expect(of({ host: "exporter.syscd.space" })).toEqual({ ok: true });
