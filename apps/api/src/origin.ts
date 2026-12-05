@@ -32,7 +32,7 @@ function listFromEnv(value: string | undefined): string[] {
 /**
  * The `host:port` values that mean "the app itself" on a given port, plus
  * the public hostnames in `ALLOWED_HOSTS` (a comma list, for example
- * `exporter.syscd.tech` behind a gateway that ends TLS). A name without a
+ * `exporter.syscd.space` behind a gateway that ends TLS). A name without a
  * port is the default port, which is how the browser writes `Host` and
  * `Origin`. Unset means loopback only.
  */

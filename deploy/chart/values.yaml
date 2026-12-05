@@ -12,7 +12,7 @@ images:
 # also routed and accepted by the origin check. exporter.syscd.live goes through
 # the Cloudflare tunnel and must have a Cloudflare Access app (the app has no
 # login of its own until MT1).
-host: exporter.syscd.tech
+host: exporter.syscd.space
 extraHosts:
   - exporter.syscd.live
 gateways:
