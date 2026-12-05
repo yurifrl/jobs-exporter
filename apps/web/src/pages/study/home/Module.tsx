@@ -102,7 +102,8 @@ export function Module({
 		<section className={`st-mod${pinned ? " pinned" : ""}`} aria-label={title}>
 			<div className="st-mod-head">
 				<div className="st-mod-title">
-					<h2>
+					{/* focusable from code: focus lands here when a component before it is hidden */}
+					<h2 tabIndex={-1}>
 						{title}
 						{pinned && <span className="st-pinned-flag">Pinned</span>}
 					</h2>

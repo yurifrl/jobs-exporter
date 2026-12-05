@@ -7,7 +7,7 @@
 // ones; the Edit home sheet moves among all of them.
 
 import type { HomeComponentId, StudyHome } from "@exporter/contract";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { client } from "../../../client.ts";
 import { ByKind } from "./ByKind.tsx";
 import { EditHome } from "./EditHome.tsx";
@@ -55,6 +55,26 @@ export function HomeModules({ home }: { home: StudyHome }) {
 	const [editing, setEditing] = useState(false);
 	const editButton = useRef<HTMLButtonElement>(null);
 	const opener = useRef<HTMLElement | null>(null);
+	const root = useRef<HTMLDivElement>(null);
+	/**
+	 * Where focus goes once a hidden component is gone: the next component's
+	 * heading (or the one before), else Edit home. Left on the body, a
+	 * following Enter would start a session (the hero's Enter key).
+	 */
+	const focusAfter = useRef<HomeComponentId | "edit" | null>(null);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs once the layout has rendered
+	useEffect(() => {
+		const target = focusAfter.current;
+		if (target === null) return;
+		focusAfter.current = null;
+		const element =
+			target === "edit"
+				? editButton.current
+				: root.current?.querySelector<HTMLElement>(
+						`[data-slot="${target}"] h2`,
+					);
+		element?.focus();
+	}, [slots]);
 
 	/** The last layout the server saved, and the newest one not yet sent. */
 	const confirmed = useRef(slots);
@@ -112,7 +132,7 @@ export function HomeModules({ home }: { home: StudyHome }) {
 	const hidden = slots.filter((s) => !s.on);
 
 	return (
-		<div className="st-modular">
+		<div className="st-modular" ref={root}>
 			<div className="st-home-tools">
 				{notice && (
 					<p className="st-layout-notice" role="alert">
@@ -130,14 +150,18 @@ export function HomeModules({ home }: { home: StudyHome }) {
 			</div>
 			<div className="st-mods-wrap">
 				<div className="st-mods">
-					{visible.map((slot) => {
+					{visible.map((slot, i) => {
 						const Component = COMPONENTS[slot.id];
 						const frame: Frame = {
 							pinned: slot.pinned,
 							onTogglePin: () => apply(togglePin(current.current, slot.id)),
 							onMoveUp: () => apply(move(current.current, slot.id, -1, true)),
 							onMoveDown: () => apply(move(current.current, slot.id, 1, true)),
-							onHide: () => apply(setOn(current.current, slot.id, false)),
+							onHide: () => {
+								const next = visible[i + 1] ?? visible[i - 1];
+								focusAfter.current = next ? next.id : "edit";
+								apply(setOn(current.current, slot.id, false));
+							},
 							canMoveUp: canMove(slots, slot.id, -1, true),
 							canMoveDown: canMove(slots, slot.id, 1, true),
 						};
@@ -145,6 +169,7 @@ export function HomeModules({ home }: { home: StudyHome }) {
 							<div
 								key={slot.id}
 								className="st-mod-slot"
+								data-slot={slot.id}
 								data-span={FULL.has(slot.id) ? "full" : "half"}
 							>
 								<Component home={home} frame={frame} />

@@ -943,6 +943,88 @@ describe("Edit home", () => {
 	});
 });
 
+describe("focus after something disappears", () => {
+	async function hide(m: Awaited<ReturnType<typeof mount>>, title: string) {
+		await m.click(mod(m.host, title).querySelector("button.st-menu-btn"));
+		await m.click(
+			button(
+				mod(m.host, title).querySelector(".st-mod-menu") as Element,
+				"Hide from home",
+			),
+		);
+	}
+
+	test("Hide from home moves focus to the next component's heading, or the last one's, or Edit home", async () => {
+		const { m } = await modules(
+			home({ layout: layout({}, ["hot", "new", "starred"]) }),
+		);
+		await hide(m, "New");
+		expect(document.activeElement?.tagName).toBe("H2");
+		expect(
+			document.activeElement?.closest("section")?.getAttribute("aria-label"),
+		).toBe("Starred");
+		await hide(m, "Starred");
+		expect(
+			document.activeElement?.closest("section")?.getAttribute("aria-label"),
+		).toBe("Hot");
+		await hide(m, "Hot");
+		expect(document.activeElement?.textContent).toBe("Edit home");
+		await m.done();
+	});
+
+	test("unstarring inside Starred moves focus to the next starred entry's star, or the heading", async () => {
+		const { m } = await modules(
+			home({
+				starred: [
+					entry("s1", { starred: true }),
+					entry("s2", { starred: true }),
+				],
+				layout: layout({}, ["starred"]),
+			}),
+		);
+		const star = (id: string) =>
+			mod(m.host, "Starred").querySelector(
+				`[data-id="${id}"] button.st-star`,
+			) as HTMLButtonElement;
+		star("s1").focus();
+		await m.click(star("s1"));
+		expect(document.activeElement).toBe(star("s2"));
+		await m.click(star("s2"));
+		expect(document.activeElement?.tagName).toBe("H2");
+		expect(
+			document.activeElement?.closest("section")?.getAttribute("aria-label"),
+		).toBe("Starred");
+		await m.done();
+	});
+
+	test("an Enter right after Hide from home does not start a session", async () => {
+		fakeClient({
+			"study.home": () =>
+				home({
+					previews: {
+						"5": PREVIEW,
+						"12": { ...PREVIEW, cards: 3, minutes: 12 },
+						"30": PREVIEW,
+					},
+				}),
+			"study.setHomeLayout": (input) => input,
+		});
+		const { StudyHome } = await import("./pages/study/StudyHome.tsx");
+		const m = await mount(<StudyHome />);
+		await m.wait(10);
+		location.hash = "#study";
+		await hide(m, "New");
+		expect(document.activeElement).not.toBe(document.body);
+		await m.act(async () => {
+			(document.activeElement ?? document).dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+			);
+		});
+		expect(location.hash).toBe("#study");
+		await m.done();
+	});
+});
+
 describe("the home page", () => {
 	test("keeps the hero and draws the components below it", async () => {
 		fakeClient({
