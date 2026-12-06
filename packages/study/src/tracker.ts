@@ -10,12 +10,16 @@ export type TrackedSubmission = {
 	companyName: string;
 	/** The company record it is linked to (ST6); null when not linked. */
 	companyId: number | null;
+	/** When the application was created. */
+	createdAt: Date;
 	/** The current stage: newest `entered_at`, then highest ID. */
 	stage: Stage;
 	/** Every stage row of the submission. */
 	stageIds: number[];
 	/** The stage of every row, in any order: a backdated row is not current. */
 	stages: Stage[];
+	/** When each stage row was entered, in the order of `stageIds`. */
+	enteredAt: Date[];
 };
 
 export type Tracker = {

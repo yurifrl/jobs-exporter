@@ -36,6 +36,7 @@ import {
 	studyDebriefQuestions,
 	studyDebriefs,
 	studyFlags,
+	studyHomeLayout,
 	studyInterviewStories,
 	studyInterviews,
 	studyPageRevisions,
@@ -44,6 +45,7 @@ import {
 	studyProbes,
 	studyReviews,
 	studySources,
+	studyStars,
 	studyTopics,
 } from "./tables.ts";
 import { isClosed, type TrackedSubmission, type Tracker } from "./tracker.ts";
@@ -95,6 +97,8 @@ export function useDatabase() {
 				studyInterviewStories,
 				studyProbes,
 				studyPractice,
+				studyStars,
+				studyHomeLayout,
 			}),
 		);
 		for (const statement of statements) {
@@ -111,7 +115,7 @@ export function useDatabase() {
 
 	beforeEach(async () => {
 		await state.client.unsafe(
-			"truncate study_practice, study_probes, study_interview_stories, study_debrief_questions, study_debriefs, study_datasets, study_flags, study_attempts, study_reviews, study_page_revisions, study_pages, study_cards, study_sources, study_interviews, study_topics restart identity cascade",
+			"truncate study_home_layout, study_stars, study_practice, study_probes, study_interview_stories, study_debrief_questions, study_debriefs, study_datasets, study_flags, study_attempts, study_reviews, study_page_revisions, study_pages, study_cards, study_sources, study_interviews, study_topics restart identity cascade",
 		);
 	});
 
@@ -150,6 +154,10 @@ export function fakeTracker(list: TrackedSubmission[] = []): Tracker & {
 			submission.stage = input.stage;
 			submission.stageIds = [id, ...submission.stageIds];
 			submission.stages = [input.stage, ...submission.stages];
+			submission.enteredAt = [
+				new Date(`${input.date}T12:00:00Z`),
+				...submission.enteredAt,
+			];
 			return id;
 		},
 	};

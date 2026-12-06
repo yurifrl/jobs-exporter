@@ -18,6 +18,7 @@ import {
 	type DatasetSummary,
 	type DatasetView,
 	type DebriefView,
+	type EntryView,
 	type FlagView,
 	type InterviewView,
 	type ProbeView,
@@ -38,33 +39,42 @@ import {
 	addProbes,
 	answer as answerBlock,
 	type BankStory,
+	blockDates,
+	buildEntries,
 	type CardWithTopic,
 	type Cue,
 	type CvLibrary,
 	type DatasetWithUse,
+	type DatesCache,
 	type Debrief,
+	dayOf,
 	deleteCard,
 	deleteDebrief,
 	deletePage,
 	EngineBusy,
 	type Engines,
 	EngineUnavailable,
+	type Entry,
 	type FlagWithTopic,
 	FOSDEM_SUBTITLES_FROM,
 	fosdemMedia,
 	fosdemMediaUrl,
 	fosdemTalkUrl,
+	getLayout,
 	getPage,
 	grade,
 	home,
+	homeParts,
 	type InterviewRow,
 	impliedStage,
 	lastPractice,
+	library,
 	listCards,
 	listDatasets,
 	listFlags,
 	listProbes,
 	listSources,
+	listStars,
 	listTopicRows,
 	loadDebriefs,
 	loadSnapshot,
@@ -97,6 +107,8 @@ import {
 	StudyRefusal,
 	setDemand,
 	setInterview,
+	setLayout,
+	star,
 	studyPages,
 	suggestTopics,
 	type TopicRow,
@@ -347,6 +359,7 @@ export function trackerOn(
 			title: string;
 			companyName: string;
 			companyId: number | null;
+			createdAt: Date;
 		}[],
 	): Promise<TrackedSubmission[]> {
 		if (rows.length === 0) return [];
@@ -355,6 +368,7 @@ export function trackerOn(
 				id: submissionStages.id,
 				submissionId: submissionStages.submissionId,
 				stage: submissionStages.stage,
+				enteredAt: submissionStages.enteredAt,
 			})
 			.from(submissionStages)
 			.where(
@@ -371,6 +385,7 @@ export function trackerOn(
 				stage: own[0]?.stage ?? "saved",
 				stageIds: own.map((s) => s.id),
 				stages: own.map((s) => s.stage),
+				enteredAt: own.map((s) => s.enteredAt),
 			};
 		});
 	}
@@ -379,6 +394,7 @@ export function trackerOn(
 		title: submissions.title,
 		companyName: submissions.companyName,
 		companyId: submissions.companyId,
+		createdAt: submissions.createdAt,
 	};
 	return {
 		async submissions(ids) {
@@ -521,6 +537,15 @@ export function cvLibraryOn(db: PostgresJsDatabase): CvLibrary {
 }
 
 const iso = (date: Date | null) => date?.toISOString() ?? null;
+
+/** An entry as the contract has it: ISO timestamps, no `starredAt`. */
+function toEntryView({ starredAt: _, ...entry }: Entry): EntryView {
+	return {
+		...entry,
+		addedAt: entry.addedAt.toISOString(),
+		changedAt: entry.changedAt.toISOString(),
+	};
+}
 
 export function toSourceView(row: SourceRow): SourceView {
 	return {
@@ -977,8 +1002,23 @@ export function studyRouter({
 			cv,
 			submissionIds,
 		});
-	// What this server can check: sessions and home leave out what it cannot.
+	// What this server can check: sessions, home and entries leave out what it cannot.
 	const available = { sql: engines.sql !== undefined };
+	// Block dates by page, kept between calls (the package refreshes a page's
+	// only when its version moved).
+	const datesCache: DatesCache = new Map();
+	/** Every entry of a snapshot, with the stars as they are now. */
+	async function entriesOf(snap: Snapshot) {
+		const pages = snap.topics.flatMap((t) =>
+			t.page ? [{ id: t.page.id, version: t.page.version }] : [],
+		);
+		return buildEntries(
+			snap,
+			await blockDates(db, pages, datesCache),
+			await listStars(db),
+			available,
+		);
+	}
 
 	/**
 	 * A session's scope from its input: a submission (its own interview), or
@@ -1326,8 +1366,33 @@ export function studyRouter({
 			flags: (await listFlags(db, input.open)).map(toFlagView),
 		})),
 
+		library: os.study.library.handler(async ({ input }) => {
+			const snap = await snapshot();
+			const result = library(await entriesOf(snap), input);
+			return {
+				...result,
+				entries: result.entries.map(toEntryView),
+				today: dayOf(snap.now, timeZone),
+			};
+		}),
+
+		star: os.study.star.handler(({ input }) =>
+			answer("study.star", async () =>
+				star(
+					db,
+					input,
+					new Set((await entriesOf(await snapshot())).map((e) => e.id)),
+				),
+			),
+		),
+
+		setHomeLayout: os.study.setHomeLayout.handler(({ input }) =>
+			setLayout(db, input),
+		),
+
 		home: os.study.home.handler(async () => {
 			const snap = await snapshot();
+			const parts = homeParts(snap, await entriesOf(snap));
 			const view = home(
 				snap,
 				await minutesByDay(db, { now: snap.now, timeZone }),
@@ -1355,6 +1420,18 @@ export function studyRouter({
 					...d,
 					at: d.at.toISOString(),
 				})),
+				highlight: parts.highlight
+					? {
+							...parts.highlight,
+							entry: toEntryView(parts.highlight.entry),
+						}
+					: null,
+				upNext: parts.upNext.map(toEntryView),
+				new: { ...parts.new, entries: parts.new.entries.map(toEntryView) },
+				hot: parts.hot.map((h) => ({ ...h, entry: toEntryView(h.entry) })),
+				starred: parts.starred.map(toEntryView),
+				byKind: parts.byKind,
+				layout: await getLayout(db),
 			};
 		}),
 

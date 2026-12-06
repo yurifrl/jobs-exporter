@@ -28,6 +28,11 @@ test("the study package's callers, stages and tiers are the contract's and the t
 	).toBe(true);
 });
 
+test("the study package's entry groups and home components are the contract's", () => {
+	expect([...study.ENTRY_GROUPS]).toEqual([...contract.ENTRY_GROUPS]);
+	expect([...study.HOME_COMPONENTS]).toEqual([...contract.HOME_COMPONENTS]);
+});
+
 test("the contract's dataset cap is the blocks package's", () => {
 	expect(contract.STUDY_PATCH_VALUE_MAX).toBe(blocks.DATASET_CHARS_MAX);
 });

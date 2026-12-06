@@ -1,17 +1,29 @@
 // Calendar days in the configured time zone (`settings.timeZone`): the caps
 // count per local day, and the session's "due today" ends at local midnight.
 
+/** One formatter per time zone: building one costs far more than using it. */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatterOf(timeZone: string): Intl.DateTimeFormat {
+	let format = formatters.get(timeZone);
+	if (!format) {
+		format = new Intl.DateTimeFormat("en-CA", {
+			timeZone,
+			hourCycle: "h23",
+			year: "numeric",
+			month: "2-digit",
+			day: "2-digit",
+			hour: "2-digit",
+			minute: "2-digit",
+			second: "2-digit",
+		});
+		formatters.set(timeZone, format);
+	}
+	return format;
+}
+
 function partsIn(timeZone: string, at: Date) {
-	const parts = new Intl.DateTimeFormat("en-CA", {
-		timeZone,
-		hourCycle: "h23",
-		year: "numeric",
-		month: "2-digit",
-		day: "2-digit",
-		hour: "2-digit",
-		minute: "2-digit",
-		second: "2-digit",
-	}).formatToParts(at);
+	const parts = formatterOf(timeZone).formatToParts(at);
 	const get = (type: string) =>
 		Number(parts.find((p) => p.type === type)?.value ?? "0");
 	return {

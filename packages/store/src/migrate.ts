@@ -598,6 +598,8 @@ export const READONLY_HIDDEN: readonly string[] = [
 	"filter_dismissals",
 	"posting_classifications",
 	"jobs",
+	"study_stars",
+	"study_home_layout",
 ];
 
 /**

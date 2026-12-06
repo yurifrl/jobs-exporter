@@ -1076,6 +1076,220 @@ const Preview = z.object({
 	minutes: z.number(),
 });
 
+/** The kinds of study entry (docs/designs/study-home.md, section 1). */
+export const ENTRY_KINDS = [
+	"topic",
+	"cards",
+	"check",
+	"exercise",
+	"drill",
+	"diagram",
+	"clip",
+	"playlist",
+	"reading",
+	"warroom",
+	"sheet",
+] as const;
+export type EntryKind = (typeof ENTRY_KINDS)[number];
+/** The Library's kind filter and the home's By kind tiles, in the mock's order. */
+export const ENTRY_GROUPS = [
+	"topic",
+	"cards",
+	"check",
+	"exercise",
+	"drill",
+	"diagram",
+	"video",
+	"reading",
+	"prep",
+] as const;
+export type EntryGroup = (typeof ENTRY_GROUPS)[number];
+/** `new`: not tried, and added or changed on the latest update day. */
+export const ENTRY_STATES = [
+	"new",
+	"notTried",
+	"inProgress",
+	"due",
+	"done",
+] as const;
+export type EntryState = (typeof ENTRY_STATES)[number];
+export const LIBRARY_SORTS = ["newest", "hot", "due", "shortest"] as const;
+export type LibrarySort = (typeof LIBRARY_SORTS)[number];
+/** The home's components, in the default order. */
+export const HOME_COMPONENTS = [
+	"highlight",
+	"upNext",
+	"new",
+	"hot",
+	"topics",
+	"starred",
+	"byKind",
+	"readiness",
+	"history",
+] as const;
+export type HomeComponentId = (typeof HOME_COMPONENTS)[number];
+
+/** Where an entry's Start goes; the web turns it into a hash. */
+export const EntryStart = z.discriminatedUnion("to", [
+	z.object({ to: z.literal("topic"), topic: z.string() }),
+	z.object({ to: z.literal("block"), topic: z.string(), block: z.string() }),
+	z.object({ to: z.literal("drill"), topic: z.string(), block: z.string() }),
+	z.object({ to: z.literal("company"), companyId: Id }),
+	z.object({ to: z.literal("sheet"), submissionId: Id }),
+]);
+export type EntryStart = z.infer<typeof EntryStart>;
+
+export const EntryView = z.object({
+	/** `<topic>`, `<topic>/<blockKey>`, `company/<id>` or `sheet/<submissionId>`. */
+	id: z.string(),
+	kind: z.enum(ENTRY_KINDS),
+	group: z.enum(ENTRY_GROUPS),
+	/** A check's or exercise's kind, a playlist's mode; null otherwise. */
+	subtype: z.string().nullable(),
+	/** A deck's live cards, a playlist's clips; null otherwise. */
+	count: z.number().int().nullable(),
+	title: z.string(),
+	/** One line of the block's own text, never generated. */
+	summary: z.string().nullable(),
+	topic: z.object({ slug: z.string(), title: z.string() }).nullable(),
+	why: Chip.nullable(),
+	addedAt: Timestamp,
+	changedAt: Timestamp,
+	/** The local day of `changedAt`. */
+	day: Day,
+	/** The local day of `addedAt`. */
+	addedDay: Day,
+	minutes: z.number().int().min(1),
+	state: z.enum(ENTRY_STATES),
+	/** Cards due (a deck, a topic page); null otherwise. */
+	due: z.number().int().nullable(),
+	/** "2 of 4", "3 of 14 pieces"; null when it has none. */
+	progress: z.string().nullable(),
+	score: z.number(),
+	starred: z.boolean(),
+	/** Switched off on this server: an sql exercise while SQL exercises are off. */
+	off: z.boolean(),
+	start: EntryStart,
+});
+export type EntryView = z.infer<typeof EntryView>;
+
+export const HomeLayout = z.object({
+	components: z.array(
+		z.object({
+			id: z.enum(HOME_COMPONENTS),
+			on: z.boolean(),
+			pinned: z.boolean(),
+		}),
+	),
+});
+export type HomeLayout = z.infer<typeof HomeLayout>;
+
+export const StudySetHomeLayoutInput = z.object({
+	/** In display order; unknown ids and duplicates are dropped, missing ones appended. */
+	components: z
+		.array(
+			z.object({
+				id: z.string().max(40),
+				on: z.boolean(),
+				pinned: z.boolean().default(false),
+			}),
+		)
+		.max(20)
+		.meta({ flag: "json", description: "The components, as a JSON list" }),
+});
+export type StudySetHomeLayoutInput = z.input<typeof StudySetHomeLayoutInput>;
+
+export const StudyStarInput = z.object({
+	entryId: z.string().min(1).max(200),
+	starred: z.boolean(),
+});
+export const StudyStarOutput = z.object({
+	entryId: z.string(),
+	starred: z.boolean(),
+});
+
+export const StudyLibraryInput = z.object({
+	/** A group: topic, cards, check, exercise, drill, diagram, video, reading, prep. */
+	kind: z.enum(ENTRY_GROUPS).optional(),
+	topic: StudySlug.optional(),
+	starred: z.enum(["yes", "no"]).optional(),
+	/** `yes`: only entries in state new. */
+	new: z.enum(["yes", "no"]).optional(),
+	/** Entries whose `day` is on or after this local day. */
+	since: Day.optional(),
+	/** Case-insensitive, in the title, summary, topic title and kind. */
+	q: z.string().trim().max(200).optional(),
+	sort: z.enum(LIBRARY_SORTS).default("newest"),
+	limit: z.coerce.number().int().min(1).max(100).default(18),
+	offset: z.coerce.number().int().min(0).default(0),
+});
+export type StudyLibraryInput = z.input<typeof StudyLibraryInput>;
+
+export const StudyLibraryOutput = z.object({
+	entries: z.array(EntryView),
+	/** Entries matching the filters. */
+	total: z.number().int(),
+	/** Entries before any filter. */
+	all: z.number().int(),
+	/** For the filter chips: counts of the unfiltered set. */
+	counts: z.object({
+		groups: z.record(z.enum(ENTRY_GROUPS), z.number().int()),
+		topics: z.array(
+			z.object({ slug: z.string(), title: z.string(), n: z.number().int() }),
+		),
+	}),
+	/** Today in the app's time zone, for the Library's "Today" and "Yesterday". */
+	today: Day,
+	/** The newest local day a topic page or piece was added or changed on; null with none. */
+	latestDay: Day.nullable(),
+	latestCounts: z.object({
+		added: z.number().int(),
+		changed: z.number().int(),
+	}),
+});
+export type StudyLibraryOutput = z.infer<typeof StudyLibraryOutput>;
+
+const HomeParts = {
+	/** The one entry worth the most now, with sentences the app writes from numbers. */
+	highlight: z
+		.object({ entry: EntryView, reasons: z.array(z.string()) })
+		.nullable(),
+	/** In progress, then due, then not tried, by score; at most 8. */
+	upNext: z.array(EntryView),
+	/** The latest update day's entries (at most 8) and its counts. */
+	new: z.object({
+		day: Day.nullable(),
+		added: z.number().int(),
+		changed: z.number().int(),
+		entries: z.array(EntryView),
+	}),
+	/** Top 5 by score, one per topic, with what the score is made of. */
+	hot: z.array(
+		z.object({
+			entry: EntryView,
+			demand: z.number(),
+			inPlay: z.number().int(),
+			activeCount: z.number().int(),
+			mastery: z.number().nullable(),
+			gap: z.number(),
+			urgency: z.number(),
+			score: z.number(),
+		}),
+	),
+	/** Every starred entry that exists, newest star first. */
+	starred: z.array(EntryView),
+	byKind: z.array(
+		z.object({
+			group: z.enum(ENTRY_GROUPS),
+			total: z.number().int(),
+			new: z.number().int(),
+			due: z.number().int(),
+			done: z.number().int(),
+		}),
+	),
+	layout: HomeLayout,
+};
+
 export const StudyHome = z.object({
 	/** Today's date in the app's time zone. */
 	today: z.string(),
@@ -1115,6 +1329,7 @@ export const StudyHome = z.object({
 			at: Timestamp,
 		}),
 	),
+	...HomeParts,
 });
 export type StudyHome = z.infer<typeof StudyHome>;
 

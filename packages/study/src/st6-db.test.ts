@@ -73,6 +73,8 @@ function submissions(): TrackedSubmission[] {
 		stage,
 		stageIds: [id * 10],
 		stages: [stage],
+		createdAt: new Date("2026-11-25T12:00:00Z"),
+		enteredAt: [new Date("2026-11-25T12:00:00Z")],
 	});
 	return [
 		s(1, "saved", 7),

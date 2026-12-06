@@ -20,6 +20,7 @@ import { StudyCompany } from "./pages/study/StudyCompany.tsx";
 import { StudyDebrief } from "./pages/study/StudyDebrief.tsx";
 import { StudyDrill } from "./pages/study/StudyDrill.tsx";
 import { StudyHome } from "./pages/study/StudyHome.tsx";
+import { StudyLibrary } from "./pages/study/StudyLibrary.tsx";
 import { StudyProbes } from "./pages/study/StudyProbes.tsx";
 import { StudySession } from "./pages/study/StudySession.tsx";
 import { StudySheet } from "./pages/study/StudySheet.tsx";
@@ -161,8 +162,14 @@ export function App() {
 						<StudyStories />
 					) : route.part === "probes" ? (
 						<StudyProbes />
+					) : route.part === "library" ? (
+						<StudyLibrary />
 					) : route.part === "topic" && route.sub !== null ? (
-						<StudyTopic key={route.sub} slug={route.sub} />
+						<StudyTopic
+							key={route.sub}
+							slug={route.sub}
+							block={route.params.get("block")}
+						/>
 					) : route.part === "drill" &&
 						route.sub !== null &&
 						route.params.get("block") ? (

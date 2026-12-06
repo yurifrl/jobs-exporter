@@ -698,3 +698,20 @@ export const studyPractice = pgTable(
 		),
 	],
 );
+
+/** The entries Yuri starred (study home); stale ids are cleaned up by `study.star`. */
+export const studyStars = pgTable("study_stars", {
+	entryId: text("entry_id").primaryKey(),
+	createdAt: at("created_at").notNull().defaultNow(),
+});
+
+/** The home layout: one row (`id = 1`), the same on every device. */
+export const studyHomeLayout = pgTable(
+	"study_home_layout",
+	{
+		id: smallint("id").primaryKey(),
+		layout: jsonb("layout").notNull(),
+		updatedAt: at("updated_at").notNull().defaultNow(),
+	},
+	(t) => [check("study_home_layout_id_check", sql`${t.id} = 1`)],
+);

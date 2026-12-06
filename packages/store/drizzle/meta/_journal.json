@@ -253,6 +253,13 @@
       "when": 1796415593344,
       "tag": "0035_study_st6_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796426198441,
+      "tag": "0036_study_home",
+      "breakpoints": true
     }
   ]
 }

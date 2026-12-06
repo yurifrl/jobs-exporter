@@ -241,20 +241,26 @@ export function topicOf(
 	};
 }
 
+/** When `submission()` applications were created, unless told otherwise. */
+export const SUBMITTED = new Date("2026-11-25T12:00:00Z");
+
 export function submission(
 	id: number,
 	stage: Stage,
 	companyName = `Company ${id}`,
 	companyId: number | null = null,
+	createdAt = SUBMITTED,
 ): TrackedSubmission {
 	return {
 		id,
 		title: "SRE",
 		companyName,
 		companyId,
+		createdAt,
 		stage,
 		stageIds: [id * 10],
 		stages: [stage],
+		enteredAt: [createdAt],
 	};
 }
 

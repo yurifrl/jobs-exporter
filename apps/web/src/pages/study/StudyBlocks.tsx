@@ -31,6 +31,7 @@ import {
 	type RunOutput,
 	saveDraft,
 } from "./exercise.tsx";
+import { StarButton } from "./home/stars.tsx";
 import {
 	CheckItem,
 	ClipItem,
@@ -93,23 +94,41 @@ function withKeys(document: PageDocument): PageDocument {
 function Block({
 	blockKey,
 	label,
+	starTitle,
 	children,
 }: {
 	blockKey: string;
 	label: string;
+	/** A piece a person can star (entry `<topic>/<key>`) is given its title. */
+	starTitle?: string;
 	children: ReactNode;
 }) {
 	const page = usePage();
 	const changed = page.changed.includes(blockKey);
+	const labelNode = (
+		<span className={changed ? "st-block-label changed" : "st-block-label"}>
+			{label}
+		</span>
+	);
 	return (
 		<section
-			className="st-block"
+			className={starTitle === undefined ? "st-block" : "st-block has-star"}
 			id={`block-${blockKey}`}
 			data-block={blockKey}
+			tabIndex={-1}
 		>
-			<span className={changed ? "st-block-label changed" : "st-block-label"}>
-				{label}
-			</span>
+			{starTitle === undefined ? (
+				labelNode
+			) : (
+				<div className="st-block-bar">
+					{labelNode}
+					<StarButton
+						entryId={`${page.topic}/${blockKey}`}
+						title={starTitle}
+						starred={false}
+					/>
+				</div>
+			)}
 			{children}
 		</section>
 	);
@@ -216,7 +235,11 @@ const components: Components<typeof pageCatalog> = {
 				card.state !== "new" && Date.parse(card.due) <= page.now.getTime(),
 		).length;
 		return (
-			<Block blockKey={key} label="deck">
+			<Block
+				blockKey={key}
+				label="deck"
+				starTitle={props.title ?? "Cards in this topic"}
+			>
 				<h3>
 					{props.title ?? "Cards in this topic"}
 					<span className="st-count">
@@ -257,7 +280,11 @@ const components: Components<typeof pageCatalog> = {
 					? null
 					: (page.datasets[String(props.dataset)]?.data ?? null);
 			return (
-				<Block blockKey={key} label={`exercise · ${props.kind}`}>
+				<Block
+					blockKey={key}
+					label={`exercise · ${props.kind}`}
+					starTitle={props.prompt}
+				>
 					<ExerciseItem
 						blockKey={key}
 						topic={page.topic}
@@ -277,7 +304,11 @@ const components: Components<typeof pageCatalog> = {
 		}
 		const submit: Submit = (answer) => page.answer(key, answer);
 		return (
-			<Block blockKey={key} label={`check · ${props.kind}`}>
+			<Block
+				blockKey={key}
+				label={`check · ${props.kind}`}
+				starTitle={props.prompt}
+			>
 				<CheckItem
 					blockKey={key}
 					topic={page.topic}
@@ -295,7 +326,7 @@ const components: Components<typeof pageCatalog> = {
 		const key = keyOf(props);
 		const source = page.sources[String(props.source)] ?? null;
 		return (
-			<Block blockKey={key} label="clip">
+			<Block blockKey={key} label="clip" starTitle={props.title}>
 				<h3>
 					{props.title}
 					<WhyChips chips={chipsOf(page, key)} />
@@ -315,7 +346,7 @@ const components: Components<typeof pageCatalog> = {
 		const key = keyOf(props);
 		const last = page.lastAttempts[key];
 		return (
-			<Block blockKey={key} label="drill">
+			<Block blockKey={key} label="drill" starTitle={props.title}>
 				<h3>
 					{props.title}
 					<WhyChips chips={chipsOf(page, key)} />
@@ -332,7 +363,7 @@ const components: Components<typeof pageCatalog> = {
 		const page = usePage();
 		const key = keyOf(props);
 		return (
-			<Block blockKey={key} label="diagram">
+			<Block blockKey={key} label="diagram" starTitle={props.title}>
 				<h3>
 					{props.title}
 					<WhyChips chips={chipsOf(page, key)} />
@@ -353,7 +384,11 @@ const components: Components<typeof pageCatalog> = {
 				? `${props.stops.length} ${props.stops.length === 1 ? "stop" : "stops"}`
 				: `${props.items.length} clips`;
 		return (
-			<Block blockKey={key} label={`playlist · ${props.mode}`}>
+			<Block
+				blockKey={key}
+				label={`playlist · ${props.mode}`}
+				starTitle={props.title}
+			>
 				<h3>
 					{props.title}
 					<span className="st-count">
@@ -376,7 +411,7 @@ const components: Components<typeof pageCatalog> = {
 		const page = usePage();
 		const key = keyOf(props);
 		return (
-			<Block blockKey={key} label="reading">
+			<Block blockKey={key} label="reading" starTitle={props.title}>
 				<h3>
 					{props.title}
 					<WhyChips chips={chipsOf(page, key)} />

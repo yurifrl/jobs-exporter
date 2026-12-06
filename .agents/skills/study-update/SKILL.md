@@ -171,5 +171,6 @@ Send it to the Plannotator Inbox when the tool is there (`send_message`, one thr
 - Debriefs read, questions tagged, CV evidence recorded, probes written and dropped, stories picked (why), and story drafts waiting for Yuri's review.
 - What was off: calendar, mail, Firecrawl, `study_transcript`, and anything that failed.
 - The link to open: `http://127.0.0.1:4400/#study`.
+  The home and the Library are computed from the pages, so the report can also link the new entries: `http://127.0.0.1:4400/#study/library?new=1`.
 
 A choice only Yuri can make (two postings that could be the one, a topic to drop) goes in a `:::question` block in the same Inbox message.
