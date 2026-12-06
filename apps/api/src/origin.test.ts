@@ -116,8 +116,10 @@ describe("the Host and Origin check", () => {
 			}),
 		).toEqual({ ok: true });
 		expect(
-			of({ host: "exporter.syscd.space", origin: "http://exporter.syscd.space" })
-				.ok,
+			of({
+				host: "exporter.syscd.space",
+				origin: "http://exporter.syscd.space",
+			}).ok,
 		).toBe(true);
 		expect(
 			of({ host: "other.example:8443", origin: "https://other.example:8443" })
