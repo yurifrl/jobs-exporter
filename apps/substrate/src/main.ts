@@ -3,13 +3,21 @@
 // context. It runs every activity that touches a sandbox and writes the
 // turns' parts to Postgres. It serves no HTTP. Start: `bun src/main.ts`.
 
-import { SUBSTRATE_TASK_QUEUE } from "@exporter/contract/workflows";
+import { contract, operationsByName } from "@exporter/contract";
+import {
+	CHAT_SIGNALS,
+	SUBSTRATE_TASK_QUEUE,
+	TASK_QUEUE,
+	WORKFLOWS,
+} from "@exporter/contract/workflows";
 import { openReadWrite } from "@exporter/store";
+import { Client, Connection } from "@temporalio/client";
 import { NativeConnection, Worker } from "@temporalio/worker";
 import { createSubstrateActivities } from "./activities.ts";
 import { createAx } from "./ax.ts";
 import { loadConfig, type SubstrateConfig } from "./config.ts";
 import { createOperationCaller } from "./operations.ts";
+import { createSubagentTools, type SignalChat } from "./subagents.ts";
 import { checkGateway } from "./task.ts";
 
 async function run(config: SubstrateConfig): Promise<void> {
@@ -34,6 +42,21 @@ async function run(config: SubstrateConfig): Promise<void> {
 			`Cannot reach Temporal at ${config.temporalAddress} (TEMPORAL_ADDRESS): ${describe(error)}`,
 		);
 	}
+	// Subagents: a chat the host makes for an agent is woken like one the API
+	// makes (`signalWithStart`, so a chat whose workflow ended gets a new one).
+	const clientConnection = await Connection.connect({
+		address: config.temporalAddress,
+	});
+	const client = new Client({ connection: clientConnection });
+	const signalChat: SignalChat = async (chat, signal) => {
+		await client.workflow.signalWithStart(WORKFLOWS.agentChat, {
+			workflowId: chat.workflowId,
+			taskQueue: TASK_QUEUE,
+			args: [{ chatId: chat.id }],
+			signal: CHAT_SIGNALS[signal],
+			signalArgs: [],
+		});
+	};
 	try {
 		const worker = await Worker.create({
 			connection,
@@ -55,6 +78,13 @@ async function run(config: SubstrateConfig): Promise<void> {
 				chatModel: config.chatModel,
 				maxTokens: config.agentMaxTokens,
 				callOperation: createOperationCaller({ apiUrl: config.apiUrl }),
+				agentTool: createSubagentTools({
+					db: database.db,
+					signalChat,
+					agentsDir: config.agentsDir,
+					operations: operationsByName(contract),
+					maxSandboxes: config.maxSandboxes,
+				}),
 				log: (line) => console.log(line),
 			}),
 		});
@@ -64,6 +94,7 @@ async function run(config: SubstrateConfig): Promise<void> {
 		await worker.run();
 		console.log("Substrate host stopped.");
 	} finally {
+		await clientConnection.close();
 		await connection.close();
 		await database.close();
 	}

@@ -22,6 +22,8 @@ import {
 	cutPart,
 	type Harness,
 	LIVE_STATES,
+	MAX_DESCENDANTS,
+	MAX_LEVELS,
 	type MessageFacts,
 	type MessageState,
 	PAUSED_DURING_TURN_TEXT,
@@ -1026,4 +1028,157 @@ export async function listRequests(
 		.from(agentChatRequests)
 		.where(eq(agentChatRequests.chatId, chatId))
 		.orderBy(asc(agentChatRequests.id));
+}
+
+/** The chat a sandbox request started (a subagent), found again on a repeat. */
+export async function childOfRequest(
+	db: Db,
+	parentChatId: number,
+	requestId: string,
+): Promise<StoredChat | null> {
+	const [row] = await db
+		.select()
+		.from(agentChats)
+		.where(
+			and(
+				eq(agentChats.parentChatId, parentChatId),
+				eq(agentChats.startedByRequest, requestId),
+			),
+		);
+	return row ?? null;
+}
+
+/** The message a sandbox request sent to a chat, found again on a repeat. */
+export async function messageOfRequest(
+	db: Db,
+	chatId: number,
+	requestId: string,
+): Promise<StoredMessage | null> {
+	const [row] = await db
+		.select()
+		.from(agentChatMessages)
+		.where(
+			and(
+				eq(agentChatMessages.chatId, chatId),
+				eq(agentChatMessages.requestId, requestId),
+			),
+		);
+	return row ?? null;
+}
+
+/** How many chats there are under a top-level chat, deleted ones left out. */
+async function countUnder(db: Db, rootChatId: number): Promise<number> {
+	const [row] = await db
+		.select({ count: sql<number>`count(*)::int` })
+		.from(agentChats)
+		.where(
+			and(
+				eq(agentChats.rootChatId, rootChatId),
+				sql`${agentChats.id} <> ${rootChatId}`,
+				sql`${agentChats.state} <> 'deleted'`,
+			),
+		);
+	return row?.count ?? 0;
+}
+
+export type ChildOutcome =
+	| { ok: true; chat: StoredChat; message: StoredMessage }
+	| { ok: false; reason: "too_deep"; level: number }
+	| { ok: false; reason: "too_many"; count: number }
+	| { ok: false; reason: "no_room"; live: number };
+
+/**
+ * Records a chat an agent starts (S76), with its first message from the
+ * parent, only within the limits: the parent below `MAX_LEVELS`, fewer than
+ * `MAX_DESCENDANTS` chats under the top-level chat, and fewer than `limit`
+ * live sandboxes. Checked and inserted under the same lock as
+ * `createChatIfRoom`, so a burst of starts cannot pass a limit. The child
+ * keeps the request that started it (`startedByRequest`), and its message
+ * the request too, so a repeated request finds both.
+ */
+export async function createChildChatIfRoom(
+	db: Db,
+	parent: Pick<StoredChat, "id" | "level" | "rootChatId">,
+	input: Omit<NewChat, "startedBy" | "text"> & {
+		requestId: string;
+		text: string;
+	},
+	now: Date,
+	limit: number,
+): Promise<ChildOutcome> {
+	return db.transaction(async (tx) => {
+		await tx.execute(sql`select pg_advisory_xact_lock(${CHAT_LIMIT_LOCK})`);
+		if (parent.level >= MAX_LEVELS) {
+			return {
+				ok: false as const,
+				reason: "too_deep" as const,
+				level: parent.level,
+			};
+		}
+		const root = parent.rootChatId ?? parent.id;
+		const count = await countUnder(tx, root);
+		if (count >= MAX_DESCENDANTS) {
+			return { ok: false as const, reason: "too_many" as const, count };
+		}
+		const live = await countLive(tx);
+		if (live >= limit) {
+			return { ok: false as const, reason: "no_room" as const, live };
+		}
+		const [row] = await tx
+			.insert(agentChats)
+			.values({
+				title: input.title,
+				agent: input.agent,
+				harness: input.harness,
+				model: input.model,
+				shell: input.shell,
+				maxTurnMinutes: input.maxTurnMinutes,
+				tools: [...(input.tools ?? [])],
+				agents: [...(input.agents ?? [])],
+				instructions: input.instructions ?? "",
+				submissionId: input.submissionId ?? null,
+				parentChatId: parent.id,
+				rootChatId: root,
+				level: parent.level + 1,
+				startedBy: "agent",
+				startedByRequest: input.requestId,
+				workflowId: "",
+				createdAt: now,
+				lastActivityAt: now,
+			})
+			.returning({ id: agentChats.id });
+		if (row === undefined) throw new Error("the chat was not recorded");
+		const [chat] = await tx
+			.update(agentChats)
+			.set({ workflowId: chatWorkflowIdOf(row.id) })
+			.where(eq(agentChats.id, row.id))
+			.returning();
+		const [message] = await tx
+			.insert(agentChatMessages)
+			.values({
+				chatId: row.id,
+				position: 1,
+				text: input.text,
+				sentBy: "agent",
+				fromChatId: parent.id,
+				requestId: input.requestId,
+				queuedAt: now,
+			})
+			.returning();
+		if (chat === undefined || message === undefined) {
+			throw new Error("the chat was not recorded");
+		}
+		return { ok: true as const, chat, message };
+	});
+}
+
+/** Whether `chatId` is under `ancestorId` (started by it, or by one it started). */
+export async function isUnder(
+	db: Db,
+	ancestorId: number,
+	chatId: number,
+): Promise<boolean> {
+	return (await listDescendants(db, ancestorId)).some(
+		(chat) => chat.id === chatId,
+	);
 }

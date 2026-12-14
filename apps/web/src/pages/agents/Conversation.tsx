@@ -169,6 +169,31 @@ function Header({ chat }: { chat: AgentChatDetail }) {
 					</button>
 				</span>
 			</div>
+			{(chat.parentChatId !== null || chat.children.length > 0) && (
+				<p className="small chat-family">
+					{chat.parentChatId !== null && (
+						<>
+							Started by the agent in{" "}
+							<a href={`#agents/${chat.parentChatId}`}>
+								chat {chat.parentChatId}
+							</a>{" "}
+							(level {chat.level}).{" "}
+						</>
+					)}
+					{chat.children.length > 0 && (
+						<>
+							Agents it started:{" "}
+							{chat.children.map((child, index) => (
+								<span key={child.id}>
+									{index > 0 && ", "}
+									<a href={`#agents/${child.id}`}>{child.title}</a>{" "}
+									<ChatBadge state={child.state} />
+								</span>
+							))}
+						</>
+					)}
+				</p>
+			)}
 			<p className="muted small">
 				{chat.agent ?? "blank"} · {chat.harness} ·{" "}
 				<ChatBadge state={chat.state} />
@@ -227,9 +252,16 @@ function Message({
 		),
 	];
 	const sender =
-		message.sentBy === "page" || message.sentBy === "cli"
-			? "you"
-			: message.sentBy;
+		message.sentBy === "page" || message.sentBy === "cli" ? (
+			"you"
+		) : message.sentBy === "agent" && message.fromChatId !== null ? (
+			<>
+				the agent in{" "}
+				<a href={`#agents/${message.fromChatId}`}>chat {message.fromChatId}</a>
+			</>
+		) : (
+			message.sentBy
+		);
 	const state =
 		message.state === "queued" && place > 0
 			? `queued, ${ordinal(place)}`
@@ -299,6 +331,22 @@ function Message({
 /** Claude Code's and omp's names for the app's operations as tools. */
 const APP_TOOL_PREFIXES = ["mcp__exporter__", "mcp__exporter_"];
 
+/**
+ * The chat a subagent tool reached, from its input (`id`) or its answer
+ * ("agent 12 answered", "started agent 12"); null for any other tool.
+ */
+export function agentOfTool(
+	tool: string,
+	input: string,
+	output: string | null,
+): number | null {
+	if (!/^agents_(start|send|status|wait)$/.test(tool)) return null;
+	const fromInput = /"id"\s*:\s*"?(\d+)/.exec(input)?.[1];
+	const fromOutput = /\bagent (\d+)\b/.exec(output ?? "")?.[1];
+	const found = Number(fromInput ?? fromOutput);
+	return Number.isInteger(found) && found > 0 ? found : null;
+}
+
 function Part({ part }: { part: AgentChatPart }) {
 	if (part.kind === "text") {
 		return <p className="msg msg-text">{part.input}</p>;
@@ -314,6 +362,8 @@ function Part({ part }: { part: AgentChatPart }) {
 	const name = part.toolName ?? "tool";
 	const app = APP_TOOL_PREFIXES.find((prefix) => name.startsWith(prefix));
 	const short = app === undefined ? name : name.slice(app.length);
+	const agent =
+		app === undefined ? null : agentOfTool(short, part.input, part.output);
 	return (
 		<details className="tool">
 			<summary>
@@ -322,6 +372,12 @@ function Part({ part }: { part: AgentChatPart }) {
 				) : (
 					<>
 						{short} <span className="badge">app</span>
+					</>
+				)}
+				{agent !== null && (
+					<>
+						{" "}
+						→ <a href={`#agents/${agent}`}>chat {agent}</a>
 					</>
 				)}
 				{part.isError && <span className="status-failed"> error</span>}

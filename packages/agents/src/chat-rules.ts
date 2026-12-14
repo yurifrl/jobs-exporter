@@ -303,3 +303,29 @@ export function firstChatMessage(
 	const message = [lines, typed].filter((part) => part !== "").join("\n\n");
 	return message === "" ? "(no inputs)" : message;
 }
+
+/**
+ * A subagent tool waits at most this long for an answer, then says the agent
+ * is still working: no harness's own tool timeout ever cuts it.
+ */
+export const AGENT_WAIT_MINUTES = 8;
+
+/** The refusal of `agents_start` past `MAX_LEVELS` (S76). */
+export function tooDeepText(level: number): string {
+	return `refused: agents nest at most ${MAX_LEVELS} levels deep and you are at level ${level}. Do this work yourself.`;
+}
+
+/** The refusal of `agents_start` past `MAX_DESCENDANTS` (S76). */
+export function tooManyText(count: number): string {
+	return `refused: one conversation may have at most ${MAX_DESCENDANTS} agents and this one has ${count}. Reuse one with agents_send.`;
+}
+
+/** The refusal of a subagent tool aimed at an agent the caller did not start. */
+export function notYoursText(id: unknown): string {
+	return `refused: "${String(id)}" is not an agent you started. You can reach only the agents you started and theirs; see agents_list.`;
+}
+
+/** What a subagent tool answers when its wait ran out. */
+export function stillWorkingText(id: number): string {
+	return `agent ${id} is still working; call agents_wait ${id}`;
+}

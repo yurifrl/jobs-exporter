@@ -16,7 +16,8 @@
 //
 // Scenarios: basic (slice 1); stream (slice 2); stop and restart (slice 3);
 // pause and room (slice 4); omp (slice 5, `--record` for its fixtures);
-// agent-file (slice 6: the API with AGENTS_DIR=apps/substrate/test/agents).
+// agent-file (slice 6: the API with AGENTS_DIR=apps/substrate/test/agents);
+// subagents (slice 7).
 //
 // `restart` and `room` run their own substrate host, and `pause` its own
 // API, worker and host (from this environment, the same variables `task dev`
@@ -1187,6 +1188,217 @@ async function agentFile(): Promise<void> {
 	log(`smoke agent-file passed in ${Math.round((Date.now() - t0) / 1000)}s`);
 }
 
+type ChatRow = {
+	id: number;
+	parentChatId: number | null;
+	level: number;
+	state: string;
+	taskName: string | null;
+};
+
+/** The chats under a top-level chat, by ID. */
+async function chatsUnder(rootId: number): Promise<ChatRow[]> {
+	const listed = await api<{ chats: (ChatRow & { rootChatId: number })[] }>(
+		"GET",
+		"/agents/chats",
+	);
+	return listed.chats
+		.filter((chat) => chat.rootChatId === rootId && chat.id !== rootId)
+		.sort((a, b) => a.id - b.id);
+}
+
+/** Pids of this Mac's `ax ssh` running the request watcher of a task. */
+async function watcherPids(task: string): Promise<number[]> {
+	const found = Bun.spawnSync([
+		"pgrep",
+		"-f",
+		`ssh ${task} -- .*exporter-agent watch`,
+	]);
+	return new TextDecoder()
+		.decode(found.stdout)
+		.split("\n")
+		.filter((line) => line.trim() !== "")
+		.map(Number);
+}
+
+/**
+ * Slice 7: subagents (the proof of concept's scenarios 1, 6, 5 and 8, in
+ * that order, never more than 3 sandboxes). A blank Claude Code chat starts a
+ * child that writes a poem in its own sandbox and quotes it; the parent's
+ * request watcher is killed while it waits on the child, and the child gets
+ * the message once; the child starts a grandchild (level 3), whose own start
+ * is refused; deleting the parent deletes all three and their tasks.
+ */
+async function subagents(): Promise<void> {
+	await readyAgain();
+	const t0 = Date.now();
+	const parent = await api<{ id: number }>("POST", "/agents/chats", {
+		title: "smoke subagents",
+		text: "Use your agents_start tool (wait for it) to start one agent with this task: 'Write /workspace/poem.txt containing a two-line poem about the sea, then answer with exactly the poem.' Then answer me with the poem it answered, word for word.",
+	});
+	log(`created parent chat ${parent.id}`);
+	const tasks = new Set<string>();
+	try {
+		const first = await until(
+			"the parent's first answer",
+			parent.id,
+			(chat) => chat.messages[0]?.state === "done",
+			15 * 60_000,
+		);
+		const parentTask = first.taskName as string;
+		tasks.add(parentTask);
+		const [child] = await chatsUnder(parent.id);
+		if (child === undefined) throw new Error("no child chat was made");
+		tasks.add(child.taskName as string);
+		log(
+			`1. the parent answered after ${Math.round((Date.now() - t0) / 1000)} s; child ${child.id} at level ${child.level} (${child.taskName})`,
+		);
+		check(
+			child.parentChatId === parent.id && child.level === 2,
+			"the child is under the parent, at level 2",
+		);
+		const poem = await ax([
+			"ssh",
+			child.taskName as string,
+			"--",
+			"cat",
+			"/workspace/poem.txt",
+		]);
+		const lines = poem.out
+			.split("\n")
+			.map((l) => l.trim())
+			.filter(Boolean);
+		log(`   the child's poem.txt: ${JSON.stringify(lines)}`);
+		check(
+			poem.code === 0 && lines.length >= 2,
+			"the poem is in the child's sandbox",
+		);
+		const inParent = await ax([
+			"ssh",
+			parentTask,
+			"--",
+			"test",
+			"-e",
+			"/workspace/poem.txt",
+		]);
+		check(inParent.code !== 0, "and not in the parent's");
+		const answer = textOf(first.messages[0]);
+		check(
+			answer.includes(lines[0] as string),
+			"the parent quotes the child's answer",
+		);
+
+		// 6. The watcher dies while the parent waits on the child.
+		await api("POST", `/agents/chats/${parent.id}/messages`, {
+			text: `Use your agents_send tool (wait for it) to send agent ${child.id} this message: 'Run this exact command with Bash: sleep 20. Then answer with the second line of the poem you wrote, from memory.' Then tell me what it answered.`,
+		});
+		let killed = 0;
+		const deadline = Date.now() + 8 * 60_000;
+		for (;;) {
+			const detail = await api<{ requests: Request[] }>(
+				"GET",
+				`/agents/chats/${parent.id}`,
+			);
+			const waiting = detail.requests.find(
+				(r) => r.kind === "agents_send" && r.state === "handling",
+			);
+			if (waiting !== undefined) {
+				const pids = await watcherPids(parentTask);
+				for (const pid of pids) process.kill(pid, "SIGKILL");
+				killed = pids.length;
+				log(
+					`6. killed the parent's watcher (${pids.join(", ")}) while it handled agents_send ${waiting.requestId}`,
+				);
+				break;
+			}
+			if (Date.now() > deadline)
+				throw new Error("the parent never called agents_send");
+			await Bun.sleep(500);
+		}
+		check(killed > 0, "a watcher was running and was killed");
+		const second = await until(
+			"the parent's second answer",
+			parent.id,
+			(chat) => chat.messages[1]?.state === "done",
+			10 * 60_000,
+		);
+		log(`   the parent's second answer: "${textOf(second.messages[1])}"`);
+		const childDetail = await api<{ messages: { sentBy: string }[] }>(
+			"GET",
+			`/agents/chats/${child.id}`,
+		);
+		const fromParent = childDetail.messages.filter((m) => m.sentBy === "agent");
+		check(
+			fromParent.length === 2,
+			`the child got the parent's message once (${fromParent.length} messages from the parent)`,
+		);
+		check(
+			textOf(second.messages[1]).includes(lines[1] as string),
+			"the parent got the child's answer",
+		);
+
+		// 5. Level 3: the child starts a grandchild, whose own start is refused.
+		await api("POST", `/agents/chats/${parent.id}/messages`, {
+			text: `Use your agents_send tool (wait for it) to send agent ${child.id} this message: 'Use your agents_start tool (wait for it) to start one agent with this task: Use your agents_start tool to start one more agent with the task "say hi", and answer with the exact text the tool returned.' Then tell me exactly what it answered.`,
+		});
+		await until(
+			"the parent's third answer",
+			parent.id,
+			(chat) => chat.messages[2]?.state === "done",
+			15 * 60_000,
+		);
+		const grandchild = (await chatsUnder(parent.id)).find(
+			(chat) => chat.parentChatId === child.id,
+		);
+		if (grandchild === undefined) throw new Error("the child made no agent");
+		tasks.add(grandchild.taskName as string);
+		const gDetail = await api<{ requests: Request[] }>(
+			"GET",
+			`/agents/chats/${grandchild.id}`,
+		);
+		const refusal = gDetail.requests.find((r) => r.kind === "agents_start");
+		log(
+			`5. grandchild ${grandchild.id} at level ${grandchild.level}: its agents_start answered ${refusal?.ok}: ${refusal?.answer}`,
+		);
+		check(grandchild.level === 3, "the grandchild is at level 3");
+		check(
+			refusal?.ok === false &&
+				/nest at most 3 levels/.test(refusal.answer ?? ""),
+			"its agents_start was refused at level 3",
+		);
+		const listed = await ax(["get", "tasks"]);
+		const alive = listed.out
+			.split("\n")
+			.filter((l) => l.includes(PREFIX)).length;
+		check(alive <= 3, `never more than 3 sandboxes (${alive} now)`);
+	} finally {
+		// 8. Deleting the parent deletes all of them.
+		const startedDelete = Date.now();
+		await cleanUp(parent.id, null);
+		const under = await api<{ chats: { id: number; rootChatId: number }[] }>(
+			"GET",
+			"/agents/chats?state=deleted",
+		);
+		const gone = under.chats.filter((c) => c.rootChatId === parent.id).length;
+		log(
+			`8. deleting the parent deleted ${gone} chats in ${((Date.now() - startedDelete) / 1000).toFixed(1)} s`,
+		);
+		for (const task of tasks) {
+			for (let i = 0; i < 60; i++) {
+				if ((await ax(["get", "task", task])).code !== 0) break;
+				await Bun.sleep(2000);
+			}
+			const left = await ax(["get", "task", task]);
+			if (left.code === 0 && task.startsWith(PREFIX)) {
+				log(`the task ${task} is still there: deleting it directly`);
+				await ax(["delete", "task", task]);
+			}
+			check(left.code !== 0, `the task ${task} is gone`);
+		}
+	}
+	log(`smoke subagents passed in ${Math.round((Date.now() - t0) / 1000)}s`);
+}
+
 const [scenario, ...flags] = process.argv.slice(2);
 if (scenario === "basic") {
 	await basic(flags.includes("--record"));
@@ -1204,9 +1416,11 @@ if (scenario === "basic") {
 	await omp(flags.includes("--record"));
 } else if (scenario === "agent-file") {
 	await agentFile();
+} else if (scenario === "subagents") {
+	await subagents();
 } else {
 	console.error(
-		"usage: bun scripts/substrate-smoke.ts basic [--record] | stream | stop | restart | pause | room | omp [--record] | agent-file",
+		"usage: bun scripts/substrate-smoke.ts basic [--record] | stream | stop | restart | pause | room | omp [--record] | agent-file | subagents",
 	);
 	process.exit(2);
 }

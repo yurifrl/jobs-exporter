@@ -403,3 +403,75 @@ test("applyChatEvent adds and updates the open chat's requests", async () => {
 		} as AgentChatEvent),
 	).toBe(view);
 });
+
+test("a subagent's chat links its parent and the parent's tool call links the child", async () => {
+	fake({ enabled: true, agents: [] });
+	const { Conversation, agentOfTool } = await import(
+		"./pages/agents/Conversation.tsx"
+	);
+	expect(
+		agentOfTool("agents_start", '{"task":"x"}', "agent 7 answered:\nhi"),
+	).toBe(7);
+	expect(agentOfTool("agents_send", '{"id": 9, "text": "x"}', null)).toBe(9);
+	expect(agentOfTool("submissions_get", '{"id": 9}', null)).toBeNull();
+	const parent = detail();
+	const tool = {
+		attempt: 1,
+		position: 0,
+		kind: "tool",
+		toolCallId: "t1",
+		toolName: "mcp__exporter__agents_start",
+		input: '{"task":"write a poem"}',
+		output: "agent 7 answered:\nThe sea",
+		isError: false,
+		seq: 4,
+	};
+	const host = await mount(
+		<Conversation
+			id={1}
+			chat={
+				{
+					...parent,
+					children: [{ ...parent, id: 7, title: "Poem", parentChatId: 1 }],
+					messages: [{ ...parent.messages[0], parts: [tool] }],
+				} as unknown as AgentChatDetail
+			}
+			failure={null}
+		/>,
+	);
+	const summary = host.querySelector("details.tool summary");
+	expect(summary?.textContent).toContain("agents_start");
+	expect(summary?.textContent).toContain("app");
+	expect(summary?.querySelector("a")?.getAttribute("href")).toBe("#agents/7");
+	expect(host.querySelector(".chat-family a")?.getAttribute("href")).toBe(
+		"#agents/7",
+	);
+	const child = await mount(
+		<Conversation
+			id={7}
+			chat={
+				{
+					...parent,
+					id: 7,
+					parentChatId: 1,
+					level: 2,
+					messages: [
+						{
+							...parent.messages[0],
+							sentBy: "agent",
+							fromChatId: 1,
+							parts: [],
+						},
+					],
+				} as unknown as AgentChatDetail
+			}
+			failure={null}
+		/>,
+	);
+	expect(child.querySelector(".chat-family")?.textContent).toContain(
+		"Started by the agent in chat 1 (level 2)",
+	);
+	expect(child.querySelector(".msg-role")?.textContent).toContain(
+		"the agent in chat 1",
+	);
+});
