@@ -120,7 +120,7 @@ The rules in `PLAN.md` and `AGENTS.md` apply. Two matter most here:
 - **S72 (proposed; built).** Agent files gain `harness`, `shell`, `maxTurnMinutes`, `schedule` and `webhook`; `tools` and `agents` mean the same on both runtimes.
 - **S73 (proposed; built, verified on the cluster).** App operations and subagents reach a sandboxed agent only as MCP tools of `exporter-agent mcp`, over the spool and `ax ssh`, checked by the host.
 - **S74 (proposed; built).** Retry: the host retries on its own only when the turn produced no output; otherwise Yuri retries (`agents.chats.retry` is `attendedOnly`).
-- **S75 (proposed; built, the schedule and the webhook verified on the cluster, the idle end offline).** Schedules and webhooks start chats, only under `substrate`; a webhook is authenticated with one bearer token (`AGENT_WEBHOOK_TOKEN`); such chats end on their own when idle.
+- **S75 (proposed; built; the schedule, the webhook and the idle end verified on the cluster).** Schedules and webhooks start chats, only under `substrate`; a webhook is authenticated with one bearer token (`AGENT_WEBHOOK_TOKEN`); such chats end on their own when idle.
 - **S76 (proposed; built).** Limits: 3 live sandboxes (`SUBSTRATE_MAX_SANDBOXES`), 3 levels, 10 agents under one top-level chat, `maxTurnMinutes` per turn, `AGENT_MAX_TOKENS` per turn. The level 3 refusal and the cap of 3 sandboxes verified on the cluster.
 - **S77 (proposed; built).** LinkedIn: the host runs sandboxes only with the Gateway `claude-code` and refuses to bring one up if that Gateway allows a LinkedIn host (checked at start and hourly); the app never creates or changes a Gateway.
 
@@ -219,8 +219,8 @@ SM7 is built on branch `cv-page` (worktree `.worktrees/cv-page`), merged into `m
 
 Built on the branch `substrate-chat` (worktree `.worktrees/substrate-chat`), slices 1 to 9 of `docs/designs/substrate-agents.md` (S68 to S77, all proposed: Yuri has not confirmed them). Not merged; migrations 0037 and 0038 are not applied to the real database.
 
-- Verified on the cluster (throwaway stack: its own Postgres, Temporal and API, tasks `exporter-test-*`, made-up data only, model `claude-haiku-5-5`): one chat end to end, the stream, Stop, a host restart mid-turn, Pause and Continue, no room, omp (thinking, fork, Stop, Pause, Continue and recall), agent files calling app operations as `agent` (a field marked AI; `shell: false` with no built-in tool), subagents (the child's answer, a watcher killed mid-request, the level 3 refusal, delete cascading), the webhook, and a Temporal schedule firing a chat.
-- Verified offline only: the idle end of a scheduled or webhook chat, the webhook's rate limit and each of its refusals, continue-as-new and the turn deadline (the token ceiling was seen on the cluster in slice 4's browser pass).
+- Verified on the cluster (throwaway stack: its own Postgres, Temporal and API, tasks `exporter-test-*`, made-up data only, model `claude-haiku-5-5`): one chat end to end, the stream, Stop, a host restart mid-turn, Pause and Continue, no room, omp (thinking, fork, Stop, Pause, Continue and recall), agent files calling app operations as `agent` (a field marked AI; `shell: false` with no built-in tool), subagents (the child's answer, a watcher killed mid-request, the level 3 refusal, delete cascading), the webhook, a Temporal schedule firing a chat, and that chat ending on its own after 30 idle minutes.
+- Verified offline only: the webhook's rate limit and each of its refusals, continue-as-new and the turn deadline (the token ceiling was seen on the cluster in slice 4's browser pass).
 - Not run: the real API and database, the shipped agent files in `agents/` in a sandbox, a webhook from outside this machine.
 - Bugs the cluster found and fixed: omp names MCP tools in lower case; the agent-file check read the wrong field.
 
