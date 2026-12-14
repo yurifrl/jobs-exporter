@@ -391,7 +391,7 @@
 			}
 		},
 		{
-			"includes": ["scripts/**", "apps/api/**"],
+			"includes": ["scripts/**", "apps/api/**", "apps/substrate/**"],
 			"linter": {
 				"rules": {
 					"style": {
@@ -439,6 +439,83 @@
 									"tls": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
 									"node:dgram": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
 									"dgram": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it."
+								},
+								"patterns": [
+									{
+										"group": [
+											"undici/**",
+											"axios/**",
+											"@brightdata/**",
+											"@apify/**",
+											"node-fetch/**"
+										],
+										"message": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"apps/substrate/**",
+				"!apps/substrate/src/ax.ts",
+				"!apps/substrate/test/**",
+				"!apps/substrate/**/*.test.ts"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"fetch": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"XMLHttpRequest": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"WebSocket": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"EventSource": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it."
+								}
+							}
+						},
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"undici": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"axios": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"got": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node-fetch": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"cross-fetch": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"ky": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"ofetch": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"superagent": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"needle": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"request": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"apify-client": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"apify": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"ws": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"puppeteer": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"puppeteer-core": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"playwright": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"playwright-core": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node:http": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"http": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node:https": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"https": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node:http2": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"http2": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node:net": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"net": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node:tls": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"tls": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node:dgram": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"dgram": "Only packages/sources/src/http.ts may open an HTTP connection to the outside (the access rule). Scripts and the API reach providers and job sites only through it.",
+									"node:child_process": "Only apps/substrate/src/ax.ts may start a process in the substrate host, and it starts only ax (S69).",
+									"child_process": "Only apps/substrate/src/ax.ts may start a process in the substrate host, and it starts only ax (S69).",
+									"node:worker_threads": "Only apps/substrate/src/ax.ts may start a process in the substrate host, and it starts only ax (S69).",
+									"worker_threads": "Only apps/substrate/src/ax.ts may start a process in the substrate host, and it starts only ax (S69)."
 								},
 								"patterns": [
 									{

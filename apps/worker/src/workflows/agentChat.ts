@@ -1,0 +1,241 @@
+// One sandbox chat. See "Temporal (the chat workflow)" in
+// docs/designs/substrate-agents.md.
+//
+// Postgres holds what is true and what Yuri asked for; this workflow keeps
+// nothing of its own. Each loop reads the next step from the rows
+// (`chatNextStep`, decided by `nextStep` in @exporter/agents/chat-rules) and
+// runs it. Signals only wake it, so a lost signal is repaired by the next one
+// and continue-as-new carries only `{ chatId }`.
+//
+// Everything that touches `ax` runs on the substrate host, on its own task
+// queue: if nothing polls it, the activity fails before it starts and the
+// chat says the host is down.
+//
+// Sandbox: imports only `@temporalio/workflow`, `@exporter/contract/workflows`,
+// `@exporter/agents/chat-rules` (no imports of its own) and types.
+
+import {
+	IDLE_MINUTES,
+	MAX_HISTORY_EVENTS,
+	substrateSentence,
+} from "@exporter/agents/chat-rules";
+import {
+	type AgentChatWorkflowArgs,
+	CHAT_SIGNALS,
+	SUBSTRATE_TASK_QUEUE,
+	type SubstrateActivities,
+} from "@exporter/contract/workflows";
+import {
+	ActivityFailure,
+	ApplicationFailure,
+	CancellationScope,
+	condition,
+	continueAsNew,
+	defineSignal,
+	isCancellation,
+	proxyActivities,
+	setHandler,
+	TimeoutFailure,
+	workflowInfo,
+} from "@temporalio/workflow";
+import type { AgentChatActivities } from "../activities/agentChat.ts";
+
+export const wakeSignal = defineSignal(CHAT_SIGNALS.wake);
+export const stopSignal = defineSignal(CHAT_SIGNALS.stop);
+export const deleteSignal = defineSignal(CHAT_SIGNALS.delete);
+
+/** Reads and writes in Postgres, on the main worker. */
+const db = proxyActivities<AgentChatActivities>({
+	startToCloseTimeout: "1 minute",
+	retry: { initialInterval: "1 second", maximumAttempts: 5 },
+});
+
+/** If nothing polls the host's queue for this long, the host is down. */
+const HOST_SCHEDULE_TO_START = "60 seconds";
+
+/** Stop, suspend, delete: short `ax` calls. */
+const host = proxyActivities<SubstrateActivities>({
+	taskQueue: SUBSTRATE_TASK_QUEUE,
+	scheduleToStartTimeout: HOST_SCHEDULE_TO_START,
+	startToCloseTimeout: "2 minutes",
+	retry: { maximumAttempts: 5 },
+});
+
+/** Creates or resumes the task and sets it up. */
+const bringUp = proxyActivities<SubstrateActivities>({
+	taskQueue: SUBSTRATE_TASK_QUEUE,
+	scheduleToStartTimeout: HOST_SCHEDULE_TO_START,
+	startToCloseTimeout: "10 minutes",
+	heartbeatTimeout: "30 seconds",
+	retry: {
+		initialInterval: "5 seconds",
+		backoffCoefficient: 1,
+		maximumAttempts: 3,
+		nonRetryableErrorTypes: ["NoRoom", "TaskGone", "GatewayRefused"],
+	},
+});
+
+/** One turn: `maxTurnMinutes` plus 5 minutes, re-attached on a retry. */
+function turnHost(maxTurnMinutes: number) {
+	return proxyActivities<SubstrateActivities>({
+		taskQueue: SUBSTRATE_TASK_QUEUE,
+		scheduleToStartTimeout: HOST_SCHEDULE_TO_START,
+		startToCloseTimeout: `${maxTurnMinutes + 5} minutes`,
+		heartbeatTimeout: "60 seconds",
+		retry: {
+			initialInterval: "2 seconds",
+			backoffCoefficient: 1,
+			maximumAttempts: 5,
+			nonRetryableErrorTypes: ["TurnFailed"],
+		},
+	});
+}
+
+/** Why a host activity failed, in the words the page shows. */
+function hostError(error: unknown): string {
+	if (error instanceof ActivityFailure) {
+		const cause = error.cause;
+		if (
+			cause instanceof TimeoutFailure &&
+			cause.timeoutType === "SCHEDULE_TO_START"
+		) {
+			return substrateSentence("host_down");
+		}
+		if (cause instanceof Error) return hostError(cause);
+	}
+	if (error instanceof ApplicationFailure) return error.message;
+	return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Registered under `WORKFLOWS.agentChat` (@exporter/contract/workflows); the
+ * function name is the workflow type.
+ */
+export async function agentChatWorkflow(
+	args: AgentChatWorkflowArgs,
+): Promise<void> {
+	const { chatId } = args;
+	let woken = false;
+	let deleteAsked = false;
+	let turnScope: CancellationScope | undefined;
+	setHandler(wakeSignal, () => {
+		woken = true;
+	});
+	setHandler(stopSignal, () => {
+		woken = true;
+		turnScope?.cancel();
+	});
+	setHandler(deleteSignal, () => {
+		woken = true;
+		deleteAsked = true;
+		turnScope?.cancel();
+	});
+
+	for (;;) {
+		// A signal that arrives while the rows are read sets this again, so
+		// the wait below returns at once and the rows are read again.
+		woken = false;
+		const { step, maxTurnMinutes } = await db.chatNextStep({ chatId });
+		switch (step.kind) {
+			case "done":
+				return;
+
+			case "delete": {
+				await db.chatSetState({ chatId, state: "deleting" });
+				try {
+					await host.substrateStopTurn({ chatId });
+					await host.substrateDelete({ chatId });
+				} catch (error) {
+					// The task may still exist: the chat says why, and a later
+					// Delete tries again.
+					await db.chatFailed({
+						chatId,
+						error: `could not delete the sandbox: ${hostError(error)}`,
+					});
+					await condition(() => woken);
+					continue;
+				}
+				await db.chatDeleted({ chatId });
+				return;
+			}
+
+			case "bringUp": {
+				try {
+					await bringUp.substrateBringUp({ chatId });
+				} catch (error) {
+					if (!deleteAsked) {
+						await db.chatFailed({ chatId, error: hostError(error) });
+					}
+					continue;
+				}
+				await db.chatSetState({ chatId, state: "ready" });
+				continue;
+			}
+
+			case "turn": {
+				const { messageId, attempt } = step;
+				await db.chatStartTurn({ messageId, attempt });
+				const scope = new CancellationScope();
+				turnScope = scope;
+				let outcome: Parameters<
+					AgentChatActivities["finishMessage"]
+				>[0]["outcome"];
+				try {
+					const result = await scope.run(() =>
+						turnHost(maxTurnMinutes).substrateTurn({
+							chatId,
+							messageId,
+							attempt,
+						}),
+					);
+					outcome = result.ok
+						? {
+								state: "done",
+								session: result.session,
+								inputTokens: result.inputTokens,
+								outputTokens: result.outputTokens,
+							}
+						: {
+								state: "failed",
+								error: result.error,
+								inputTokens: result.inputTokens,
+								outputTokens: result.outputTokens,
+							};
+				} catch (error) {
+					if (isCancellation(error)) {
+						// Stop or Delete: end the turn in the sandbox, not only here.
+						await CancellationScope.nonCancellable(() =>
+							host.substrateStopTurn({ chatId }).catch(() => undefined),
+						);
+						outcome = {
+							state: "stopped",
+							error: deleteAsked ? "the chat is being deleted" : null,
+						};
+					} else {
+						outcome = { state: "failed", error: hostError(error) };
+					}
+				} finally {
+					turnScope = undefined;
+				}
+				await db.finishMessage({ messageId, outcome });
+				continue;
+			}
+
+			case "idle": {
+				const info = workflowInfo();
+				if (
+					info.continueAsNewSuggested ||
+					info.historyLength > MAX_HISTORY_EVENTS
+				) {
+					await continueAsNew<typeof agentChatWorkflow>({ chatId });
+				}
+				await condition(() => woken, `${IDLE_MINUTES} minutes`);
+				continue;
+			}
+
+			case "wait":
+				await condition(() => woken);
+				continue;
+		}
+	}
+}

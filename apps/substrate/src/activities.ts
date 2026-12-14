@@ -1,0 +1,149 @@
+// The substrate host's activities, on the task queue `exporter-substrate`.
+// Every one that touches a sandbox reads the chat's row itself (its task, its
+// harness, its session). See "Activities and their settings" in
+// docs/designs/substrate-agents.md.
+
+import { getChat, nameTask } from "@exporter/agents";
+import type { SubstrateActivities } from "@exporter/contract/workflows";
+import { Context } from "@temporalio/activity";
+import { ApplicationFailure } from "@temporalio/common";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import type { Ax } from "./ax.ts";
+import { harnessOf } from "./harnesses/index.ts";
+import { agentCommand, setupScript } from "./sandbox/setup.ts";
+import {
+	bringUpTask,
+	checkGateway,
+	deleteTask,
+	GatewayRefusedError,
+	NoRoomError,
+	suspendTask,
+	type TaskSettings,
+	taskState,
+} from "./task.ts";
+import { runTurn } from "./turn.ts";
+
+export type SubstrateDeps = {
+	db: PostgresJsDatabase;
+	ax: Ax;
+	task: TaskSettings;
+	/** `SUBSTRATE_TASK_PREFIX`: a chat's task is `<prefix><chat id>`. */
+	taskPrefix: string;
+	chatModel: string | null;
+	/** How often turn parts are written; tests shorten it. */
+	flushMs?: number;
+	now?: () => number;
+};
+
+/** The Gateway is read again after this long (S77: at start and every hour). */
+const GATEWAY_CHECK_MS = 60 * 60_000;
+
+export function createSubstrateActivities(deps: SubstrateDeps) {
+	const { db, ax } = deps;
+	const now = deps.now ?? Date.now;
+	let gatewayCheckedAt = Number.NEGATIVE_INFINITY;
+
+	/** The chat's task name, or null when it never had a sandbox. */
+	async function taskOf(chatId: number): Promise<string | null> {
+		return (await getChat(db, chatId))?.taskName ?? null;
+	}
+
+	const activities = {
+		async substrateBringUp({ chatId }: { chatId: number }) {
+			const chat = await getChat(db, chatId);
+			if (chat === null) {
+				throw ApplicationFailure.nonRetryable(
+					`there is no chat ${chatId}`,
+					"TaskGone",
+				);
+			}
+			const harness = harnessOf(chat.harness);
+			if (harness === null) {
+				throw ApplicationFailure.nonRetryable(
+					`the ${chat.harness} harness is not built yet`,
+					"HarnessMissing",
+				);
+			}
+			// `ax` calls retry transport errors for up to a minute: the beat
+			// goes on beside them, not only between them.
+			const context = Context.current();
+			const beat = () => context.heartbeat();
+			const beating = setInterval(beat, 5000);
+			try {
+				if (now() - gatewayCheckedAt > GATEWAY_CHECK_MS) {
+					await checkGateway(ax, deps.task.gateway);
+					gatewayCheckedAt = now();
+				}
+				const taskName = await nameTask(
+					db,
+					chatId,
+					`${deps.taskPrefix}${chatId}`,
+				);
+				await bringUpTask(ax, taskName, deps.task, beat);
+				beat();
+				await ax.run([
+					"ssh",
+					taskName,
+					"--",
+					"sh",
+					"-ec",
+					setupScript(harness.setup),
+				]);
+				return { taskName };
+			} catch (error) {
+				if (error instanceof NoRoomError) {
+					throw ApplicationFailure.nonRetryable(error.message, "NoRoom");
+				}
+				if (error instanceof GatewayRefusedError) {
+					throw ApplicationFailure.nonRetryable(
+						error.message,
+						"GatewayRefused",
+					);
+				}
+				throw error;
+			} finally {
+				clearInterval(beating);
+			}
+		},
+
+		async substrateTurn(
+			args: Parameters<SubstrateActivities["substrateTurn"]>[0],
+		) {
+			const context = Context.current();
+			return runTurn(
+				{ db, ax, chatModel: deps.chatModel, flushMs: deps.flushMs },
+				args,
+				{
+					attempt: context.info.attempt,
+					heartbeat: (details) => context.heartbeat(details),
+					signal: context.cancellationSignal,
+				},
+			);
+		},
+
+		async substrateStopTurn({ chatId }: { chatId: number }) {
+			const task = await taskOf(chatId);
+			if (task === null) return;
+			const state = await taskState(ax, task);
+			if (state !== "RUNNING" && state !== "WORKING") return;
+			await ax.run(agentCommand(task, ["turn", "stop"]));
+		},
+
+		async substrateSuspend({ chatId }: { chatId: number }) {
+			const task = await taskOf(chatId);
+			if (task !== null) await suspendTask(ax, task);
+		},
+
+		async substrateDelete({ chatId }: { chatId: number }) {
+			const task = await taskOf(chatId);
+			if (task !== null) await deleteTask(ax, task);
+		},
+
+		async substrateProbe() {
+			const listed = await ax.run(["get", "tasks"]);
+			const rows = listed.split("\n").filter((line) => line.trim() !== "");
+			return { tasks: Math.max(0, rows.length - 1) };
+		},
+	} satisfies SubstrateActivities;
+	return activities;
+}

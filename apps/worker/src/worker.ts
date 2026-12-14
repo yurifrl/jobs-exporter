@@ -10,6 +10,7 @@ import { firecrawlFetch, loadPlugins } from "@exporter/sources";
 import { type Connection, openReadWrite } from "@exporter/store";
 import { NativeConnection, Worker } from "@temporalio/worker";
 import { anthropicModels, createAgentActivities } from "./activities/agent.ts";
+import { createAgentChatActivities } from "./activities/agentChat.ts";
 import { createApplyActivities } from "./activities/apply.ts";
 import { createClassifyActivities } from "./activities/classify.ts";
 import { createFeedSyncActivities } from "./activities/feedSync.ts";
@@ -110,6 +111,8 @@ async function run(config: Config): Promise<void> {
 						model: anthropicModels(config),
 						maxTokens: config.agentMaxTokens,
 					}),
+					// Sandbox chats: the DB steps only; `ax` runs on the substrate host.
+					...createAgentChatActivities({ db: database.db }),
 					...createApplyActivities({
 						db: database.db,
 						driver: submitDriver(config),
