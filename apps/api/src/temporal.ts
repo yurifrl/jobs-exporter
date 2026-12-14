@@ -1,7 +1,10 @@
 import type { ClassifierSweep } from "@exporter/contract";
 import {
+	type AgentChatWorkflowArgs,
 	type AgentRunWorkflowArgs,
 	type ApplyRunWorkflowArgs,
+	CHAT_SIGNALS,
+	type ChatSignal,
 	CLASSIFY_PROGRESS_QUERY,
 	CLASSIFY_WORKFLOW_ID,
 	type ClassifyWorkflowArgs,
@@ -9,6 +12,7 @@ import {
 	type FeedSyncWorkflowArgs,
 	type PingWorkflowResult,
 	type SearchRunWorkflowArgs,
+	type SubstrateProbeResult,
 	TASK_QUEUE,
 	WORKFLOWS,
 } from "@exporter/contract/workflows";
@@ -82,6 +86,22 @@ export type StartApplyRun = (
 	args: ApplyRunWorkflowArgs & { workflowId: string },
 ) => Promise<void>;
 
+/**
+ * Signals a sandbox chat's workflow (`wake`, `stop`, `delete`), starting it
+ * first when it is not running (`signalWithStart`), so a chat whose workflow
+ * ended gets a new one. Resolves once Temporal has accepted the signal.
+ * Rejects with `StartFailed`.
+ */
+export type SignalChat = (
+	args: AgentChatWorkflowArgs & { workflowId: string; signal: ChatSignal },
+) => Promise<void>;
+
+/**
+ * Runs the substrate probe workflow and resolves with what it says. Rejects
+ * when Temporal or the worker does not answer within the deadline.
+ */
+export type ProbeSubstrate = () => Promise<SubstrateProbeResult>;
+
 /** The longest an apply run may take, from start to end. */
 export const APPLY_RUN_TIMEOUT = "10 minutes";
 
@@ -108,6 +128,8 @@ export type Temporal = {
 	startAgentRun: StartAgentRun;
 	cancelAgentRun: CancelAgentRun;
 	startApplyRun: StartApplyRun;
+	signalChat: SignalChat;
+	probeSubstrate: ProbeSubstrate;
 	/**
 	 * A client on the shared connection, connecting first if needed. Rejects
 	 * when Temporal is unreachable. Used by schedules.ts.
@@ -338,6 +360,53 @@ export function createTemporal(
 					error,
 				);
 			}
+		},
+		async signalChat({ workflowId, signal: name, ...args }) {
+			const signal = AbortSignal.timeout(deadlineMs);
+			let sent = false;
+			try {
+				await before(
+					signal,
+					(async () => {
+						const client = new Client({ connection: await connection() });
+						sent = true;
+						await client.withAbortSignal(signal, () =>
+							client.workflow.signalWithStart(WORKFLOWS.agentChat, {
+								taskQueue: TASK_QUEUE,
+								workflowId,
+								args: [args],
+								signal: CHAT_SIGNALS[name],
+								signalArgs: [],
+							}),
+						);
+					})(),
+				);
+			} catch (error) {
+				const cause = error instanceof Error ? error.message : String(error);
+				throw new StartFailed(
+					`${WORKFLOWS.agentChat} for chat ${args.chatId} was not signalled (${name}): ${cause}`,
+					sent,
+					error,
+				);
+			}
+		},
+		async probeSubstrate() {
+			const signal = AbortSignal.timeout(deadlineMs);
+			const result: unknown = await before(
+				signal,
+				(async () => {
+					const client = new Client({ connection: await connection() });
+					return client.withAbortSignal(signal, () =>
+						client.workflow.execute(WORKFLOWS.substrateProbe, {
+							taskQueue: TASK_QUEUE,
+							workflowId: `substrate-probe-${crypto.randomUUID()}`,
+							workflowExecutionTimeout: PING_TIMEOUT,
+							args: [],
+						}),
+					);
+				})(),
+			);
+			return result as SubstrateProbeResult;
 		},
 		async cancelAgentRun(workflowId) {
 			const signal = AbortSignal.timeout(deadlineMs);

@@ -1,0 +1,385 @@
+// The `agents.chats.*` operations: sandbox chats, each an agent in its own ax
+// sandbox (docs/designs/substrate-agents.md, "Operations"). This file checks
+// a request, writes what Yuri asked for into the chat's rows and signals the
+// chat's workflow; the worker and the substrate host do the rest. It never
+// runs `ax`.
+//
+// Slice 1: blank chats only (agent files in sandboxes are slice 6), with
+// create, send, list, get and delete.
+
+import {
+	CLOSED_STATES,
+	countLive,
+	createChatIfRoom,
+	currentSeq,
+	DEFAULT_MAX_SANDBOXES,
+	DEFAULT_MAX_TURN_MINUTES,
+	getChat,
+	listChats,
+	listDescendants,
+	listMessages,
+	noRoomText,
+	queuedCounts,
+	queueMessage,
+	requestDelete,
+	type StoredChat,
+	type StoredMessage,
+	type StoredPart,
+	setChatState,
+	substrateSentence,
+	titleFrom,
+} from "@exporter/agents";
+import type {
+	AgentChat,
+	AgentChatMessage,
+	StartedBy,
+	SubstrateStatus,
+} from "@exporter/contract";
+import { ORPCError } from "@orpc/server";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import type { AgentSettings } from "../config.ts";
+import type { ProbeSubstrate, SignalChat } from "../temporal.ts";
+import { StartFailed } from "../temporal.ts";
+import { os } from "./base.ts";
+
+export type ChatsDeps = {
+	db: PostgresJsDatabase;
+	now: () => Date;
+	settings: AgentSettings;
+	signalChat: SignalChat;
+	/** Where sandbox chats stand now (`createSubstrateStatus`). */
+	substrateStatus: () => Promise<SubstrateStatus>;
+};
+
+/** How long a probe's answer is kept. */
+const PROBE_CACHE_MS = 30_000;
+
+/**
+ * Where sandbox chats stand: off (runtime local, or agents off), the host
+ * down, the substrate unreachable, or ready with the sandboxes in use. The
+ * probe runs on the host through Temporal; its answer is kept 30 seconds.
+ */
+export function createSubstrateStatus(deps: {
+	db: PostgresJsDatabase;
+	settings: AgentSettings;
+	probe: ProbeSubstrate;
+	clock?: () => number;
+}): () => Promise<SubstrateStatus> {
+	const clock = deps.clock ?? Date.now;
+	let cached: {
+		at: number;
+		status: Omit<SubstrateStatus, "sandboxes">;
+	} | null = null;
+	return async () => {
+		const max = deps.settings.maxSandboxes ?? DEFAULT_MAX_SANDBOXES;
+		if (deps.settings.runtime !== "substrate" || !deps.settings.agentsEnabled) {
+			return {
+				state: "off",
+				message: substrateSentence("off"),
+				sandboxes: { live: 0, max },
+			};
+		}
+		const live = await countLive(deps.db);
+		if (cached === null || clock() - cached.at > PROBE_CACHE_MS) {
+			let status: Omit<SubstrateStatus, "sandboxes">;
+			try {
+				const probe = await deps.probe();
+				status =
+					probe.state === "ready"
+						? { state: "ready", message: "" }
+						: probe.state === "host_down"
+							? { state: "host_down", message: substrateSentence("host_down") }
+							: {
+									state: "unreachable",
+									message: substrateSentence("unreachable", {
+										error: probe.error,
+									}),
+								};
+			} catch (error) {
+				status = {
+					state: "unreachable",
+					message: substrateSentence("unreachable", {
+						error: `the worker did not run the probe: ${error instanceof Error ? error.message : String(error)}`,
+					}),
+				};
+			}
+			cached = { at: clock(), status };
+		}
+		const { status } = cached;
+		return {
+			...status,
+			message:
+				status.state === "ready"
+					? substrateSentence("ready", { live, max })
+					: status.message,
+			sandboxes: { live, max },
+		};
+	};
+}
+
+function toChat(chat: StoredChat, queued: number): AgentChat {
+	return {
+		id: chat.id,
+		title: chat.title,
+		agent: chat.agent,
+		harness: chat.harness,
+		model: chat.model,
+		shell: chat.shell,
+		maxTurnMinutes: chat.maxTurnMinutes,
+		parentChatId: chat.parentChatId,
+		rootChatId: chat.rootChatId,
+		level: chat.level,
+		state: chat.state,
+		desired: chat.desired,
+		pauseReason: chat.pauseReason,
+		error: chat.error,
+		taskName: chat.taskName,
+		workflowId: chat.workflowId,
+		submissionId: chat.submissionId,
+		startedBy: chat.startedBy,
+		queued,
+		inputTokens: chat.inputTokens,
+		outputTokens: chat.outputTokens,
+		createdAt: chat.createdAt.toISOString(),
+		lastActivityAt: chat.lastActivityAt.toISOString(),
+		seq: chat.seq,
+	};
+}
+
+function toMessage(
+	message: StoredMessage & { parts?: StoredPart[] },
+): AgentChatMessage {
+	return {
+		id: message.id,
+		chatId: message.chatId,
+		position: message.position,
+		text: message.text,
+		sentBy: message.sentBy,
+		fromChatId: message.fromChatId,
+		state: message.state,
+		attempts: message.attempts,
+		activity: message.activity,
+		error: message.error,
+		inputTokens: message.inputTokens,
+		outputTokens: message.outputTokens,
+		queuedAt: message.queuedAt.toISOString(),
+		startedAt: message.startedAt?.toISOString() ?? null,
+		finishedAt: message.finishedAt?.toISOString() ?? null,
+		parts: (message.parts ?? []).map((part) => ({
+			attempt: part.attempt,
+			position: part.position,
+			kind: part.kind,
+			toolCallId: part.toolCallId,
+			toolName: part.toolName,
+			input: part.input,
+			output: part.output,
+			isError: part.isError,
+		})),
+	};
+}
+
+const describe = (error: unknown) =>
+	error instanceof Error ? error.message : String(error);
+
+export function chatsRouter(deps: ChatsDeps) {
+	const { db, now, settings } = deps;
+	const max = () => settings.maxSandboxes ?? DEFAULT_MAX_SANDBOXES;
+
+	/** An agent in a sandbox reaches other agents only through its MCP tools. */
+	function refuseAgent(operation: string, startedBy: StartedBy) {
+		if (startedBy === "agent") {
+			throw new ORPCError("FORBIDDEN", {
+				message: `Refused "${operation}": an agent starts and messages other agents only through its MCP tools`,
+				data: { reason: "agent_caller" },
+			});
+		}
+	}
+
+	/** Every write needs the substrate runtime with agents on. */
+	function refuseOff(operation: string) {
+		if (settings.runtime !== "substrate" || !settings.agentsEnabled) {
+			throw new ORPCError("PRECONDITION_FAILED", {
+				message: `Refused "${operation}": ${substrateSentence("off")}`,
+				data: { reason: "substrate_off" },
+			});
+		}
+	}
+
+	async function chatNamed(id: number): Promise<StoredChat> {
+		const chat = await getChat(db, id);
+		if (chat === null || chat.state === "deleted") {
+			throw new ORPCError("NOT_FOUND", { message: `No chat with ID ${id}` });
+		}
+		return chat;
+	}
+
+	async function withQueued(chats: StoredChat[]): Promise<AgentChat[]> {
+		const counts = await queuedCounts(
+			db,
+			chats.map((chat) => chat.id),
+		);
+		return chats.map((chat) => toChat(chat, counts.get(chat.id) ?? 0));
+	}
+
+	return {
+		create: os.agents.chats.create.handler(async ({ input, context }) => {
+			const operation = "agents.chats.create";
+			refuseAgent(operation, context.startedBy);
+			refuseOff(operation);
+			if (input.agent !== undefined) {
+				throw new ORPCError("BAD_REQUEST", {
+					message: `Refused "${operation}": agent files do not run in sandboxes yet; open a blank chat (no agent) from the page or the CLI`,
+					data: { reason: "agent_files_later" },
+				});
+			}
+			if (context.startedBy === "chat" || context.startedBy === "mcp") {
+				throw new ORPCError("FORBIDDEN", {
+					message: `Refused "${operation}": only the page or the CLI may open a blank sandbox chat`,
+					data: { reason: "blank_chat_attended" },
+				});
+			}
+			const harness = input.harness ?? "claude-code";
+			if (harness !== "claude-code") {
+				throw new ORPCError("BAD_REQUEST", {
+					message: `Refused "${operation}": the ${harness} harness is not built yet; use claude-code`,
+					data: { reason: "harness_later" },
+				});
+			}
+			const status = await deps.substrateStatus();
+			if (status.state !== "ready") {
+				throw new ORPCError(
+					status.state === "off"
+						? "PRECONDITION_FAILED"
+						: "SERVICE_UNAVAILABLE",
+					{
+						message: `Refused "${operation}": ${status.message}`,
+						data: { reason: `substrate_${status.state}` },
+					},
+				);
+			}
+			const created = await createChatIfRoom(
+				db,
+				{
+					title: input.title ?? titleFrom(input.text, "Blank chat"),
+					agent: null,
+					harness,
+					model: "default",
+					shell: true,
+					maxTurnMinutes: DEFAULT_MAX_TURN_MINUTES,
+					startedBy: context.startedBy,
+					text: input.text,
+				},
+				now(),
+				max(),
+			);
+			if (!created.ok) {
+				throw new ORPCError("TOO_MANY_REQUESTS", {
+					message: noRoomText(max()),
+					data: { reason: "no_room" },
+				});
+			}
+			const { chat } = created;
+			try {
+				await deps.signalChat({
+					chatId: chat.id,
+					workflowId: chat.workflowId,
+					signal: "wake",
+				});
+			} catch (error) {
+				await setChatState(db, chat.id, "failed", now(), {
+					error: describe(error),
+				});
+				throw new ORPCError("SERVICE_UNAVAILABLE", {
+					message: `Refused "${operation}": workflow_not_started: ${describe(error)}`,
+					data: {
+						reason: "workflow_not_started",
+						...(error instanceof StartFailed ? { sent: error.sent } : {}),
+					},
+				});
+			}
+			return toChat(chat, input.text === undefined ? 0 : 1);
+		}),
+
+		send: os.agents.chats.send.handler(async ({ input, context }) => {
+			const operation = "agents.chats.send";
+			refuseAgent(operation, context.startedBy);
+			refuseOff(operation);
+			const chat = await chatNamed(input.id);
+			const queued = await queueMessage(
+				db,
+				chat.id,
+				{ text: input.text, sentBy: context.startedBy },
+				now(),
+			);
+			if (!queued.ok) {
+				throw new ORPCError("CONFLICT", {
+					message: `Refused "${operation}": chat ${chat.id} is ${queued.state ?? "gone"}; nothing more can be sent to it`,
+					data: { reason: "chat_closed" },
+				});
+			}
+			try {
+				await deps.signalChat({
+					chatId: chat.id,
+					workflowId: chat.workflowId,
+					signal: "wake",
+				});
+			} catch (error) {
+				// The message is queued; the next signal to the chat runs it.
+				throw new ORPCError("SERVICE_UNAVAILABLE", {
+					message: `The message is queued, but the chat's workflow was not woken: ${describe(error)}`,
+					data: { reason: "workflow_not_signalled" },
+				});
+			}
+			return toMessage(queued.message);
+		}),
+
+		list: os.agents.chats.list.handler(async ({ input }) => {
+			const chats = await listChats(db, input);
+			return { chats: await withQueued(chats), cursor: await currentSeq(db) };
+		}),
+
+		get: os.agents.chats.get.handler(async ({ input }) => {
+			const chat = await chatNamed(input.id);
+			const [withCount] = await withQueued([chat]);
+			const children = (await listDescendants(db, chat.id)).filter(
+				(child) => child.parentChatId === chat.id && child.state !== "deleted",
+			);
+			return {
+				...(withCount ?? toChat(chat, 0)),
+				messages: (await listMessages(db, chat.id)).map(toMessage),
+				children: await withQueued(children),
+				cursor: await currentSeq(db),
+			};
+		}),
+
+		delete: os.agents.chats.delete.handler(async ({ input, context }) => {
+			const operation = "agents.chats.delete";
+			refuseAgent(operation, context.startedBy);
+			refuseOff(operation);
+			const chat = await chatNamed(input.id);
+			if (CLOSED_STATES.includes(chat.state) && chat.state !== "ended") {
+				return { deleted: [] };
+			}
+			const asked = await requestDelete(db, chat.id, now());
+			const failed: string[] = [];
+			for (const each of asked) {
+				try {
+					await deps.signalChat({
+						chatId: each.id,
+						workflowId: each.workflowId,
+						signal: "delete",
+					});
+				} catch (error) {
+					failed.push(`chat ${each.id}: ${describe(error)}`);
+				}
+			}
+			if (failed.length > 0) {
+				throw new ORPCError("SERVICE_UNAVAILABLE", {
+					message: `Deleting was asked, but some chats' workflows were not woken (Delete again): ${failed.join("; ")}`,
+					data: { reason: "workflow_not_signalled" },
+				});
+			}
+			return { deleted: asked.map((each) => each.id) };
+		}),
+	};
+}

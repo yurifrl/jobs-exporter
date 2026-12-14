@@ -24,7 +24,9 @@ import type { Schedules } from "../schedules.ts";
 import type {
 	CancelAgentRun,
 	DescribeClassify,
+	ProbeSubstrate,
 	RunPing,
+	SignalChat,
 	StartAgentRun,
 	StartApplyRun,
 	StartClassify,
@@ -34,6 +36,7 @@ import type {
 import { agentsRouter } from "./agents.ts";
 import { type Admit, effectGate, os } from "./base.ts";
 import { budgetGate } from "./budget.ts";
+import { chatsRouter, createSubstrateStatus } from "./chats.ts";
 import { classifierRouter } from "./classifier.ts";
 import { companiesRouter } from "./companies.ts";
 import { cvRouter } from "./cv.ts";
@@ -91,6 +94,13 @@ export type RouterDeps = {
 	agents?: AgentSettings;
 	/** Reads the classifier sweep's state from Temporal. */
 	describeClassify: DescribeClassify;
+	/**
+	 * Sandbox chats (docs/designs/substrate-agents.md): signals a chat's
+	 * workflow, starting it when needed. Without it no chat can start.
+	 */
+	signalChat?: SignalChat;
+	/** Asks the substrate host whether `ax` answers. */
+	probeSubstrate?: ProbeSubstrate;
 	/**
 	 * Admits `costly` calls. Default: the budget check (`budgetGate`), which
 	 * refuses when no ceiling is set or the month has reached it.
@@ -156,6 +166,15 @@ export function createRouter(deps: RouterDeps) {
 		agentsEnabled: false,
 		agentsDir: DEFAULT_AGENTS_DIR,
 	};
+	const substrateStatus = createSubstrateStatus({
+		db,
+		settings: agentSettings,
+		probe:
+			deps.probeSubstrate ??
+			(async () => {
+				throw new Error("Temporal is not configured for the substrate probe");
+			}),
+	});
 	return os.use(effectGate(admit)).router({
 		ping: ping(deps.runPing),
 		filters: filtersRouter({
@@ -208,14 +227,28 @@ export function createRouter(deps: RouterDeps) {
 		cv: cvRouter({ db, now }),
 		mail: mailRouter({ db, now, ...mailDeps }),
 		calendar: calendarRouter({ db, now, ...mailDeps }),
-		agents: agentsRouter({
-			db,
-			now,
-			settings: agentSettings,
-			operations: operationsByName(contract),
-			startAgentRun: deps.startAgentRun,
-			cancelAgentRun: deps.cancelAgentRun,
-		}),
+		agents: {
+			...agentsRouter({
+				db,
+				now,
+				settings: agentSettings,
+				operations: operationsByName(contract),
+				startAgentRun: deps.startAgentRun,
+				cancelAgentRun: deps.cancelAgentRun,
+				substrateStatus,
+			}),
+			chats: chatsRouter({
+				db,
+				now,
+				settings: agentSettings,
+				signalChat:
+					deps.signalChat ??
+					(async () => {
+						throw new Error("Temporal is not configured for sandbox chats");
+					}),
+				substrateStatus,
+			}),
+		},
 		study: studyRouter({
 			db,
 			now,

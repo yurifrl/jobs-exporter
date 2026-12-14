@@ -8,6 +8,10 @@
 #
 # Reads .env when present (`task setup`). Defaults: TEMPORAL_ADDRESS
 # 127.0.0.1:7233, API_PORT 4400. Logs and PIDs go to .tmp/dev/ (git-ignored).
+#
+# With AGENTS_RUNTIME=substrate a third process runs too: the substrate host
+# (apps/substrate, the `ax` side of sandbox chats; log .tmp/dev/substrate.log).
+# `stop`, `restart` and `status` cover it whenever it runs.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIR="$ROOT/.tmp/dev"
@@ -73,6 +77,9 @@ start() {
 		return 1
 	fi
 	detach "$ROOT/apps/worker" "$DIR/worker.log" "$DIR/worker.pid" bun src/worker.ts
+	if [ "${AGENTS_RUNTIME:-local}" = "substrate" ]; then
+		detach "$ROOT/apps/substrate" "$DIR/substrate.log" "$DIR/substrate.pid" bun src/main.ts
+	fi
 	detach "$ROOT/apps/api" "$DIR/api.log" "$DIR/api.pid" bun src/server.ts
 	for _ in $(seq 1 60); do
 		curl -sf "$URL/api/ping" >/dev/null 2>&1 && break
@@ -83,8 +90,11 @@ start() {
 
 status() {
 	local name pid
-	for name in worker api; do
+	for name in worker api substrate; do
 		pid="$(cat "$DIR/$name.pid" 2>/dev/null || true)"
+		if [ "$name" = substrate ] && [ -z "$pid" ] && [ "${AGENTS_RUNTIME:-local}" != "substrate" ]; then
+			continue
+		fi
 		if alive "$pid"; then echo "$name: running ($pid), log $DIR/$name.log"; else echo "$name: not running"; fi
 	done
 	if curl -sf "$URL/api/ping" >/dev/null 2>&1; then echo "api: answers at $URL"; else echo "api: no answer at $URL"; fi
@@ -94,10 +104,12 @@ case "${1:-}" in
 start) start ;;
 stop)
 	stop_one api
+	stop_one substrate
 	stop_one worker
 	;;
 restart)
 	stop_one api
+	stop_one substrate
 	stop_one worker
 	start
 	;;

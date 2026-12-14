@@ -211,7 +211,44 @@ export type AgentSettings = {
 	agentsEnabled: boolean;
 	/** `AGENTS_DIR`: the folder of agent files, default `agents/` at the repository root. */
 	agentsDir: string;
+} & Partial<SubstrateSettings>;
+
+/** `AGENTS_RUNTIME`'s values (S70). */
+export const AGENTS_RUNTIMES = ["local", "substrate"] as const;
+export type AgentsRuntime = (typeof AGENTS_RUNTIMES)[number];
+
+export type SubstrateSettings = {
+	/**
+	 * `AGENTS_RUNTIME`: `local` (the default, SM6's loop on the worker) or
+	 * `substrate` (chats in ax sandboxes, docs/designs/substrate-agents.md).
+	 */
+	runtime: AgentsRuntime;
+	/** `SUBSTRATE_MAX_SANDBOXES`: chats holding a sandbox at once, 1 to 20; default 3. */
+	maxSandboxes: number;
 };
+
+/**
+ * Where agents run (S70), read beside `readAgentSettings` and merged into the
+ * same settings. Checked once at start; a wrong value stops the API.
+ */
+export function readSubstrateSettings(
+	env: Env = process.env,
+): SubstrateSettings {
+	const runtime = (value(env, "AGENTS_RUNTIME") ?? "local").toLowerCase();
+	if (!(AGENTS_RUNTIMES as readonly string[]).includes(runtime)) {
+		throw new ConfigError(
+			`Invalid environment variable AGENTS_RUNTIME: "${runtime}" is not one of ${AGENTS_RUNTIMES.join(", ")}`,
+		);
+	}
+	const raw = value(env, "SUBSTRATE_MAX_SANDBOXES") ?? "3";
+	const max = Number(raw);
+	if (!/^[0-9]+$/.test(raw) || max < 1 || max > 20) {
+		throw new ConfigError(
+			`Invalid environment variable SUBSTRATE_MAX_SANDBOXES: "${raw}" is not a whole number from 1 to 20`,
+		);
+	}
+	return { runtime: runtime as AgentsRuntime, maxSandboxes: max };
+}
 
 /** `agents/` at the repository root, found from this file's location. */
 export const DEFAULT_AGENTS_DIR = fileURLToPath(

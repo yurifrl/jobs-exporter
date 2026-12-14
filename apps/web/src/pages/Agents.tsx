@@ -1,4 +1,4 @@
-import type { AgentRun } from "@exporter/contract";
+import { type AgentRun, SUBSTRATE_OFF_MESSAGE } from "@exporter/contract";
 import { useCallback, useEffect } from "react";
 import { client } from "../client.ts";
 import {
@@ -13,6 +13,8 @@ import {
 	useLoad,
 } from "../components/ui.tsx";
 import { navigate } from "../route.ts";
+import { ChatList } from "./agents/ChatList.tsx";
+import { Conversation } from "./agents/Conversation.tsx";
 
 /** Calls `refresh` every few seconds while some run is still running. */
 export function useRefreshWhileRunning(
@@ -28,10 +30,11 @@ export function useRefreshWhileRunning(
 }
 
 /**
- * The Agents tab (SM6): the agent files with what each may do, a form to run
- * one, and the recent runs. Reading works with running agents turned off.
+ * The Agents tab: the sandbox chats (a list and the open conversation), then
+ * the agent files (SM6) and the runs on the worker in folded panels. Reading
+ * works with running agents turned off.
  */
-export function Agents() {
+export function Agents({ chatId }: { chatId?: number | null }) {
 	const loadAgents = useCallback(() => client.agents.list({}), []);
 	const loadRuns = useCallback(() => client.agents.listRuns({ limit: 30 }), []);
 	const agents = useLoad(loadAgents);
@@ -42,19 +45,38 @@ export function Agents() {
 	);
 	useRefreshWhileRunning(runs.data?.runs ?? [], refreshRuns);
 
+	const substrate = agents.data?.substrate;
+	const ready = substrate?.state === "ready";
+	const substrateLine =
+		agents.data === null
+			? null
+			: agents.data.substrate === undefined
+				? SUBSTRATE_OFF_MESSAGE
+				: agents.data.substrate.message;
+
 	return (
 		<>
 			<section className="panel">
 				<div className="panel-head">
-					<h2>Agents</h2>
-					{agents.data !== null && (
-						<span className="muted">
-							{agents.data.enabled
-								? "Running agents is on"
-								: "Running agents is off"}
+					<h2>Chats</h2>
+					{substrateLine !== null && (
+						<span className="muted" data-testid="substrate-line">
+							{substrateLine}
 						</span>
 					)}
 				</div>
+				<div className="chat-window">
+					<ChatList
+						openId={chatId ?? null}
+						canCreate={ready}
+						reason={substrateLine}
+					/>
+					<Conversation id={chatId ?? null} />
+				</div>
+			</section>
+
+			<details className="panel">
+				<summary>Agent files</summary>
 				<p className="muted small">
 					An agent is a file in <code>agents/</code>: its instructions, the
 					operations it may call and the agents it may call. A run works on the
@@ -111,22 +133,14 @@ export function Agents() {
 						</>
 					)}
 				</LoadGate>
-			</section>
+			</details>
 
-			<section className="panel">
-				<div className="panel-head">
-					<h2>Recent runs</h2>
-				</div>
-				<LoadGate loaded={runs} what="agent runs">
-					{(data) =>
-						data.runs.length === 0 ? (
-							<p className="empty">No agent runs yet.</p>
-						) : (
-							<AgentRunsTable runs={data.runs} />
-						)
-					}
-				</LoadGate>
-			</section>
+			{(runs.data?.runs.length ?? 0) > 0 && runs.data !== null && (
+				<details className="panel">
+					<summary>Runs on the worker</summary>
+					<AgentRunsTable runs={runs.data.runs} />
+				</details>
+			)}
 		</>
 	);
 }

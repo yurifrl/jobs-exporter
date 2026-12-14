@@ -13,13 +13,17 @@ export function anyRunning(runs: readonly Run[]): boolean {
 	return runs.some((run) => run.status === "running");
 }
 
-/** Calls `refresh` every five seconds while `active` is true. */
-export function useRefreshWhile(active: boolean, refresh: () => void): void {
+/** Calls `refresh` every five seconds (or `intervalMs`) while `active` is true. */
+export function useRefreshWhile(
+	active: boolean,
+	refresh: () => void,
+	intervalMs: number = REFRESH_MS,
+): void {
 	useEffect(() => {
 		if (!active) {
 			return;
 		}
-		const timer = setInterval(refresh, REFRESH_MS);
+		const timer = setInterval(refresh, intervalMs);
 		return () => clearInterval(timer);
-	}, [active, refresh]);
+	}, [active, refresh, intervalMs]);
 }

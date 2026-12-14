@@ -2202,3 +2202,72 @@ main .sm-edit .cover-editor {
 	font-size: 12px;
 	color: var(--muted);
 }
+
+/* Sandbox chats ----------------------------------------------------------- */
+
+.chat-window {
+	display: grid;
+	grid-template-columns: 18rem minmax(0, 1fr);
+	gap: 16px;
+}
+
+@media (max-width: 800px) {
+	.chat-window {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.chat-list ul {
+	list-style: none;
+	margin: 8px 0 0;
+	padding: 0;
+	display: grid;
+	gap: 4px;
+}
+
+.chat-row {
+	display: grid;
+	gap: 2px;
+	padding: 6px 8px;
+	border-radius: 6px;
+	text-decoration: none;
+	color: inherit;
+}
+
+.chat-row.open {
+	background: var(--code-bg);
+	border-left: 3px solid var(--accent);
+}
+
+.chat-row-title {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.chat-new,
+.chat-composer {
+	display: grid;
+	gap: 6px;
+}
+
+.chat-conversation {
+	min-width: 0;
+	display: grid;
+	gap: 10px;
+	align-content: start;
+}
+
+.chat-messages {
+	display: grid;
+	gap: 14px;
+}
+
+.chat-reply {
+	display: grid;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.chat-thinking summary {
+	cursor: pointer;
+}

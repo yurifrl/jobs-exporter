@@ -181,7 +181,7 @@ export function App() {
 					) : (
 						<StudyHome />
 					))}
-				{route.view === "agents" && <Agents />}
+				{route.view === "agents" && <Agents chatId={route.id} />}
 				{route.view === "agentrun" && (
 					<AgentRunDetail key={route.id} id={route.id} />
 				)}
