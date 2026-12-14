@@ -61,6 +61,11 @@ describe("ax", () => {
 		expect(
 			TRANSPORT.test("Service atenet-router does not have a service port 80"),
 		).toBe(true);
+		expect(
+			TRANSPORT.test(
+				'fetching task "exporter-test-5": rpc error: code = DeadlineExceeded desc = context deadline exceeded while waiting for connections to become ready',
+			),
+		).toBe(true);
 		expect(TRANSPORT.test("no worker has room for the actor")).toBe(false);
 	});
 

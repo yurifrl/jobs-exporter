@@ -15,14 +15,16 @@
 // reading server preface" or "health check failed". `ax ssh` opens its own
 // port-forward to the cluster's router every time, and that fails with "timed
 // out waiting for port-forward" or, while the router is being replaced, "does
-// not have a service port" (observed 2026-12-14). These fail before the
-// request reaches the cluster, and only these are retried.
+// not have a service port" (observed 2026-12-14). Through the server, a gRPC
+// connection that is not up yet fails with "while waiting for connections to
+// become ready" (observed the same day). These fail before the request
+// reaches the cluster, and only these are retried.
 
 import { spawn } from "node:child_process";
 
 /** The errors that mean the request never reached the cluster. */
 export const TRANSPORT =
-	/waiting for kubectl port-forward|timed out waiting for port-forward|does not have a service port|error reading server preface|health check failed/;
+	/waiting for kubectl port-forward|timed out waiting for port-forward|does not have a service port|while waiting for connections to become ready|error reading server preface|health check failed/;
 
 /** `ax` said no. `stderr` is what it printed. */
 export class AxError extends Error {
