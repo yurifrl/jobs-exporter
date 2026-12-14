@@ -158,7 +158,7 @@ Secrets come from 1Password: `.env.op` holds `op://` references only, and `task 
 | `DEFAULT_CAP`, `DEFAULT_MAX_AGE_DAYS` | api | Defaults of a new filter (250, 1). The cap is at most 500. |
 | `LINKEDIN_PRIMARY` | api | Which LinkedIn plugin a filter uses. Default `linkedin.brightdata`. |
 | `APP_TIMEZONE` | api | Zone for schedules and the month. |
-| `ALLOWED_HOSTS` | api | Optional. Comma list of public hostnames (no port means the default port) accepted as `Host` and `Origin` (http and https) besides loopback, for example `exporter.syscd.space` behind a gateway that ends TLS. |
+| `ALLOWED_HOSTS` | api | Optional. Comma list of public hostnames (no port means the default port) accepted as `Host` and `Origin` (http and https) besides loopback, for example `exporter.example.com` behind a gateway that ends TLS. |
 | `AGENT_MAX_TOKENS` | worker | The most tokens (input and output, every model call) one agent run may use before it fails. Default `400000`. |
 | `AGENTS_ENABLED` | api | `1` or `true` lets `agents.run` start runs. Off by default (a run spends model tokens and writes through the API); reading the agent files works either way. |
 | `AGENTS_DIR` | api, worker | The folder of agent files. Default `agents/` at the repository root; the Dockerfiles copy it to `/app/agents`. |

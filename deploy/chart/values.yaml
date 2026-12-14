@@ -9,26 +9,22 @@ images:
   worker: ghcr.io/yurifrl/exporter-worker
   firecrawl: ghcr.io/yurifrl/exporter-firecrawl
 # Page and API host. `host` is the canonical one (APP_URL); `extraHosts` are
-# also routed and accepted by the origin check. exporter.syscd.live goes through
-# the Cloudflare tunnel and must have a Cloudflare Access app (the app has no
-# login of its own until MT1).
-host: exporter.syscd.space
-extraHosts:
-  - exporter.syscd.live
-gateways:
-  - istio-system/tailscale
-  - istio-system/cloudflare
-# Temporal frontend, from the Temporal Helm release `exporter-temporal`.
-temporalAddress: exporter-temporal-frontend.exporter.svc.cluster.local:7233
-# Secret `exporter` holds only the 1Password item fields listed in `keys`
-# (app keys; DB role passwords and the Argo CD key stay out of the pods).
-# api, worker and migrate envFrom it; firecrawl reads FIRECRAWL_TOKEN.
-# EXPORTER_READONLY_PASSWORD is not listed: migrate uses it only when
-# DATABASE_READONLY_URL has no password.
+# also routed and accepted by the origin check.
+host: exporter.example.com
+extraHosts: []
+# Istio gateways; the VirtualService is rendered only when at least one is set.
+gateways: []
+# Address of your Temporal frontend.
+temporalAddress: temporal-frontend:7233
+# The pods read a Secret named `secretName` holding the `keys` below (app keys
+# only). api, worker and migrate envFrom it; firecrawl reads FIRECRAWL_TOKEN.
+# Create it yourself, or enable this to have External Secrets build it from a
+# ClusterSecretStore. EXPORTER_READONLY_PASSWORD is not listed: migrate uses it
+# only when DATABASE_READONLY_URL has no password.
 externalSecret:
-  enabled: true
+  enabled: false
   secretName: exporter
-  store: onepassword
+  store: ""
   key: exporter
   refreshInterval: 1h
   keys:
@@ -84,15 +80,12 @@ migrate:
 firecrawl:
   env:
     FIRECRAWL_CLOUD: "off"
-  # Chromium keeps its sandbox, which needs user namespaces; RuntimeDefault
-  # blocks them. Requires the Talos machine config `machine.seccompProfiles`
-  # entry `firecrawl.json`, with the content of
-  # deploy/docker/firecrawl-local/seccomp.json, on every worker node (done in
-  # home-systems/nostos, not here). Talos writes it under
-  # /var/lib/kubelet/seccomp/profiles/.
+  # Chromium's sandbox needs user namespaces, which RuntimeDefault blocks on
+  # many runtimes. If Firecrawl fails to start a browser, install
+  # deploy/docker/firecrawl-local/seccomp.json on the nodes and set
+  # `type: Localhost` with `localhostProfile`.
   seccompProfile:
-    type: Localhost
-    localhostProfile: profiles/firecrawl.json
+    type: RuntimeDefault
   resources:
     requests: {cpu: 200m, memory: 512Mi}
     limits: {memory: 2Gi}

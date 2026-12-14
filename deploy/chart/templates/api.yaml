@@ -44,6 +44,7 @@ spec:
   selector: {app: exporter-api}
   ports:
     - {name: http, port: 4400, targetPort: 4400}
+{{- if .Values.gateways }}
 ---
 apiVersion: networking.istio.io/v1
 kind: VirtualService
@@ -57,3 +58,4 @@ spec:
         - destination:
             host: api.{{ .Release.Namespace }}.svc.cluster.local
             port: {number: 4400}
+{{- end }}

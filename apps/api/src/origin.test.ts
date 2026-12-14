@@ -104,21 +104,21 @@ describe("the Host and Origin check", () => {
 	});
 
 	test("accepts configured public hosts, with either scheme", () => {
-		const pub = allowedHosts(4400, "Exporter.Syscd.Space, other.example:8443");
+		const pub = allowedHosts(4400, "Exporter.Example.Com, other.example:8443");
 		const of = (headers: Record<string, string>) =>
 			checkOrigin(new Headers(headers), pub);
-		expect(of({ host: "exporter.syscd.space" })).toEqual({ ok: true });
+		expect(of({ host: "exporter.example.com" })).toEqual({ ok: true });
 		expect(
 			of({
-				host: "exporter.syscd.space",
-				origin: "https://exporter.syscd.space",
+				host: "exporter.example.com",
+				origin: "https://exporter.example.com",
 				"sec-fetch-site": "same-origin",
 			}),
 		).toEqual({ ok: true });
 		expect(
 			of({
-				host: "exporter.syscd.space",
-				origin: "http://exporter.syscd.space",
+				host: "exporter.example.com",
+				origin: "http://exporter.example.com",
 			}).ok,
 		).toBe(true);
 		expect(
@@ -127,14 +127,14 @@ describe("the Host and Origin check", () => {
 		).toBe(true);
 		// Sec-Fetch-Site and foreign origins are still refused.
 		expect(
-			of({ host: "exporter.syscd.space", "sec-fetch-site": "cross-site" }).ok,
+			of({ host: "exporter.example.com", "sec-fetch-site": "cross-site" }).ok,
 		).toBe(false);
 		expect(
-			of({ host: "exporter.syscd.space", origin: "https://evil.example" }).ok,
+			of({ host: "exporter.example.com", origin: "https://evil.example" }).ok,
 		).toBe(false);
 		expect(of({ host: "evil.example" }).ok).toBe(false);
 		// Unset means today's behaviour.
-		expect(check({ host: "exporter.syscd.space" }).ok).toBe(false);
+		expect(check({ host: "exporter.example.com" }).ok).toBe(false);
 		expect(allowedHosts(4400, "").size).toBe(3);
 	});
 });
