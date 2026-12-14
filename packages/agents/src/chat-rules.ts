@@ -1,0 +1,230 @@
+// The rules of a sandbox chat, pure: its states, its limits, and what the
+// chat's workflow does next given the chat's row and its messages. The
+// workflow (apps/worker/src/workflows/agentChat.ts) asks `nextStep` through a
+// DB activity and only runs what it says. Imports nothing, because the
+// workflow's sandbox bundles this file (`@exporter/agents/chat-rules`).
+// See "Temporal (the chat workflow)" in docs/designs/substrate-agents.md.
+
+/** The harnesses a chat can run, fixed when it is created (S68). */
+export const HARNESSES = ["claude-code", "omp"] as const;
+export type Harness = (typeof HARNESSES)[number];
+
+/**
+ * A chat's state. `deleted` is a tombstone: its messages are gone, and the
+ * row stays so the page can tell.
+ */
+export const CHAT_STATES = [
+	"starting",
+	"ready",
+	"working",
+	"pausing",
+	"paused",
+	"failed",
+	"deleting",
+	"deleted",
+	"ended",
+] as const;
+export type ChatState = (typeof CHAT_STATES)[number];
+
+/** What Yuri asked for the chat. */
+export const CHAT_DESIRED = ["run", "paused", "deleted"] as const;
+export type ChatDesired = (typeof CHAT_DESIRED)[number];
+
+export const PAUSE_REASONS = ["owner", "idle"] as const;
+export type PauseReason = (typeof PAUSE_REASONS)[number];
+
+export const MESSAGE_STATES = [
+	"queued",
+	"running",
+	"done",
+	"failed",
+	"stopped",
+] as const;
+export type MessageState = (typeof MESSAGE_STATES)[number];
+
+export const PART_KINDS = ["thinking", "text", "tool"] as const;
+export type PartKind = (typeof PART_KINDS)[number];
+
+export const REQUEST_KINDS = [
+	"call",
+	"agents_start",
+	"agents_send",
+	"agents_status",
+	"agents_wait",
+	"agents_list",
+] as const;
+export type RequestKind = (typeof REQUEST_KINDS)[number];
+
+export const REQUEST_STATES = ["handling", "answered"] as const;
+export type RequestState = (typeof REQUEST_STATES)[number];
+
+/** Who sent a message or started a chat: the operations' callers, or a webhook. */
+export const CHAT_STARTERS = [
+	"page",
+	"cli",
+	"chat",
+	"mcp",
+	"schedule",
+	"agent",
+	"webhook",
+] as const;
+export type ChatStarter = (typeof CHAT_STARTERS)[number];
+
+/** States in which a chat holds a sandbox: what `SUBSTRATE_MAX_SANDBOXES` counts. */
+export const LIVE_STATES: readonly ChatState[] = [
+	"starting",
+	"ready",
+	"working",
+	"pausing",
+];
+
+/** States in which nothing more can be sent to a chat. */
+export const CLOSED_STATES: readonly ChatState[] = [
+	"deleting",
+	"deleted",
+	"ended",
+];
+
+/** Limits (S76). The live sandboxes' cap is a setting, with this default. */
+export const DEFAULT_MAX_SANDBOXES = 3;
+export const MAX_SANDBOXES_LIMIT = 20;
+export const MAX_LEVELS = 3;
+export const MAX_DESCENDANTS = 10;
+export const DEFAULT_MAX_TURN_MINUTES = 30;
+export const MAX_TURN_MINUTES_LIMIT = 240;
+/** A chat with no queued message waits this long before it is paused (slice 4). */
+export const IDLE_MINUTES = 30;
+/** A turn's workflow history grows; past this many events it continues as new. */
+export const MAX_HISTORY_EVENTS = 2000;
+
+export const MAX_TITLE_CHARS = 120;
+export const MAX_MESSAGE_CHARS = 100_000;
+/** A part's input or output is cut at this many characters, with a note. */
+export const MAX_PART_CHARS = 20_000;
+
+/** A chat's text cut to fit its column, with a note when it was cut. */
+export function cutPart(text: string): string {
+	if (text.length <= MAX_PART_CHARS) return text;
+	const note = `\n[cut: ${text.length} characters, the first ${MAX_PART_CHARS - 60} kept]`;
+	return text.slice(0, MAX_PART_CHARS - note.length) + note;
+}
+
+/** The title of a chat that was given none: the first line of its first message. */
+export function titleFrom(text: string | undefined, fallback: string): string {
+	const line = (text ?? "").trim().split("\n", 1)[0]?.trim() ?? "";
+	const title = line === "" ? fallback : line;
+	return title.length > MAX_TITLE_CHARS
+		? `${title.slice(0, MAX_TITLE_CHARS - 1)}…`
+		: title;
+}
+
+/** The turn's ID in the sandbox: its folder under /workspace/.exporter/turns. */
+export function turnIdOf(messageId: number, attempt: number): string {
+	return `m${messageId}-a${attempt}`;
+}
+
+/** What `nextStep` reads of the chat. */
+export type ChatFacts = {
+	state: ChatState;
+	desired: ChatDesired;
+};
+
+/** What `nextStep` reads of each message. */
+export type MessageFacts = {
+	id: number;
+	position: number;
+	state: MessageState;
+	attempts: number;
+};
+
+/**
+ * What the chat's workflow does next.
+ * - `delete`: stop any turn, delete the task and the rows (keep a tombstone).
+ * - `bringUp`: start the sandbox and set it up.
+ * - `turn`: run the queued message with the lowest position.
+ * - `idle`: nothing queued; wait for a signal.
+ * - `wait`: a failed chat; wait for a signal (Continue or Delete).
+ * - `done`: the chat is deleted or ended; the workflow returns.
+ */
+export type ChatStep =
+	| { kind: "delete" }
+	| { kind: "bringUp" }
+	| { kind: "turn"; messageId: number; attempt: number }
+	| { kind: "idle" }
+	| { kind: "wait" }
+	| { kind: "done" };
+
+/** Decides the next step from the rows alone; the workflow keeps no state of its own. */
+export function nextStep(
+	chat: ChatFacts,
+	messages: readonly MessageFacts[],
+): ChatStep {
+	if (chat.state === "deleted" || chat.state === "ended")
+		return { kind: "done" };
+	if (chat.desired === "deleted") return { kind: "delete" };
+	if (chat.state === "failed") return { kind: "wait" };
+	if (chat.state === "starting") return { kind: "bringUp" };
+	// A turn the rows show as running (a new workflow for the chat, say) is
+	// run again under the same attempt: the host re-attaches to it.
+	const running = messages.find((message) => message.state === "running");
+	if (running !== undefined) {
+		return {
+			kind: "turn",
+			messageId: running.id,
+			attempt: Math.max(running.attempts, 1),
+		};
+	}
+	const next = [...messages]
+		.filter((message) => message.state === "queued")
+		.sort((a, b) => a.position - b.position)[0];
+	if (next === undefined) return { kind: "idle" };
+	return { kind: "turn", messageId: next.id, attempt: next.attempts + 1 };
+}
+
+/** Where sandbox chats stand, as `agents.list` reports it. */
+export const SUBSTRATE_STATES = [
+	"off",
+	"host_down",
+	"unreachable",
+	"ready",
+] as const;
+export type SubstrateState = (typeof SUBSTRATE_STATES)[number];
+
+/** The substrate's context, named in the sentences below. */
+export const AX_CONTEXT_DEFAULT = "admin@talos-default";
+
+/** The sentence the page shows for each state ("Off, or out of reach"). */
+export function substrateSentence(
+	state: SubstrateState,
+	detail: {
+		error?: string;
+		live?: number;
+		max?: number;
+		context?: string;
+	} = {},
+): string {
+	switch (state) {
+		case "off":
+			return "Sandbox chats are off. Set AGENTS_ENABLED=1 and AGENTS_RUNTIME=substrate for the API, then restart with task dev.";
+		case "host_down":
+			return "The substrate host is not running: nothing polls the task queue exporter-substrate. Start it with task dev and see .tmp/dev/substrate.log.";
+		case "unreachable":
+			return `The substrate on ${detail.context ?? AX_CONTEXT_DEFAULT} cannot be reached: ${lastLine(detail.error ?? "no answer")}.`;
+		case "ready":
+			return `${detail.live ?? 0} of ${detail.max ?? DEFAULT_MAX_SANDBOXES} sandboxes in use.`;
+	}
+}
+
+/** The last non-empty line of a text, without a final full stop. */
+export function lastLine(text: string): string {
+	const lines = text
+		.split("\n")
+		.map((line) => line.trim())
+		.filter((line) => line !== "");
+	return (lines.at(-1) ?? text).replace(/\.$/, "");
+}
+
+/** The sentence a refused chat start carries when the cap is reached. */
+export function noRoomText(max: number): string {
+	return `Refused: ${max} sandboxes are running, the most at once (SUBSTRATE_MAX_SANDBOXES). Pause or delete a chat, then try again`;
+}

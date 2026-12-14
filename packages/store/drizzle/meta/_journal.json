@@ -260,6 +260,20 @@
       "when": 1796426198441,
       "tag": "0036_study_home",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797272080783,
+      "tag": "0037_agent_chats",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797272081571,
+      "tag": "0038_agent_chats_keys",
+      "breakpoints": true
     }
   ]
 }

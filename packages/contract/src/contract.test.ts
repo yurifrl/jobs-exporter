@@ -137,6 +137,11 @@ describe("the contract", () => {
 			"agents.getRun",
 			"agents.listRuns",
 			"agents.cancelRun",
+			"agents.chats.create",
+			"agents.chats.send",
+			"agents.chats.list",
+			"agents.chats.get",
+			"agents.chats.delete",
 			"study.catalog",
 			"study.listSources",
 			"study.putSources",
@@ -1336,12 +1341,14 @@ describe("mail and calendar", () => {
 });
 
 describe("agents", () => {
-	const input = (name: keyof typeof contract.agents) =>
-		zodShape(contract.agents[name]["~orpc"].inputSchema);
+	// The sandbox chats are a router of their own under agents (below).
+	const { chats: _chats, ...runs } = contract.agents;
+	const input = (name: keyof typeof runs) =>
+		zodShape(runs[name]["~orpc"].inputSchema);
 
 	it("has the routes of the design", () => {
 		expect(
-			Object.entries(contract.agents).map(([name, procedure]) => [
+			Object.entries(runs).map(([name, procedure]) => [
 				name,
 				`${procedure["~orpc"].route.method} ${procedure["~orpc"].route.path}`,
 			]),
@@ -1357,7 +1364,7 @@ describe("agents", () => {
 
 	it("is reads and writes only, none attended only: chat, MCP and the page may all start a run", () => {
 		const reads = ["list", "get", "getRun", "listRuns"];
-		for (const [name, procedure] of Object.entries(contract.agents)) {
+		for (const [name, procedure] of Object.entries(runs)) {
 			expect(effectOf(procedure), name).toBe(
 				reads.includes(name) ? "read" : "write",
 			);
@@ -1416,6 +1423,60 @@ describe("agents", () => {
 		expect(known.get("agents.run")).toEqual({ attendedOnly: false });
 		expect(known.has("submissions.nothing")).toBe(false);
 		expect(known.size).toBe(procedures.length);
+	});
+});
+
+describe("agents.chats", () => {
+	const chats = contract.agents.chats;
+	const input = (name: keyof typeof chats) =>
+		zodShape(chats[name]["~orpc"].inputSchema);
+
+	it("has the routes of the design, with delete for a person only", () => {
+		expect(
+			Object.entries(chats).map(([name, procedure]) => [
+				name,
+				`${procedure["~orpc"].route.method} ${procedure["~orpc"].route.path}`,
+				effectOf(procedure),
+				procedure["~orpc"].meta.attendedOnly === true,
+			]),
+		).toEqual([
+			["create", "POST /agents/chats", "write", false],
+			["send", "POST /agents/chats/{id}/messages", "write", false],
+			["list", "GET /agents/chats", "read", false],
+			["get", "GET /agents/chats/{id}", "read", false],
+			["delete", "DELETE /agents/chats/{id}", "write", true],
+		]);
+	});
+
+	it("create takes an optional agent, harness, title, text and inputs", () => {
+		expect(input("create").parse({})).toEqual({});
+		expect(
+			input("create").parse({ harness: "omp", text: " hi ", title: " T " }),
+		).toEqual({ harness: "omp", text: "hi", title: "T" });
+		expect(input("create").safeParse({ harness: "pi" }).success).toBe(false);
+		expect(input("create").safeParse({ title: "x".repeat(121) }).success).toBe(
+			false,
+		);
+		expect(input("create").safeParse({ text: " " }).success).toBe(false);
+	});
+
+	it("send takes the chat and a text of at most 100,000 characters", () => {
+		expect(input("send").parse({ id: "4", text: "go" })).toEqual({
+			id: 4,
+			text: "go",
+		});
+		expect(
+			input("send").safeParse({ id: 4, text: "x".repeat(100_001) }).success,
+		).toBe(false);
+	});
+
+	it("list takes a state and a limit of 1 to 200 (100 by default)", () => {
+		expect(input("list").parse({})).toEqual({ limit: 100 });
+		expect(input("list").parse({ state: "ready", limit: "5" })).toEqual({
+			state: "ready",
+			limit: 5,
+		});
+		expect(input("list").safeParse({ state: "gone" }).success).toBe(false);
 	});
 });
 

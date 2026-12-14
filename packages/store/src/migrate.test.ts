@@ -94,6 +94,10 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 		// collation.
 		expect(tables.map((t) => `${t.table_name} ${t.table_type}`).sort()).toEqual(
 			[
+				"agent_chat_messages BASE TABLE",
+				"agent_chat_parts BASE TABLE",
+				"agent_chat_requests BASE TABLE",
+				"agent_chats BASE TABLE",
 				"agent_run_inputs BASE TABLE",
 				"agent_run_steps BASE TABLE",
 				"agent_runs BASE TABLE",
@@ -499,6 +503,12 @@ describe.skipIf(!TEST_URL)("migrations on a real database", () => {
 					from: "study_practice",
 					to: "profile_stories",
 					on_delete: "c",
+				},
+				{
+					name: "agent_chats_submission_id_submissions_id_fk",
+					from: "agent_chats",
+					to: "submissions",
+					on_delete: "n",
 				},
 			]),
 		);
@@ -2088,6 +2098,67 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 				table,
 			).rejects.toMatchObject({ code: "42501" });
 		}
+	});
+
+	it("refuse the read-only role the sandbox chat tables, every column", async () => {
+		for (const [table, columns] of Object.entries(READONLY_EXCLUDED).filter(
+			([table]) => table.startsWith("agent_chat"),
+		)) {
+			for (const column of columns) {
+				await expect(
+					readonly.unsafe(`SELECT ${column} FROM ${table}`),
+					`${table}.${column}`,
+				).rejects.toMatchObject({ code: "42501" });
+			}
+		}
+	});
+
+	it("keep a sandbox chat when its submission is deleted, number its changes, and delete its messages and parts with it", async () => {
+		const submission = one(
+			await owner<{ id: number }[]>`
+			INSERT INTO submissions (title, company_name) VALUES ('Engineer', 'Acme')
+			RETURNING id`,
+		);
+		const chat = one(
+			await owner<{ id: number; seq: string }[]>`
+			INSERT INTO agent_chats (title, harness, model, shell, max_turn_minutes, workflow_id, started_by, submission_id)
+			VALUES ('Blank', 'claude-code', 'default', true, 30, 'agent-chat-1', 'page', ${submission.id})
+			RETURNING id, seq`,
+		);
+		const message = one(
+			await owner<{ id: number; seq: string }[]>`
+			INSERT INTO agent_chat_messages (chat_id, position, text, sent_by)
+			VALUES (${chat.id}, 1, 'hi', 'page') RETURNING id, seq`,
+		);
+		expect(Number(message.seq)).toBeGreaterThan(Number(chat.seq));
+		await owner`INSERT INTO agent_chat_parts (message_id, attempt, position, kind, input)
+			VALUES (${message.id}, 1, 0, 'text', 'hello')`;
+		await expect(
+			owner`INSERT INTO agent_chat_parts (message_id, attempt, position, kind)
+				VALUES (${message.id}, 1, 0, 'text')`,
+		).rejects.toMatchObject({ code: "23505" });
+		await expect(
+			owner`INSERT INTO agent_chat_messages (chat_id, position, text, sent_by)
+				VALUES (${chat.id}, 2, 'x', 'nobody')`,
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			owner`INSERT INTO agent_chats (title, harness, model, shell, max_turn_minutes, workflow_id, started_by)
+				VALUES ('x', 'pi', 'default', true, 30, 'w', 'page')`,
+		).rejects.toMatchObject({ code: "23514" });
+		await owner`DELETE FROM submissions WHERE id = ${submission.id}`;
+		expect(
+			one(
+				await owner<{ submission_id: number | null }[]>`
+				SELECT submission_id FROM agent_chats WHERE id = ${chat.id}`,
+			),
+		).toEqual({ submission_id: null });
+		await owner`DELETE FROM agent_chats WHERE id = ${chat.id}`;
+		expect(
+			await owner`SELECT id FROM agent_chat_messages WHERE chat_id = ${chat.id}`,
+		).toHaveLength(0);
+		expect(
+			await owner`SELECT id FROM agent_chat_parts WHERE message_id = ${message.id}`,
+		).toHaveLength(0);
 	});
 
 	it("keep an agent run when its submission is deleted, and delete its inputs and steps with it", async () => {

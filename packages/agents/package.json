@@ -5,7 +5,8 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
-		"./loop": "./src/loop.ts"
+		"./loop": "./src/loop.ts",
+		"./chat-rules": "./src/chat-rules.ts"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit -p .",

@@ -1,0 +1,598 @@
+// Database functions for sandbox chats. See "Storage" in
+// docs/designs/substrate-agents.md.
+//
+// Postgres holds what is true and what Yuri asked for: the chat's state,
+// `desired`, the queue and each message's state. The chat's workflow reads
+// them (`chatFacts` and `nextStep` in chat-rules.ts) and keeps nothing of its
+// own. Every write sets `seq` from `agent_chat_seq`, the change feed.
+//
+// A missing chat gives `null`, never an error the router must translate.
+// Functions that write take the clock; none reads it. Nothing here reads
+// another package's tables: the router checks that a submission exists.
+
+import { and, asc, desc, eq, inArray, max, sql } from "drizzle-orm";
+import type { PgDatabase } from "drizzle-orm/pg-core";
+import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
+import {
+	type ChatDesired,
+	type ChatFacts,
+	type ChatStarter,
+	type ChatState,
+	CLOSED_STATES,
+	cutPart,
+	type Harness,
+	LIVE_STATES,
+	type MessageFacts,
+	type MessageState,
+	type PartKind,
+} from "./chat-rules.ts";
+import {
+	agentChatMessages,
+	agentChatParts,
+	agentChatRequests,
+	agentChats,
+} from "./chat-tables.ts";
+
+/** A connection or a transaction handle. */
+type Db = PgDatabase<PostgresJsQueryResultHKT>;
+
+/** The advisory lock `createChatIfRoom` takes; any number no other code uses. */
+const CHAT_LIMIT_LOCK = 7_311_002;
+
+/** The next value of the change feed, for a `set`. */
+const nextSeq = sql`nextval('agent_chat_seq')`;
+
+/** The Temporal workflow ID of a chat. */
+export function chatWorkflowIdOf(chatId: number): string {
+	return `agent-chat-${chatId}`;
+}
+
+export type StoredChat = typeof agentChats.$inferSelect;
+export type StoredMessage = typeof agentChatMessages.$inferSelect;
+export type StoredPart = typeof agentChatParts.$inferSelect;
+export type StoredRequest = typeof agentChatRequests.$inferSelect;
+
+export type NewChat = {
+	title: string;
+	agent: string | null;
+	harness: Harness;
+	model: string;
+	shell: boolean;
+	maxTurnMinutes: number;
+	tools?: readonly string[];
+	agents?: readonly string[];
+	instructions?: string;
+	submissionId?: number | null;
+	startedBy: ChatStarter;
+	/** The first message, if any. */
+	text?: string;
+};
+
+/** How many chats hold a sandbox (starting, ready, working or pausing). */
+export async function countLive(db: Db): Promise<number> {
+	const [row] = await db
+		.select({ count: sql<number>`count(*)::int` })
+		.from(agentChats)
+		.where(inArray(agentChats.state, [...LIVE_STATES]));
+	return row?.count ?? 0;
+}
+
+/**
+ * Records a top-level chat, and its first message when there is text, only
+ * when fewer than `limit` chats hold a sandbox; else says how many do.
+ * Counting and inserting happen under one lock, so a burst of calls cannot
+ * start more than the limit.
+ */
+export async function createChatIfRoom(
+	db: Db,
+	input: NewChat,
+	now: Date,
+	limit: number,
+): Promise<{ ok: true; chat: StoredChat } | { ok: false; live: number }> {
+	return db.transaction(async (tx) => {
+		await tx.execute(sql`select pg_advisory_xact_lock(${CHAT_LIMIT_LOCK})`);
+		const live = await countLive(tx);
+		if (live >= limit) return { ok: false as const, live };
+		const [row] = await tx
+			.insert(agentChats)
+			.values({
+				title: input.title,
+				agent: input.agent,
+				harness: input.harness,
+				model: input.model,
+				shell: input.shell,
+				maxTurnMinutes: input.maxTurnMinutes,
+				tools: [...(input.tools ?? [])],
+				agents: [...(input.agents ?? [])],
+				instructions: input.instructions ?? "",
+				submissionId: input.submissionId ?? null,
+				startedBy: input.startedBy,
+				workflowId: "",
+				createdAt: now,
+				lastActivityAt: now,
+			})
+			.returning({ id: agentChats.id });
+		if (row === undefined) throw new Error("the chat was not recorded");
+		const [chat] = await tx
+			.update(agentChats)
+			.set({ workflowId: chatWorkflowIdOf(row.id), rootChatId: row.id })
+			.where(eq(agentChats.id, row.id))
+			.returning();
+		if (chat === undefined) throw new Error("the chat was not recorded");
+		if (input.text !== undefined && input.text.trim() !== "") {
+			await tx.insert(agentChatMessages).values({
+				chatId: row.id,
+				position: 1,
+				text: input.text,
+				sentBy: input.startedBy,
+				queuedAt: now,
+			});
+		}
+		return { ok: true as const, chat };
+	});
+}
+
+export type QueueOutcome =
+	| { ok: true; message: StoredMessage }
+	| { ok: false; reason: "no_chat" | "closed"; state?: ChatState };
+
+/**
+ * Adds a message at the end of a chat's queue. The position is given under a
+ * lock on the chat row, so messages from Yuri and from a parent agent share
+ * one queue in the order they arrived. Refused for a chat that is deleted,
+ * being deleted or ended.
+ */
+export async function queueMessage(
+	db: Db,
+	chatId: number,
+	input: {
+		text: string;
+		sentBy: ChatStarter;
+		fromChatId?: number | null;
+		requestId?: string | null;
+	},
+	now: Date,
+): Promise<QueueOutcome> {
+	return db.transaction(async (tx) => {
+		const [chat] = await tx
+			.select({ state: agentChats.state, desired: agentChats.desired })
+			.from(agentChats)
+			.where(eq(agentChats.id, chatId))
+			.for("update");
+		if (chat === undefined) return { ok: false as const, reason: "no_chat" };
+		if (CLOSED_STATES.includes(chat.state) || chat.desired === "deleted") {
+			return { ok: false as const, reason: "closed", state: chat.state };
+		}
+		const [last] = await tx
+			.select({ position: max(agentChatMessages.position) })
+			.from(agentChatMessages)
+			.where(eq(agentChatMessages.chatId, chatId));
+		const [message] = await tx
+			.insert(agentChatMessages)
+			.values({
+				chatId,
+				position: (last?.position ?? 0) + 1,
+				text: input.text,
+				sentBy: input.sentBy,
+				fromChatId: input.fromChatId ?? null,
+				requestId: input.requestId ?? null,
+				queuedAt: now,
+			})
+			.returning();
+		if (message === undefined) throw new Error("the message was not recorded");
+		await tx
+			.update(agentChats)
+			.set({ lastActivityAt: now, seq: nextSeq })
+			.where(eq(agentChats.id, chatId));
+		return { ok: true as const, message };
+	});
+}
+
+export async function getChat(db: Db, id: number): Promise<StoredChat | null> {
+	const [row] = await db.select().from(agentChats).where(eq(agentChats.id, id));
+	return row ?? null;
+}
+
+/** Newest first; deleted chats are left out unless asked for by state. */
+export async function listChats(
+	db: Db,
+	filter: {
+		agent?: string;
+		submissionId?: number;
+		state?: ChatState;
+		limit?: number;
+	} = {},
+): Promise<StoredChat[]> {
+	const where = and(
+		filter.agent === undefined ? undefined : eq(agentChats.agent, filter.agent),
+		filter.submissionId === undefined
+			? undefined
+			: eq(agentChats.submissionId, filter.submissionId),
+		filter.state === undefined
+			? sql`${agentChats.state} <> 'deleted'`
+			: eq(agentChats.state, filter.state),
+	);
+	return db
+		.select()
+		.from(agentChats)
+		.where(where)
+		.orderBy(desc(agentChats.id))
+		.limit(filter.limit ?? 100);
+}
+
+/** A chat's messages in position order, each with its parts in order. */
+export async function listMessages(
+	db: Db,
+	chatId: number,
+): Promise<(StoredMessage & { parts: StoredPart[] })[]> {
+	const messages = await db
+		.select()
+		.from(agentChatMessages)
+		.where(eq(agentChatMessages.chatId, chatId))
+		.orderBy(asc(agentChatMessages.position));
+	if (messages.length === 0) return [];
+	const parts = await db
+		.select()
+		.from(agentChatParts)
+		.where(
+			inArray(
+				agentChatParts.messageId,
+				messages.map((message) => message.id),
+			),
+		)
+		.orderBy(asc(agentChatParts.attempt), asc(agentChatParts.position));
+	return messages.map((message) => ({
+		...message,
+		parts: parts.filter((part) => part.messageId === message.id),
+	}));
+}
+
+export async function getMessage(
+	db: Db,
+	id: number,
+): Promise<StoredMessage | null> {
+	const [row] = await db
+		.select()
+		.from(agentChatMessages)
+		.where(eq(agentChatMessages.id, id));
+	return row ?? null;
+}
+
+/** How many messages wait in each chat's queue, by chat ID. */
+export async function queuedCounts(
+	db: Db,
+	chatIds: readonly number[],
+): Promise<Map<number, number>> {
+	if (chatIds.length === 0) return new Map();
+	const rows = await db
+		.select({
+			chatId: agentChatMessages.chatId,
+			count: sql<number>`count(*)::int`,
+		})
+		.from(agentChatMessages)
+		.where(
+			and(
+				inArray(agentChatMessages.chatId, [...chatIds]),
+				eq(agentChatMessages.state, "queued"),
+			),
+		)
+		.groupBy(agentChatMessages.chatId);
+	return new Map(rows.map((row) => [row.chatId, row.count]));
+}
+
+/** The chats a chat started, and theirs, in ID order. */
+export async function listDescendants(
+	db: Db,
+	chatId: number,
+): Promise<StoredChat[]> {
+	const rows = await db.execute<{ id: number }>(sql`
+		with recursive tree as (
+			select id from agent_chats where parent_chat_id = ${chatId}
+			union all
+			select c.id from agent_chats c join tree on c.parent_chat_id = tree.id
+		)
+		select id from tree`);
+	const ids = rows.map((row) => Number(row.id));
+	if (ids.length === 0) return [];
+	return db
+		.select()
+		.from(agentChats)
+		.where(inArray(agentChats.id, ids))
+		.orderBy(asc(agentChats.id));
+}
+
+/** The current end of the change feed: what `list` and `get` return as `cursor`. */
+export async function currentSeq(db: Db): Promise<number> {
+	const rows = await db.execute<{ seq: string | number | null }>(
+		sql`select greatest(
+			(select max(seq) from agent_chats),
+			(select max(seq) from agent_chat_messages),
+			(select max(seq) from agent_chat_parts),
+			(select max(seq) from agent_chat_requests)
+		) as seq`,
+	);
+	return Number(rows[0]?.seq ?? 0);
+}
+
+/** What the chat's workflow decides its next step from (`nextStep`). */
+export async function chatFacts(
+	db: Db,
+	chatId: number,
+): Promise<{
+	chat: ChatFacts;
+	messages: MessageFacts[];
+	maxTurnMinutes: number;
+} | null> {
+	const chat = await getChat(db, chatId);
+	if (chat === null) return null;
+	const messages = await db
+		.select({
+			id: agentChatMessages.id,
+			position: agentChatMessages.position,
+			state: agentChatMessages.state,
+			attempts: agentChatMessages.attempts,
+		})
+		.from(agentChatMessages)
+		.where(eq(agentChatMessages.chatId, chatId));
+	return {
+		chat: { state: chat.state, desired: chat.desired },
+		messages,
+		maxTurnMinutes: chat.maxTurnMinutes,
+	};
+}
+
+/** Sets a chat's state; `error` is cleared unless given. */
+export async function setChatState(
+	db: Db,
+	chatId: number,
+	state: ChatState,
+	now: Date,
+	extra: { error?: string | null; taskName?: string } = {},
+): Promise<void> {
+	await db
+		.update(agentChats)
+		.set({
+			state,
+			error: extra.error ?? null,
+			...(extra.taskName === undefined ? {} : { taskName: extra.taskName }),
+			lastActivityAt: now,
+			seq: nextSeq,
+		})
+		.where(eq(agentChats.id, chatId));
+}
+
+/** The task a chat's sandbox runs in, named once by the host at bring-up. */
+export async function nameTask(
+	db: Db,
+	chatId: number,
+	taskName: string,
+): Promise<string> {
+	const [row] = await db
+		.update(agentChats)
+		.set({
+			taskName: sql`coalesce(${agentChats.taskName}, ${taskName})`,
+			seq: nextSeq,
+		})
+		.where(eq(agentChats.id, chatId))
+		.returning({ taskName: agentChats.taskName });
+	if (row?.taskName == null) throw new Error(`no chat ${chatId}`);
+	return row.taskName;
+}
+
+/**
+ * Marks a message's turn as started: `running`, the attempt number, the chat
+ * `working`. Running it again for the same attempt changes nothing more.
+ */
+export async function startTurn(
+	db: Db,
+	messageId: number,
+	attempt: number,
+	now: Date,
+): Promise<void> {
+	await db.transaction(async (tx) => {
+		const [message] = await tx
+			.update(agentChatMessages)
+			.set({
+				state: "running",
+				attempts: attempt,
+				error: null,
+				activity: "starting",
+				startedAt: now,
+				finishedAt: null,
+				seq: nextSeq,
+			})
+			.where(eq(agentChatMessages.id, messageId))
+			.returning({ chatId: agentChatMessages.chatId });
+		if (message === undefined) return;
+		await tx
+			.update(agentChats)
+			.set({ state: "working", lastActivityAt: now, seq: nextSeq })
+			.where(eq(agentChats.id, message.chatId));
+	});
+}
+
+/** A part of a reply as a harness parser makes it. */
+export type PartInput = {
+	position: number;
+	kind: PartKind;
+	toolCallId?: string | null;
+	toolName?: string | null;
+	input: string;
+	output?: string | null;
+	isError?: boolean;
+};
+
+/**
+ * Writes parts of one attempt, keyed by `(message, attempt, position)`: the
+ * same lines read twice give the same rows. Long texts are cut with a note.
+ */
+export async function upsertParts(
+	db: Db,
+	messageId: number,
+	attempt: number,
+	parts: readonly PartInput[],
+): Promise<void> {
+	if (parts.length === 0) return;
+	await db
+		.insert(agentChatParts)
+		.values(
+			parts.map((part) => ({
+				messageId,
+				attempt,
+				position: part.position,
+				kind: part.kind,
+				toolCallId: part.toolCallId ?? null,
+				toolName: part.toolName ?? null,
+				input: cutPart(part.input),
+				output: part.output == null ? null : cutPart(part.output),
+				isError: part.isError ?? false,
+			})),
+		)
+		.onConflictDoUpdate({
+			target: [
+				agentChatParts.messageId,
+				agentChatParts.attempt,
+				agentChatParts.position,
+			],
+			set: {
+				kind: sql`excluded.kind`,
+				toolCallId: sql`excluded.tool_call_id`,
+				toolName: sql`excluded.tool_name`,
+				input: sql`excluded.input`,
+				output: sql`excluded.output`,
+				isError: sql`excluded.is_error`,
+				seq: nextSeq,
+			},
+		});
+}
+
+/** The short line a running message shows ("running Bash"). */
+export async function setActivity(
+	db: Db,
+	messageId: number,
+	activity: string | null,
+): Promise<void> {
+	await db
+		.update(agentChatMessages)
+		.set({ activity, seq: nextSeq })
+		.where(
+			and(
+				eq(agentChatMessages.id, messageId),
+				eq(agentChatMessages.state, "running"),
+			),
+		);
+}
+
+export type TurnOutcome = {
+	state: Extract<MessageState, "done" | "failed" | "stopped">;
+	error?: string | null;
+	/** Where the next turn forks from; set when the turn ended well. */
+	session?: { id: string; at: string | null } | null;
+	inputTokens?: number;
+	outputTokens?: number;
+};
+
+/**
+ * Ends a message's turn. A `done` turn moves the chat's session pointer. The
+ * chat goes back to `ready` unless something else changed its state meanwhile.
+ */
+export async function finishMessage(
+	db: Db,
+	messageId: number,
+	outcome: TurnOutcome,
+	now: Date,
+): Promise<void> {
+	await db.transaction(async (tx) => {
+		const [message] = await tx
+			.update(agentChatMessages)
+			.set({
+				state: outcome.state,
+				error: outcome.error ?? null,
+				activity: null,
+				inputTokens: sql`${agentChatMessages.inputTokens} + ${outcome.inputTokens ?? 0}`,
+				outputTokens: sql`${agentChatMessages.outputTokens} + ${outcome.outputTokens ?? 0}`,
+				finishedAt: now,
+				seq: nextSeq,
+			})
+			.where(eq(agentChatMessages.id, messageId))
+			.returning({ chatId: agentChatMessages.chatId });
+		if (message === undefined) return;
+		const session =
+			outcome.state === "done" && outcome.session
+				? { sessionId: outcome.session.id, sessionAt: outcome.session.at }
+				: {};
+		await tx
+			.update(agentChats)
+			.set({
+				...session,
+				state: sql`case when ${agentChats.state} = 'working' then 'ready' else ${agentChats.state} end`,
+				inputTokens: sql`${agentChats.inputTokens} + ${outcome.inputTokens ?? 0}`,
+				outputTokens: sql`${agentChats.outputTokens} + ${outcome.outputTokens ?? 0}`,
+				lastActivityAt: now,
+				seq: nextSeq,
+			})
+			.where(eq(agentChats.id, message.chatId));
+	});
+}
+
+/**
+ * Asks to delete a chat and every chat under it: `desired = deleted`. Returns
+ * the chats to signal, the chat itself first. Chats already deleted are left.
+ */
+export async function requestDelete(
+	db: Db,
+	chatId: number,
+	now: Date,
+): Promise<StoredChat[]> {
+	const chat = await getChat(db, chatId);
+	if (chat === null) return [];
+	const all = [chat, ...(await listDescendants(db, chatId))].filter(
+		(c) => c.state !== "deleted",
+	);
+	if (all.length === 0) return [];
+	return db
+		.update(agentChats)
+		.set({
+			desired: "deleted" satisfies ChatDesired,
+			lastActivityAt: now,
+			seq: nextSeq,
+		})
+		.where(
+			inArray(
+				agentChats.id,
+				all.map((c) => c.id),
+			),
+		)
+		.returning()
+		.then((rows) => rows.sort((a, b) => a.id - b.id));
+}
+
+/**
+ * The chat's task is gone: its messages, parts and requests are deleted and
+ * the row stays as a `deleted` tombstone.
+ */
+export async function markDeleted(
+	db: Db,
+	chatId: number,
+	now: Date,
+): Promise<void> {
+	await db.transaction(async (tx) => {
+		await tx
+			.delete(agentChatMessages)
+			.where(eq(agentChatMessages.chatId, chatId));
+		await tx
+			.delete(agentChatRequests)
+			.where(eq(agentChatRequests.chatId, chatId));
+		await tx
+			.update(agentChats)
+			.set({
+				state: "deleted",
+				error: null,
+				sessionId: null,
+				sessionAt: null,
+				lastActivityAt: now,
+				seq: nextSeq,
+			})
+			.where(eq(agentChats.id, chatId));
+	});
+}

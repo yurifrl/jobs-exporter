@@ -3,6 +3,14 @@ import * as z from "zod";
 import type { OperationMeta } from "./effect.ts";
 import {
 	AddStageInput,
+	AgentChat,
+	AgentChatCreateInput,
+	AgentChatDeleteOutput,
+	AgentChatDetail,
+	AgentChatListInput,
+	AgentChatListOutput,
+	AgentChatMessage,
+	AgentChatSendInput,
 	AgentDefinition,
 	AgentListRunsInput,
 	AgentListRunsOutput,
@@ -1305,6 +1313,59 @@ export const contract = {
 			})
 			.input(ById)
 			.output(AgentRun),
+		// Sandbox chats (docs/designs/substrate-agents.md): one agent per ax
+		// sandbox, under AGENTS_RUNTIME=substrate. An agent in a sandbox uses
+		// none of these; it has only its MCP tools.
+		chats: {
+			create: write
+				.route({
+					method: "POST",
+					path: "/agents/chats",
+					summary:
+						"Start a sandbox chat: an agent in its own ax sandbox (AGENTS_RUNTIME=substrate), with a first message. Without agent it is a blank chat with only a harness (page and CLI only). Returns the chat at once, in state starting; tell Yuri to watch it at #agents/<id>",
+				})
+				.input(AgentChatCreateInput)
+				.output(AgentChat),
+			send: write
+				.route({
+					method: "POST",
+					path: "/agents/chats/{id}/messages",
+					summary:
+						"Queue a message to a sandbox chat; it runs after the messages before it. Refused for a chat that is deleted or being deleted",
+				})
+				.input(AgentChatSendInput)
+				.output(AgentChatMessage),
+			list: read
+				.route({
+					method: "GET",
+					path: "/agents/chats",
+					summary:
+						"List sandbox chats, newest first, of one agent, one submission or one state, or all but the deleted ones; with the change feed's cursor",
+				})
+				.input(AgentChatListInput)
+				.output(AgentChatListOutput),
+			get: read
+				.route({
+					method: "GET",
+					path: "/agents/chats/{id}",
+					summary:
+						"Read a sandbox chat: its state, every message in order with each reply's thinking, text and tool calls, and the chats it started",
+				})
+				.input(ById)
+				.output(AgentChatDetail),
+			// Destroys the sandbox's files and the agents under it, which the
+			// app cannot restore: a person deletes, not chat or MCP.
+			delete: write
+				.meta({ effect: "write", attendedOnly: true })
+				.route({
+					method: "DELETE",
+					path: "/agents/chats/{id}",
+					summary:
+						"Delete a sandbox chat, its sandbox and every chat it started; the transcript goes too and a tombstone stays",
+				})
+				.input(ById)
+				.output(AgentChatDeleteOutput),
+		},
 	},
 
 	// The study section (ST2): topic pages of study blocks, sources, cards

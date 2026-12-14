@@ -11,6 +11,7 @@ import { defineConfig } from "drizzle-kit";
 export default defineConfig({
 	dialect: "postgresql",
 	schema: [
+		"../agents/src/chat-tables.ts",
 		"../agents/src/tables.ts",
 		"../classify/src/tables.ts",
 		"../companies/src/tables.ts",
