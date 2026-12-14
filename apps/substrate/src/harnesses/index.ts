@@ -1,13 +1,13 @@
 // The harnesses a chat can run (S68). Everything specific to one is in its
 // own file: its label, its setup, the argv of one turn, and a pure parser
 // from the lines it prints to the parts of a reply, its result and its usage.
-// omp comes in slice 5 (docs/designs/substrate-agents.md, "Slices").
 
 import type {
 	Harness as HarnessName,
 	PartKind,
 } from "@exporter/agents/chat-rules";
 import { claudeCode } from "./claude-code.ts";
+import { omp } from "./omp.ts";
 
 /** One part of a reply as the parser holds it. */
 export type HarnessPart = {
@@ -51,6 +51,8 @@ export type TurnSpec = {
 	systemPrompt: string;
 	/** The last good reply to fork from; null for the first turn. */
 	session: Session | null;
+	/** The tools of the `exporter` MCP server, as `tools.json` names them. */
+	mcpTools: readonly string[];
 };
 
 export type Harness = {
@@ -64,8 +66,9 @@ export type Harness = {
 	parser(): TurnParser;
 };
 
-const HARNESSES: Partial<Record<HarnessName, Harness>> = {
+const HARNESSES: Record<HarnessName, Harness> = {
 	"claude-code": claudeCode,
+	omp,
 };
 
 /** The harness of a chat, or null when it is not built yet. */

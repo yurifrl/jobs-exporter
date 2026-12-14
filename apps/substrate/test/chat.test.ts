@@ -406,6 +406,60 @@ describe.skipIf(!DB_URL)(
 			}
 		});
 
+		it("runs an omp chat: streamed thinking and a tool call, then a second turn forked with --fork", async () => {
+			const env = await TestWorkflowEnvironment.createLocal();
+			try {
+				await withWorkers(env, host(), async () => {
+					const created = await createChatIfRoom(
+						db,
+						{ ...blank, harness: "omp", text: "Write hello.txt" },
+						new Date(),
+						3,
+					);
+					if (!created.ok) throw new Error("no room");
+					const chatId = created.chat.id;
+					const handle = await start(env, chatId);
+					const first = await until(
+						"the first reply",
+						() => messages(chatId),
+						(m) => m[0]?.state === "done",
+					);
+					expect(shape(first[0]?.parts ?? [])).toEqual([
+						[1, 0, "thinking"],
+						[1, 1, "tool"],
+						[1, 2, "text"],
+					]);
+					expect(first[0]?.parts[0]?.input.length).toBeGreaterThan(20);
+					const session = (await getChat(db, chatId))?.sessionId;
+					expect(session).toMatch(/^[0-9a-f-]{36}$/);
+					await queueMessage(
+						db,
+						chatId,
+						{ text: "What did you write?", sentBy: "page" },
+						new Date(),
+					);
+					await handle.signal(CHAT_SIGNALS.wake);
+					await until(
+						"the second reply",
+						() => messages(chatId),
+						(m) => m[1]?.state === "done",
+					);
+					const runs = (await readFile(path.join(dir, "harness.log"), "utf8"))
+						.trim()
+						.split("\n")
+						.map((line) => JSON.parse(line) as { argv: string[] });
+					expect(runs[0]?.argv[0]).toBe("omp");
+					expect(runs[0]?.argv).not.toContain("--fork");
+					expect(runs[1]?.argv.slice(-2)).toEqual(["--fork", session]);
+					await requestDelete(db, chatId, new Date());
+					await handle.signal(CHAT_SIGNALS.delete);
+					await handle.result();
+				});
+			} finally {
+				await env.teardown();
+			}
+		});
+
 		it("fails the bring-up at once when the cluster has no room, and leaves the chat failed", async () => {
 			const env = await TestWorkflowEnvironment.createLocal();
 			try {

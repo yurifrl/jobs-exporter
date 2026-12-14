@@ -1,4 +1,4 @@
-import type { AgentChat } from "@exporter/contract";
+import { AGENT_HARNESSES, type AgentChat } from "@exporter/contract";
 import { type FormEvent, useState } from "react";
 import { client, type Failure, failureOf } from "../../client.ts";
 import { ErrorNote } from "../../components/ui.tsx";
@@ -107,6 +107,8 @@ function NewChat({
 	const [open, setOpen] = useState(false);
 	const [title, setTitle] = useState("");
 	const [text, setText] = useState("");
+	const [harness, setHarness] =
+		useState<(typeof AGENT_HARNESSES)[number]>("claude-code");
 	const [busy, setBusy] = useState(false);
 	const [failure, setFailure] = useState<Failure | null>(null);
 
@@ -118,7 +120,7 @@ function NewChat({
 			const chat = await client.agents.chats.create({
 				...(title.trim() === "" ? {} : { title }),
 				...(text.trim() === "" ? {} : { text }),
-				harness: "claude-code",
+				harness,
 			});
 			setOpen(false);
 			setTitle("");
@@ -148,6 +150,22 @@ function NewChat({
 	}
 	return (
 		<form className="chat-new" onSubmit={submit}>
+			<label className="small">
+				Harness{" "}
+				<select
+					value={harness}
+					onChange={(event) =>
+						setHarness(event.target.value as (typeof AGENT_HARNESSES)[number])
+					}
+					aria-label="Harness"
+				>
+					{AGENT_HARNESSES.map((name) => (
+						<option key={name} value={name}>
+							{name === "claude-code" ? "Claude Code" : name}
+						</option>
+					))}
+				</select>
+			</label>
 			<input
 				value={title}
 				onChange={(event) => setTitle(event.target.value)}

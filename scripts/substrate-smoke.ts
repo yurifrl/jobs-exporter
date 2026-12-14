@@ -15,7 +15,7 @@
 // apps/substrate/src/harnesses/fixtures/ (the parser's fixtures).
 //
 // Scenarios: basic (slice 1); stream (slice 2); stop and restart (slice 3);
-// pause and room (slice 4).
+// pause and room (slice 4); omp (slice 5, `--record` for its fixtures).
 //
 // `restart` and `room` run their own substrate host, and `pause` its own
 // API, worker and host (from this environment, the same variables `task dev`
@@ -849,6 +849,197 @@ async function room(): Promise<void> {
 	}
 }
 
+/** The live processes of a sandbox whose command line matches `pattern` (zombies left out). */
+async function liveProcesses(task: string, pattern: string): Promise<string[]> {
+	const said = await ax([
+		"ssh",
+		task,
+		"--",
+		"sh",
+		"-c",
+		"for p in /proc/[0-9]*; do s=$(cut -d' ' -f3 $p/stat 2>/dev/null); [ \"$s\" = Z ] && continue; c=$(tr '\\0' ' ' < $p/cmdline 2>/dev/null); [ -n \"$c\" ] && echo \"$p $c\"; done",
+	]);
+	const re = new RegExp(pattern);
+	return said.out
+		.split("\n")
+		.filter((line) => re.test(line) && !/for p in \/proc/.test(line));
+}
+
+/**
+ * Slice 5: a blank omp chat. A tool turn (omp is installed at setup), a
+ * dependent second message answered from memory, Stop during `sleep 60`
+ * (no omp process or sleep left), and Pause, Continue and recall. With
+ * `--record` the first two turns' raw streams become the omp fixtures.
+ */
+async function omp(record: boolean): Promise<void> {
+	await readyAgain();
+	const t0 = Date.now();
+	const created = await api<{ id: number }>("POST", "/agents/chats", {
+		title: "smoke omp",
+		harness: "omp",
+		text: "First think briefly about which shell command fits, then write /workspace/hello.txt containing hi with one bash command, then answer done.",
+	});
+	log(`created omp chat ${created.id}`);
+	let taskName: string | null = null;
+	try {
+		const first = await until(
+			"the first reply",
+			created.id,
+			(chat) => chat.messages[0]?.state === "done",
+			10 * 60_000,
+		);
+		taskName = first.taskName;
+		check(
+			taskName?.startsWith(PREFIX) === true,
+			`the task is named ${PREFIX}* (${taskName})`,
+		);
+		const firstMessage = first.messages[0] as Message;
+		const tools = firstMessage.parts.filter((p) => p.kind === "tool");
+		const thinking = firstMessage.parts.filter((p) => p.kind === "thinking");
+		log(
+			`first reply after ${Math.round((Date.now() - t0) / 1000)}s: "${textOf(firstMessage)}", tools: ${tools.map((p) => p.toolName).join(", ")}, thinking: ${thinking.map((p) => p.input.length).join(", ")} characters`,
+		);
+		check(/\bdone\b/i.test(textOf(firstMessage)), "the first reply says done");
+		check(tools.length > 0, "the first reply has a tool part");
+		check(
+			tools.every((p) => p.output !== null),
+			"every tool part has its output",
+		);
+		const file = await ax([
+			"ssh",
+			taskName as string,
+			"--",
+			"cat",
+			"/workspace/hello.txt",
+		]);
+		check(
+			file.out.trim() === "hi",
+			"the sandbox has /workspace/hello.txt = hi",
+		);
+		if (record) {
+			const turn = `/workspace/.exporter/turns/m${firstMessage.id}-a1/out.jsonl`;
+			const raw = await ax(["ssh", taskName as string, "--", "cat", turn]);
+			if (raw.code !== 0) throw new Error(`could not read ${turn}: ${raw.out}`);
+			writeFileSync(`${FIXTURES}omp-tool-turn.jsonl`, raw.out);
+			log(
+				`recorded ${raw.out.split("\n").length - 1} lines into omp-tool-turn.jsonl`,
+			);
+		}
+
+		await api("POST", `/agents/chats/${created.id}/messages`, {
+			text: "Without using any tool: what did you write, and where?",
+		});
+		const second = await until(
+			"the second reply",
+			created.id,
+			(chat) => chat.messages[1]?.state === "done",
+			5 * 60_000,
+		);
+		const secondMessage = second.messages[1] as Message;
+		log(`second reply: "${textOf(secondMessage)}"`);
+		check(
+			/hello\.txt/i.test(textOf(secondMessage)),
+			"the second reply recalls the file",
+		);
+		check(
+			secondMessage.parts.every((p) => p.kind !== "tool"),
+			"the second reply used no tool",
+		);
+		const thought = [firstMessage, secondMessage]
+			.flatMap((m) => m.parts)
+			.filter((p) => p.kind === "thinking" && p.input.trim() !== "");
+		check(thought.length > 0, "omp streamed thinking text");
+		if (record) {
+			const turn = `/workspace/.exporter/turns/m${secondMessage.id}-a1/out.jsonl`;
+			const raw = await ax(["ssh", taskName as string, "--", "cat", turn]);
+			if (raw.code === 0) {
+				writeFileSync(`${FIXTURES}omp-fork-turn.jsonl`, raw.out);
+				log("recorded the second turn into omp-fork-turn.jsonl");
+			}
+		}
+		const before = await liveProcesses(taskName as string, "\\bomp\\b|bun");
+		log(
+			`omp or bun processes between turns: ${before.length} (${before.join(" | ")})`,
+		);
+
+		await api("POST", `/agents/chats/${created.id}/messages`, {
+			text: "Run this exact command with bash: sleep 60 && echo SLEPT. Then answer done.",
+		});
+		await until(
+			"the sleep",
+			created.id,
+			(chat) =>
+				chat.messages[2]?.state === "running" &&
+				(chat.messages[2]?.parts ?? []).some(
+					(p) =>
+						p.kind === "tool" && p.output === null && /sleep 60/.test(p.input),
+				),
+			3 * 60_000,
+		);
+		await Bun.sleep(3000);
+		const asked = Date.now();
+		await api("POST", `/agents/chats/${created.id}/stop`, {});
+		await until(
+			"the stopped message",
+			created.id,
+			(chat) => chat.messages[2]?.state === "stopped",
+			60_000,
+		);
+		const tookMs = Date.now() - asked;
+		check(
+			tookMs <= 10_000,
+			`the omp turn stopped within 10 s (${(tookMs / 1000).toFixed(1)} s)`,
+		);
+		let left: string[] = [];
+		for (let i = 0; i < 10; i++) {
+			left = await liveProcesses(taskName as string, "sleep 60|\\bomp\\b|bun");
+			if (left.length === 0) break;
+			await Bun.sleep(2000);
+		}
+		check(
+			left.length === 0,
+			`no sleep, omp or bun process is left after Stop (${left.join(" | ") || "none"})`,
+		);
+
+		await api("POST", `/agents/chats/${created.id}/pause`, {});
+		await until(
+			"the paused chat",
+			created.id,
+			(c) => c.state === "paused",
+			10 * 60_000,
+		);
+		log("paused");
+		const resumedAt = Date.now();
+		await api("POST", `/agents/chats/${created.id}/continue`, {});
+		await until(
+			"the chat back up",
+			created.id,
+			(c) => c.state === "ready",
+			8 * 60_000,
+		);
+		log(`continued in ${((Date.now() - resumedAt) / 1000).toFixed(1)} s`);
+		await api("POST", `/agents/chats/${created.id}/messages`, {
+			text: "Without using any tool: which file did you write first, and which shell commands have you run in this conversation?",
+		});
+		const last = await until(
+			"the reply after Continue",
+			created.id,
+			(chat) => chat.messages[3]?.state === "done",
+			5 * 60_000,
+		);
+		const answer = textOf(last.messages[3]);
+		log(`reply after Continue: "${answer}"`);
+		check(/hello\.txt/i.test(answer), "it recalls the file after Continue");
+		check(
+			!/sleep|SLEPT/i.test(answer),
+			"it does not remember the stopped turn",
+		);
+	} finally {
+		await cleanUp(created.id, taskName);
+	}
+	log(`smoke omp passed in ${Math.round((Date.now() - t0) / 1000)}s`);
+}
+
 const [scenario, ...flags] = process.argv.slice(2);
 if (scenario === "basic") {
 	await basic(flags.includes("--record"));
@@ -862,9 +1053,11 @@ if (scenario === "basic") {
 	await pause();
 } else if (scenario === "room") {
 	await room();
+} else if (scenario === "omp") {
+	await omp(flags.includes("--record"));
 } else {
 	console.error(
-		"usage: bun scripts/substrate-smoke.ts basic [--record] | stream | stop | restart | pause | room",
+		"usage: bun scripts/substrate-smoke.ts basic [--record] | stream | stop | restart | pause | room | omp [--record]",
 	);
 	process.exit(2);
 }

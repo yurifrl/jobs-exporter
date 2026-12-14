@@ -103,6 +103,7 @@ describe("the Claude Code parser", () => {
 			model: "claude-haiku-5-5",
 			shell: true,
 			systemPrompt: "Be careful.",
+			mcpTools: [],
 		};
 		const first = claudeCode.argv({ ...base, session: null });
 		expect(first).toContain("--bare");

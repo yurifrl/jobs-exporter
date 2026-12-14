@@ -335,11 +335,16 @@ describe.skipIf(!TEST_DATABASE_URL)("sandbox chats (Postgres)", () => {
 			call(on().agents.chats.create, { agent: "company-brief" }, page),
 		);
 		expect(file.data?.reason).toBe("agent_files_later");
-		const omp = await failure(
-			call(on().agents.chats.create, { harness: "omp" }, page),
-		);
-		expect(omp.data?.reason).toBe("harness_later");
 		expect(signals).toEqual([]);
+	});
+
+	test("opens a blank omp chat from the page", async () => {
+		const created = await call(
+			on().agents.chats.create,
+			{ harness: "omp", text: "hi" },
+			page,
+		);
+		expect(created).toMatchObject({ harness: "omp", shell: true, queued: 1 });
 	});
 
 	test("admits 3 live sandboxes and refuses the fourth with the sentence", async () => {

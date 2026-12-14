@@ -145,6 +145,7 @@ export async function runTurn(
 						.filter((text) => text.trim() !== "")
 						.join("\n\n"),
 					session,
+					mcpTools: [],
 				}),
 				env: harness.env,
 				cwd: "/workspace",

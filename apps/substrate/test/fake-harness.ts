@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
-// The fake harness: run by exporter-agent.py in place of `claude`, with the
-// real argv as its arguments. It reads the prompt, appends its argv and the
-// prompt to `FAKE_HARNESS_LOG`, and replays a recorded stream line by line:
-// the fork fixture when the argv resumes a session, the tool fixture
-// otherwise. `FAKE_HARNESS_DELAY_MS` is the pause between lines.
+// The fake harness: run by exporter-agent.py in place of `claude` or `omp`,
+// with the real argv as its arguments. It reads the prompt, appends its argv
+// and the prompt to `FAKE_HARNESS_LOG`, and replays a recorded stream of that
+// harness line by line: the fork fixture when the argv resumes a session, the
+// tool fixture otherwise. `FAKE_HARNESS_DELAY_MS` is the pause between lines.
 //   FAKE_HARNESS_MODE=silent          end at once with code 1, writing nothing
 //   FAKE_HARNESS_DIE_AFTER=<n>        end with code 137 after n lines (killed)
 //   FAKE_HARNESS_KILL_RUNNER_AFTER=<n> after n lines, kill the turn's runner
@@ -20,9 +20,9 @@ if (process.env.FAKE_HARNESS_LOG) {
 		`${JSON.stringify({ argv, prompt })}\n`,
 	);
 }
-const fixture = argv.includes("--resume")
-	? "claude-code-fork-turn.jsonl"
-	: "claude-code-tool-turn.jsonl";
+const harness = argv[0] === "omp" ? "omp" : "claude-code";
+const forks = argv.includes("--resume") || argv.includes("--fork");
+const fixture = `${harness}-${forks ? "fork" : "tool"}-turn.jsonl`;
 const lines = readFileSync(
 	new URL(`../src/harnesses/fixtures/${fixture}`, import.meta.url),
 	"utf8",

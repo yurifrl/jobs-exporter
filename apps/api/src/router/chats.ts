@@ -4,8 +4,9 @@
 // chat's workflow; the worker and the substrate host do the rest. It never
 // runs `ax`.
 //
-// Blank chats only for now (agent files in sandboxes are slice 6): create,
-// send, retry, stop, pause, continue, list, get and delete.
+// Blank chats only for now (agent files in sandboxes are slice 6), with
+// either harness: create, send, retry, stop, pause, continue, list, get and
+// delete.
 
 import {
 	CLOSED_STATES,
@@ -339,12 +340,6 @@ export function chatsRouter(deps: ChatsDeps) {
 				});
 			}
 			const harness = input.harness ?? "claude-code";
-			if (harness !== "claude-code") {
-				throw new ORPCError("BAD_REQUEST", {
-					message: `Refused "${operation}": the ${harness} harness is not built yet; use claude-code`,
-					data: { reason: "harness_later" },
-				});
-			}
 			await refuseUnlessReady(operation);
 			const created = await createChatIfRoom(
 				db,
