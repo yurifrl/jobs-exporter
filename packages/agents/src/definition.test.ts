@@ -132,6 +132,12 @@ describe("parseAgent", () => {
 		expect(badCron.error).toBe(
 			"schedule.cron: must be a cron expression of five fields",
 		);
+		const spaced = parseAgent(
+			"a.yaml",
+			"name: a\ndescription: d\ninstructions: i\nschedule: { cron: '0  8 * *   1-5', message: m }\n",
+			KNOWN,
+		);
+		expect(spaced.schedule?.cron).toBe("0 8 * * 1-5");
 	});
 
 	it("reads the sandbox fields: harness, shell and maxTurnMinutes", () => {

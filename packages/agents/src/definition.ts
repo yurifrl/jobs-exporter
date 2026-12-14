@@ -84,7 +84,7 @@ const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  * The shape of a five-field cron expression. The full check is Temporal's,
  * when the schedule is made; its refusal is logged by the reconcile.
  */
-const CRON = /^\S+( \S+){4}$/;
+const CRON = /^\S+(\s+\S+){4}$/;
 const INPUT_NAME = /^[A-Za-z][A-Za-z0-9]*$/;
 /**
  * `agents/runs` would clash with `GET /agents/runs`, and `agents/chats` with
@@ -125,7 +125,8 @@ const AgentFile = z.strictObject({
 			cron: z
 				.string()
 				.trim()
-				.regex(CRON, "must be a cron expression of five fields"),
+				.regex(CRON, "must be a cron expression of five fields")
+				.transform((cron) => cron.split(/\s+/).join(" ")),
 			message: z.string().trim().min(1),
 			inputs: z
 				.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
