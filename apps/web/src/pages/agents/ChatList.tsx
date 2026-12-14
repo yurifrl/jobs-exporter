@@ -1,5 +1,5 @@
 import type { AgentChat } from "@exporter/contract";
-import { type FormEvent, useCallback, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { client, type Failure, failureOf } from "../../client.ts";
 import { useRefreshWhile } from "../../components/RunStatus.tsx";
 import { ErrorNote, LoadGate, useLoad } from "../../components/ui.tsx";
@@ -63,12 +63,15 @@ export function ChatList({
 		() => loaded.reload({ quiet: true }),
 		[loaded.reload],
 	);
-	useRefreshWhile(
+	// Every second while a chat changes on its own, every 5 s otherwise (a
+	// chat deleted or answered elsewhere), and whenever another chat opens.
+	const live =
 		loaded.data?.chats.some((chat) => LIVE_STATES.includes(chat.state)) ??
-			false,
-		refresh,
-		1000,
-	);
+		false;
+	useRefreshWhile(true, refresh, live ? 1000 : 5000);
+	useEffect(() => {
+		if (openId !== undefined) refresh();
+	}, [openId, refresh]);
 
 	return (
 		<nav className="chat-list" aria-label="Chats">

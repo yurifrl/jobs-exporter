@@ -6,6 +6,7 @@ import {
 	AgentBadge,
 	AgentRunForm,
 } from "../components/AgentRunForm.tsx";
+import { useRefreshWhile } from "../components/RunStatus.tsx";
 import {
 	formatDateTime,
 	formatNumber,
@@ -15,6 +16,9 @@ import {
 import { navigate } from "../route.ts";
 import { ChatList } from "./agents/ChatList.tsx";
 import { Conversation } from "./agents/Conversation.tsx";
+
+/** How often the substrate line is read again. */
+const SUBSTRATE_REFRESH_MS = 10_000;
 
 /** Calls `refresh` every few seconds while some run is still running. */
 export function useRefreshWhileRunning(
@@ -44,6 +48,17 @@ export function Agents({ chatId }: { chatId?: number | null }) {
 		[runs.reload],
 	);
 	useRefreshWhileRunning(runs.data?.runs ?? [], refreshRuns);
+	// The substrate line (and its sandboxes in use) is read again every 10 s
+	// under the substrate runtime; the API keeps the probe's answer 30 s.
+	const refreshAgents = useCallback(
+		() => agents.reload({ quiet: true }),
+		[agents.reload],
+	);
+	useRefreshWhile(
+		agents.data?.substrate !== undefined,
+		refreshAgents,
+		SUBSTRATE_REFRESH_MS,
+	);
 
 	const substrate = agents.data?.substrate;
 	const ready = substrate?.state === "ready";
