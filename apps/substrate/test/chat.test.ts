@@ -202,6 +202,11 @@ describe.skipIf(!DB_URL)(
 				maxTokens,
 				minuteMs,
 				flushMs: 20,
+				callOperation: async () => ({
+					ok: false,
+					text: "this test has no API",
+				}),
+				watchRetryMs: 200,
 			});
 		}
 

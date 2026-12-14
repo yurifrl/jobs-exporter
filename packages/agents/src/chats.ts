@@ -27,6 +27,7 @@ import {
 	PAUSED_DURING_TURN_TEXT,
 	type PartKind,
 	RETRYABLE_STATES,
+	type RequestKind,
 	UNATTENDED_STARTERS,
 } from "./chat-rules.ts";
 import {
@@ -937,4 +938,92 @@ export async function markDeleted(
 			})
 			.where(eq(agentChats.id, chatId));
 	});
+}
+
+/** A request is kept at most this long; the answer at `MAX_PART_CHARS`. */
+const REQUEST_TEXT_CHARS = 2000;
+
+/**
+ * Records a request from a chat's sandbox, keyed by `(chat, request ID)`.
+ * `created` says whether this call made the row: a request listed again
+ * (after a watcher reconnect or a host restart) finds the row it left, with
+ * its state and, when answered, its answer.
+ */
+export async function recordRequest(
+	db: Db,
+	input: {
+		chatId: number;
+		requestId: string;
+		kind: RequestKind;
+		name: string | null;
+		request: string;
+	},
+	now: Date,
+): Promise<{ created: boolean; request: StoredRequest }> {
+	const [inserted] = await db
+		.insert(agentChatRequests)
+		.values({
+			chatId: input.chatId,
+			requestId: input.requestId,
+			kind: input.kind,
+			name: input.name,
+			request:
+				input.request.length <= REQUEST_TEXT_CHARS
+					? input.request
+					: `${input.request.slice(0, REQUEST_TEXT_CHARS - 1)}…`,
+			createdAt: now,
+		})
+		.onConflictDoNothing({
+			target: [agentChatRequests.chatId, agentChatRequests.requestId],
+		})
+		.returning();
+	if (inserted !== undefined) return { created: true, request: inserted };
+	const [existing] = await db
+		.select()
+		.from(agentChatRequests)
+		.where(
+			and(
+				eq(agentChatRequests.chatId, input.chatId),
+				eq(agentChatRequests.requestId, input.requestId),
+			),
+		);
+	if (existing === undefined) throw new Error("the request was not recorded");
+	return { created: false, request: existing };
+}
+
+/** Records a request's answer; it is then `answered` and never run again. */
+export async function answerRequest(
+	db: Db,
+	chatId: number,
+	requestId: string,
+	answer: { ok: boolean; text: string },
+	now: Date,
+): Promise<void> {
+	await db
+		.update(agentChatRequests)
+		.set({
+			state: "answered",
+			ok: answer.ok,
+			answer: cutPart(answer.text),
+			answeredAt: now,
+			seq: nextSeq,
+		})
+		.where(
+			and(
+				eq(agentChatRequests.chatId, chatId),
+				eq(agentChatRequests.requestId, requestId),
+			),
+		);
+}
+
+/** A chat's requests, oldest first: what its agent ran in the app. */
+export async function listRequests(
+	db: Db,
+	chatId: number,
+): Promise<StoredRequest[]> {
+	return db
+		.select()
+		.from(agentChatRequests)
+		.where(eq(agentChatRequests.chatId, chatId))
+		.orderBy(asc(agentChatRequests.id));
 }

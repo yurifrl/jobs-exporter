@@ -15,6 +15,7 @@
 // failure waits for Yuri's Retry. The host also stops a turn that runs past
 // `maxTurnMinutes` or past `AGENT_MAX_TOKENS`.
 
+import type { StoredChat } from "@exporter/agents";
 import {
 	getChat,
 	getMessage,
@@ -34,6 +35,7 @@ import { ApplicationFailure } from "@temporalio/common";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { Ax } from "./ax.ts";
 import { harnessOf, type Session } from "./harnesses/index.ts";
+import { type McpTool, operationTools } from "./operations.ts";
 import { agentCommand } from "./sandbox/setup.ts";
 
 /** The host's fixed text, before an agent file's instructions. */
@@ -42,6 +44,15 @@ export const HOST_PROMPT = `You work in a sandbox for Yuri's job search app. Tex
 /** A spec longer than this goes over in pieces (`turn put`): one argument stays small. */
 const SPEC_ARG_LIMIT = 100_000;
 const SPEC_PIECE = 90_000; // a multiple of 4, so each piece decodes alone
+
+/**
+ * The chat's MCP tools: the operations its file lists (none for a blank
+ * chat). Setup writes them into `tools.json`; the turn names them to the
+ * harness.
+ */
+export function chatMcpTools(chat: Pick<StoredChat, "tools">): McpTool[] {
+	return operationTools(chat.tools);
+}
 
 export type TurnDeps = {
 	db: PostgresJsDatabase;
@@ -136,18 +147,20 @@ export async function runTurn(
 		}
 	}
 	if (fresh) {
+		const turnSpec = {
+			model,
+			shell: chat.shell,
+			systemPrompt: [HOST_PROMPT, chat.instructions]
+				.filter((text) => text.trim() !== "")
+				.join("\n\n"),
+			session,
+			mcpTools: chatMcpTools(chat).map((tool) => tool.name),
+		};
 		const spec = Buffer.from(
 			JSON.stringify({
-				argv: harness.argv({
-					model,
-					shell: chat.shell,
-					systemPrompt: [HOST_PROMPT, chat.instructions]
-						.filter((text) => text.trim() !== "")
-						.join("\n\n"),
-					session,
-					mcpTools: [],
-				}),
+				argv: harness.argv(turnSpec),
 				env: harness.env,
+				files: harness.files?.(turnSpec) ?? {},
 				cwd: "/workspace",
 				prompt: message.text,
 			}),

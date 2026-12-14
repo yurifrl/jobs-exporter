@@ -1,8 +1,8 @@
-import { AGENT_HARNESSES, type AgentChat } from "@exporter/contract";
-import { type FormEvent, useState } from "react";
-import { client, type Failure, failureOf } from "../../client.ts";
+import type { AgentChat } from "@exporter/contract";
+import type { Failure } from "../../client.ts";
 import { ErrorNote } from "../../components/ui.tsx";
 import { navigate } from "../../route.ts";
+import { NewChat } from "./NewChat.tsx";
 
 /** A chat's state as a coloured badge. */
 export function ChatBadge({ state }: { state: AgentChat["state"] }) {
@@ -92,103 +92,5 @@ export function ChatList({
 				</ul>
 			)}
 		</nav>
-	);
-}
-
-function NewChat({
-	disabled,
-	reason,
-	onCreated,
-}: {
-	disabled: boolean;
-	reason: string | null;
-	onCreated: (id: number) => void;
-}) {
-	const [open, setOpen] = useState(false);
-	const [title, setTitle] = useState("");
-	const [text, setText] = useState("");
-	const [harness, setHarness] =
-		useState<(typeof AGENT_HARNESSES)[number]>("claude-code");
-	const [busy, setBusy] = useState(false);
-	const [failure, setFailure] = useState<Failure | null>(null);
-
-	const submit = async (event: FormEvent) => {
-		event.preventDefault();
-		setBusy(true);
-		setFailure(null);
-		try {
-			const chat = await client.agents.chats.create({
-				...(title.trim() === "" ? {} : { title }),
-				...(text.trim() === "" ? {} : { text }),
-				harness,
-			});
-			setOpen(false);
-			setTitle("");
-			setText("");
-			onCreated(chat.id);
-		} catch (error) {
-			setFailure(failureOf(error));
-		} finally {
-			setBusy(false);
-		}
-	};
-
-	if (!open) {
-		return (
-			<div>
-				<button
-					type="button"
-					disabled={disabled}
-					title={disabled ? (reason ?? undefined) : undefined}
-					onClick={() => setOpen(true)}
-				>
-					New chat
-				</button>
-				{disabled && reason !== null && <p className="muted small">{reason}</p>}
-			</div>
-		);
-	}
-	return (
-		<form className="chat-new" onSubmit={submit}>
-			<label className="small">
-				Harness{" "}
-				<select
-					value={harness}
-					onChange={(event) =>
-						setHarness(event.target.value as (typeof AGENT_HARNESSES)[number])
-					}
-					aria-label="Harness"
-				>
-					{AGENT_HARNESSES.map((name) => (
-						<option key={name} value={name}>
-							{name === "claude-code" ? "Claude Code" : name}
-						</option>
-					))}
-				</select>
-			</label>
-			<input
-				value={title}
-				onChange={(event) => setTitle(event.target.value)}
-				placeholder="Title (optional)"
-				aria-label="Title"
-				maxLength={120}
-			/>
-			<textarea
-				value={text}
-				onChange={(event) => setText(event.target.value)}
-				placeholder="First message"
-				aria-label="First message"
-				rows={3}
-			/>
-			{failure !== null && <ErrorNote failure={failure} />}
-			<div>
-				<button type="submit" disabled={busy}>
-					{busy ? "Starting…" : "Start"}
-				</button>{" "}
-				<button type="button" onClick={() => setOpen(false)}>
-					Cancel
-				</button>
-			</div>
-		</form>
 	);
 }

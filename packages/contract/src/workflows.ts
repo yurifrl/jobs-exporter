@@ -129,6 +129,11 @@ export type SubstrateActivities = {
 	substrateDelete(args: { chatId: number }): Promise<void>;
 	/** `ax get tasks`: how many tasks the substrate lists. */
 	substrateProbe(): Promise<{ tasks: number }>;
+	/**
+	 * Follows the chat's request spool and answers what its agent asks (app
+	 * operations, subagents) until cancelled. Runs beside the turns.
+	 */
+	substrateWatch(args: { chatId: number }): Promise<void>;
 };
 
 /** The fixed workflow ID of the classifier sweep: one at a time. */

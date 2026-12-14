@@ -15,7 +15,8 @@
 // apps/substrate/src/harnesses/fixtures/ (the parser's fixtures).
 //
 // Scenarios: basic (slice 1); stream (slice 2); stop and restart (slice 3);
-// pause and room (slice 4); omp (slice 5, `--record` for its fixtures).
+// pause and room (slice 4); omp (slice 5, `--record` for its fixtures);
+// agent-file (slice 6: the API with AGENTS_DIR=apps/substrate/test/agents).
 //
 // `restart` and `room` run their own substrate host, and `pause` its own
 // API, worker and host (from this environment, the same variables `task dev`
@@ -513,8 +514,14 @@ async function apiUp(ms = 60_000): Promise<void> {
 	}
 }
 
-/** Waits until the substrate state is ready (a restarted host may take a probe or two). */
-async function readyAgain(ms = 180_000): Promise<void> {
+/**
+ * Waits until the substrate state is ready (a restarted host may take a
+ * probe or two; ax's tunnel may be slow to open). `SMOKE_READY_MS` lengthens
+ * the wait, 3 minutes by default.
+ */
+async function readyAgain(
+	ms = Number(process.env.SMOKE_READY_MS ?? 180_000),
+): Promise<void> {
 	const deadline = Date.now() + ms;
 	let said = "";
 	for (;;) {
@@ -1040,6 +1047,146 @@ async function omp(record: boolean): Promise<void> {
 	log(`smoke omp passed in ${Math.round((Date.now() - t0) / 1000)}s`);
 }
 
+type Request = {
+	requestId: string;
+	kind: string;
+	name: string | null;
+	state: string;
+	ok: boolean | null;
+	answer: string | null;
+	createdAt: string;
+	answeredAt: string | null;
+};
+
+/**
+ * Slice 6: agent files in sandboxes, against a throwaway database with one
+ * made-up submission. The API must read the test agent files
+ * (AGENTS_DIR=apps/substrate/test/agents). A file listing an attended
+ * operation is invalid and refused. For each harness, a `shell: false` file
+ * with `tools: [submissions.get, submissions.setFields]` reads the
+ * submission and writes a field through the app (as `agent`, so the field
+ * is marked AI), and has no shell.
+ */
+async function agentFile(): Promise<void> {
+	await readyAgain();
+	const t0 = Date.now();
+	const listed = await api<{
+		agents: { name: string; valid: boolean; error: string | null }[];
+	}>("GET", "/agents");
+	const names = listed.agents.map((a) => a.name);
+	if (!names.includes("smoke-note-writer")) {
+		throw new Error(
+			"the API does not read the test agent files: start it with AGENTS_DIR=apps/substrate/test/agents",
+		);
+	}
+	const submitter = listed.agents.find((a) => a.name === "smoke-submitter");
+	check(
+		submitter?.valid === false &&
+			/only for the page and the CLI/.test(submitter.error ?? ""),
+		`a file listing submissions.submit is invalid (${submitter?.error})`,
+	);
+	const refused = await api("POST", "/agents/chats", {
+		agent: "smoke-submitter",
+	}).then(
+		() => "created",
+		(error: unknown) => String(error),
+	);
+	check(/agent_invalid|not valid/.test(refused), "and it cannot start a chat");
+
+	const submission = await api<{ id: number; title: string }>(
+		"POST",
+		"/submissions",
+		{ title: "Smoke platform engineer", companyName: "Smoke Example Ltd" },
+	);
+	log(`made-up submission ${submission.id}`);
+
+	for (const agent of ["smoke-note-writer", "smoke-note-writer-omp"]) {
+		const started = Date.now();
+		const created = await api<{ id: number; harness: string }>(
+			"POST",
+			"/agents/chats",
+			{
+				agent,
+				inputs: [{ name: "submissionId", value: String(submission.id) }],
+			},
+		);
+		log(`created chat ${created.id} for ${agent} (${created.harness})`);
+		let taskName: string | null = null;
+		try {
+			const done = await until(
+				`${agent}'s reply`,
+				created.id,
+				(chat) => chat.messages[0]?.state === "done",
+				10 * 60_000,
+			);
+			taskName = done.taskName;
+			const message = done.messages[0] as Message;
+			const answer = textOf(message);
+			const tools = message.parts.filter((p) => p.kind === "tool");
+			log(
+				`${agent} answered after ${Math.round((Date.now() - started) / 1000)} s: "${answer}"; tools: ${tools.map((p) => p.toolName).join(", ")}`,
+			);
+			const detail = await api<{ requests: Request[] }>(
+				"GET",
+				`/agents/chats/${created.id}`,
+			);
+			for (const request of detail.requests) {
+				const took =
+					request.answeredAt === null
+						? "unanswered"
+						: `${Date.parse(request.answeredAt) - Date.parse(request.createdAt)} ms on the host`;
+				log(
+					`  request ${request.kind} ${request.name}: ${request.state}, ok ${request.ok}, ${took}`,
+				);
+			}
+			const called = detail.requests.map((r) => `${r.name}:${r.ok}`);
+			check(
+				called.includes("submissions_get:true") &&
+					called.includes("submissions_setFields:true"),
+				`${agent} called submissions_get and submissions_setFields through the host (${called.join(", ")})`,
+			);
+			check(
+				tools.every(
+					(p) =>
+						!/^(bash|Bash|Read|Edit|Write|read|edit|write)$/.test(
+							p.toolName ?? "",
+						),
+				),
+				`${agent} ran no built-in tool`,
+			);
+			check(!/shell: yes/i.test(answer), `${agent} says it has no shell`);
+			const spec = await ax([
+				"ssh",
+				taskName as string,
+				"--",
+				"cat",
+				`/workspace/.exporter/turns/m${message.id}-a1/spec.json`,
+			]);
+			const argv = (JSON.parse(spec.out) as { argv: string[] }).argv;
+			const toolsArg = argv[argv.indexOf("--tools") + 1] ?? "";
+			log(`  --tools "${toolsArg}"`);
+			check(
+				!/bash/i.test(toolsArg),
+				`${agent}'s harness was given no shell tool`,
+			);
+			const read = await api<{
+				fields: { label: string; value: unknown; setBy: string }[];
+			}>("GET", `/submissions/${submission.id}`);
+			const field = read.fields.find((f) => f.label === "Smoke note");
+			log(`  the field: ${JSON.stringify(field)}`);
+			check(
+				field !== undefined &&
+					String(field.value).includes("Smoke platform engineer"),
+				"the field holds the submission's title",
+			);
+			check(field?.setBy === "ai", "the field is marked as written by AI");
+		} finally {
+			await cleanUp(created.id, taskName);
+		}
+	}
+	log(`smoke agent-file passed in ${Math.round((Date.now() - t0) / 1000)}s`);
+}
+
 const [scenario, ...flags] = process.argv.slice(2);
 if (scenario === "basic") {
 	await basic(flags.includes("--record"));
@@ -1055,9 +1202,11 @@ if (scenario === "basic") {
 	await room();
 } else if (scenario === "omp") {
 	await omp(flags.includes("--record"));
+} else if (scenario === "agent-file") {
+	await agentFile();
 } else {
 	console.error(
-		"usage: bun scripts/substrate-smoke.ts basic [--record] | stream | stop | restart | pause | room | omp [--record]",
+		"usage: bun scripts/substrate-smoke.ts basic [--record] | stream | stop | restart | pause | room | omp [--record] | agent-file",
 	);
 	process.exit(2);
 }

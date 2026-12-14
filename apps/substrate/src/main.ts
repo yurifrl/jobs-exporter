@@ -9,6 +9,7 @@ import { NativeConnection, Worker } from "@temporalio/worker";
 import { createSubstrateActivities } from "./activities.ts";
 import { createAx } from "./ax.ts";
 import { loadConfig, type SubstrateConfig } from "./config.ts";
+import { createOperationCaller } from "./operations.ts";
 import { checkGateway } from "./task.ts";
 
 async function run(config: SubstrateConfig): Promise<void> {
@@ -53,6 +54,8 @@ async function run(config: SubstrateConfig): Promise<void> {
 				taskPrefix: config.taskPrefix,
 				chatModel: config.chatModel,
 				maxTokens: config.agentMaxTokens,
+				callOperation: createOperationCaller({ apiUrl: config.apiUrl }),
+				log: (line) => console.log(line),
 			}),
 		});
 		console.log(

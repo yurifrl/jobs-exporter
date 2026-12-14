@@ -4,24 +4,30 @@
 // chat's workflow; the worker and the substrate host do the rest. It never
 // runs `ax`.
 //
-// Blank chats only for now (agent files in sandboxes are slice 6), with
-// either harness: create, send, retry, stop, pause, continue, list, get and
-// delete.
+// A chat runs an agent file (its tools, agents, harness and instructions
+// copied into the chat) or is blank (page and CLI only): create, send, retry,
+// stop, pause, continue, list, get and delete.
 
 import {
 	CLOSED_STATES,
+	checkInputs,
 	countLive,
 	createChatIfRoom,
 	currentSeq,
 	DEFAULT_MAX_SANDBOXES,
 	DEFAULT_MAX_TURN_MINUTES,
+	firstChatMessage,
 	getChat,
+	type KnownOperations,
 	listChats,
 	listDescendants,
 	listMessages,
+	listRequests,
+	type NewChat,
 	noRoomText,
 	queuedCounts,
 	queueMessage,
+	readAgents,
 	requestDelete,
 	requestPause,
 	resumeChatIfRoom,
@@ -29,18 +35,23 @@ import {
 	type StoredChat,
 	type StoredMessage,
 	type StoredPart,
+	type StoredRequest,
 	setChatState,
 	substrateSentence,
 	titleFrom,
 } from "@exporter/agents";
 import type {
 	AgentChat,
+	AgentChatCreateInput,
 	AgentChatMessage,
 	AgentChatPart,
+	AgentChatRequest,
 	StartedBy,
 	SubstrateStatus,
 } from "@exporter/contract";
+import { submissions } from "@exporter/submissions";
 import { ORPCError } from "@orpc/server";
+import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { AgentSettings } from "../config.ts";
 import type { ProbeSubstrate, SignalChat } from "../temporal.ts";
@@ -52,6 +63,8 @@ export type ChatsDeps = {
 	now: () => Date;
 	settings: AgentSettings;
 	signalChat: SignalChat;
+	/** The operations that exist, for checking an agent file's tools. */
+	operations: KnownOperations;
 	/** Where sandbox chats stand now (`createSubstrateStatus`). */
 	substrateStatus: () => Promise<SubstrateStatus>;
 };
@@ -230,6 +243,22 @@ export function toPart(part: StoredPart): AgentChatPart {
 	};
 }
 
+/** A request from a sandbox (an app operation or a subagent tool) as the contract shows it. */
+export function toRequest(request: StoredRequest): AgentChatRequest {
+	return {
+		requestId: request.requestId,
+		kind: request.kind,
+		name: request.name,
+		request: request.request,
+		state: request.state,
+		ok: request.ok,
+		answer: request.answer,
+		createdAt: request.createdAt.toISOString(),
+		answeredAt: request.answeredAt?.toISOString() ?? null,
+		seq: request.seq,
+	};
+}
+
 const describe = (error: unknown) =>
 	error instanceof Error ? error.message : String(error);
 
@@ -314,6 +343,76 @@ export function chatsRouter(deps: ChatsDeps) {
 		});
 	}
 
+	/**
+	 * A chat that runs an agent file: the file must be valid and its inputs
+	 * right. Its tools, agents, harness, shell, turn time and instructions
+	 * are copied into the chat, so a later edit of the file does not widen a
+	 * chat already made.
+	 */
+	async function fromAgentFile(
+		operation: string,
+		input: AgentChatCreateInput & { agent: string },
+		startedBy: StartedBy,
+	): Promise<NewChat> {
+		const file = (await readAgents(settings.agentsDir, deps.operations)).find(
+			(candidate) => candidate.name === input.agent,
+		);
+		if (file === undefined) {
+			throw new ORPCError("NOT_FOUND", {
+				message: `No agent named "${input.agent}" (see agents.list)`,
+			});
+		}
+		if (!file.valid) {
+			throw new ORPCError("BAD_REQUEST", {
+				message: `Refused "${operation}": agent "${file.name}" is not valid: ${file.error}`,
+				data: { reason: "agent_invalid" },
+			});
+		}
+		if (input.harness !== undefined && input.harness !== file.harness) {
+			throw new ORPCError("BAD_REQUEST", {
+				message: `Refused "${operation}": agent "${file.name}" runs on ${file.harness} (its file says so); leave harness out`,
+				data: { reason: "harness_from_file" },
+			});
+		}
+		const checked = checkInputs(file, input.inputs ?? []);
+		if (!checked.ok) {
+			throw new ORPCError("BAD_REQUEST", {
+				message: `Refused "${operation}": ${checked.error}`,
+				data: { reason: "bad_inputs" },
+			});
+		}
+		if (checked.submissionId !== null) {
+			const [found] = await db
+				.select({ id: submissions.id })
+				.from(submissions)
+				.where(eq(submissions.id, checked.submissionId));
+			if (found === undefined) {
+				throw new ORPCError("NOT_FOUND", {
+					message: `No submission with ID ${checked.submissionId}`,
+				});
+			}
+		}
+		return {
+			title:
+				input.title ??
+				titleFrom(
+					input.text === undefined ? file.name : `${file.name}: ${input.text}`,
+					file.name,
+				),
+			agent: file.name,
+			harness: file.harness,
+			model: file.model,
+			shell: file.shell,
+			maxTurnMinutes: file.maxTurnMinutes,
+			tools: file.tools,
+			agents: file.agents,
+			instructions: file.instructions,
+			submissionId: checked.submissionId,
+			startedBy,
+			text: firstChatMessage(checked.inputs, input.text),
+		};
+	}
+
 	async function withQueued(chats: StoredChat[]): Promise<AgentChat[]> {
 		const counts = await queuedCounts(
 			db,
@@ -327,35 +426,35 @@ export function chatsRouter(deps: ChatsDeps) {
 			const operation = "agents.chats.create";
 			refuseAgent(operation, context.startedBy);
 			refuseOff(operation);
-			if (input.agent !== undefined) {
-				throw new ORPCError("BAD_REQUEST", {
-					message: `Refused "${operation}": agent files do not run in sandboxes yet; open a blank chat (no agent) from the page or the CLI`,
-					data: { reason: "agent_files_later" },
-				});
-			}
-			if (context.startedBy === "chat" || context.startedBy === "mcp") {
-				throw new ORPCError("FORBIDDEN", {
-					message: `Refused "${operation}": only the page or the CLI may open a blank sandbox chat`,
-					data: { reason: "blank_chat_attended" },
-				});
-			}
-			const harness = input.harness ?? "claude-code";
-			await refuseUnlessReady(operation);
-			const created = await createChatIfRoom(
-				db,
-				{
+			let chatInput: NewChat;
+			if (input.agent === undefined) {
+				// A blank chat reads no app data, and has a shell: only a person
+				// opens one (open question 2).
+				if (context.startedBy === "chat" || context.startedBy === "mcp") {
+					throw new ORPCError("FORBIDDEN", {
+						message: `Refused "${operation}": only the page or the CLI may open a blank sandbox chat`,
+						data: { reason: "blank_chat_attended" },
+					});
+				}
+				chatInput = {
 					title: input.title ?? titleFrom(input.text, "Blank chat"),
 					agent: null,
-					harness,
+					harness: input.harness ?? "claude-code",
 					model: "default",
 					shell: true,
 					maxTurnMinutes: DEFAULT_MAX_TURN_MINUTES,
 					startedBy: context.startedBy,
 					text: input.text,
-				},
-				now(),
-				max(),
-			);
+				};
+			} else {
+				chatInput = await fromAgentFile(
+					operation,
+					{ ...input, agent: input.agent },
+					context.startedBy,
+				);
+			}
+			await refuseUnlessReady(operation);
+			const created = await createChatIfRoom(db, chatInput, now(), max());
 			if (!created.ok) {
 				throw new ORPCError("TOO_MANY_REQUESTS", {
 					message: noRoomText(max()),
@@ -381,7 +480,7 @@ export function chatsRouter(deps: ChatsDeps) {
 					},
 				});
 			}
-			return toChat(chat, input.text === undefined ? 0 : 1);
+			return toChat(chat, chatInput.text === undefined ? 0 : 1);
 		}),
 
 		send: os.agents.chats.send.handler(async ({ input, context }) => {
@@ -516,6 +615,7 @@ export function chatsRouter(deps: ChatsDeps) {
 			return {
 				...(withCount ?? toChat(chat, 0)),
 				messages: (await listMessages(db, chat.id)).map(toMessage),
+				requests: (await listRequests(db, chat.id)).map(toRequest),
 				children: await withQueued(children),
 				cursor: await currentSeq(db),
 			};

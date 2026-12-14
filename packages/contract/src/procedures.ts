@@ -3,6 +3,7 @@ import {
 	type AnyContractRouter,
 	isContractProcedure,
 } from "@orpc/contract";
+import * as z from "zod";
 import { type Effect, isEffect } from "./effect.ts";
 
 export type ListedProcedure = {
@@ -45,4 +46,28 @@ export function operationsByName(
 			return [name, { attendedOnly: meta.attendedOnly === true }];
 		}),
 	);
+}
+
+/**
+ * An operation as a model's tool sees it: its summary and the JSON Schema of
+ * its input. What an agent's tool list is made of, on the local runtime
+ * (apps/worker) and in a sandbox (apps/substrate). Undefined for a name that
+ * is not an operation.
+ */
+export function operationTool(
+	router: AnyContractRouter,
+	name: string,
+): { description: string; inputSchema: Record<string, unknown> } | undefined {
+	const listed = listProcedures(router).find((each) => each.name === name);
+	if (listed === undefined) return undefined;
+	const orpc = listed.procedure["~orpc"];
+	const schema = z.toJSONSchema(orpc.inputSchema as z.ZodType, {
+		io: "input",
+		unrepresentable: "any",
+	});
+	const { $schema: _draft, ...inputSchema } = schema;
+	return {
+		description: orpc.route.summary ?? name,
+		inputSchema: inputSchema as Record<string, unknown>,
+	};
 }

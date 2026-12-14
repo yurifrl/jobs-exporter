@@ -63,6 +63,8 @@ export type Harness = {
 	argv(spec: TurnSpec): string[];
 	/** Variables the turn adds to the agent's environment. */
 	env: Record<string, string>;
+	/** Files the turn writes under /workspace before it starts, by path. */
+	files?(spec: TurnSpec): Record<string, string>;
 	parser(): TurnParser;
 };
 

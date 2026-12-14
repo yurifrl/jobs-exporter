@@ -11,8 +11,12 @@ import {
 	expect,
 	test,
 } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
 	finishMessage,
+	listChats,
 	listMessages,
 	markIdle,
 	markPaused,
@@ -25,6 +29,7 @@ import {
 	SUBSTRATE_OFF_MESSAGE,
 	type SubstrateProbeResult,
 } from "@exporter/contract";
+import { createSubmission } from "@exporter/submissions";
 import { call, ORPCError } from "@orpc/server";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
@@ -319,7 +324,7 @@ describe.skipIf(!TEST_DATABASE_URL)("sandbox chats (Postgres)", () => {
 		expect(detail.cursor).toBeGreaterThanOrEqual(detail.seq);
 	});
 
-	test("refuses a blank chat to chat and MCP, any chat to an agent, and agent files for now", async () => {
+	test("refuses a blank chat to chat and MCP, and any chat to an agent", async () => {
 		for (const caller of [mcp, chat]) {
 			const error = await failure(
 				call(on().agents.chats.create, { text: "hi" }, caller),
@@ -331,10 +336,6 @@ describe.skipIf(!TEST_DATABASE_URL)("sandbox chats (Postgres)", () => {
 			call(on().agents.chats.create, { text: "hi" }, agent),
 		);
 		expect(byAgent.data?.reason).toBe("agent_caller");
-		const file = await failure(
-			call(on().agents.chats.create, { agent: "company-brief" }, page),
-		);
-		expect(file.data?.reason).toBe("agent_files_later");
 		expect(signals).toEqual([]);
 	});
 
@@ -588,5 +589,148 @@ describe.skipIf(!TEST_DATABASE_URL)("sandbox chats (Postgres)", () => {
 			call(on().agents.chats.continue, { id: created.id }, page),
 		);
 		expect(down.data?.reason).toBe("substrate_host_down");
+	});
+
+	describe("agent files in sandboxes", () => {
+		let dir: string;
+
+		beforeAll(async () => {
+			dir = await mkdtemp(path.join(tmpdir(), "chats-agents-"));
+			await writeFile(
+				path.join(dir, "note-writer.yaml"),
+				`name: note-writer
+description: Writes a note on a submission
+inputs:
+  submissionId: { type: number, required: true }
+harness: omp
+shell: false
+maxTurnMinutes: 12
+tools: [submissions.get, submissions.update]
+instructions: Write the note.
+`,
+			);
+			await writeFile(
+				path.join(dir, "submitter.yaml"),
+				"name: submitter\ndescription: d\ntools: [submissions.submit]\ninstructions: i\n",
+			);
+			await writeFile(
+				path.join(dir, "shell-helper.yaml"),
+				"name: shell-helper\ndescription: d\nshell: true\ninstructions: i\n",
+			);
+		});
+
+		afterAll(async () => {
+			await rm(dir, { recursive: true, force: true });
+		});
+
+		const withFiles = (over: Partial<AgentSettings> = {}) =>
+			on({ agentsDir: dir, ...over });
+
+		test("creates a chat from a file: its tools, harness and instructions copied, the inputs as the first message", async () => {
+			const submission = await createSubmission(
+				db,
+				{ title: "Platform engineer", companyName: "Acme", setBy: "yuri" },
+				new Date(),
+			);
+			const created = await call(
+				withFiles().agents.chats.create,
+				{
+					agent: "note-writer",
+					inputs: [{ name: "submissionId", value: String(submission) }],
+					text: "Keep it short.",
+				},
+				mcp,
+			);
+			expect(created).toMatchObject({
+				agent: "note-writer",
+				harness: "omp",
+				shell: false,
+				maxTurnMinutes: 12,
+				submissionId: submission,
+				startedBy: "mcp",
+				title: "note-writer: Keep it short.",
+				queued: 1,
+			});
+			const detail = await call(
+				withFiles().agents.chats.get,
+				{ id: created.id },
+				page,
+			);
+			expect(detail.messages[0]?.text).toBe(
+				`submissionId: ${submission}\n\nKeep it short.`,
+			);
+			expect(detail.requests).toEqual([]);
+			const [row] = await listChats(db, {});
+			expect(row?.tools).toEqual(["submissions.get", "submissions.update"]);
+			expect(row?.instructions).toBe("Write the note.");
+			expect(signals).toHaveLength(1);
+		});
+
+		test("refuses an invalid file, missing inputs, an unknown submission and another harness", async () => {
+			const invalid = await failure(
+				call(withFiles().agents.chats.create, { agent: "submitter" }, page),
+			);
+			expect(invalid.data?.reason).toBe("agent_invalid");
+			expect(invalid.message).toContain("only for the page and the CLI");
+			const missing = await failure(
+				call(withFiles().agents.chats.create, { agent: "note-writer" }, page),
+			);
+			expect(missing.data?.reason).toBe("bad_inputs");
+			const unknown = await failure(
+				call(
+					withFiles().agents.chats.create,
+					{
+						agent: "note-writer",
+						inputs: [{ name: "submissionId", value: "999" }],
+					},
+					page,
+				),
+			);
+			expect(unknown.code).toBe("NOT_FOUND");
+			const harness = await failure(
+				call(
+					withFiles().agents.chats.create,
+					{ agent: "shell-helper", harness: "omp" },
+					page,
+				),
+			);
+			expect(harness.data?.reason).toBe("harness_from_file");
+			const none = await failure(
+				call(withFiles().agents.chats.create, { agent: "nobody" }, page),
+			);
+			expect(none.code).toBe("NOT_FOUND");
+			expect(signals).toEqual([]);
+		});
+
+		test("agents.run answers use_chats under substrate, and refuses a shell file under local", async () => {
+			const substrate = await failure(
+				call(
+					withFiles().agents.run,
+					{ name: "shell-helper", inputs: [] },
+					page,
+				),
+			);
+			expect(substrate.code).toBe("PRECONDITION_FAILED");
+			expect(substrate.data?.reason).toBe("use_chats");
+			expect(substrate.message).toContain("agents.chats.create");
+			const local = await failure(
+				call(
+					withFiles({ runtime: "local" }).agents.run,
+					{ name: "shell-helper", inputs: [] },
+					page,
+				),
+			);
+			expect(local.data?.reason).toBe("needs_sandbox");
+			expect(local.message).toContain(
+				'agent "shell-helper" needs a sandbox (shell: true); set AGENTS_RUNTIME=substrate',
+			);
+		});
+
+		test("agents.list shows the sandbox fields", async () => {
+			const listed = await call(withFiles().agents.list, {}, page);
+			expect(
+				listed.agents.find((agent) => agent.name === "note-writer"),
+			).toMatchObject({ harness: "omp", shell: false, maxTurnMinutes: 12 });
+		});
 	});
 });

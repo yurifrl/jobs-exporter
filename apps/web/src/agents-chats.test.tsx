@@ -32,6 +32,7 @@ const chat = {
 	taskName: null,
 	error: null,
 	inputTokens: 1,
+	requests: [],
 	outputTokens: 2,
 	messages: [
 		{
@@ -360,4 +361,45 @@ test("a ready chat offers Pause; a paused one says why and offers Continue", asy
 	expect(host.querySelector("[data-testid=pause-line]")?.textContent).toContain(
 		"A new message brings it back up",
 	);
+});
+
+test("applyChatEvent adds and updates the open chat's requests", async () => {
+	const { applyChatEvent, EMPTY_VIEW } = await import(
+		"./pages/agents/useAgentStream.ts"
+	);
+	const start = { ...EMPTY_VIEW, chats: [detail()], detail: detail() };
+	const request = (over: object) =>
+		({
+			kind: "request",
+			chatId: 1,
+			request: {
+				requestId: "r1",
+				kind: "call",
+				name: "submissions_get",
+				request: '{"id":3}',
+				state: "handling",
+				ok: null,
+				answer: null,
+				createdAt: NOW,
+				answeredAt: null,
+				seq: 20,
+				...over,
+			},
+		}) as AgentChatEvent;
+	let view = applyChatEvent(start, request({}));
+	expect(view.detail?.requests.map((r) => r.state)).toEqual(["handling"]);
+	view = applyChatEvent(
+		view,
+		request({ state: "answered", ok: true, seq: 21 }),
+	);
+	expect(view.detail?.requests).toHaveLength(1);
+	expect(view.detail?.requests[0]?.ok).toBe(true);
+	expect(applyChatEvent(view, request({ seq: 19 }))).toBe(view);
+	// Another chat's request changes nothing.
+	expect(
+		applyChatEvent(view, {
+			...request({ seq: 30 }),
+			chatId: 2,
+		} as AgentChatEvent),
+	).toBe(view);
 });

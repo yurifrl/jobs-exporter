@@ -164,8 +164,13 @@ export function createAx(options: AxOptions): Ax {
 			}
 		},
 		async stream(args, streamOptions) {
-			const result = await warm(() =>
-				once(args, streamOptions.signal, streamOptions.onLine),
+			// A stream (a turn, the request watcher) may last hours: it waits
+			// for a tunnel being opened, but never holds the others back.
+			await opened;
+			const result = await once(
+				args,
+				streamOptions.signal,
+				streamOptions.onLine,
 			);
 			return { code: result.code, stderr: result.stderr };
 		},

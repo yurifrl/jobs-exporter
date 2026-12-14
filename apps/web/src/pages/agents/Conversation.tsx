@@ -175,6 +175,26 @@ function Header({ chat }: { chat: AgentChatDetail }) {
 				{chat.taskName !== null && ` · ${chat.taskName}`}
 				{` · ${formatNumber(chat.inputTokens)} in / ${formatNumber(chat.outputTokens)} out`}
 			</p>
+			{chat.requests.length > 0 && (
+				<details className="chat-requests">
+					<summary>App requests ({chat.requests.length})</summary>
+					{chat.requests.map((request) => (
+						<div key={request.requestId}>
+							<p className="small">
+								<strong>{request.name ?? request.kind}</strong> ·{" "}
+								{request.state === "handling"
+									? "handling"
+									: request.ok
+										? "ok"
+										: "refused"}
+							</p>
+							{request.answer !== null && (
+								<pre className="chat-request-answer">{request.answer}</pre>
+							)}
+						</div>
+					))}
+				</details>
+			)}
 			{pauseLine(chat) !== null && (
 				<p className="muted small" data-testid="pause-line">
 					{pauseLine(chat)}
@@ -276,6 +296,9 @@ function Message({
 	);
 }
 
+/** Claude Code's and omp's names for the app's operations as tools. */
+const APP_TOOL_PREFIXES = ["mcp__exporter__", "mcp__exporter_"];
+
 function Part({ part }: { part: AgentChatPart }) {
 	if (part.kind === "text") {
 		return <p className="msg msg-text">{part.input}</p>;
@@ -288,10 +311,19 @@ function Part({ part }: { part: AgentChatPart }) {
 			</details>
 		);
 	}
+	const name = part.toolName ?? "tool";
+	const app = APP_TOOL_PREFIXES.find((prefix) => name.startsWith(prefix));
+	const short = app === undefined ? name : name.slice(app.length);
 	return (
 		<details className="tool">
 			<summary>
-				{part.toolName ?? "tool"}
+				{app === undefined ? (
+					name
+				) : (
+					<>
+						{short} <span className="badge">app</span>
+					</>
+				)}
 				{part.isError && <span className="status-failed"> error</span>}
 			</summary>
 			<pre>{part.input}</pre>

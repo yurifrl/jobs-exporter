@@ -28,7 +28,7 @@ import {
 import type { AgentChatEvent } from "@exporter/contract";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { errorResponse } from "./errors.ts";
-import { toChat, toMessage, toPart } from "./router/chats.ts";
+import { toChat, toMessage, toPart, toRequest } from "./router/chats.ts";
 
 export { AGENT_STREAM_PATH } from "@exporter/contract";
 
@@ -177,6 +177,18 @@ export function createAgentStream(options: AgentStreamOptions): AgentStream {
 						chatId: part.chatId,
 						messageId: part.messageId,
 						part: toPart(part),
+					},
+				});
+			}
+			for (const request of changes.requests) {
+				if (request.chatId !== client.chatId) continue;
+				events.push({
+					key: `r${request.id}`,
+					seq: request.seq,
+					event: {
+						kind: "request",
+						chatId: request.chatId,
+						request: toRequest(request),
 					},
 				});
 			}

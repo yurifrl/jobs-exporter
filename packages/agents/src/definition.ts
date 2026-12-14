@@ -10,6 +10,12 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse } from "yaml";
 import * as z from "zod";
+import {
+	DEFAULT_MAX_TURN_MINUTES,
+	HARNESSES,
+	type Harness,
+	MAX_TURN_MINUTES_LIMIT,
+} from "./chat-rules.ts";
 import { DEFAULT_MAX_STEPS, MAX_STEPS_LIMIT } from "./loop.ts";
 
 export const INPUT_TYPES = ["text", "number", "yes_no"] as const;
@@ -37,6 +43,19 @@ export type AgentDefinition = {
 	tools: string[];
 	/** Other agents this one may call. */
 	agents: string[];
+	/**
+	 * The harness in a sandbox (S72): `claude-code` (the default) or `omp`.
+	 * The local runtime ignores it.
+	 */
+	harness: Harness;
+	/**
+	 * True: the harness's built-in tools (shell, files) in a sandbox, and
+	 * blank helpers. False (the default): only the MCP tools. The local
+	 * runtime refuses a file with `shell: true` (`checkRuntime`).
+	 */
+	shell: boolean;
+	/** The longest a turn may run in a sandbox, 1 to 240 minutes. */
+	maxTurnMinutes: number;
 	instructions: string;
 	valid: boolean;
 	/** Why the file cannot run; null when valid. */
@@ -45,8 +64,11 @@ export type AgentDefinition = {
 
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const INPUT_NAME = /^[A-Za-z][A-Za-z0-9]*$/;
-/** `agents/runs` would clash with `GET /agents/runs`. */
-const RESERVED = new Set(["runs"]);
+/**
+ * `agents/runs` would clash with `GET /agents/runs`, and `agents/chats` with
+ * `GET /agents/chats`.
+ */
+const RESERVED = new Set(["runs", "chats"]);
 const EXTENSION = ".yaml";
 
 const InputSpec = z.strictObject({
@@ -68,6 +90,14 @@ const AgentFile = z.strictObject({
 		.default(DEFAULT_MAX_STEPS),
 	tools: z.array(z.string().min(1)).default([]),
 	agents: z.array(z.string().regex(NAME)).default([]),
+	harness: z.enum(HARNESSES).default("claude-code"),
+	shell: z.boolean().default(false),
+	maxTurnMinutes: z
+		.number()
+		.int()
+		.min(1)
+		.max(MAX_TURN_MINUTES_LIMIT)
+		.default(DEFAULT_MAX_TURN_MINUTES),
 	instructions: z.string().trim().min(1),
 });
 
@@ -89,6 +119,9 @@ function invalid(name: string, error: string): AgentDefinition {
 		maxSteps: DEFAULT_MAX_STEPS,
 		tools: [],
 		agents: [],
+		harness: "claude-code",
+		shell: false,
+		maxTurnMinutes: DEFAULT_MAX_TURN_MINUTES,
 		instructions: "",
 		valid: false,
 		error,
@@ -153,6 +186,9 @@ export function parseAgent(
 		maxSteps: file.maxSteps,
 		tools: file.tools,
 		agents: file.agents,
+		harness: file.harness,
+		shell: file.shell,
+		maxTurnMinutes: file.maxTurnMinutes,
 		instructions: file.instructions,
 		valid: true,
 		error: null,
@@ -243,6 +279,23 @@ export async function readAgents(
 		),
 	);
 	return checkAgentGraph(parsed).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Where agents run (S70). */
+export type AgentsRuntime = "local" | "substrate";
+
+/**
+ * Why a file cannot run on `runtime`, or undefined. The local runtime has no
+ * sandbox, so a file that needs one (`shell: true`) is refused there.
+ */
+export function checkRuntime(
+	definition: Pick<AgentDefinition, "name" | "shell">,
+	runtime: AgentsRuntime,
+): string | undefined {
+	if (runtime === "local" && definition.shell) {
+		return `agent "${definition.name}" needs a sandbox (shell: true); set AGENTS_RUNTIME=substrate`;
+	}
+	return undefined;
 }
 
 export type RunInput = { name: string; value: string };

@@ -11,7 +11,10 @@
 	"dependencies": {
 		"@exporter/agents": "workspace:*",
 		"@exporter/contract": "workspace:*",
+		"@exporter/sources": "workspace:*",
 		"@exporter/store": "workspace:*",
+		"@orpc/client": "catalog:",
+		"@orpc/openapi-client": "catalog:",
 		"@temporalio/activity": "1.25.0",
 		"@temporalio/client": "1.25.0",
 		"@temporalio/common": "1.25.0",

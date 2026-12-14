@@ -77,6 +77,22 @@ const bringUp = proxyActivities<SubstrateActivities>({
 	},
 });
 
+/**
+ * The request watcher (app operations and subagents), beside a turn.
+ * Retried without end while its scope lives.
+ */
+const watchHost = proxyActivities<SubstrateActivities>({
+	taskQueue: SUBSTRATE_TASK_QUEUE,
+	scheduleToStartTimeout: HOST_SCHEDULE_TO_START,
+	startToCloseTimeout: "6 hours",
+	heartbeatTimeout: "60 seconds",
+	retry: {
+		initialInterval: "1 second",
+		backoffCoefficient: 2,
+		maximumInterval: "30 seconds",
+	},
+});
+
 /** One turn: `maxTurnMinutes` plus 5 minutes, re-attached on a retry. */
 function turnHost(maxTurnMinutes: number) {
 	return proxyActivities<SubstrateActivities>({
@@ -126,6 +142,26 @@ export async function agentChatWorkflow(
 	// Pause is stored (`desired = paused`); the signal only cuts a turn short.
 	let pauseAsked = false;
 	let turnScope: CancellationScope | undefined;
+	// The request watcher's scope while it runs. Requests come only from a
+	// running turn, so it runs beside each turn: started with the turn and
+	// cancelled when it ends (and before a pause, a deletion, an end, a wait
+	// and a continue-as-new). An idle chat holds no `ax ssh` open.
+	let watcher: CancellationScope | undefined;
+	const startWatcher = () => {
+		if (watcher !== undefined) return;
+		const scope = new CancellationScope();
+		watcher = scope;
+		scope
+			.run(() => watchHost.substrateWatch({ chatId }))
+			.catch(() => undefined)
+			.finally(() => {
+				if (watcher === scope) watcher = undefined;
+			});
+	};
+	const stopWatcher = () => {
+		watcher?.cancel();
+		watcher = undefined;
+	};
 	setHandler(wakeSignal, () => {
 		woken = true;
 	});
@@ -157,6 +193,7 @@ export async function agentChatWorkflow(
 				return;
 
 			case "delete": {
+				stopWatcher();
 				await db.chatSetState({ chatId, state: "deleting" });
 				try {
 					await host.substrateStopTurn({ chatId });
@@ -189,6 +226,7 @@ export async function agentChatWorkflow(
 			}
 
 			case "turn": {
+				startWatcher();
 				const { messageId } = step;
 				let { attempt } = step;
 				// Null when the turn was stopped: its message is already finished.
@@ -258,6 +296,7 @@ export async function agentChatWorkflow(
 					}
 					break;
 				}
+				stopWatcher();
 				stopAsked = false;
 				pauseAsked = false;
 				if (outcome !== null) await db.finishMessage({ messageId, outcome });
@@ -265,6 +304,7 @@ export async function agentChatWorkflow(
 			}
 
 			case "pause": {
+				stopWatcher();
 				await db.chatSetState({ chatId, state: "pausing" });
 				try {
 					await host.substrateStopTurn({ chatId });
@@ -286,6 +326,7 @@ export async function agentChatWorkflow(
 
 			case "end": {
 				// An idle unattended chat: the task goes, the transcript stays.
+				stopWatcher();
 				try {
 					await host.substrateStopTurn({ chatId });
 					await host.substrateDelete({ chatId });
@@ -305,6 +346,7 @@ export async function agentChatWorkflow(
 				pauseAsked = false;
 				const info = workflowInfo();
 				if (info.continueAsNewSuggested || info.historyLength > historyLimit) {
+					stopWatcher();
 					await continueAsNew<typeof agentChatWorkflow>({ chatId });
 				}
 				const woke = await condition(() => woken, `${IDLE_MINUTES} minutes`);
@@ -315,6 +357,7 @@ export async function agentChatWorkflow(
 			}
 
 			case "wait":
+				stopWatcher();
 				stopAsked = false;
 				await condition(() => woken);
 				continue;

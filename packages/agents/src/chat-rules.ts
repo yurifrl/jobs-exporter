@@ -286,3 +286,20 @@ export function lastLine(text: string): string {
 export function noRoomText(max: number): string {
 	return `Refused: ${max} sandboxes are running, the most at once (SUBSTRATE_MAX_SANDBOXES). Pause or delete a chat, then try again`;
 }
+
+/**
+ * The first message of a chat that runs an agent file: one `name: value`
+ * line per input (as `firstMessage` in loop.ts), a blank line, then the text
+ * typed, if any. With neither, "(no inputs)".
+ */
+export function firstChatMessage(
+	inputs: readonly { name: string; value: string }[],
+	text: string | undefined,
+): string {
+	const lines = inputs
+		.map((input) => `${input.name}: ${input.value}`)
+		.join("\n");
+	const typed = text?.trim() ?? "";
+	const message = [lines, typed].filter((part) => part !== "").join("\n\n");
+	return message === "" ? "(no inputs)" : message;
+}

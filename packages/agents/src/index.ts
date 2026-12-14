@@ -7,6 +7,7 @@ export {
 	agentChats,
 } from "./chat-tables.ts";
 export {
+	answerRequest,
 	CHANGES_PAGE,
 	type Changes,
 	changesSince,
@@ -21,6 +22,7 @@ export {
 	listChats,
 	listDescendants,
 	listMessages,
+	listRequests,
 	markDeleted,
 	markIdle,
 	markPaused,
@@ -33,6 +35,7 @@ export {
 	queueMessage,
 	type ResumeOutcome,
 	type RetryOutcome,
+	recordRequest,
 	requestDelete,
 	requestPause,
 	resumeChatIfRoom,
@@ -50,9 +53,11 @@ export {
 export {
 	type AgentDefinition,
 	type AgentInput,
+	type AgentsRuntime,
 	agentToolSchema,
 	checkAgentGraph,
 	checkInputs,
+	checkRuntime,
 	INPUT_TYPES,
 	type InputCheck,
 	type InputType,

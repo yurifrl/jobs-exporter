@@ -1,9 +1,10 @@
 import { useCallback } from "react";
-import { client } from "../client.ts";
+import { client, failureOf } from "../client.ts";
 import { AgentRunForm } from "../components/AgentRunForm.tsx";
 import { ErrorNote, LoadGate, useLoad } from "../components/ui.tsx";
 import { navigate } from "../route.ts";
 import { AgentRunsTable, useRefreshWhileRunning } from "./Agents.tsx";
+import { ChatBadge } from "./agents/ChatList.tsx";
 
 /**
  * "Run an agent" on a submission's page (SM6): the agents that take a
@@ -15,6 +16,16 @@ export function SubmissionAgents({ submissionId }: { submissionId: number }) {
 		() => client.agents.listRuns({ submissionId, limit: 20 }),
 		[submissionId],
 	);
+	const loadChats = useCallback(async () => {
+		try {
+			return await client.agents.chats.list({ submissionId });
+		} catch (error) {
+			// Sandbox chats are off: show nothing extra.
+			if (failureOf(error).code === "PRECONDITION_FAILED") return null;
+			throw error;
+		}
+	}, [submissionId]);
+	const chats = useLoad(loadChats);
 	const agents = useLoad(loadAgents);
 	const runs = useLoad(loadRuns);
 	const refreshRuns = useCallback(
@@ -62,6 +73,22 @@ export function SubmissionAgents({ submissionId }: { submissionId: number }) {
 			</LoadGate>
 			{runs.data !== null && runs.data.runs.length > 0 && (
 				<AgentRunsTable runs={runs.data.runs} />
+			)}
+			{chats.data !== null && chats.data.chats.length > 0 && (
+				<>
+					<h4>Sandbox chats</h4>
+					<ul className="agent-list">
+						{chats.data.chats.map((chat) => (
+							<li key={chat.id} className="agent-item">
+								<a href={`#agents/${chat.id}`}>{chat.title}</a>{" "}
+								<span className="muted small">
+									{chat.agent ?? "blank"} · {chat.harness}
+								</span>{" "}
+								<ChatBadge state={chat.state} />
+							</li>
+						))}
+					</ul>
+				</>
 			)}
 		</div>
 	);

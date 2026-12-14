@@ -2271,3 +2271,8 @@ main .sm-edit .cover-editor {
 .chat-thinking summary {
 	cursor: pointer;
 }
+
+.chat-request-answer {
+	max-height: 12em;
+	overflow: auto;
+}

@@ -2533,6 +2533,12 @@ export const AgentSummary = z.object({
 	/** `default` (the chat's model) or a model ID. */
 	model: z.string(),
 	maxSteps: z.number().int().positive(),
+	/** The harness in a sandbox: `claude-code` or `omp` (ignored by the local runtime). */
+	harness: z.enum(["claude-code", "omp"]),
+	/** True: the harness's built-in tools (shell, files) in a sandbox. */
+	shell: z.boolean(),
+	/** The longest a turn may run in a sandbox, in minutes. */
+	maxTurnMinutes: z.number().int().positive(),
 	/** False when the file does not validate; then `error` says why and it cannot run. */
 	valid: z.boolean(),
 	error: z.string().nullable(),
@@ -2791,6 +2797,39 @@ export const AgentChatMessage = z.object({
 });
 export type AgentChatMessage = z.infer<typeof AgentChatMessage>;
 
+export const AGENT_CHAT_REQUEST_KINDS = [
+	"call",
+	"agents_start",
+	"agents_send",
+	"agents_status",
+	"agents_wait",
+	"agents_list",
+] as const;
+
+/**
+ * What a sandboxed agent asked the app (S73), as the host recorded it: an
+ * operation call, or a subagent tool. The host's record of what an agent
+ * actually ran in the app.
+ */
+export const AgentChatRequest = z.object({
+	/** Made in the sandbox; unique within the chat. */
+	requestId: z.string(),
+	kind: z.enum(AGENT_CHAT_REQUEST_KINDS),
+	/** The tool asked for, for a `call` (e.g. `submissions_get`). */
+	name: z.string().nullable(),
+	/** Its input as JSON, at most 2,000 characters. */
+	request: z.string(),
+	state: z.enum(["handling", "answered"]),
+	/** Null until answered. */
+	ok: z.boolean().nullable(),
+	answer: z.string().nullable(),
+	createdAt: Timestamp,
+	answeredAt: Timestamp.nullable(),
+	/** Its place in the change feed. */
+	seq: z.number().int().nonnegative(),
+});
+export type AgentChatRequest = z.infer<typeof AgentChatRequest>;
+
 /**
  * One event of the page's stream, `GET /agents/stream?chat=<id>&after=<seq>`
  * (apps/api/src/agentStream.ts; not an operation). The SSE event name is
@@ -2800,7 +2839,8 @@ export type AgentChatMessage = z.infer<typeof AgentChatMessage>;
 export type AgentChatEvent =
 	| { kind: "chat"; chat: AgentChat }
 	| { kind: "message"; message: AgentChatMessage }
-	| { kind: "part"; chatId: number; messageId: number; part: AgentChatPart };
+	| { kind: "part"; chatId: number; messageId: number; part: AgentChatPart }
+	| { kind: "request"; chatId: number; request: AgentChatRequest };
 
 /** The path of the page's stream of chat changes. */
 export const AGENT_STREAM_PATH = "/agents/stream";
@@ -2808,6 +2848,8 @@ export const AGENT_STREAM_PATH = "/agents/stream";
 /** A chat with its transcript and the chats it started. */
 export const AgentChatDetail = AgentChat.extend({
 	messages: z.array(AgentChatMessage),
+	/** What its agent asked the app, oldest first. */
+	requests: z.array(AgentChatRequest),
 	children: z.array(AgentChat),
 	/** The change feed's end when this was read: stream from here. */
 	cursor: z.number().int().nonnegative(),

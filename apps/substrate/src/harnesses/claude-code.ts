@@ -6,6 +6,7 @@
 // tool results, and the result event the outcome, the session and the usage.
 
 import { cutPart } from "@exporter/agents/chat-rules";
+import { MCP_CONFIG_PATH } from "../sandbox/setup.ts";
 import type {
 	Harness,
 	HarnessPart,
@@ -31,8 +32,14 @@ function argv(spec: TurnSpec): string[] {
 		"--dangerously-skip-permissions",
 		// No auto-memory, hooks or CLAUDE.md: the session is the memory.
 		"--bare",
+		// Built-in tools only; the MCP tools come with the config below.
 		"--tools",
 		spec.shell ? SHELL_TOOLS : "",
+		// The app's operations and the subagent tools: the `exporter` MCP
+		// server, and no other (`--strict-mcp-config`).
+		...(spec.mcpTools.length === 0
+			? []
+			: ["--mcp-config", MCP_CONFIG_PATH, "--strict-mcp-config"]),
 		"--append-system-prompt",
 		spec.systemPrompt,
 		// Continue at the last good reply, as a new session (a fork): what a
@@ -284,6 +291,7 @@ export const claudeCode: Harness = {
 	label: "Claude Code",
 	setup: "",
 	argv,
-	env: { MAX_THINKING_TOKENS: "4000" },
+	// A subagent call may wait up to 8 minutes before it answers.
+	env: { MAX_THINKING_TOKENS: "4000", MCP_TOOL_TIMEOUT: "900000" },
 	parser: createClaudeParser,
 };

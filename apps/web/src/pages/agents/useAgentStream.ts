@@ -83,6 +83,7 @@ export function applyChatEvent(
 				...detail,
 				...chat,
 				messages: detail.messages,
+				requests: detail.requests,
 				children: detail.children,
 				cursor: detail.cursor,
 			};
@@ -122,6 +123,19 @@ export function applyChatEvent(
 		const orphans = { ...view.orphans };
 		delete orphans[message.id];
 		return { ...view, detail: { ...detail, messages: placed }, orphans };
+	}
+
+	if (event.kind === "request") {
+		const { request } = event;
+		if (detail === null || event.chatId !== detail.id) return view;
+		const requests = upsert(
+			detail.requests,
+			request,
+			(a, b) => a.requestId === b.requestId,
+		);
+		return requests === null
+			? view
+			: { ...view, detail: { ...detail, requests } };
 	}
 
 	// A part.
@@ -225,7 +239,7 @@ export function useAgentStream(openId: number | null): AgentStream {
 					event: JSON.parse(message.data) as AgentChatEvent,
 				});
 			};
-			for (const kind of ["chat", "message", "part"] as const) {
+			for (const kind of ["chat", "message", "part", "request"] as const) {
 				source.addEventListener(kind, onEvent);
 			}
 			source.onopen = () => setLive(true);

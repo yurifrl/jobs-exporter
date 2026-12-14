@@ -10,6 +10,8 @@ import { ApplicationFailure } from "@temporalio/common";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { Ax } from "./ax.ts";
 import { harnessOf } from "./harnesses/index.ts";
+import type { OperationCaller } from "./operations.ts";
+import { type AgentToolHandler, watchRequests } from "./requests.ts";
 import { agentCommand, setupScript } from "./sandbox/setup.ts";
 import {
 	bringUpTask,
@@ -21,7 +23,7 @@ import {
 	type TaskSettings,
 	taskState,
 } from "./task.ts";
-import { runTurn } from "./turn.ts";
+import { chatMcpTools, runTurn } from "./turn.ts";
 
 export type SubstrateDeps = {
 	db: PostgresJsDatabase;
@@ -37,6 +39,13 @@ export type SubstrateDeps = {
 	/** How long one minute of `maxTurnMinutes` lasts; tests shorten it. */
 	minuteMs?: number;
 	now?: () => number;
+	/** The app's operations, as the caller `agent` (operations.ts). */
+	callOperation: OperationCaller;
+	/** The subagent tools (`agents_*`); without it they are refused. */
+	agentTool?: AgentToolHandler;
+	/** The pause before a dropped request watcher is started again. */
+	watchRetryMs?: number;
+	log?: (line: string) => void;
 };
 
 /** The Gateway is read again after this long (S77: at start and every hour). */
@@ -46,6 +55,8 @@ export function createSubstrateActivities(deps: SubstrateDeps) {
 	const { db, ax } = deps;
 	const now = deps.now ?? Date.now;
 	let gatewayCheckedAt = Number.NEGATIVE_INFINITY;
+	/** Requests being handled in this process: one listed again waits for it. */
+	const inFlight = new Set<string>();
 
 	/** The chat's task name, or null when it never had a sandbox. */
 	async function taskOf(chatId: number): Promise<string | null> {
@@ -110,7 +121,10 @@ export function createSubstrateActivities(deps: SubstrateDeps) {
 					"--",
 					"sh",
 					"-ec",
-					setupScript(harness.setup),
+					setupScript({
+						harnessSetup: harness.setup,
+						tools: chatMcpTools(chat),
+					}),
 				]);
 				return { taskName };
 			} catch (error) {
@@ -173,6 +187,26 @@ export function createSubstrateActivities(deps: SubstrateDeps) {
 		async substrateDelete({ chatId }: { chatId: number }) {
 			const task = await taskOf(chatId);
 			if (task !== null) await deleteTask(ax, task);
+		},
+
+		async substrateWatch({ chatId }: { chatId: number }) {
+			const context = Context.current();
+			await watchRequests(
+				{
+					db,
+					ax,
+					callOperation: deps.callOperation,
+					agentTool: deps.agentTool,
+					inFlight,
+					log: deps.log,
+					retryMs: deps.watchRetryMs,
+				},
+				chatId,
+				{
+					heartbeat: () => context.heartbeat(),
+					signal: context.cancellationSignal,
+				},
+			);
 		},
 
 		async substrateProbe() {

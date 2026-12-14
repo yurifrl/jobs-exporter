@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
 	agentToolSchema,
 	checkInputs,
+	checkRuntime,
 	inputsFromTool,
 	type KnownOperations,
 	parseAgent,
@@ -71,6 +72,23 @@ describe("parseAgent", () => {
 			tools: [],
 			agents: [],
 			inputs: [],
+			harness: "claude-code",
+			shell: false,
+			maxTurnMinutes: 30,
+			valid: true,
+		});
+	});
+
+	it("reads the sandbox fields: harness, shell and maxTurnMinutes", () => {
+		const def = parseAgent(
+			"a.yaml",
+			"name: a\ndescription: d\ninstructions: i\nharness: omp\nshell: true\nmaxTurnMinutes: 90\n",
+			KNOWN,
+		);
+		expect(def).toMatchObject({
+			harness: "omp",
+			shell: true,
+			maxTurnMinutes: 90,
 			valid: true,
 		});
 	});
@@ -133,6 +151,21 @@ describe("parseAgent", () => {
 			"submissionId must have type number",
 		],
 		[
+			"a harness that does not exist",
+			"name: a\ndescription: d\ninstructions: i\nharness: pi\n",
+			"harness",
+		],
+		[
+			"maxTurnMinutes above 240",
+			"name: a\ndescription: d\ninstructions: i\nmaxTurnMinutes: 241\n",
+			"maxTurnMinutes",
+		],
+		[
+			"shell that is not yes or no",
+			"name: a\ndescription: d\ninstructions: i\nshell: sometimes\n",
+			"shell",
+		],
+		[
 			"an input type that does not exist",
 			"name: a\ndescription: d\ninstructions: i\ninputs:\n  x: { type: file }\n",
 			"inputs.x.type",
@@ -143,6 +176,29 @@ describe("parseAgent", () => {
 		expect(def.valid).toBe(false);
 		expect(def.error).toContain(reason);
 		expect(def.name).toBe("a");
+	});
+});
+
+describe("checkRuntime", () => {
+	it("refuses a shell agent on the local runtime only", () => {
+		expect(checkRuntime({ name: "x", shell: true }, "local")).toBe(
+			'agent "x" needs a sandbox (shell: true); set AGENTS_RUNTIME=substrate',
+		);
+		expect(
+			checkRuntime({ name: "x", shell: true }, "substrate"),
+		).toBeUndefined();
+		expect(checkRuntime({ name: "x", shell: false }, "local")).toBeUndefined();
+	});
+
+	it("refuses the reserved names runs and chats", () => {
+		for (const name of ["runs", "chats"]) {
+			const def = parseAgent(
+				`${name}.yaml`,
+				`name: ${name}\ndescription: d\ninstructions: i\n`,
+				KNOWN,
+			);
+			expect(def.error).toBe(`"${name}" is a reserved name`);
+		}
 	});
 });
 

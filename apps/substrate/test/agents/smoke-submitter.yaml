@@ -1,0 +1,4 @@
+name: smoke-submitter
+description: Smoke check that a file listing an attended operation is invalid
+tools: [submissions.submit]
+instructions: Never runs.

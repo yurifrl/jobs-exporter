@@ -8,6 +8,7 @@
 // usage) and `agent_end` (the turn is over).
 
 import { cutPart } from "@exporter/agents/chat-rules";
+import { MCP_CONFIG } from "../sandbox/setup.ts";
 import type {
 	Harness,
 	HarnessPart,
@@ -74,6 +75,9 @@ function argv(spec: TurnSpec): string[] {
 			...(spec.shell ? OMP_SHELL_TOOLS : []),
 			...spec.mcpTools.map(ompMcpName),
 		].join(","),
+		// Only the `exporter` MCP server, from /workspace/.mcp.json (written
+		// before each turn: the agent may have changed it).
+		...(spec.mcpTools.length === 0 ? [] : ["--only-mcp", "exporter"]),
 		"--append-system-prompt",
 		spec.systemPrompt,
 		// Sessions are files; every turn forks the last good one into a new
@@ -299,5 +303,8 @@ export const omp: Harness = {
 	argv,
 	// Wait for the MCP server's tools before the first model call.
 	env: { OMP_MCP_STARTUP_TIMEOUT_MS: "0" },
+	// omp reads MCP servers from the project's .mcp.json.
+	files: (spec): Record<string, string> =>
+		spec.mcpTools.length === 0 ? {} : { "/workspace/.mcp.json": MCP_CONFIG },
 	parser: createOmpParser,
 };

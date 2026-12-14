@@ -10,6 +10,9 @@
 #                                       following it until the turn exits
 #   turn inspect <turn>                 one JSON line: exists, lines, alive, exit
 #   turn stop                           end the running turn, if any
+#   mcp                                 the stdio MCP server the harness starts
+#   watch                               (host) print each unanswered request
+#   respond <id> <base64 answer>        (host) answer a request
 #
 # A turn runs detached (its own session), so it outlives the `ax ssh` that
 # started it; a new `attach` picks its output up again. Its folder is
@@ -132,6 +135,11 @@ def start(turn, spec_arg):
             raise SystemExit("exporter-agent: no spec for turn %s" % turn)
         with open(os.path.join(d, "prompt"), "w") as f:
             f.write(spec.get("prompt", ""))
+        # Files the turn needs (omp's .mcp.json), written again each turn:
+        # only under /workspace.
+        for path, text in (spec.get("files") or {}).items():
+            if path.startswith("/workspace/") and ".." not in path:
+                write_atomic(os.path.join(ROOT, path.lstrip("/")), text)
         stop()  # never two turns at once: end a leftover one first
         write_atomic(CURRENT, turn)
         sys.stdout.flush()
@@ -321,7 +329,187 @@ def put(turn, index, chunk):
     return 0
 
 
+# --- requests: the MCP server, the spool, the watcher --------------------
+#
+# The harness starts `exporter-agent mcp` as a stdio MCP server. A tool call
+# becomes a request file, req/<uuid>.json ({"id", "tool", "arguments"}); the
+# host reads it through `watch` (over `ax ssh`), decides, and writes the
+# answer with `respond` into res/<uuid>.json ({"ok", "text"}). Nothing here
+# decides anything: the host checks every call, so a request file an agent
+# writes by hand gets it nothing more.
+
+REQ = os.path.join(SPOOL, "req")
+RES = os.path.join(SPOOL, "res")
+TOOLS = os.path.join(ROOT, "usr/local/share/exporter/tools.json")
+WATCH_PID = os.path.join(SPOOL, "watch.pid")
+# The host answers a waiting call within 8 minutes; this is only for a host
+# that is gone for good.
+CALL_TIMEOUT = float(os.environ.get("EXPORTER_AGENT_CALL_TIMEOUT", "1200"))
+TICK = float(os.environ.get("EXPORTER_AGENT_TICK", "15"))
+
+
+def is_uuid(text):
+    return isinstance(text, str) and len(text) == 36 and all(
+        c in "0123456789abcdef-" for c in text
+    )
+
+
+def write_json_atomic(path, data):
+    d, name = os.path.split(path)
+    tmp = os.path.join(d, "." + name + ".tmp")
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    os.rename(tmp, path)
+
+
+def call_host(tool, arguments):
+    import uuid
+
+    rid = str(uuid.uuid4())
+    write_json_atomic(
+        os.path.join(REQ, rid + ".json"),
+        {"id": rid, "tool": tool, "arguments": arguments},
+    )
+    answer = os.path.join(RES, rid + ".json")
+    deadline = time.time() + CALL_TIMEOUT
+    while not os.path.exists(answer):
+        if time.time() > deadline:
+            return {
+                "ok": False,
+                "text": "no answer from the app after %d s; it may still be working on it"
+                % CALL_TIMEOUT,
+            }
+        time.sleep(0.25)
+    with open(answer) as f:
+        return json.load(f)
+
+
+def mcp():
+    import threading
+
+    lock = threading.Lock()
+
+    def send(message):
+        with lock:
+            sys.stdout.write(json.dumps(message) + "\n")
+            sys.stdout.flush()
+
+    def tools():
+        try:
+            with open(TOOLS) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return []
+
+    def run_call(mid, params):
+        name = params.get("name")
+        known = [t for t in tools() if t.get("name") == name]
+        if not known:
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool: %s" % name}})
+            return
+        try:
+            res = call_host(name, params.get("arguments") or {})
+        except Exception as e:  # a broken spool: say so to the harness
+            res = {"ok": False, "text": "exporter-agent: %s" % e}
+        send({
+            "jsonrpc": "2.0",
+            "id": mid,
+            "result": {
+                "content": [{"type": "text", "text": str(res.get("text", ""))}],
+                "isError": not res.get("ok", False),
+            },
+        })
+
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
+            continue
+        method, mid = msg.get("method"), msg.get("id")
+        if mid is None:
+            continue  # a notification (initialized, cancelled): nothing to answer
+        if method == "initialize":
+            asked = (msg.get("params") or {}).get("protocolVersion")
+            send({
+                "jsonrpc": "2.0",
+                "id": mid,
+                "result": {
+                    "protocolVersion": asked or "2025-06-18",
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "exporter", "version": "1"},
+                },
+            })
+        elif method == "ping":
+            send({"jsonrpc": "2.0", "id": mid, "result": {}})
+        elif method == "tools/list":
+            send({"jsonrpc": "2.0", "id": mid, "result": {"tools": tools()}})
+        elif method == "tools/call":
+            # A call may wait minutes (a subagent): each runs on its own.
+            threading.Thread(
+                target=run_call, args=(mid, msg.get("params") or {}), daemon=True
+            ).start()
+        else:
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method not found: %s" % method}})
+    return 0
+
+
+def watch():
+    # For the host: print each unanswered request once, as one JSON line, and
+    # a tick every TICK seconds (a write to a dead `ax ssh` ends this one). A
+    # watcher whose connection died may still run: a new one ends it first.
+    try:
+        old = int(read(WATCH_PID) or "")
+        if old != os.getpid() and alive(old):
+            with open("/proc/%d/cmdline" % old, "rb") as f:
+                if b"exporter-agent" in f.read():
+                    os.kill(old, signal.SIGTERM)
+    except (OSError, ValueError):
+        pass
+    write_atomic(WATCH_PID, str(os.getpid()))
+    seen = set()
+    last_tick = 0.0
+    while True:
+        for name in sorted(os.listdir(REQ)):
+            if name.startswith(".") or not name.endswith(".json") or name in seen:
+                continue
+            seen.add(name)
+            if os.path.exists(os.path.join(RES, name)):
+                continue
+            try:
+                with open(os.path.join(REQ, name)) as f:
+                    req = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if not isinstance(req, dict) or not is_uuid(req.get("id")) or req["id"] + ".json" != name:
+                continue
+            sys.stdout.write(json.dumps({"type": "request", **req}) + "\n")
+            sys.stdout.flush()
+        if time.time() - last_tick >= TICK:
+            sys.stdout.write('{"type":"tick"}\n')
+            sys.stdout.flush()
+            last_tick = time.time()
+        time.sleep(0.25)
+
+
+def respond(rid, b64):
+    if not is_uuid(rid):
+        raise SystemExit("exporter-agent: bad request id")
+    data = json.loads(base64.b64decode(b64))
+    write_json_atomic(os.path.join(RES, rid + ".json"), data)
+    return 0
+
+
 def main(a):
+    if a == ["mcp"]:
+        return mcp()
+    if a == ["watch"]:
+        return watch()
+    if a[:1] == ["respond"] and len(a) == 3:
+        return respond(a[1], a[2])
     if a[:1] == ["turn"] and len(a) >= 2:
         op, rest = a[1], a[2:]
         if op == "put" and len(rest) == 3 and rest[1].isdigit():

@@ -143,7 +143,9 @@ export function Agents({ chatId }: { chatId?: number | null }) {
 												Tools: {agent.tools.join(", ") || "none"}
 												{agent.agents.length > 0 &&
 													` · Calls agents: ${agent.agents.join(", ")}`}
-												{` · Model: ${agent.model} · Up to ${agent.maxSteps} steps`}
+												{` · Model: ${agent.model} · Up to ${agent.maxSteps} steps · harness ${agent.harness}`}
+												{agent.shell && " · shell"}
+												{` · turns up to ${agent.maxTurnMinutes} min`}
 											</p>
 											{agent.valid && (
 												<details>

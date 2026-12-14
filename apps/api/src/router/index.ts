@@ -241,6 +241,7 @@ export function createRouter(deps: RouterDeps) {
 				db,
 				now,
 				settings: agentSettings,
+				operations: operationsByName(contract),
 				signalChat:
 					deps.signalChat ??
 					(async () => {
