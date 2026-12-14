@@ -78,7 +78,7 @@ tasks:
       - scripts/dev.sh stop
 
   substrate:smoke:
-    desc: "Cluster check of sandbox chats against a running stack on a throwaway database (task substrate:smoke -- basic [--record] | stream | stop | restart | pause | room)"
+    desc: "Cluster check of sandbox chats against a running stack on a throwaway database (task substrate:smoke -- basic [--record] | stream | stop | restart | pause | room | omp [--record] | agent-file | subagents | webhook)"
     cmds:
       - bun scripts/substrate-smoke.ts {{.CLI_ARGS}}
 
