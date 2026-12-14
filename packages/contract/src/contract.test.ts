@@ -139,6 +139,8 @@ describe("the contract", () => {
 			"agents.cancelRun",
 			"agents.chats.create",
 			"agents.chats.send",
+			"agents.chats.retry",
+			"agents.chats.stop",
 			"agents.chats.list",
 			"agents.chats.get",
 			"agents.chats.delete",
@@ -1431,7 +1433,7 @@ describe("agents.chats", () => {
 	const input = (name: keyof typeof chats) =>
 		zodShape(chats[name]["~orpc"].inputSchema);
 
-	it("has the routes of the design, with delete for a person only", () => {
+	it("has the routes of the design, with retry and delete for a person only", () => {
 		expect(
 			Object.entries(chats).map(([name, procedure]) => [
 				name,
@@ -1442,6 +1444,13 @@ describe("agents.chats", () => {
 		).toEqual([
 			["create", "POST /agents/chats", "write", false],
 			["send", "POST /agents/chats/{id}/messages", "write", false],
+			[
+				"retry",
+				"POST /agents/chats/{id}/messages/{messageId}/retry",
+				"write",
+				true,
+			],
+			["stop", "POST /agents/chats/{id}/stop", "write", false],
 			["list", "GET /agents/chats", "read", false],
 			["get", "GET /agents/chats/{id}", "read", false],
 			["delete", "DELETE /agents/chats/{id}", "write", true],

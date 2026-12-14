@@ -30,8 +30,12 @@ export type SubstrateDeps = {
 	/** `SUBSTRATE_TASK_PREFIX`: a chat's task is `<prefix><chat id>`. */
 	taskPrefix: string;
 	chatModel: string | null;
+	/** `AGENT_MAX_TOKENS`: the most tokens one turn may use. */
+	maxTokens: number;
 	/** How often turn parts are written; tests shorten it. */
 	flushMs?: number;
+	/** How long one minute of `maxTurnMinutes` lasts; tests shorten it. */
+	minuteMs?: number;
 	now?: () => number;
 };
 
@@ -111,7 +115,14 @@ export function createSubstrateActivities(deps: SubstrateDeps) {
 		) {
 			const context = Context.current();
 			return runTurn(
-				{ db, ax, chatModel: deps.chatModel, flushMs: deps.flushMs },
+				{
+					db,
+					ax,
+					chatModel: deps.chatModel,
+					maxTokens: deps.maxTokens,
+					flushMs: deps.flushMs,
+					minuteMs: deps.minuteMs,
+				},
 				args,
 				{
 					attempt: context.info.attempt,
@@ -124,9 +135,15 @@ export function createSubstrateActivities(deps: SubstrateDeps) {
 		async substrateStopTurn({ chatId }: { chatId: number }) {
 			const task = await taskOf(chatId);
 			if (task === null) return;
-			const state = await taskState(ax, task);
-			if (state !== "RUNNING" && state !== "WORKING") return;
-			await ax.run(agentCommand(task, ["turn", "stop"]));
+			// Straight to the sandbox (Stop is timed); the task's state is read
+			// only when that fails: a task that is not running has no turn.
+			try {
+				await ax.run(agentCommand(task, ["turn", "stop"]));
+			} catch (error) {
+				const state = await taskState(ax, task);
+				if (state !== "RUNNING" && state !== "WORKING") return;
+				throw error;
+			}
 		},
 
 		async substrateSuspend({ chatId }: { chatId: number }) {

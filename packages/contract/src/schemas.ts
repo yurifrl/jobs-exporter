@@ -2829,6 +2829,13 @@ export const AgentChatSendInput = z.object({
 });
 export type AgentChatSendInput = z.input<typeof AgentChatSendInput>;
 
+export const AgentChatRetryInput = z.object({
+	id: IdInput,
+	/** A failed or stopped message of this chat. */
+	messageId: IdInput,
+});
+export type AgentChatRetryInput = z.input<typeof AgentChatRetryInput>;
+
 export const AgentChatListInput = z.object({
 	agent: NonBlank.optional(),
 	submissionId: IdInput.optional(),

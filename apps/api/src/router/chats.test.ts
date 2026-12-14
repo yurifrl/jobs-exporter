@@ -11,7 +11,12 @@ import {
 	expect,
 	test,
 } from "bun:test";
-import { substrateSentence } from "@exporter/agents";
+import {
+	finishMessage,
+	setChatState,
+	startTurn,
+	substrateSentence,
+} from "@exporter/agents";
 import {
 	type StartedBy,
 	SUBSTRATE_OFF_MESSAGE,
@@ -362,5 +367,86 @@ describe.skipIf(!TEST_DATABASE_URL)("sandbox chats (Postgres)", () => {
 			call(on().agents.chats.send, { id: created.id, text: "x" }, page),
 		);
 		expect(closed.code).toBe("CONFLICT");
+	});
+	test("stops a chat's turn by signal, from any caller but an agent", async () => {
+		const created = await call(on().agents.chats.create, { text: "one" }, page);
+		for (const caller of [page, cli, mcp, chat]) {
+			expect(
+				await call(on().agents.chats.stop, { id: created.id }, caller),
+			).toMatchObject({ id: created.id, state: "starting" });
+		}
+		expect(signals.filter((s) => s.signal === "stop")).toHaveLength(4);
+		const refused = await failure(
+			call(on().agents.chats.stop, { id: created.id }, agent),
+		);
+		expect(refused.data?.reason).toBe("agent_caller");
+		signalFails = new Error("no Temporal");
+		const unsent = await failure(
+			call(on().agents.chats.stop, { id: created.id }, page),
+		);
+		expect(unsent.data?.reason).toBe("workflow_not_signalled");
+		// A chat with no turn running or starting has nothing to stop.
+		signalFails = null;
+		signals = [];
+		await setChatState(db, created.id, "ready", new Date());
+		expect(
+			await call(on().agents.chats.stop, { id: created.id }, page),
+		).toMatchObject({ state: "ready" });
+		expect(signals).toEqual([]);
+	});
+
+	test("retries a failed or stopped message from the page or the CLI only, at the end of the queue", async () => {
+		const created = await call(on().agents.chats.create, { text: "one" }, page);
+		const [first] = (
+			await call(on().agents.chats.get, { id: created.id }, page)
+		).messages;
+		if (first === undefined) throw new Error("no message");
+		await call(on().agents.chats.send, { id: created.id, text: "two" }, page);
+		const early = await failure(
+			call(
+				on().agents.chats.retry,
+				{ id: created.id, messageId: first.id },
+				page,
+			),
+		);
+		expect(early.code).toBe("BAD_REQUEST");
+		expect(early.message).toContain(
+			"only a failed or stopped message can be retried",
+		);
+		await startTurn(db, first.id, 1, new Date());
+		await finishMessage(
+			db,
+			first.id,
+			{ state: "failed", error: "boom" },
+			new Date(),
+		);
+		for (const caller of [mcp, chat, agent]) {
+			const error = await failure(
+				call(
+					on().agents.chats.retry,
+					{ id: created.id, messageId: first.id },
+					caller,
+				),
+			);
+			expect(error.code).toBe("FORBIDDEN");
+		}
+		signals = [];
+		const retried = await call(
+			on().agents.chats.retry,
+			{ id: created.id, messageId: first.id },
+			page,
+		);
+		expect(retried).toMatchObject({
+			id: first.id,
+			position: 3,
+			state: "queued",
+			attempts: 1,
+			error: null,
+		});
+		expect(signals.map((s) => s.signal)).toEqual(["wake"]);
+		const missing = await failure(
+			call(on().agents.chats.retry, { id: created.id, messageId: 999 }, cli),
+		);
+		expect(missing.code).toBe("NOT_FOUND");
 	});
 });

@@ -153,7 +153,7 @@ describe.skipIf(!TEST_DATABASE_URL)("the agents stream (Postgres)", () => {
 
 	afterEach(async () => {
 		for (const stream of open.splice(0)) await stream.close();
-		app.close();
+		await app.close();
 	});
 
 	async function connect(query: string, headers: Record<string, string> = {}) {

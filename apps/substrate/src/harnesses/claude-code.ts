@@ -76,6 +76,30 @@ export function createClaudeParser(): TurnParser {
 	let activity: string | null = null;
 	let result: TurnResult | null = null;
 	const usage = { input: 0, output: 0 };
+	/**
+	 * Each model call's usage as it streams, by its API message id: the
+	 * start gives its input, each delta its usage so far. Their sum is the
+	 * turn's usage until the result event gives the total.
+	 */
+	const calls = new Map<string, { input: number; output: number }>();
+	let currentCall: string | null = null;
+	// biome-ignore lint/suspicious/noExplicitAny: harness JSON, read defensively
+	const countCall = (id: string | null, u: any) => {
+		if (id === null || u == null || result !== null) return;
+		calls.set(id, {
+			input:
+				num(u.input_tokens) +
+				num(u.cache_creation_input_tokens) +
+				num(u.cache_read_input_tokens),
+			output: num(u.output_tokens),
+		});
+		usage.input = 0;
+		usage.output = 0;
+		for (const each of calls.values()) {
+			usage.input += each.input;
+			usage.output += each.output;
+		}
+	};
 
 	const add = (part: Omit<HarnessPart, "position">): HarnessPart => {
 		const made = { ...part, position: parts.length };
@@ -101,6 +125,9 @@ export function createClaudeParser(): TurnParser {
 			const e = ev.event ?? {};
 			if (e.type === "message_start") {
 				blocks = [];
+				currentCall =
+					typeof e.message?.id === "string" ? e.message.id : currentCall;
+				countCall(currentCall, e.message?.usage);
 				return;
 			}
 			if (e.type === "content_block_start") {
@@ -156,7 +183,13 @@ export function createClaudeParser(): TurnParser {
 				touch(part);
 				return;
 			}
-			if (e.type === "message_delta" && e.usage) {
+			if (e.type === "message_delta") {
+				countCall(
+					typeof ev.api_message_id === "string"
+						? ev.api_message_id
+						: currentCall,
+					e.usage,
+				);
 				return;
 			}
 			return;

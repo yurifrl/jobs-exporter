@@ -54,7 +54,7 @@ export type AppOptions = RouterDeps & {
 export type App = {
 	fetch: (request: Request) => Promise<Response>;
 	/** Ends the open streams to the page (the server is stopping). */
-	close: () => void;
+	close: () => Promise<void>;
 };
 
 /**

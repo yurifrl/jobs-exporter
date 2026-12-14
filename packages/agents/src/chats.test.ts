@@ -1,6 +1,7 @@
 // The chat store against a real Postgres (TEST_DATABASE_URL, see testdb.ts).
 
 import { describe, expect, it } from "vitest";
+import { nextStep } from "./chat-rules.ts";
 import {
 	changesSince,
 	chatFacts,
@@ -16,11 +17,15 @@ import {
 	nameTask,
 	queueMessage,
 	requestDelete,
+	retryMessage,
 	setChatState,
 	startTurn,
 	upsertParts,
 } from "./chats.ts";
 import { databaseUrl, useDatabase } from "./testdb.ts";
+
+const nextStepOf = (facts: Awaited<ReturnType<typeof chatFacts>>) =>
+	facts === null ? null : nextStep(facts.chat, facts.messages);
 
 const now = new Date("2026-12-14T12:00:00Z");
 const blank: NewChat = {
@@ -232,6 +237,56 @@ describe.skipIf(!databaseUrl)("chats (Postgres)", () => {
 			parts: [],
 			requests: [],
 			upTo: all.upTo,
+		});
+	});
+	it("retries only a failed or stopped message, at the end of the queue, keeping its attempts and parts", async () => {
+		const chat = await create({ text: "one" });
+		const [first] = await listMessages(state.db, chat.id);
+		if (first === undefined) throw new Error("no message");
+		const second = await queueMessage(
+			state.db,
+			chat.id,
+			{ text: "two", sentBy: "page" },
+			now,
+		);
+		if (!second.ok) throw new Error("not queued");
+		expect(await retryMessage(state.db, chat.id, first.id, now)).toEqual({
+			ok: false,
+			reason: "not_retryable",
+			state: "queued",
+		});
+		await startTurn(state.db, first.id, 1, now);
+		await upsertParts(state.db, first.id, 1, [
+			{ position: 0, kind: "text", input: "half" },
+		]);
+		await finishMessage(
+			state.db,
+			first.id,
+			{ state: "stopped", error: null },
+			now,
+		);
+		const retried = await retryMessage(state.db, chat.id, first.id, now);
+		expect(retried).toMatchObject({
+			ok: true,
+			message: { position: 3, state: "queued", attempts: 1, error: null },
+		});
+		const messages = await listMessages(state.db, chat.id);
+		expect(messages.map((m) => [m.text, m.position, m.state])).toEqual([
+			["two", 2, "queued"],
+			["one", 3, "queued"],
+		]);
+		expect(messages[1]?.parts.map((p) => [p.attempt, p.input])).toEqual([
+			[1, "half"],
+		]);
+		const facts = await chatFacts(state.db, chat.id);
+		expect(nextStepOf(facts)).toEqual({
+			kind: "turn",
+			messageId: second.message.id,
+			attempt: 1,
+		});
+		expect(await retryMessage(state.db, chat.id, 999, now)).toEqual({
+			ok: false,
+			reason: "no_message",
 		});
 	});
 });

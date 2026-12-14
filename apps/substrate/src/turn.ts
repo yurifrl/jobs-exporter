@@ -9,15 +9,21 @@
 // first asks the sandbox about the turn (`inspect`) and re-attaches instead
 // of starting it twice.
 //
-// Slice 1 has no automatic retry of a turn that never started, no deadline
-// and no token ceiling: slice 3 adds them.
+// What the sandbox says decides the outcome (S74): a turn that left no
+// output and whose process is gone is reported as `noOutput`, and the
+// workflow starts it again as a new attempt (at most twice); every other
+// failure waits for Yuri's Retry. The host also stops a turn that runs past
+// `maxTurnMinutes` or past `AGENT_MAX_TOKENS`.
 
 import {
 	getChat,
 	getMessage,
 	lastLine,
+	SANDBOX_STOPPED_TEXT,
 	setActivity,
+	turnDeadlineText,
 	turnIdOf,
+	turnTokenCeilingText,
 	upsertParts,
 } from "@exporter/agents";
 import type {
@@ -42,8 +48,12 @@ export type TurnDeps = {
 	ax: Ax;
 	/** `CHAT_MODEL`: the model of a chat whose model is `default`. */
 	chatModel: string | null;
+	/** `AGENT_MAX_TOKENS`: the most tokens one turn may use. */
+	maxTokens: number;
 	/** How often parts are written while a turn streams. */
 	flushMs?: number;
+	/** How long one minute of `maxTurnMinutes` lasts; tests shorten it. */
+	minuteMs?: number;
 };
 
 /** What the activity's context gives the turn. */
@@ -103,13 +113,24 @@ export async function runTurn(
 	const session: Session | null =
 		chat.sessionId === null ? null : { id: chat.sessionId, at: chat.sessionAt };
 
-	// A retried activity asks the sandbox first: the turn may be running.
+	// A retried activity asks the sandbox first: the turn may be running,
+	// may have ended, or may never have started.
 	let command = ["turn", "start", turnId];
 	let fresh = true;
 	if (context.attempt > 1) {
 		const said = await ax.run(agentCommand(task, ["turn", "inspect", turnId]));
 		const seen = JSON.parse(lastLine(said)) as Inspection;
 		if (seen.exists && seen.started !== false) {
+			if (seen.lines === 0 && !seen.alive) {
+				return {
+					ok: false,
+					noOutput: true,
+					error: `the turn ended before it wrote anything${seen.exit === null ? "" : ` (exit ${seen.exit})`}: the connection to the sandbox or the harness's start failed`,
+					inputTokens: 0,
+					outputTokens: 0,
+				};
+			}
+			// Running or ended: read it all again; the parts are rebuilt as they were.
 			command = ["turn", "attach", turnId, "0"];
 			fresh = false;
 		}
@@ -164,6 +185,24 @@ export async function runTurn(
 	const flushTimer = setInterval(() => {
 		flush().catch(() => undefined);
 	}, deps.flushMs ?? 250);
+
+	// The host's limits: past either, the turn is stopped in the sandbox and
+	// the stream ends with its exit.
+	let overrun: string | null = null;
+	let stopping: Promise<unknown> = Promise.resolve();
+	const stopForLimit = (why: string) => {
+		if (overrun !== null) return;
+		overrun = why;
+		stopping = ax
+			.run(agentCommand(task, ["turn", "stop"]))
+			.catch(() => undefined);
+	};
+	const startedAt = message.startedAt?.getTime() ?? Date.now();
+	const deadline = startedAt + chat.maxTurnMinutes * (deps.minuteMs ?? 60_000);
+	const deadlineTimer = setTimeout(
+		() => stopForLimit(turnDeadlineText(chat.maxTurnMinutes)),
+		Math.max(0, deadline - Date.now()),
+	);
 	const beatTimer = setInterval(
 		() => context.heartbeat({ turnId, lines }),
 		5000,
@@ -190,13 +229,20 @@ export async function runTurn(
 				}
 				lines++;
 				parser.line(trimmed);
+				const over = turnTokenCeilingText(
+					parser.usage.input + parser.usage.output,
+					deps.maxTokens,
+				);
+				if (over !== undefined) stopForLimit(over);
 			},
 		});
 	} finally {
 		clearInterval(flushTimer);
 		clearInterval(beatTimer);
+		clearTimeout(deadlineTimer);
 	}
 	await flush();
+	await stopping;
 	if (context.signal.aborted) throw context.signal.reason;
 
 	const usage = {
@@ -213,11 +259,25 @@ export async function runTurn(
 	const mark: ExitMark = exit;
 	const result = parser.result;
 	if (result?.ok) return { ok: true, session: result.session, ...usage };
+	const limit: string | null = overrun;
+	if (limit !== null) return { ok: false, error: limit, ...usage };
+	if (lines === 0) {
+		// Nothing written: the harness did not start, or died at once.
+		return {
+			ok: false,
+			noOutput: true,
+			error: `the harness wrote nothing and ended${mark.code === null ? "" : ` with code ${mark.code}`}: ${lastLine(mark.stderr || mark.error || "no output")}`,
+			...usage,
+		};
+	}
+	if (result === null && mark.error !== undefined) {
+		// The turn's process died with no exit code: the sandbox restarted.
+		return { ok: false, error: SANDBOX_STOPPED_TEXT, ...usage };
+	}
 	return {
 		ok: false,
 		error:
 			result?.error ??
-			mark.error ??
 			`the harness ended with code ${mark.code}: ${lastLine(mark.stderr || "no output")}`,
 		...usage,
 	};

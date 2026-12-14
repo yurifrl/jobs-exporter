@@ -10,6 +10,7 @@ import {
 	AgentChatListInput,
 	AgentChatListOutput,
 	AgentChatMessage,
+	AgentChatRetryInput,
 	AgentChatSendInput,
 	AgentDefinition,
 	AgentListRunsInput,
@@ -1335,6 +1336,27 @@ export const contract = {
 				})
 				.input(AgentChatSendInput)
 				.output(AgentChatMessage),
+			// A retry may do again what the failed attempt did (files, commands,
+			// app writes): a person decides, not chat or MCP (S74).
+			retry: write
+				.meta({ effect: "write", attendedOnly: true })
+				.route({
+					method: "POST",
+					path: "/agents/chats/{id}/messages/{messageId}/retry",
+					summary:
+						"Run a failed or stopped message of a sandbox chat again, as a new attempt at the end of the queue. What the failed attempt did in the sandbox or the app stays; a retry may do it again",
+				})
+				.input(AgentChatRetryInput)
+				.output(AgentChatMessage),
+			stop: write
+				.route({
+					method: "POST",
+					path: "/agents/chats/{id}/stop",
+					summary:
+						"Stop the turn a sandbox chat is running: the agent's process ends, the message is stopped and the agent forgets it; what it did stays, and queued messages run after it",
+				})
+				.input(ById)
+				.output(AgentChat),
 			list: read
 				.route({
 					method: "GET",

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import {
 	type AgentChatDetail,
 	type AgentChatEvent,
+	type AgentChatPart,
 	SUBSTRATE_OFF_MESSAGE,
 } from "@exporter/contract";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -85,7 +86,15 @@ async function mount(node: React.ReactNode) {
 	return host;
 }
 
+/** What the fake client was asked to do. */
+const asked: { op: string; input: unknown }[] = [];
+
 function fake(listAnswer: unknown) {
+	asked.length = 0;
+	const record = (op: string) => async (input: unknown) => {
+		asked.push({ op, input });
+		return {};
+	};
 	mock.module("./client.ts", () => ({
 		...realClient,
 		client: {
@@ -95,6 +104,10 @@ function fake(listAnswer: unknown) {
 				chats: {
 					list: async () => ({ chats: [chat], cursor: 0 }),
 					get: async () => chat,
+					retry: record("retry"),
+					stop: record("stop"),
+					pause: record("pause"),
+					continue: record("continue"),
 				},
 			},
 		},
@@ -267,4 +280,44 @@ test("the Agents tab opens the stream from the cursor it read and draws its even
 	} finally {
 		globalThis.EventSource = saved;
 	}
+});
+
+test("a failed message folds its earlier attempts and offers Retry with its warning; a working chat offers Stop", async () => {
+	fake({ enabled: true, agents: [] });
+	const { act } = await import("react");
+	const { Conversation } = await import("./pages/agents/Conversation.tsx");
+	const failed = detail();
+	failed.state = "working";
+	const [message] = failed.messages;
+	if (message === undefined) throw new Error("no message");
+	message.state = "failed";
+	message.attempts = 2;
+	message.error = "the turn ran longer than 30 minutes (maxTurnMinutes)";
+	message.parts = [
+		...message.parts,
+		{ ...(message.parts[0] as AgentChatPart), attempt: 2, input: "second try" },
+	];
+	const host = await mount(
+		<Conversation id={1} chat={failed} failure={null} />,
+	);
+	const fold = host.querySelector("details.chat-attempt");
+	expect(fold?.querySelector("summary")?.textContent).toBe("Attempt 1");
+	expect(fold?.textContent).toContain("Here they are");
+	expect(host.textContent).toContain("second try");
+	expect(host.textContent).toContain("attempt 2");
+	expect(host.textContent).toContain(
+		"What the failed attempt did in the sandbox or the app stays; a retry may do it again.",
+	);
+	const button = (label: string) =>
+		[...host.querySelectorAll("button")].find((b) => b.textContent === label);
+	await act(async () => {
+		button("Retry")?.click();
+	});
+	await act(async () => {
+		button("Stop")?.click();
+	});
+	expect(asked).toEqual([
+		{ op: "retry", input: { id: 1, messageId: 1 } },
+		{ op: "stop", input: { id: 1 } },
+	]);
 });

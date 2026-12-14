@@ -25,6 +25,7 @@ import {
 	type NewChat,
 	queueMessage,
 	requestDelete,
+	SANDBOX_STOPPED_TEXT,
 	substrateSentence,
 } from "@exporter/agents";
 import {
@@ -171,7 +172,14 @@ describe.skipIf(!DB_URL)(
 			await rm(dir, { recursive: true, force: true });
 		});
 
-		function host(env: Record<string, string> = {}, axPath = FAKE_AX) {
+		function host(
+			env: Record<string, string> = {},
+			{
+				axPath = FAKE_AX,
+				maxTokens = 400_000,
+				minuteMs,
+			}: { axPath?: string; maxTokens?: number; minuteMs?: number } = {},
+		) {
 			return createSubstrateActivities({
 				db,
 				ax: createAx({
@@ -189,7 +197,23 @@ describe.skipIf(!DB_URL)(
 				task: { image: "test-image", gateway: "claude-code", memory: "2Gi" },
 				taskPrefix: "exporter-test-",
 				chatModel: "claude-haiku-5-5",
+				maxTokens,
+				minuteMs,
 				flushMs: 20,
+			});
+		}
+
+		/** The substrate host's worker, as main.ts makes it. */
+		function hostWorker(
+			env: TestWorkflowEnvironment,
+			hostActivities: ReturnType<typeof host>,
+		) {
+			return Worker.create({
+				connection: env.nativeConnection,
+				taskQueue: SUBSTRATE_TASK_QUEUE,
+				activities: hostActivities,
+				maxHeartbeatThrottleInterval: "1 second",
+				defaultHeartbeatThrottleInterval: "1 second",
 			});
 		}
 
@@ -204,15 +228,7 @@ describe.skipIf(!DB_URL)(
 				activities: createAgentChatActivities({ db }),
 			});
 			const substrate =
-				hostActivities === null
-					? null
-					: await Worker.create({
-							connection: env.nativeConnection,
-							taskQueue: SUBSTRATE_TASK_QUEUE,
-							activities: hostActivities,
-							maxHeartbeatThrottleInterval: "1 second",
-							defaultHeartbeatThrottleInterval: "1 second",
-						});
+				hostActivities === null ? null : await hostWorker(env, hostActivities);
 			return { main, substrate };
 		}
 
@@ -244,6 +260,37 @@ describe.skipIf(!DB_URL)(
 		}
 
 		const messages = (chatId: number) => listMessages(db, chatId);
+
+		/** Records a chat with its first message and starts its workflow. */
+		async function open(
+			env: TestWorkflowEnvironment,
+			text: string,
+			over: Partial<NewChat> = {},
+		) {
+			const created = await createChatIfRoom(
+				db,
+				{ ...blank, ...over, text },
+				new Date(),
+				3,
+			);
+			if (!created.ok) throw new Error("no room");
+			const handle = await start(env, created.chat.id);
+			return { chatId: created.chat.id, handle };
+		}
+
+		/** Each run of the fake harness: its argv and prompt. */
+		async function harnessRuns() {
+			const log = path.join(dir, "harness.log");
+			if (!existsSync(log)) return [];
+			return (await readFile(log, "utf8"))
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line) as { argv: string[]; prompt: string });
+		}
+
+		const shape = (
+			parts: { attempt: number; position: number; kind: string }[],
+		) => parts.map((p) => [p.attempt, p.position, p.kind]);
 
 		it("creates, answers with a tool call, answers a second message from the forked session, and deletes", async () => {
 			const env = await TestWorkflowEnvironment.createLocal();
@@ -386,7 +433,7 @@ describe.skipIf(!DB_URL)(
 						{ state: "unreachable", error: expect.stringContaining("ENOENT") },
 					],
 				] as const) {
-					await withWorkers(env, host({}, axPath), async () => {
+					await withWorkers(env, host({}, { axPath }), async () => {
 						const result = await env.client.workflow.execute(
 							WORKFLOWS.substrateProbe,
 							{
@@ -428,5 +475,246 @@ describe.skipIf(!DB_URL)(
 				await env.teardown();
 			}
 		}, 150_000);
+
+		it("starts a turn that failed before any output again, as attempt 2, which ends done", async () => {
+			const env = await TestWorkflowEnvironment.createLocal();
+			try {
+				await withWorkers(
+					env,
+					host({ FAKE_AX_FAIL: "transport" }),
+					async () => {
+						const { chatId } = await open(env, "hello");
+						const [message] = await until(
+							"the reply",
+							() => messages(chatId),
+							(m) => m[0]?.state === "done" || m[0]?.state === "failed",
+						);
+						expect(message).toMatchObject({
+							state: "done",
+							attempts: 2,
+							error: null,
+						});
+						expect(shape(message?.parts ?? [])).toEqual([
+							[2, 0, "tool"],
+							[2, 1, "text"],
+						]);
+						// The first harness ran and wrote nothing; the second answered.
+						expect((await harnessRuns()).map((r) => r.prompt)).toEqual([
+							"hello",
+							"hello",
+						]);
+						const task = path.join(dir, "tasks", `exporter-test-${chatId}`);
+						const turns = path.join(task, "workspace/.exporter/turns");
+						expect(existsSync(path.join(turns, `m${message?.id}-a1`))).toBe(
+							true,
+						);
+						expect(existsSync(path.join(turns, `m${message?.id}-a2`))).toBe(
+							true,
+						);
+					},
+				);
+			} finally {
+				await env.teardown();
+			}
+		}, 60_000);
+
+		it("fails a turn whose harness died mid-stream, keeping its parts, with no automatic retry", async () => {
+			const env = await TestWorkflowEnvironment.createLocal();
+			try {
+				await withWorkers(
+					env,
+					host({ FAKE_HARNESS_DIE_AFTER: "12" }),
+					async () => {
+						const { chatId } = await open(env, "hello");
+						const [message] = await until(
+							"the failed reply",
+							() => messages(chatId),
+							(m) => m[0]?.state === "failed",
+						);
+						expect(message?.attempts).toBe(1);
+						expect(message?.error).toContain("the harness ended with code 137");
+						expect(message?.parts.length).toBeGreaterThan(0);
+						expect(await harnessRuns()).toHaveLength(1);
+						expect((await getChat(db, chatId))?.state).toBe("ready");
+					},
+				);
+			} finally {
+				await env.teardown();
+			}
+		}, 60_000);
+
+		it("says the sandbox stopped when the turn's process died with no exit code", async () => {
+			const env = await TestWorkflowEnvironment.createLocal();
+			try {
+				await withWorkers(
+					env,
+					host({ FAKE_HARNESS_KILL_RUNNER_AFTER: "12" }),
+					async () => {
+						const { chatId } = await open(env, "hello");
+						const [message] = await until(
+							"the failed reply",
+							() => messages(chatId),
+							(m) => m[0]?.state === "failed",
+						);
+						expect(message?.error).toBe(SANDBOX_STOPPED_TEXT);
+						expect(message?.attempts).toBe(1);
+						expect(await harnessRuns()).toHaveLength(1);
+					},
+				);
+			} finally {
+				await env.teardown();
+			}
+		}, 60_000);
+
+		it("re-attaches when the host restarts mid-turn: the same parts, the harness run once, one done", async () => {
+			const env = await TestWorkflowEnvironment.createLocal();
+			const slow = { FAKE_HARNESS_DELAY_MS: "100" };
+			try {
+				const { main } = await workers(env, null);
+				await main.runUntil(async () => {
+					const first = await hostWorker(env, host(slow));
+					const firstRun = first.run();
+					const { chatId } = await open(env, "hello");
+					await until(
+						"a part",
+						() => messages(chatId),
+						(m) => (m[0]?.parts.length ?? 0) > 0,
+					);
+					first.shutdown();
+					await firstRun;
+					const cut = await messages(chatId);
+					expect(cut[0]?.state).toBe("running");
+					const second = await hostWorker(env, host(slow));
+					const secondRun = second.run();
+					try {
+						const [message] = await until(
+							"the reply after the restart",
+							() => messages(chatId),
+							(m) => m[0]?.state === "done" || m[0]?.state === "failed",
+						);
+						expect(message).toMatchObject({ state: "done", attempts: 1 });
+						expect(shape(message?.parts ?? [])).toEqual([
+							[1, 0, "tool"],
+							[1, 1, "text"],
+						]);
+						expect(message?.parts[0]?.output).toBe("hi");
+						expect(message?.parts[1]?.input).toBe("done");
+						expect(await harnessRuns()).toHaveLength(1);
+						const calls = await readFile(path.join(dir, "calls.log"), "utf8");
+						expect(calls).toContain('"inspect"');
+						expect(calls).toContain('"attach"');
+					} finally {
+						second.shutdown();
+						await secondRun;
+					}
+				});
+			} finally {
+				await env.teardown();
+			}
+		}, 90_000);
+
+		it("stops a turn within 3 seconds; the next message starts from a fresh session", async () => {
+			const env = await TestWorkflowEnvironment.createLocal();
+			try {
+				await withWorkers(
+					env,
+					host({ FAKE_HARNESS_DELAY_MS: "300" }),
+					async () => {
+						const { chatId, handle } = await open(env, "sleep 60");
+						const [running] = await until(
+							"a part",
+							() => messages(chatId),
+							(m) => (m[0]?.parts.length ?? 0) > 0,
+						);
+						const asked = Date.now();
+						await handle.signal(CHAT_SIGNALS.stop);
+						const [stopped] = await until(
+							"the stopped message",
+							() => messages(chatId),
+							(m) => m[0]?.state === "stopped",
+						);
+						const tookMs = Date.now() - asked;
+						expect(tookMs).toBeLessThan(3000);
+						expect(stopped?.error).toBeNull();
+						const turn = path.join(
+							dir,
+							"tasks",
+							`exporter-test-${chatId}`,
+							`workspace/.exporter/turns/m${running?.id}-a1`,
+						);
+						// The message shows stopped first; the sandbox's side follows.
+						await until(
+							"the turn's exit in the sandbox",
+							async () => existsSync(path.join(turn, "exit")),
+							(gone) => gone,
+							5000,
+						);
+						expect((await getChat(db, chatId))?.sessionId).toBeNull();
+
+						await queueMessage(
+							db,
+							chatId,
+							{ text: "What did you do?", sentBy: "page" },
+							new Date(),
+						);
+						await handle.signal(CHAT_SIGNALS.wake);
+						await until(
+							"the second reply",
+							() => messages(chatId),
+							(m) => m[1]?.state === "done",
+							20_000,
+						);
+						const runs = await harnessRuns();
+						expect(runs.map((r) => r.prompt)).toEqual([
+							"sleep 60",
+							"What did you do?",
+						]);
+						// The stopped turn never moved the session: no fork from it.
+						expect(runs[1]?.argv).not.toContain("--resume");
+					},
+				);
+			} finally {
+				await env.teardown();
+			}
+		}, 60_000);
+
+		it("stops a turn past maxTurnMinutes, and one past AGENT_MAX_TOKENS, with their texts", async () => {
+			const env = await TestWorkflowEnvironment.createLocal();
+			try {
+				await withWorkers(
+					env,
+					host({ FAKE_HARNESS_DELAY_MS: "100" }, { minuteMs: 300 }),
+					async () => {
+						const { chatId } = await open(env, "slow", { maxTurnMinutes: 1 });
+						const [message] = await until(
+							"the failed reply",
+							() => messages(chatId),
+							(m) => m[0]?.state === "failed",
+						);
+						expect(message?.error).toBe(
+							"the turn ran longer than 1 minute (maxTurnMinutes)",
+						);
+						expect(message?.attempts).toBe(1);
+					},
+				);
+				await withWorkers(
+					env,
+					host({ FAKE_HARNESS_DELAY_MS: "60" }, { maxTokens: 1000 }),
+					async () => {
+						const { chatId } = await open(env, "costly");
+						const [message] = await until(
+							"the failed reply",
+							() => messages(chatId),
+							(m) => m[0]?.state === "failed",
+						);
+						expect(message?.error).toMatch(
+							/^the turn used \d+ tokens, over its ceiling of 1000 \(AGENT_MAX_TOKENS\)$/,
+						);
+					},
+				);
+			} finally {
+				await env.teardown();
+			}
+		}, 90_000);
 	},
 );

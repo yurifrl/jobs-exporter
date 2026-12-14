@@ -118,6 +118,36 @@ export function titleFrom(text: string | undefined, fallback: string): string {
 		: title;
 }
 
+/**
+ * A turn that left no output and whose process is gone (the connection or
+ * the harness's start failed) is started again on its own, as a new attempt,
+ * at most this many times per message (S74). Every other failure waits for
+ * Yuri's Retry.
+ */
+export const MAX_AUTOMATIC_RETRIES = 2;
+
+/** Why a turn stopped at `maxTurnMinutes`. */
+export function turnDeadlineText(minutes: number): string {
+	return `the turn ran longer than ${minutes} ${minutes === 1 ? "minute" : "minutes"} (maxTurnMinutes)`;
+}
+
+/** Why a turn stopped at `AGENT_MAX_TOKENS`, or undefined while under it. */
+export function turnTokenCeilingText(
+	used: number,
+	max: number,
+): string | undefined {
+	return used > max
+		? `the turn used ${used} tokens, over its ceiling of ${max} (AGENT_MAX_TOKENS)`
+		: undefined;
+}
+
+/** A turn whose process died after it wrote something, with no result. */
+export const SANDBOX_STOPPED_TEXT =
+	"the sandbox stopped during this turn; what it already did stays";
+
+/** A turn whose message Yuri can retry only when it ended in one of these. */
+export const RETRYABLE_STATES: readonly MessageState[] = ["failed", "stopped"];
+
 /** The turn's ID in the sandbox: its folder under /workspace/.exporter/turns. */
 export function turnIdOf(messageId: number, attempt: number): string {
 	return `m${messageId}-a${attempt}`;

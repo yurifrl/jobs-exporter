@@ -58,6 +58,14 @@ def alive(pid):
     # /proc is read where there is one.
     if pid is None:
         return False
+    # The turn's runner is a child of the `turn start` that forked it: reap
+    # it here when it has ended, so it never lingers as a zombie.
+    try:
+        done, _ = os.waitpid(pid, os.WNOHANG)
+        if done == pid:
+            return False
+    except ChildProcessError:
+        pass
     stat = "/proc/%d/stat" % pid
     if os.path.isdir("/proc/self"):
         try:
@@ -237,6 +245,39 @@ def inspect(turn):
     return 0
 
 
+def descendants(pid):
+    # Every process under `pid`, from /proc: a harness may start its tools in
+    # their own process group or session, out of reach of killpg.
+    children = {}
+    for entry in os.listdir("/proc") if os.path.isdir("/proc/self") else []:
+        if not entry.isdigit():
+            continue
+        try:
+            with open("/proc/%s/stat" % entry) as f:
+                ppid = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            continue
+        children.setdefault(ppid, []).append(int(entry))
+    found, todo = [], [pid]
+    while todo:
+        for child in children.get(todo.pop(), []):
+            found.append(child)
+            todo.append(child)
+    return found
+
+
+def signal_tree(pid, sig, tree):
+    try:
+        os.killpg(pid, sig)
+    except OSError:
+        pass
+    for each in tree:
+        try:
+            os.kill(each, sig)
+        except OSError:
+            pass
+
+
 def stop():
     turn = read(CURRENT)
     if not turn:
@@ -244,13 +285,21 @@ def stop():
     d = turn_dir(turn)
     pid = pid_of(d)
     if alive(pid):
-        try:
-            os.killpg(pid, signal.SIGTERM)
-        except OSError:
-            pass
+        # Found before the signal: once the harness dies, its tools are
+        # orphans and no longer under the runner.
+        tree = descendants(pid)
+        signal_tree(pid, signal.SIGTERM, tree)
         deadline = time.time() + STOP_GRACE
         while time.time() < deadline and not os.path.exists(os.path.join(d, "exit")):
             time.sleep(0.05)
+        # Tools left running after the harness ended (the runner itself
+        # stays: it records the exit).
+        for each in tree:
+            if alive(each):
+                try:
+                    os.kill(each, signal.SIGKILL)
+                except OSError:
+                    pass
         if not os.path.exists(os.path.join(d, "exit")):
             try:
                 os.killpg(pid, signal.SIGKILL)

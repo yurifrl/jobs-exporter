@@ -25,6 +25,7 @@ import {
 	type MessageFacts,
 	type MessageState,
 	type PartKind,
+	RETRYABLE_STATES,
 } from "./chat-rules.ts";
 import {
 	agentChatMessages,
@@ -185,6 +186,81 @@ export async function queueMessage(
 			.set({ lastActivityAt: now, seq: nextSeq })
 			.where(eq(agentChats.id, chatId));
 		return { ok: true as const, message };
+	});
+}
+
+export type RetryOutcome =
+	| { ok: true; message: StoredMessage }
+	| {
+			ok: false;
+			reason: "no_chat" | "no_message" | "closed" | "not_retryable";
+			state?: string;
+	  };
+
+/**
+ * Queues a failed or stopped message again, at the end of the queue (so the
+ * transcript shows the order the agent saw), keeping its attempts: the next
+ * turn is a new attempt, and the earlier attempts' parts stay.
+ */
+export async function retryMessage(
+	db: Db,
+	chatId: number,
+	messageId: number,
+	now: Date,
+): Promise<RetryOutcome> {
+	return db.transaction(async (tx) => {
+		const [chat] = await tx
+			.select({ state: agentChats.state, desired: agentChats.desired })
+			.from(agentChats)
+			.where(eq(agentChats.id, chatId))
+			.for("update");
+		if (chat === undefined) return { ok: false as const, reason: "no_chat" };
+		if (CLOSED_STATES.includes(chat.state) || chat.desired === "deleted") {
+			return { ok: false as const, reason: "closed", state: chat.state };
+		}
+		const [message] = await tx
+			.select({ state: agentChatMessages.state })
+			.from(agentChatMessages)
+			.where(
+				and(
+					eq(agentChatMessages.id, messageId),
+					eq(agentChatMessages.chatId, chatId),
+				),
+			);
+		if (message === undefined) {
+			return { ok: false as const, reason: "no_message" };
+		}
+		if (!RETRYABLE_STATES.includes(message.state)) {
+			return {
+				ok: false as const,
+				reason: "not_retryable",
+				state: message.state,
+			};
+		}
+		const [last] = await tx
+			.select({ position: max(agentChatMessages.position) })
+			.from(agentChatMessages)
+			.where(eq(agentChatMessages.chatId, chatId));
+		const [queued] = await tx
+			.update(agentChatMessages)
+			.set({
+				position: (last?.position ?? 0) + 1,
+				state: "queued",
+				error: null,
+				activity: null,
+				queuedAt: now,
+				startedAt: null,
+				finishedAt: null,
+				seq: nextSeq,
+			})
+			.where(eq(agentChatMessages.id, messageId))
+			.returning();
+		if (queued === undefined) throw new Error("the message was not queued");
+		await tx
+			.update(agentChats)
+			.set({ lastActivityAt: now, seq: nextSeq })
+			.where(eq(agentChats.id, chatId));
+		return { ok: true as const, message: queued };
 	});
 }
 

@@ -68,6 +68,7 @@ export function Conversation({
 				{chat.messages.map((message) => (
 					<Message
 						key={message.id}
+						chatId={chat.id}
 						message={message}
 						place={queue.indexOf(message.id) + 1}
 					/>
@@ -78,26 +79,56 @@ export function Conversation({
 	);
 }
 
-function Header({ chat }: { chat: AgentChatDetail }) {
+/** Runs one of the chat's controls, keeping its failure to show. */
+function useControl() {
+	const [busy, setBusy] = useState(false);
 	const [failure, setFailure] = useState<Failure | null>(null);
-	const remove = async () => {
+	const run = async (action: () => Promise<unknown>) => {
+		setBusy(true);
+		setFailure(null);
+		try {
+			await action();
+		} catch (error) {
+			setFailure(failureOf(error));
+		} finally {
+			setBusy(false);
+		}
+	};
+	return { busy, failure, run };
+}
+
+function Header({ chat }: { chat: AgentChatDetail }) {
+	const control = useControl();
+	const remove = () => {
 		if (!confirm(`Delete the chat "${chat.title}" and every chat under it?`)) {
 			return;
 		}
-		try {
+		void control.run(async () => {
 			await client.agents.chats.delete({ id: chat.id });
 			navigate("#agents");
-		} catch (error) {
-			setFailure(failureOf(error));
-		}
+		});
 	};
+	const stoppable = chat.state === "working" || chat.state === "starting";
 	return (
 		<div className="chat-head">
 			<div className="panel-head">
 				<h3>{chat.title}</h3>
-				<button type="button" onClick={remove}>
-					Delete
-				</button>
+				<span className="chat-controls">
+					{stoppable && (
+						<button
+							type="button"
+							disabled={control.busy}
+							onClick={() =>
+								control.run(() => client.agents.chats.stop({ id: chat.id }))
+							}
+						>
+							Stop
+						</button>
+					)}{" "}
+					<button type="button" disabled={control.busy} onClick={remove}>
+						Delete
+					</button>
+				</span>
 			</div>
 			<p className="muted small">
 				{chat.agent ?? "blank"} · {chat.harness} ·{" "}
@@ -106,21 +137,31 @@ function Header({ chat }: { chat: AgentChatDetail }) {
 				{` · ${formatNumber(chat.inputTokens)} in / ${formatNumber(chat.outputTokens)} out`}
 			</p>
 			{chat.error !== null && <p className="field-error">{chat.error}</p>}
-			{failure !== null && <ErrorNote failure={failure} />}
+			{control.failure !== null && <ErrorNote failure={control.failure} />}
 		</div>
 	);
 }
 
 function Message({
+	chatId,
 	message,
 	place,
 }: {
+	chatId: number;
 	message: AgentChatMessage;
 	/** Its place in the queue, 1 for the next; 0 when not queued. */
 	place: number;
 }) {
+	const control = useControl();
 	const latest = Math.max(0, ...message.parts.map((part) => part.attempt));
 	const parts = message.parts.filter((part) => part.attempt === latest);
+	const earlier = [
+		...new Set(
+			message.parts
+				.filter((part) => part.attempt < latest)
+				.map((part) => part.attempt),
+		),
+	];
 	const sender =
 		message.sentBy === "page" || message.sentBy === "cli"
 			? "you"
@@ -129,6 +170,7 @@ function Message({
 		message.state === "queued" && place > 0
 			? `queued, ${ordinal(place)}`
 			: message.state;
+	const retryable = message.state === "failed" || message.state === "stopped";
 	return (
 		<div className="chat-message" data-message={message.id}>
 			<div className="msg msg-user">
@@ -139,6 +181,16 @@ function Message({
 				<p className="msg-text">{message.text}</p>
 			</div>
 			<div className="chat-reply">
+				{earlier.map((attempt) => (
+					<details key={attempt} className="chat-attempt muted">
+						<summary>Attempt {attempt}</summary>
+						{message.parts
+							.filter((part) => part.attempt === attempt)
+							.map((part) => (
+								<Part key={`${part.attempt}-${part.position}`} part={part} />
+							))}
+					</details>
+				))}
 				{parts.map((part) => (
 					<Part key={`${part.attempt}-${part.position}`} part={part} />
 				))}
@@ -149,6 +201,31 @@ function Message({
 				)}
 				{message.error !== null && (
 					<p className="field-error">{message.error}</p>
+				)}
+				{retryable && (
+					<div className="chat-retry">
+						<button
+							type="button"
+							disabled={control.busy}
+							onClick={() =>
+								control.run(() =>
+									client.agents.chats.retry({
+										id: chatId,
+										messageId: message.id,
+									}),
+								)
+							}
+						>
+							Retry
+						</button>{" "}
+						<span className="muted small">
+							What the failed attempt did in the sandbox or the app stays; a
+							retry may do it again.
+						</span>
+						{control.failure !== null && (
+							<ErrorNote failure={control.failure} />
+						)}
+					</div>
 				)}
 			</div>
 		</div>

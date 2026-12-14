@@ -52,6 +52,7 @@ async function run(config: SubstrateConfig): Promise<void> {
 				},
 				taskPrefix: config.taskPrefix,
 				chatModel: config.chatModel,
+				maxTokens: config.agentMaxTokens,
 			}),
 		});
 		console.log(

@@ -4,8 +4,8 @@
 // chat's workflow; the worker and the substrate host do the rest. It never
 // runs `ax`.
 //
-// Slice 1: blank chats only (agent files in sandboxes are slice 6), with
-// create, send, list, get and delete.
+// Blank chats only for now (agent files in sandboxes are slice 6): create,
+// send, retry, stop, list, get and delete.
 
 import {
 	CLOSED_STATES,
@@ -22,6 +22,7 @@ import {
 	queuedCounts,
 	queueMessage,
 	requestDelete,
+	retryMessage,
 	type StoredChat,
 	type StoredMessage,
 	type StoredPart,
@@ -223,6 +224,25 @@ export function chatsRouter(deps: ChatsDeps) {
 		return chat;
 	}
 
+	/**
+	 * Wakes a chat's workflow after its rows changed. When the signal fails
+	 * the rows stay as they are, and the next signal to the chat acts on them.
+	 */
+	async function wake(chat: StoredChat, done: string): Promise<void> {
+		try {
+			await deps.signalChat({
+				chatId: chat.id,
+				workflowId: chat.workflowId,
+				signal: "wake",
+			});
+		} catch (error) {
+			throw new ORPCError("SERVICE_UNAVAILABLE", {
+				message: `${done}, but the chat's workflow was not woken: ${describe(error)}`,
+				data: { reason: "workflow_not_signalled" },
+			});
+		}
+	}
+
 	async function withQueued(chats: StoredChat[]): Promise<AgentChat[]> {
 		const counts = await queuedCounts(
 			db,
@@ -327,20 +347,62 @@ export function chatsRouter(deps: ChatsDeps) {
 					data: { reason: "chat_closed" },
 				});
 			}
+			await wake(chat, "The message is queued");
+			return toMessage(queued.message);
+		}),
+
+		retry: os.agents.chats.retry.handler(async ({ input, context }) => {
+			const operation = "agents.chats.retry";
+			refuseAgent(operation, context.startedBy);
+			refuseOff(operation);
+			const chat = await chatNamed(input.id);
+			const retried = await retryMessage(db, chat.id, input.messageId, now());
+			if (!retried.ok) {
+				if (retried.reason === "no_message") {
+					throw new ORPCError("NOT_FOUND", {
+						message: `Chat ${chat.id} has no message with ID ${input.messageId}`,
+					});
+				}
+				if (retried.reason === "not_retryable") {
+					throw new ORPCError("BAD_REQUEST", {
+						message: `Refused "${operation}": only a failed or stopped message can be retried; message ${input.messageId} is ${retried.state}`,
+						data: { reason: "not_retryable" },
+					});
+				}
+				throw new ORPCError("CONFLICT", {
+					message: `Refused "${operation}": chat ${chat.id} is ${retried.state ?? "gone"}; nothing more can be sent to it`,
+					data: { reason: "chat_closed" },
+				});
+			}
+			await wake(chat, "The message is queued again");
+			return toMessage(retried.message);
+		}),
+
+		stop: os.agents.chats.stop.handler(async ({ input, context }) => {
+			const operation = "agents.chats.stop";
+			refuseAgent(operation, context.startedBy);
+			refuseOff(operation);
+			const chat = await chatNamed(input.id);
+			// A stop is not stored: it ends the turn running now, or the one
+			// about to start. With neither, there is nothing to stop.
+			if (chat.state !== "working" && chat.state !== "starting") {
+				const [withCount] = await withQueued([chat]);
+				return withCount ?? toChat(chat, 0);
+			}
 			try {
 				await deps.signalChat({
 					chatId: chat.id,
 					workflowId: chat.workflowId,
-					signal: "wake",
+					signal: "stop",
 				});
 			} catch (error) {
-				// The message is queued; the next signal to the chat runs it.
 				throw new ORPCError("SERVICE_UNAVAILABLE", {
-					message: `The message is queued, but the chat's workflow was not woken: ${describe(error)}`,
+					message: `The chat's workflow was not reached, so the turn was not stopped: ${describe(error)}`,
 					data: { reason: "workflow_not_signalled" },
 				});
 			}
-			return toMessage(queued.message);
+			const [withCount] = await withQueued([chat]);
+			return withCount ?? toChat(chat, 0);
 		}),
 
 		list: os.agents.chats.list.handler(async ({ input }) => {

@@ -10,7 +10,11 @@
 //       runs exporter-agent.py here, its root moved into the task's folder
 //       (EXPORTER_AGENT_ROOT), with the harness replaced by FAKE_HARNESS.
 // `FAKE_AX_FAIL=noroom` makes `resume` answer the cluster's "no worker has
-// room for the actor". Every call is appended to `<FAKE_AX_DIR>/calls.log`.
+// room for the actor". `FAKE_AX_FAIL=transport` makes the first `turn start`
+// fail before any output: the turn starts, its harness ends at once without
+// a line (`FAKE_HARNESS_MODE=silent`), and the connection drops with ax's
+// "error reading server preface". Every call is appended to
+// `<FAKE_AX_DIR>/calls.log`.
 
 import { spawnSync } from "node:child_process";
 import {
@@ -118,14 +122,29 @@ if (verb === "apply") {
 			console.error(`fake-ax: cannot run ${command.join(" ")}`);
 			process.exit(1);
 		}
-		const run = spawnSync("python3", [AGENT, ...command.slice(at + 1)], {
+		const agentArgs = command.slice(at + 1);
+		const failOnce = path.join(dir, "transport-failed");
+		const dropIt =
+			process.env.FAKE_AX_FAIL === "transport" &&
+			agentArgs[0] === "turn" &&
+			agentArgs[1] === "start" &&
+			!existsSync(failOnce);
+		if (dropIt) writeFileSync(failOnce, "");
+		const run = spawnSync("python3", [AGENT, ...agentArgs], {
 			env: {
 				...process.env,
 				EXPORTER_AGENT_ROOT: taskDir(kind),
 				EXPORTER_AGENT_FAKE_HARNESS: process.env.FAKE_HARNESS ?? "",
+				...(dropIt ? { FAKE_HARNESS_MODE: "silent" } : {}),
 			},
-			stdio: "inherit",
+			stdio: dropIt ? ["inherit", "ignore", "inherit"] : "inherit",
 		});
+		if (dropIt) {
+			console.error(
+				"Error: rpc error: code = Unavailable desc = error reading server preface: EOF",
+			);
+			process.exit(1);
+		}
 		process.exit(run.status ?? 1);
 	}
 } else {

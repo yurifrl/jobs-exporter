@@ -62,8 +62,8 @@ type Client = {
 
 export type AgentStream = {
 	handle(request: Request): Promise<Response>;
-	/** Ends every open stream and the poller (the API is stopping). */
-	close(): void;
+	/** Ends every open stream and the poller, once a read under way is done. */
+	close(): Promise<void>;
 	/** How many clients are connected (tests). */
 	readonly clients: number;
 };
@@ -94,7 +94,8 @@ export function createAgentStream(options: AgentStreamOptions): AgentStream {
 	const clients = new Set<Client>();
 	let pollTimer: ReturnType<typeof setTimeout> | null = null;
 	let pingTimer: ReturnType<typeof setInterval> | null = null;
-	let polling = false;
+	/** The read under way, if any. */
+	let polling: Promise<void> | null = null;
 	let lastError: string | null = null;
 
 	function schedule(delay: number) {
@@ -105,9 +106,17 @@ export function createAgentStream(options: AgentStreamOptions): AgentStream {
 		}, delay);
 	}
 
-	async function poll(): Promise<void> {
-		if (polling || clients.size === 0) return;
-		polling = true;
+	function poll(): Promise<void> {
+		if (polling !== null || clients.size === 0)
+			return polling ?? Promise.resolve();
+		polling = read().finally(() => {
+			polling = null;
+			schedule(pollMs);
+		});
+		return polling;
+	}
+
+	async function read(): Promise<void> {
 		try {
 			const joined = [...clients];
 			const from = Math.min(...joined.map((client) => client.after));
@@ -132,9 +141,6 @@ export function createAgentStream(options: AgentStreamOptions): AgentStream {
 			const said = error instanceof Error ? error.message : String(error);
 			if (said !== lastError) console.error(`agents stream: ${said}`);
 			lastError = said;
-		} finally {
-			polling = false;
-			schedule(pollMs);
 		}
 	}
 
@@ -293,8 +299,9 @@ export function createAgentStream(options: AgentStreamOptions): AgentStream {
 			});
 		},
 
-		close() {
+		async close() {
 			for (const client of [...clients]) client.close();
+			await polling;
 		},
 	};
 }

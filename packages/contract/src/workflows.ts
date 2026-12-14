@@ -61,8 +61,9 @@ export const SUBSTRATE_TASK_QUEUE = "exporter-substrate";
 
 /**
  * The chat workflow's signals. Each only wakes it: what to do is read from
- * the chat's rows. `wake`: a message was queued. `stop`: stop the current
- * turn. `pause` (slice 4). `delete`: `desired` is `deleted`.
+ * the chat's rows. `wake`: a message was queued or retried. `stop`: stop the
+ * current turn (not stored: it ends the turn running now). `pause` (slice
+ * 4). `delete`: `desired` is `deleted`.
  */
 export const CHAT_SIGNALS = {
 	wake: "wake",
@@ -96,7 +97,18 @@ export type SubstrateTurnResult =
 			inputTokens: number;
 			outputTokens: number;
 	  }
-	| { ok: false; error: string; inputTokens: number; outputTokens: number };
+	| {
+			ok: false;
+			error: string;
+			inputTokens: number;
+			outputTokens: number;
+			/**
+			 * The turn left no output and its process is gone: the connection
+			 * or the harness's start failed. The workflow starts it again as a
+			 * new attempt, at most `MAX_AUTOMATIC_RETRIES` times (S74).
+			 */
+			noOutput?: boolean;
+	  };
 
 /**
  * The substrate host's activities, on `SUBSTRATE_TASK_QUEUE`. A plain type,

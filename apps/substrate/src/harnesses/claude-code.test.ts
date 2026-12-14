@@ -56,6 +56,31 @@ describe("the Claude Code parser", () => {
 		});
 	});
 
+	it("adds up the usage as it streams, to the result's total before the result comes", () => {
+		const parser = createClaudeParser();
+		const lines = readFileSync(
+			new URL("./fixtures/claude-code-tool-turn.jsonl", import.meta.url),
+			"utf8",
+		)
+			.split("\n")
+			.filter((line) => line.trim() !== "");
+		const seen: number[] = [];
+		for (const line of lines) {
+			if (line.includes('"type":"result"')) break;
+			parser.line(line);
+			seen.push(parser.usage.input + parser.usage.output);
+		}
+		// It grows during the turn, never shrinks, and the two model calls'
+		// last deltas add up to what the result says.
+		expect(seen[0]).toBe(0);
+		expect(seen.every((n, i) => i === 0 || n >= (seen[i - 1] ?? 0))).toBe(true);
+		const recorded = facts("claude-code-tool-turn.jsonl");
+		expect(parser.usage).toEqual({
+			input: recorded.input,
+			output: recorded.output,
+		});
+	});
+
 	it("hands out each changed part once, and only changed ones", () => {
 		const { parser, dirtyCounts } = replay("claude-code-tool-turn.jsonl");
 		expect(Math.max(...dirtyCounts)).toBe(1);

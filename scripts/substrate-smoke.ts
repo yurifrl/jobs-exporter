@@ -14,9 +14,14 @@
 // `--record` copies the first turn's raw harness stream from the sandbox into
 // apps/substrate/src/harnesses/fixtures/ (the parser's fixtures).
 //
-// Scenarios: basic (slice 1); stream (slice 2). Later slices add theirs.
+// Scenarios: basic (slice 1); stream (slice 2); stop and restart (slice 3).
+//
+// `restart` runs its own substrate host (from this environment, the same
+// variables `task dev` reads), so the stack's own host must be stopped
+// first: it kills it, with its `ax` processes, in the middle of a turn and
+// starts a new one. Logs go to .tmp/smoke/.
 
-import { writeFileSync } from "node:fs";
+import { mkdirSync, openSync, writeFileSync } from "node:fs";
 import { appFetch } from "@exporter/sources";
 
 const API = process.env.SMOKE_API_URL ?? "http://127.0.0.1:4400";
@@ -427,14 +432,287 @@ async function stream(): Promise<void> {
 	log(`smoke stream passed in ${Math.round((Date.now() - t0) / 1000)}s`);
 }
 
+/** A message as the scenarios read it, with its parts' text. */
+function textOf(message: Message | undefined): string {
+	return (message?.parts ?? [])
+		.filter((p) => p.kind === "text")
+		.map((p) => p.input)
+		.join("")
+		.trim();
+}
+
+const LOGS = new URL("../.tmp/smoke/", import.meta.url).pathname;
+const ROOT = new URL("../", import.meta.url).pathname;
+
+/**
+ * A part of the stack this script runs itself, from this environment: its
+ * own process group, so a kill takes its `ax` processes with it, as a crash
+ * or a sleeping Mac would. Nothing outlives the script: `stopAll` ends them.
+ */
+const owned = new Map<string, ReturnType<typeof Bun.spawn>>();
+let runs = 0;
+
+function startOwned(name: "substrate" | "worker" | "api"): void {
+	const where = {
+		substrate: ["apps/substrate", "src/main.ts"],
+		worker: ["apps/worker", "src/worker.ts"],
+		api: ["apps/api", "src/server.ts"],
+	}[name];
+	mkdirSync(LOGS, { recursive: true });
+	const logFile = `${LOGS}${name}-${++runs}.log`;
+	const out = openSync(logFile, "a");
+	const child = Bun.spawn(["bun", where[1] as string], {
+		cwd: `${ROOT}${where[0]}`,
+		env: process.env,
+		stdout: out,
+		stderr: out,
+		detached: true,
+	});
+	owned.set(name, child);
+	log(`started the ${name} (pid ${child.pid}, log ${logFile})`);
+}
+
+function killOwned(name: string, signal: "SIGKILL" | "SIGTERM"): void {
+	const child = owned.get(name);
+	if (child === undefined) return;
+	try {
+		process.kill(-child.pid, signal);
+	} catch {
+		// Already gone.
+	}
+	owned.delete(name);
+	log(
+		`${signal === "SIGKILL" ? "killed" : "stopped"} the ${name} (pid ${child.pid})`,
+	);
+}
+
+async function stopAll(): Promise<void> {
+	for (const [name, child] of [...owned]) {
+		killOwned(name, "SIGTERM");
+		await Promise.race([child.exited, Bun.sleep(15_000)]);
+	}
+}
+
+/** Waits until the API answers, for an API this script restarted. */
+async function apiUp(ms = 60_000): Promise<void> {
+	const deadline = Date.now() + ms;
+	for (;;) {
+		const up = await api("GET", "/ping").then(
+			() => true,
+			() => false,
+		);
+		if (up) return;
+		if (Date.now() > deadline) throw new Error("the API did not come back");
+		await Bun.sleep(500);
+	}
+}
+
+/** Waits until the substrate state is ready (a restarted host may take a probe or two). */
+async function readyAgain(ms = 90_000): Promise<void> {
+	const deadline = Date.now() + ms;
+	for (;;) {
+		const listed = await api<{ substrate?: { state: string } }>(
+			"GET",
+			"/agents",
+		).catch(() => ({ substrate: undefined }));
+		if (listed.substrate?.state === "ready") return;
+		if (Date.now() > deadline)
+			throw new Error("the substrate is not ready again");
+		await Bun.sleep(2000);
+	}
+}
+
+/**
+ * Slice 3: Stop during `sleep 60`. A first turn sets a word to remember; the
+ * second runs `sleep 60` and is stopped; the third is answered from the
+ * session of the first, so it knows the word and not the stopped command.
+ */
+async function stop(): Promise<void> {
+	await substrateReady();
+	const t0 = Date.now();
+	const created = await api<{ id: number }>("POST", "/agents/chats", {
+		title: "smoke stop",
+		text: "Remember the word BANANA. Answer only: ok.",
+	});
+	log(`created chat ${created.id}`);
+	let taskName: string | null = null;
+	try {
+		const first = await until(
+			"the first reply",
+			created.id,
+			(chat) => chat.messages[0]?.state === "done",
+			6 * 60_000,
+		);
+		taskName = first.taskName;
+		check(
+			taskName?.startsWith(PREFIX) === true,
+			`the task is named ${PREFIX}*`,
+		);
+		await api("POST", `/agents/chats/${created.id}/messages`, {
+			text: "Run this exact command with Bash: sleep 60 && echo SLEPT. Then answer done.",
+		});
+		const sleeping = await until(
+			"the sleep",
+			created.id,
+			(chat) =>
+				chat.messages[1]?.state === "running" &&
+				(chat.messages[1]?.parts ?? []).some(
+					(p) =>
+						p.kind === "tool" && p.output === null && /sleep 60/.test(p.input),
+				),
+			3 * 60_000,
+		);
+		log(`the second turn runs sleep 60 (message ${sleeping.messages[1]?.id})`);
+		await Bun.sleep(3000);
+		const asked = Date.now();
+		await api("POST", `/agents/chats/${created.id}/stop`, {});
+		const stopped = await until(
+			"the stopped message",
+			created.id,
+			(chat) => chat.messages[1]?.state === "stopped",
+			60_000,
+		);
+		const tookMs = Date.now() - asked;
+		log(
+			`Stop took ${(tookMs / 1000).toFixed(1)} s to show the message stopped`,
+		);
+		check(
+			tookMs <= 10_000,
+			`the turn stopped within 10 s (${(tookMs / 1000).toFixed(1)} s)`,
+		);
+		check(
+			stopped.messages[1]?.error === null,
+			"the stopped message has no error",
+		);
+		// The sandbox's side of Stop (killing the turn's processes) goes on
+		// after the message shows stopped: give it a few seconds.
+		let sleeps = "";
+		for (let i = 0; i < 10; i++) {
+			const said = await ax([
+				"ssh",
+				taskName as string,
+				"--",
+				"sh",
+				"-c",
+				"for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null; echo; done | grep -c '^sleep 60' || true",
+			]);
+			sleeps = said.out.trim();
+			if (sleeps === "0") break;
+			await Bun.sleep(2000);
+		}
+		check(sleeps === "0", `no sleep 60 runs in the sandbox (${sleeps})`);
+
+		await api("POST", `/agents/chats/${created.id}/messages`, {
+			text: "Which word did I ask you to remember, and which shell commands have you run in this conversation? If none, say none.",
+		});
+		const third = await until(
+			"the third reply",
+			created.id,
+			(chat) => chat.messages[2]?.state === "done",
+			5 * 60_000,
+		);
+		const answer = textOf(third.messages[2]);
+		log(`third reply: "${answer}"`);
+		check(
+			/banana/i.test(answer),
+			"the third reply knows the word from the first turn",
+		);
+		check(
+			!/sleep|SLEPT/i.test(answer),
+			"the third reply does not mention the stopped turn",
+		);
+	} finally {
+		await cleanUp(created.id, taskName);
+	}
+	log(`smoke stop passed in ${Math.round((Date.now() - t0) / 1000)}s`);
+}
+
+/**
+ * Slice 3: the substrate host is killed (with its `ax` processes) during a
+ * 40 s turn and started again; the turn re-attaches and ends done once.
+ */
+async function restart(): Promise<void> {
+	startOwned("substrate");
+	try {
+		await readyAgain();
+		const t0 = Date.now();
+		const created = await api<{ id: number }>("POST", "/agents/chats", {
+			title: "smoke restart",
+			text: "Run this exact command with Bash: sleep 40 && echo FORTY. Then answer with its output.",
+		});
+		log(`created chat ${created.id}`);
+		let taskName: string | null = null;
+		try {
+			const running = await until(
+				"the sleep",
+				created.id,
+				(chat) =>
+					(chat.messages[0]?.parts ?? []).some(
+						(p) => p.kind === "tool" && /sleep 40/.test(p.input),
+					),
+				6 * 60_000,
+			);
+			taskName = running.taskName;
+			const message = running.messages[0] as Message;
+			await Bun.sleep(5000);
+			killOwned("substrate", "SIGKILL");
+			await Bun.sleep(3000);
+			startOwned("substrate");
+			const done = await until(
+				"the reply after the restart",
+				created.id,
+				(chat) => chat.messages[0]?.state === "done",
+				6 * 60_000,
+			);
+			const after = done.messages[0] as Message & { attempts?: number };
+			const tool = after.parts.find((p) => p.kind === "tool");
+			log(
+				`done ${Math.round((Date.now() - t0) / 1000)} s after the start; tool output "${tool?.output?.trim()}", reply "${textOf(after)}"`,
+			);
+			check(after.state === "done", "the message ended done");
+			check(
+				tool?.output?.includes("FORTY") === true,
+				"the tool part has the command's output",
+			);
+			check(
+				after.parts.every((p) => p.attempt === 1),
+				"every part is attempt 1: the turn was re-attached, not run again",
+			);
+			const turns = await ax([
+				"ssh",
+				taskName as string,
+				"--",
+				"ls",
+				"/workspace/.exporter/turns",
+			]);
+			const folders = turns.out
+				.split(/\s+/)
+				.filter((f) => f.startsWith(`m${message.id}-`));
+			check(
+				folders.length === 1 && folders[0] === `m${message.id}-a1`,
+				`one turn ran for the message (${folders.join(", ")})`,
+			);
+		} finally {
+			await cleanUp(created.id, taskName);
+		}
+		log(`smoke restart passed in ${Math.round((Date.now() - t0) / 1000)}s`);
+	} finally {
+		await stopAll();
+	}
+}
+
 const [scenario, ...flags] = process.argv.slice(2);
 if (scenario === "basic") {
 	await basic(flags.includes("--record"));
 } else if (scenario === "stream") {
 	await stream();
+} else if (scenario === "stop") {
+	await stop();
+} else if (scenario === "restart") {
+	await restart();
 } else {
 	console.error(
-		"usage: bun scripts/substrate-smoke.ts basic [--record] | stream",
+		"usage: bun scripts/substrate-smoke.ts basic [--record] | stream | stop | restart",
 	);
 	process.exit(2);
 }

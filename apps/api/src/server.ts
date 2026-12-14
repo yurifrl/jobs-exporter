@@ -177,7 +177,7 @@ async function shutdown(): Promise<void> {
 	stopping = true;
 	schedules.stop();
 	// The page's chat streams never end on their own.
-	app.close();
+	await app.close();
 	// `stop()` refuses new connections at once and resolves when the open
 	// requests are done; `stop(true)` closes them.
 	await Promise.race([

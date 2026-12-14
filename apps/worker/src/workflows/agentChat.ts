@@ -16,6 +16,7 @@
 
 import {
 	IDLE_MINUTES,
+	MAX_AUTOMATIC_RETRIES,
 	MAX_HISTORY_EVENTS,
 	substrateSentence,
 } from "@exporter/agents/chat-rules";
@@ -117,12 +118,17 @@ export async function agentChatWorkflow(
 	const { chatId } = args;
 	let woken = false;
 	let deleteAsked = false;
+	// A stop is not stored: it ends the turn running now. One that comes
+	// while the turn is being set up ends it as soon as it starts; one that
+	// comes while nothing runs is forgotten when the chat goes idle.
+	let stopAsked = false;
 	let turnScope: CancellationScope | undefined;
 	setHandler(wakeSignal, () => {
 		woken = true;
 	});
 	setHandler(stopSignal, () => {
 		woken = true;
+		stopAsked = true;
 		turnScope?.cancel();
 	});
 	setHandler(deleteSignal, () => {
@@ -173,55 +179,78 @@ export async function agentChatWorkflow(
 			}
 
 			case "turn": {
-				const { messageId, attempt } = step;
-				await db.chatStartTurn({ messageId, attempt });
-				const scope = new CancellationScope();
-				turnScope = scope;
-				let outcome: Parameters<
-					AgentChatActivities["finishMessage"]
-				>[0]["outcome"];
-				try {
-					const result = await scope.run(() =>
-						turnHost(maxTurnMinutes).substrateTurn({
-							chatId,
-							messageId,
-							attempt,
-						}),
-					);
-					outcome = result.ok
-						? {
-								state: "done",
-								session: result.session,
-								inputTokens: result.inputTokens,
-								outputTokens: result.outputTokens,
-							}
-						: {
-								state: "failed",
-								error: result.error,
-								inputTokens: result.inputTokens,
-								outputTokens: result.outputTokens,
-							};
-				} catch (error) {
-					if (isCancellation(error)) {
-						// Stop or Delete: end the turn in the sandbox, not only here.
-						await CancellationScope.nonCancellable(() =>
-							host.substrateStopTurn({ chatId }).catch(() => undefined),
+				const { messageId } = step;
+				let { attempt } = step;
+				// Null when the turn was stopped: its message is already finished.
+				let outcome:
+					| Parameters<AgentChatActivities["finishMessage"]>[0]["outcome"]
+					| null;
+				// A turn that left no output is started again as a new attempt,
+				// at most MAX_AUTOMATIC_RETRIES times (S74).
+				for (let automatic = 0; ; automatic++) {
+					await db.chatStartTurn({ messageId, attempt });
+					const scope = new CancellationScope();
+					turnScope = scope;
+					if (stopAsked || deleteAsked) scope.cancel();
+					try {
+						const result = await scope.run(() =>
+							turnHost(maxTurnMinutes).substrateTurn({
+								chatId,
+								messageId,
+								attempt,
+							}),
 						);
-						outcome = {
-							state: "stopped",
-							error: deleteAsked ? "the chat is being deleted" : null,
-						};
-					} else {
-						outcome = { state: "failed", error: hostError(error) };
+						if (
+							!result.ok &&
+							result.noOutput === true &&
+							automatic < MAX_AUTOMATIC_RETRIES
+						) {
+							attempt++;
+							continue;
+						}
+						outcome = result.ok
+							? {
+									state: "done",
+									session: result.session,
+									inputTokens: result.inputTokens,
+									outputTokens: result.outputTokens,
+								}
+							: {
+									state: "failed",
+									error: result.error,
+									inputTokens: result.inputTokens,
+									outputTokens: result.outputTokens,
+								};
+					} catch (error) {
+						if (isCancellation(error)) {
+							// Stop or Delete: the message shows stopped at once, then the
+							// turn is ended in the sandbox before anything else runs.
+							await CancellationScope.nonCancellable(async () => {
+								await db.finishMessage({
+									messageId,
+									outcome: {
+										state: "stopped",
+										error: deleteAsked ? "the chat is being deleted" : null,
+									},
+								});
+								await host.substrateStopTurn({ chatId }).catch(() => undefined);
+							});
+							outcome = null;
+						} else {
+							outcome = { state: "failed", error: hostError(error) };
+						}
+					} finally {
+						turnScope = undefined;
 					}
-				} finally {
-					turnScope = undefined;
+					break;
 				}
-				await db.finishMessage({ messageId, outcome });
+				stopAsked = false;
+				if (outcome !== null) await db.finishMessage({ messageId, outcome });
 				continue;
 			}
 
 			case "idle": {
+				stopAsked = false;
 				const info = workflowInfo();
 				if (
 					info.continueAsNewSuggested ||
@@ -234,6 +263,7 @@ export async function agentChatWorkflow(
 			}
 
 			case "wait":
+				stopAsked = false;
 				await condition(() => woken);
 				continue;
 		}
