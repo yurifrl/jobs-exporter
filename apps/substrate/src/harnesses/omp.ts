@@ -88,9 +88,14 @@ function argv(spec: TurnSpec): string[] {
 	];
 }
 
-/** How omp names a tool of the `exporter` MCP server. */
+/**
+ * How omp names a tool of the `exporter` MCP server: in lower case. omp
+ * 19.5.0 registers `submissions_setFields` as `mcp__exporter_submissions_setfields`
+ * and refuses the run ("Unknown tool in --tools") for any other spelling
+ * (observed on the cluster, 2026-12-14).
+ */
 export function ompMcpName(tool: string): string {
-	return `mcp__exporter_${tool}`;
+	return `mcp__exporter_${tool}`.toLowerCase();
 }
 
 /** A tool result's content as text. */

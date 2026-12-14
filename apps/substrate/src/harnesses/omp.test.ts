@@ -147,5 +147,16 @@ describe("the omp parser", () => {
 		});
 		expect(next.slice(-2)).toEqual(["--fork", "01a2"]);
 		expect(next[next.indexOf("--tools") + 1]).toBe("");
+		// omp names MCP tools in lower case, and refuses any other spelling.
+		const withApp = omp.argv({
+			...base,
+			shell: false,
+			session: null,
+			mcpTools: ["submissions_get", "submissions_setFields"],
+		});
+		expect(withApp[withApp.indexOf("--tools") + 1]).toBe(
+			"mcp__exporter_submissions_get,mcp__exporter_submissions_setfields",
+		);
+		expect(withApp[withApp.indexOf("--only-mcp") + 1]).toBe("exporter");
 	});
 });
