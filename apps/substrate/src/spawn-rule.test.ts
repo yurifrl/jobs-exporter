@@ -51,8 +51,14 @@ describe("the spawn rule", () => {
 		);
 		expect(calls).toEqual(["options.path"]);
 		expect(text).toMatch(/path:\s*string/);
-		// The context goes first, then the caller's arguments, as an array.
-		expect(text).toMatch(/\["--context", options\.context, \.\.\.args\]/);
+		// The context goes first, then the server when set, then the caller's
+		// arguments, as an array.
+		expect(text).toMatch(
+			/\["--context", options\.context, \.\.\.server, \.\.\.args\]/,
+		);
+		expect(text).toMatch(
+			/server = options\.server \? \["--server", options\.server\] : \[\]/,
+		);
 	});
 
 	it("lets test files and helpers start only python3", () => {

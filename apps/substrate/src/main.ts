@@ -22,7 +22,11 @@ import { checkGateway } from "./task.ts";
 
 async function run(config: SubstrateConfig): Promise<void> {
 	const database = openReadWrite({ DATABASE_URL: config.databaseUrl });
-	const ax = createAx({ path: config.axPath, context: config.axContext });
+	const ax = createAx({
+		path: config.axPath,
+		context: config.axContext,
+		server: config.axServer,
+	});
 	// Said at start, and refused at every bring-up while it holds (S77).
 	await checkGateway(ax, config.gateway).then(
 		(hosts) =>
@@ -89,7 +93,7 @@ async function run(config: SubstrateConfig): Promise<void> {
 			}),
 		});
 		console.log(
-			`Substrate host started: task queue "${SUBSTRATE_TASK_QUEUE}", Temporal at ${config.temporalAddress}, ax context ${config.axContext}, tasks named ${config.taskPrefix}<id>, model ${config.chatModel ?? "(CHAT_MODEL unset)"}`,
+			`Substrate host started: task queue "${SUBSTRATE_TASK_QUEUE}", Temporal at ${config.temporalAddress}, ax context ${config.axContext}${config.axServer ? ` through ${config.axServer}` : ""}, tasks named ${config.taskPrefix}<id>, model ${config.chatModel ?? "(CHAT_MODEL unset)"}`,
 		);
 		await worker.run();
 		console.log("Substrate host stopped.");

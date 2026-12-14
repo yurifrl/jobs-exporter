@@ -60,8 +60,9 @@ Substrate host (`apps/substrate/src/config.ts`). It reads the same `.env`:
 - `CHAT_MODEL`: the default model, the same one the chat and the local runner use.
 - `AGENT_MAX_TOKENS`.
 - `AGENTS_DIR`.
+- `AX_SERVER` (optional, added after slice 7): the ax server, such as `http://ax.syscd.space:18080` in the tailnet. When set, every `ax` call names it with `--server`, so control calls (`get`, `apply`, `resume`, `suspend`, `delete`) skip ax's own kubectl tunnel; `ax ssh` still opens its own port-forward to the cluster's router. Unset: ax's tunnel, as before.
 
-The host clears `AX_SERVER` and every `*proxy*` variable before it calls `ax`, as the proof of concept does.
+The host clears every `*proxy*` variable before it calls `ax`, as the proof of concept does. (It cleared `AX_SERVER` too until `AX_SERVER` became a setting.)
 
 `scripts/dev.sh` starts a third process, `substrate` (`bun apps/substrate/src/main.ts`, log `.tmp/dev/substrate.log`), only when `AGENTS_RUNTIME=substrate`. `start`, `stop`, `restart` and `status` cover it. Compose and the chart do not get it.
 

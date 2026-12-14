@@ -2,22 +2,27 @@
 // (`AX_PATH`), with an argument array and never a shell. spawn-rule.test.ts
 // holds it to that.
 //
-// Every call names the kube context. `AX_SERVER` and every proxy variable are
-// dropped: without `AX_SERVER`, ax reaches the cluster through a kubectl
-// tunnel, the path `ax ssh` needs, and kubectl cannot reach the cluster
-// through a proxy (the proof of concept's findings).
+// Every call names the kube context, and the ax server when the host has one
+// (`AX_SERVER`, `server` here): control calls (get, apply, resume, suspend,
+// delete) then go straight to it, through the tailnet gateway, instead of
+// through ax's own kubectl tunnel to the cluster. Every proxy variable is
+// dropped: kubectl cannot reach the cluster through a proxy (the proof of
+// concept's findings), and `ax ssh` always goes through kubectl.
 //
-// ax opens its tunnel on first use. Two calls opening it at once, or a slow
-// kubectl, fail with "timeout waiting for kubectl port-forward"; a call
-// through a tunnel being replaced can fail with "error reading server
-// preface" or "health check failed". These fail before the request reaches
-// the cluster, and only these are retried.
+// Without a server, ax opens its tunnel on first use. Two calls opening it at
+// once, or a slow kubectl, fail with "timeout waiting for kubectl
+// port-forward"; a call through a tunnel being replaced can fail with "error
+// reading server preface" or "health check failed". `ax ssh` opens its own
+// port-forward to the cluster's router every time, and that fails with "timed
+// out waiting for port-forward" or, while the router is being replaced, "does
+// not have a service port" (observed 2026-12-14). These fail before the
+// request reaches the cluster, and only these are retried.
 
 import { spawn } from "node:child_process";
 
 /** The errors that mean the request never reached the cluster. */
 export const TRANSPORT =
-	/waiting for kubectl port-forward|error reading server preface|health check failed/;
+	/waiting for kubectl port-forward|timed out waiting for port-forward|does not have a service port|error reading server preface|health check failed/;
 
 /** `ax` said no. `stderr` is what it printed. */
 export class AxError extends Error {
@@ -50,6 +55,8 @@ export type Ax = {
 export type AxOptions = {
 	path: string;
 	context: string;
+	/** `AX_SERVER`: the ax server every call names with `--server`; none: ax's own tunnel. */
+	server?: string | null;
 	/** The environment to clean; default the process's. */
 	env?: NodeJS.ProcessEnv;
 	/** How many tries a transport error gets, and the pause between them. */
@@ -57,11 +64,11 @@ export type AxOptions = {
 	pauseMs?: () => number;
 };
 
-/** The environment `ax` runs with: no `AX_SERVER`, no proxy. */
+/** The environment `ax` runs with: no proxy. */
 export function axEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 	const clean: NodeJS.ProcessEnv = {};
 	for (const [key, value] of Object.entries(env)) {
-		if (key === "AX_SERVER" || /proxy/i.test(key)) continue;
+		if (/proxy/i.test(key)) continue;
 		clean[key] = value;
 	}
 	return clean;
@@ -71,6 +78,7 @@ export function createAx(options: AxOptions): Ax {
 	const env = axEnvironment(options.env ?? process.env);
 	const tries = options.tries ?? 5;
 	const pause = options.pauseMs ?? (() => 2000 + Math.random() * 4000);
+	const server = options.server ? ["--server", options.server] : [];
 	// The first call opens the tunnel alone; the others wait for it.
 	let opened: Promise<unknown> | undefined;
 
@@ -79,11 +87,15 @@ export function createAx(options: AxOptions): Ax {
 		signal?: AbortSignal,
 		stdin?: string,
 	) {
-		const child = spawn(options.path, ["--context", options.context, ...args], {
-			env,
-			stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-			signal,
-		});
+		const child = spawn(
+			options.path,
+			["--context", options.context, ...server, ...args],
+			{
+				env,
+				stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+				signal,
+			},
+		);
 		if (stdin !== undefined) child.stdin?.end(stdin);
 		return child;
 	}

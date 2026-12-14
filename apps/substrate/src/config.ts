@@ -32,6 +32,11 @@ export type SubstrateConfig = {
 	axPath: string;
 	/** `AX_CONTEXT`: the kube context every `ax` call names. */
 	axContext: string;
+	/**
+	 * `AX_SERVER`: the ax server every `ax` call names with `--server` (in the
+	 * tailnet, http://ax.syscd.space:18080); null: ax's own kubectl tunnel.
+	 */
+	axServer: string | null;
 	image: string;
 	gateway: typeof GATEWAY;
 	/** `SUBSTRATE_TASK_PREFIX`: a chat's task is `<prefix><chat id>`. */
@@ -80,12 +85,19 @@ export function loadConfig(env: Env = process.env): SubstrateConfig {
 			`Invalid environment variable SUBSTRATE_MAX_SANDBOXES: "${maxSandboxes}" is not a whole number from 1 to ${MAX_SANDBOXES_LIMIT}`,
 		);
 	}
+	const axServer = env.AX_SERVER?.trim() || null;
+	if (axServer !== null && !/^https?:\/\/[^\s/]+\/?$/.test(axServer)) {
+		throw new ConfigError(
+			`Invalid environment variable AX_SERVER: "${axServer}" is not an address such as http://ax.syscd.space:18080`,
+		);
+	}
 	return {
 		temporalAddress: required(env, "TEMPORAL_ADDRESS"),
 		databaseUrl: required(env, "DATABASE_URL"),
 		apiUrl: env.API_URL?.trim() || DEFAULT_API_URL,
 		axPath: env.AX_PATH?.trim() || "ax",
 		axContext: env.AX_CONTEXT?.trim() || AX_CONTEXT_DEFAULT,
+		axServer,
 		image: env.SUBSTRATE_IMAGE?.trim() || DEFAULT_IMAGE,
 		gateway: GATEWAY,
 		taskPrefix: prefix,

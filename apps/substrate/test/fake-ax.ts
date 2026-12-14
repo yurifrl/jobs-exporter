@@ -13,8 +13,10 @@
 // room for the actor". `FAKE_AX_FAIL=transport` makes the first `turn start`
 // fail before any output: the turn starts, its harness ends at once without
 // a line (`FAKE_HARNESS_MODE=silent`), and the connection drops with ax's
-// "error reading server preface". Every call is appended to
-// `<FAKE_AX_DIR>/calls.log`.
+// "error reading server preface". `FAKE_AX_FAIL=router` makes the first call
+// fail as `ax ssh` does when its port-forward to the cluster's router does not
+// open. Every call is appended to `<FAKE_AX_DIR>/calls.log` (without the
+// global flags), and the `--server` it named (or `-`) to `servers.log`.
 
 import { spawnSync } from "node:child_process";
 import {
@@ -37,8 +39,21 @@ const AGENT = new URL("../src/sandbox/exporter-agent.py", import.meta.url)
 	.pathname;
 
 let args = process.argv.slice(2);
-if (args[0] === "--context") args = args.slice(2);
+let server = "-";
+while (args[0] === "--context" || args[0] === "--server") {
+	if (args[0] === "--server") server = args[1] ?? "";
+	args = args.slice(2);
+}
 appendFileSync(path.join(dir, "calls.log"), `${JSON.stringify(args)}\n`);
+appendFileSync(path.join(dir, "servers.log"), `${server}\n`);
+const routerFailed = path.join(dir, "router-failed");
+if (process.env.FAKE_AX_FAIL === "router" && !existsSync(routerFailed)) {
+	writeFileSync(routerFailed, "");
+	console.error(
+		"Error: timed out waiting for port-forward to svc/atenet-router",
+	);
+	process.exit(1);
+}
 
 const taskDir = (name: string) => path.join(dir, "tasks", name);
 const stateOf = (name: string) =>

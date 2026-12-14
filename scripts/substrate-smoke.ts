@@ -10,6 +10,7 @@
 //
 //   SMOKE_API_URL   the API, default http://127.0.0.1:4400
 //   AX_CONTEXT      default admin@talos-default
+//   AX_SERVER       the ax server (--server), as the host takes it; unset: ax's tunnel
 //
 // `--record` copies the first turn's raw harness stream from the sandbox into
 // apps/substrate/src/harnesses/fixtures/ (the parser's fixtures).
@@ -81,17 +82,21 @@ async function api<T>(
 	return JSON.parse(text) as T;
 }
 
-/** `ax` with the proof of concept's environment: no AX_SERVER, no proxy. */
+/** `ax` as the host runs it: no proxy, and `--server` when AX_SERVER is set. */
 async function ax(args: string[]): Promise<{ code: number; out: string }> {
 	const env: Record<string, string> = {};
 	for (const [key, value] of Object.entries(process.env)) {
-		if (key === "AX_SERVER" || /proxy/i.test(key) || value === undefined) {
-			continue;
-		}
+		if (/proxy/i.test(key) || value === undefined) continue;
 		env[key] = value;
 	}
+	const server = process.env.AX_SERVER?.trim();
+	const global = [
+		"--context",
+		CONTEXT,
+		...(server ? ["--server", server] : []),
+	];
 	for (let attempt = 1; ; attempt++) {
-		const child = Bun.spawn(["ax", "--context", CONTEXT, ...args], {
+		const child = Bun.spawn(["ax", ...global, ...args], {
 			env,
 			stdout: "pipe",
 			stderr: "pipe",
@@ -102,7 +107,7 @@ async function ax(args: string[]): Promise<{ code: number; out: string }> {
 			child.exited,
 		]);
 		const transport =
-			/waiting for kubectl port-forward|error reading server preface|health check failed/;
+			/waiting for kubectl port-forward|timed out waiting for port-forward|does not have a service port|error reading server preface|health check failed/;
 		if (code !== 0 && attempt < 5 && transport.test(err)) {
 			await Bun.sleep(3000);
 			continue;
