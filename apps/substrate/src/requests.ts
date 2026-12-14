@@ -31,6 +31,9 @@ import { agentCommand } from "./sandbox/setup.ts";
 export const INTERRUPTED_TEXT =
 	"the app restarted while this call ran; it may or may not have been applied: read before you call it again";
 
+/** How many times an answer is written back before the request is left to the next watcher. */
+const RESPOND_TRIES = 3;
+
 /** A request as `exporter-agent watch` prints it. */
 export type SandboxRequest = { id: string; tool: string; arguments: unknown };
 
@@ -138,13 +141,25 @@ export async function handleRequest(
 			await answerRequest(deps.db, chat.id, request.id, answer, now());
 		}
 		const answeredMs = Date.now() - seen;
-		await deps.ax.run(
-			agentCommand(task, [
-				"respond",
-				request.id,
-				Buffer.from(JSON.stringify(answer)).toString("base64"),
-			]),
-		);
+		// The watcher lists a request once per connection: an answer that
+		// could not be written is tried again here (ax retries its transport
+		// errors on its own besides), else only a new watcher brings it back.
+		const respond = agentCommand(task, [
+			"respond",
+			request.id,
+			Buffer.from(JSON.stringify(answer)).toString("base64"),
+		]);
+		for (let attempt = 1; ; attempt++) {
+			try {
+				await deps.ax.run(respond);
+				break;
+			} catch (error) {
+				if (attempt >= RESPOND_TRIES) throw error;
+				await new Promise((resolve) =>
+					setTimeout(resolve, deps.retryMs ?? 2000),
+				);
+			}
+		}
 		deps.log?.(
 			`substrate: chat ${chat.id} request ${request.id} ${request.tool}: ${ran ? (answer.ok ? "ok" : "refused or failed") : "answered before"} in ${answeredMs} ms, written back after ${Date.now() - seen} ms`,
 		);
