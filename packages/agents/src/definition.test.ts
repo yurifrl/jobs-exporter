@@ -75,8 +75,63 @@ describe("parseAgent", () => {
 			harness: "claude-code",
 			shell: false,
 			maxTurnMinutes: 30,
+			schedule: null,
+			webhook: false,
 			valid: true,
 		});
+	});
+
+	it("reads a schedule and a webhook (S75)", () => {
+		const def = parseAgent(
+			"a.yaml",
+			[
+				"name: a",
+				"description: d",
+				"instructions: i",
+				"inputs: { submissionId: { type: number, required: true } }",
+				"schedule:",
+				'  cron: "0 8 * * 1-5"',
+				"  message: Prepare notes for today's interviews.",
+				"  inputs: { submissionId: 12 }",
+				"webhook: true",
+			].join("\n"),
+			KNOWN,
+		);
+		expect(def).toMatchObject({
+			schedule: {
+				cron: "0 8 * * 1-5",
+				message: "Prepare notes for today's interviews.",
+				inputs: [{ name: "submissionId", value: "12" }],
+			},
+			webhook: true,
+			valid: true,
+		});
+	});
+
+	it("checks a schedule's inputs and the shape of its cron", () => {
+		const wrongInputs = parseAgent(
+			"a.yaml",
+			"name: a\ndescription: d\ninstructions: i\ninputs: { submissionId: { type: number, required: true } }\nschedule: { cron: '0 8 * * *', message: m, inputs: { note: x } }\n",
+			KNOWN,
+		);
+		expect(wrongInputs.valid).toBe(false);
+		expect(wrongInputs.error).toBe('schedule.inputs: a has no input "note"');
+		const missing = parseAgent(
+			"a.yaml",
+			"name: a\ndescription: d\ninstructions: i\ninputs: { submissionId: { type: number, required: true } }\nschedule: { cron: '0 8 * * *', message: m }\n",
+			KNOWN,
+		);
+		expect(missing.error).toBe(
+			'schedule.inputs: input "submissionId" is required',
+		);
+		const badCron = parseAgent(
+			"a.yaml",
+			"name: a\ndescription: d\ninstructions: i\nschedule: { cron: 'every day', message: m }\n",
+			KNOWN,
+		);
+		expect(badCron.error).toBe(
+			"schedule.cron: must be a cron expression of five fields",
+		);
 	});
 
 	it("reads the sandbox fields: harness, shell and maxTurnMinutes", () => {

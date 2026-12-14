@@ -281,11 +281,15 @@ export async function listChats(
 		agent?: string;
 		submissionId?: number;
 		state?: ChatState;
+		startedBy?: ChatStarter;
 		limit?: number;
 	} = {},
 ): Promise<StoredChat[]> {
 	const where = and(
 		filter.agent === undefined ? undefined : eq(agentChats.agent, filter.agent),
+		filter.startedBy === undefined
+			? undefined
+			: eq(agentChats.startedBy, filter.startedBy),
 		filter.submissionId === undefined
 			? undefined
 			: eq(agentChats.submissionId, filter.submissionId),

@@ -18,7 +18,12 @@ import { Worker } from "@temporalio/worker";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createScheduledRunActivities } from "../activities/scheduledRun.ts";
 
-type Seen = { method: string; path: string; startedBy: string | undefined };
+type Seen = {
+	method: string;
+	path: string;
+	startedBy: string | undefined;
+	body?: string;
+};
 
 /** What the fake API answers next, and what it was asked. */
 const api = {
@@ -34,6 +39,9 @@ const fakeFetch: FetchLike = async (input, init) => {
 		method: init?.method ?? "GET",
 		path: url.pathname,
 		startedBy: new Headers(init?.headers).get(STARTED_BY_HEADER) ?? undefined,
+		...(url.pathname === "/api/agents/chats"
+			? { body: String(init?.body) }
+			: {}),
 	});
 	return new Response(JSON.stringify(api.body), {
 		status: api.status,
@@ -108,6 +116,32 @@ describe("scheduledRunWorkflow", () => {
 		expect(api.seen).toEqual([
 			{ method: "POST", path: "/api/retention/sweep", startedBy: "schedule" },
 		]);
+	});
+
+	it("asks the API to start an agent's sandbox chat as schedule (S75)", async () => {
+		api.status = 200;
+		api.body = { id: 41, state: "starting" };
+		const result = await execute({ kind: "agent", agent: "company-brief" });
+		expect(result).toEqual({ status: 200, runIds: [], chatId: 41 });
+		expect(api.seen).toEqual([
+			{
+				method: "POST",
+				path: "/api/agents/chats",
+				startedBy: "schedule",
+				body: '{"agent":"company-brief"}',
+			},
+		]);
+	});
+
+	it("returns an agent's refusal (its last chat still working) as an answer", async () => {
+		api.status = 409;
+		api.body = { message: "Refused: still_running" };
+		const result = await execute({ kind: "agent", agent: "company-brief" });
+		expect(result).toEqual({
+			status: 409,
+			runIds: [],
+			message: "Refused: still_running",
+		});
 	});
 
 	it("returns a refusal as an answer, asked once", async () => {

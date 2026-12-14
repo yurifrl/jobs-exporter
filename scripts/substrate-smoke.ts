@@ -18,7 +18,8 @@
 // Scenarios: basic (slice 1); stream (slice 2); stop and restart (slice 3);
 // pause and room (slice 4); omp (slice 5, `--record` for its fixtures);
 // agent-file (slice 6: the API with AGENTS_DIR=apps/substrate/test/agents);
-// subagents (slice 7).
+// subagents (slice 7); webhook (slice 8: the API with the same AGENTS_DIR and
+// AGENT_WEBHOOK_TOKEN, which this script reads from its own environment).
 //
 // `restart` and `room` run their own substrate host, and `pause` its own
 // API, worker and host (from this environment, the same variables `task dev`
@@ -107,7 +108,7 @@ async function ax(args: string[]): Promise<{ code: number; out: string }> {
 			child.exited,
 		]);
 		const transport =
-			/waiting for kubectl port-forward|timed out waiting for port-forward|does not have a service port|error reading server preface|health check failed/;
+			/waiting for kubectl port-forward|timed out waiting for port-forward|does not have a service port|while waiting for connections to become ready|error reading server preface|health check failed/;
 		if (code !== 0 && attempt < 5 && transport.test(err)) {
 			await Bun.sleep(3000);
 			continue;
@@ -890,7 +891,9 @@ async function omp(record: boolean): Promise<void> {
 	const created = await api<{ id: number }>("POST", "/agents/chats", {
 		title: "smoke omp",
 		harness: "omp",
-		text: "First think briefly about which shell command fits, then write /workspace/hello.txt containing hi with one bash command, then answer done.",
+		// Haiku on omp may skip thinking on an easy task (observed twice on
+		// 2026-12-14); a small sum it must reason about makes it think.
+		text: "Think step by step before you act: work out 17 times 23 and whether the result is prime. Then write /workspace/hello.txt containing hi with one bash command, and answer done.",
 	});
 	log(`created omp chat ${created.id}`);
 	let taskName: string | null = null;
@@ -1175,17 +1178,50 @@ async function agentFile(): Promise<void> {
 				!/bash/i.test(toolsArg),
 				`${agent}'s harness was given no shell tool`,
 			);
+			if (created.harness === "claude-code") {
+				// The tools Claude Code itself says it has, in its init event:
+				// with `--tools ""` only the MCP tools, so no built-in one.
+				const out = await ax([
+					"ssh",
+					taskName as string,
+					"--",
+					"head",
+					"-c",
+					"200000",
+					`/workspace/.exporter/turns/m${message.id}-a1/out.jsonl`,
+				]);
+				const init = out.out
+					.split("\n")
+					.flatMap((line) => {
+						try {
+							return [JSON.parse(line) as Record<string, unknown>];
+						} catch {
+							return [];
+						}
+					})
+					.find((ev) => ev.type === "system" && ev.subtype === "init");
+				const listed = (init?.tools ?? []) as string[];
+				log(`  Claude Code's init lists the tools: ${listed.join(", ")}`);
+				check(
+					listed.length > 0 &&
+						listed.every((tool) => tool.startsWith("mcp__exporter__")),
+					`${agent}'s Claude Code has only the app's MCP tools, no built-in one`,
+				);
+			}
 			const read = await api<{
-				fields: { label: string; value: unknown; setBy: string }[];
+				fields: { label: string; value: unknown; valueOrigin: string | null }[];
 			}>("GET", `/submissions/${submission.id}`);
 			const field = read.fields.find((f) => f.label === "Smoke note");
 			log(`  the field: ${JSON.stringify(field)}`);
 			check(
 				field !== undefined &&
-					String(field.value).includes("Smoke platform engineer"),
+					JSON.stringify(field.value).includes("Smoke platform engineer"),
 				"the field holds the submission's title",
 			);
-			check(field?.setBy === "ai", "the field is marked as written by AI");
+			check(
+				field?.valueOrigin === "ai",
+				"the field is marked as written by AI (valueOrigin ai)",
+			);
 		} finally {
 			await cleanUp(created.id, taskName);
 		}
@@ -1404,6 +1440,79 @@ async function subagents(): Promise<void> {
 	log(`smoke subagents passed in ${Math.round((Date.now() - t0) / 1000)}s`);
 }
 
+/**
+ * Slice 8: the agents' webhook. A POST without the token is refused (401); one
+ * with it starts a chat of `smoke-hook` as `webhook`, whose agent answers the
+ * code word it was sent. The API must read the test agent files and have
+ * AGENT_WEBHOOK_TOKEN, the same value this script has.
+ */
+async function webhook(): Promise<void> {
+	await readyAgain();
+	const token = process.env.AGENT_WEBHOOK_TOKEN?.trim() ?? "";
+	if (token === "")
+		throw new Error("set AGENT_WEBHOOK_TOKEN, as the API has it");
+	const t0 = Date.now();
+	const hook = (headers: Record<string, string>, body: unknown) =>
+		appFetch(`${API}/hooks/agents/smoke-hook`, {
+			method: "POST",
+			headers: { "content-type": "application/json", ...headers },
+			body: JSON.stringify(body),
+		});
+	const refused = await hook({}, { text: "no token" });
+	check(refused.status === 401, `without the token: ${refused.status}`);
+	const wrong = await hook(
+		{ authorization: "Bearer wrong-token-of-enough-length-xxxxxxxxxx" },
+		{ text: "wrong token" },
+	);
+	check(wrong.status === 401, `with a wrong token: ${wrong.status}`);
+	const word = `PELICAN${Math.floor(Math.random() * 900 + 100)}`;
+	const started = await hook(
+		{ authorization: `Bearer ${token}` },
+		{ text: `The code word is ${word}.`, inputs: { source: "smoke" } },
+	);
+	const body = (await started.json()) as {
+		chatId?: number;
+		url?: string;
+		message?: string;
+	};
+	check(
+		started.status === 202 && typeof body.chatId === "number",
+		`with the token: ${started.status} ${JSON.stringify(body)}`,
+	);
+	const chatId = body.chatId as number;
+	let taskName: string | null = null;
+	try {
+		const done = await until(
+			"the webhook chat's answer",
+			chatId,
+			(chat) => chat.messages[0]?.state === "done",
+			10 * 60_000,
+		);
+		taskName = done.taskName;
+		const detail = await api<{
+			startedBy: string;
+			messages: { sentBy: string; text: string }[];
+		}>("GET", `/agents/chats/${chatId}`);
+		const answer = textOf(done.messages[0]);
+		log(
+			`chat ${chatId} answered after ${Math.round((Date.now() - t0) / 1000)} s: "${answer}"`,
+		);
+		check(detail.startedBy === "webhook", "the chat is started by webhook");
+		check(
+			detail.messages[0]?.sentBy === "webhook",
+			"its message is sent by webhook",
+		);
+		check(answer.includes(word), `the agent answered the code word ${word}`);
+		check(
+			body.url?.endsWith(`/#agents/${chatId}`) === true,
+			`the answer links the chat (${body.url})`,
+		);
+	} finally {
+		await cleanUp(chatId, taskName);
+	}
+	log(`smoke webhook passed in ${Math.round((Date.now() - t0) / 1000)}s`);
+}
+
 const [scenario, ...flags] = process.argv.slice(2);
 if (scenario === "basic") {
 	await basic(flags.includes("--record"));
@@ -1423,9 +1532,11 @@ if (scenario === "basic") {
 	await agentFile();
 } else if (scenario === "subagents") {
 	await subagents();
+} else if (scenario === "webhook") {
+	await webhook();
 } else {
 	console.error(
-		"usage: bun scripts/substrate-smoke.ts basic [--record] | stream | stop | restart | pause | room | omp [--record] | agent-file | subagents",
+		"usage: bun scripts/substrate-smoke.ts basic [--record] | stream | stop | restart | pause | room | omp [--record] | agent-file | subagents | webhook",
 	);
 	process.exit(2);
 }

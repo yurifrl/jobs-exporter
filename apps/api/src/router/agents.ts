@@ -62,6 +62,8 @@ function toSummary(file: AgentFile): AgentSummary {
 		harness: file.harness,
 		shell: file.shell,
 		maxTurnMinutes: file.maxTurnMinutes,
+		schedule: file.schedule,
+		webhook: file.webhook,
 		valid: file.valid,
 		error: file.error,
 	};

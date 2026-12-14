@@ -8,8 +8,10 @@
  *   GET  /chat/status        whether the chat is configured
  *   POST /mcp                the MCP endpoint
  *   GET  /agents/stream      sandbox chat changes, as Server-Sent Events
+ *   POST /hooks/agents/<name> starts an agent's sandbox chat (AGENT_WEBHOOK_TOKEN)
  *   GET  /, /assets/...      the web page, from apps/web/dist (WEB_DIST_DIR)
  */
+import { contract, operationsByName } from "@exporter/contract";
 import { backfillDerived } from "@exporter/postings";
 import {
 	openReadOnly,
@@ -32,7 +34,11 @@ import { createEngines } from "./exercises/engines.ts";
 import { formsHttp } from "./forms.ts";
 import { GWS_TIMEOUT_MS, runGws } from "./gws.ts";
 import { allowedHosts, serverHosts } from "./origin.ts";
-import { createSchedules, readFeedSyncIntervalHours } from "./schedules.ts";
+import {
+	createSchedules,
+	readFeedSyncIntervalHours,
+	scheduledAgents,
+} from "./schedules.ts";
 import { staticDirFromEnv } from "./static.ts";
 import { createTemporal } from "./temporal.ts";
 
@@ -103,6 +109,9 @@ const schedules = createSchedules({
 		timeZone: settings.timeZone,
 		feedSyncIntervalHours: orExit(() => readFeedSyncIntervalHours()),
 		blockedPlugins: settings.blockedPlugins,
+		// Agent files' `schedule`s start sandbox chats (S75): only when agents
+		// are on and run in sandboxes.
+		agents: scheduledAgents(agentSettings, operationsByName(contract)),
 	},
 	client: temporal.client,
 });

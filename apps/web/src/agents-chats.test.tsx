@@ -475,3 +475,91 @@ test("a subagent's chat links its parent and the parent's tool call links the ch
 		"the agent in chat 1",
 	);
 });
+
+// The list: filters, origin badges, unread marks --------------------------
+
+const row = (over: object) =>
+	({
+		...detail(),
+		messages: [],
+		startedBy: "page",
+		lastActivityAt: "2026-12-14T10:00:00.000Z",
+		...over,
+	}) as unknown as import("@exporter/contract").AgentChat;
+
+test("filterChats keeps Mine, Unattended and Live, with children of a kept chat", async () => {
+	const { filterChats } = await import("./pages/agents/chatFilters.ts");
+	const chats = [
+		row({ id: 1, startedBy: "page" }),
+		row({ id: 2, startedBy: "schedule" }),
+		row({ id: 3, startedBy: "agent", parentChatId: 2 }),
+		row({ id: 4, startedBy: "webhook", state: "working" }),
+		row({ id: 5, startedBy: "mcp", state: "paused" }),
+		row({ id: 6, startedBy: "cli", state: "pausing" }),
+	];
+	const ids = (f: Parameters<typeof filterChats>[1]) =>
+		filterChats(chats, f).map((c) => c.id);
+	expect(ids("All")).toEqual([1, 2, 3, 4, 5, 6]);
+	expect(ids("Mine")).toEqual([1, 6]);
+	expect(ids("Unattended")).toEqual([2, 3, 4]);
+	expect(ids("Live")).toEqual([1, 2, 3, 4, 6]);
+});
+
+test("isUnread: an unattended chat that finished after it was last opened", async () => {
+	const { isUnread, originLabel } = await import(
+		"./pages/agents/chatFilters.ts"
+	);
+	const done = row({ id: 7, startedBy: "schedule", state: "ready" });
+	expect(isUnread(done, {})).toBe(true);
+	expect(isUnread(done, { "7": "2026-12-14T10:00:00.000Z" })).toBe(false);
+	expect(isUnread(done, { "7": "2026-12-14T09:00:00.000Z" })).toBe(true);
+	expect(isUnread({ ...done, queued: 1 }, {})).toBe(false);
+	expect(isUnread({ ...done, state: "working" }, {})).toBe(false);
+	expect(isUnread({ ...done, startedBy: "page" }, {})).toBe(false);
+	expect(originLabel({ startedBy: "mcp" })).toBe("MCP");
+	expect(originLabel({ startedBy: "cli" })).toBeNull();
+});
+
+test("the Unattended filter lists only schedule and webhook chats, unread ones marked until opened", async () => {
+	const { act } = await import("react");
+	const { ChatList } = await import("./pages/agents/ChatList.tsx");
+	localStorage.clear();
+	const chats = [
+		row({ id: 1, title: "Mine one", startedBy: "page" }),
+		row({ id: 2, title: "Nightly", startedBy: "schedule" }),
+		row({ id: 3, title: "Hook", startedBy: "webhook", state: "working" }),
+	];
+	const list = (openId: number | null) => (
+		<ChatList
+			chats={chats}
+			failure={null}
+			openId={openId}
+			canCreate={false}
+			reason={null}
+		/>
+	);
+	let host = await mount(list(null));
+	const filter = (label: string) =>
+		[...host.querySelectorAll("button.chat-filter")].find(
+			(b) => b.textContent === label,
+		) as HTMLButtonElement;
+	await act(async () => {
+		filter("Unattended").click();
+	});
+	const titles = () =>
+		[...host.querySelectorAll(".chat-row-title")].map((t) => t.textContent);
+	expect(titles()).toEqual(["Nightly", "Hook"]);
+	expect(host.textContent).toContain("schedule");
+	expect(host.querySelectorAll(".chat-unread-dot")).toHaveLength(1);
+	await act(async () => {
+		filter("Mine").click();
+	});
+	expect(titles()).toEqual(["Mine one"]);
+
+	// Opening the chat records it as seen.
+	host = await mount(list(2));
+	expect(
+		JSON.parse(localStorage.getItem("exporter.agents.seen") ?? "{}"),
+	).toEqual({ "2": "2026-12-14T10:00:00.000Z" });
+	expect(host.querySelectorAll(".chat-unread-dot")).toHaveLength(0);
+});

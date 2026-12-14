@@ -225,6 +225,11 @@ export type SubstrateSettings = {
 	runtime: AgentsRuntime;
 	/** `SUBSTRATE_MAX_SANDBOXES`: chats holding a sandbox at once, 1 to 20; default 3. */
 	maxSandboxes: number;
+	/**
+	 * `AGENT_WEBHOOK_TOKEN`: the bearer token of `POST /hooks/agents/<name>`
+	 * (S75), at least 32 characters; null (unset): webhooks are off.
+	 */
+	webhookToken: string | null;
 };
 
 /**
@@ -247,7 +252,17 @@ export function readSubstrateSettings(
 			`Invalid environment variable SUBSTRATE_MAX_SANDBOXES: "${raw}" is not a whole number from 1 to 20`,
 		);
 	}
-	return { runtime: runtime as AgentsRuntime, maxSandboxes: max };
+	const token = value(env, "AGENT_WEBHOOK_TOKEN") ?? null;
+	if (token !== null && (token.length < 32 || /\s/.test(token))) {
+		throw new ConfigError(
+			"Invalid environment variable AGENT_WEBHOOK_TOKEN: it must be at least 32 characters with no spaces",
+		);
+	}
+	return {
+		runtime: runtime as AgentsRuntime,
+		maxSandboxes: max,
+		webhookToken: token,
+	};
 }
 
 /** `agents/` at the repository root, found from this file's location. */

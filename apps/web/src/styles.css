@@ -2244,6 +2244,43 @@ main .sm-edit .cover-editor {
 	overflow-wrap: anywhere;
 }
 
+.chat-filters {
+	border: 0;
+	padding: 0;
+	min-width: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin: 8px 0 0;
+}
+
+.chat-filter {
+	padding: 2px 8px;
+	font-size: 12px;
+}
+
+.chat-filter.on {
+	background: var(--code-bg);
+	border-color: var(--accent);
+}
+
+.chat-origin {
+	margin-left: 4px;
+}
+
+.chat-unread {
+	font-weight: 700;
+}
+
+.chat-unread-dot {
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	margin-right: 6px;
+	border-radius: 50%;
+	background: var(--accent);
+}
+
 .chat-new,
 .chat-composer {
 	display: grid;

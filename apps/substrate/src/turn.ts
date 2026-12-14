@@ -24,6 +24,7 @@ import {
 	setActivity,
 	turnDeadlineText,
 	turnIdOf,
+	turnPrompt,
 	turnTokenCeilingText,
 	upsertParts,
 } from "@exporter/agents";
@@ -165,7 +166,7 @@ export async function runTurn(
 				env: harness.env,
 				files: harness.files?.(turnSpec) ?? {},
 				cwd: "/workspace",
-				prompt: message.text,
+				prompt: turnPrompt(message),
 			}),
 		).toString("base64");
 		if (spec.length <= SPEC_ARG_LIMIT) {

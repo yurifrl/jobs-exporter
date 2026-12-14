@@ -900,17 +900,20 @@ export type PluginsListOutput = z.infer<typeof PluginsListOutput>;
 
 /**
  * One Temporal Schedule the app keeps: a filter's `schedule`, a feed
- * plugin's sync interval (`FEED_SYNC_INTERVAL_HOURS`), or the daily retention
- * sweep (`exporter-sweep`).
+ * plugin's sync interval (`FEED_SYNC_INTERVAL_HOURS`), the daily retention
+ * sweep (`exporter-sweep`), or an agent file's `schedule` (sandbox chats,
+ * S75).
  */
 export const Schedule = z.object({
 	/** The Temporal Schedule ID, e.g. `exporter-filter-3`. */
 	id: z.string(),
-	kind: z.enum(["filter", "feed", "sweep"]),
+	kind: z.enum(["filter", "feed", "sweep", "agent"]),
 	/** Set for a filter schedule. */
 	filterId: Id.nullable(),
 	/** Set for a feed schedule. */
 	plugin: z.string().nullable(),
+	/** Set for an agent schedule: the agent file's name. */
+	agent: z.string().nullable(),
 	/** The cron expression, or `every 24h` for a feed interval or the daily retention sweep. */
 	spec: z.string(),
 	/** When it fires next, as Temporal reports it; null when unknown. */
@@ -2539,6 +2542,19 @@ export const AgentSummary = z.object({
 	shell: z.boolean(),
 	/** The longest a turn may run in a sandbox, in minutes. */
 	maxTurnMinutes: z.number().int().positive(),
+	/**
+	 * Starts a chat on a cron expression (in `APP_TIMEZONE`) with this
+	 * message and these inputs, under the substrate runtime only; null: none.
+	 */
+	schedule: z
+		.object({
+			cron: z.string(),
+			message: z.string(),
+			inputs: z.array(z.object({ name: z.string(), value: z.string() })),
+		})
+		.nullable(),
+	/** True: `POST /hooks/agents/<name>` starts a chat, under the substrate runtime only. */
+	webhook: z.boolean(),
 	/** False when the file does not validate; then `error` says why and it cannot run. */
 	valid: z.boolean(),
 	error: z.string().nullable(),

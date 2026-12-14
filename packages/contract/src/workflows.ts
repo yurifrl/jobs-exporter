@@ -162,12 +162,14 @@ export type FeedSyncWorkflowArgs = { runId: number };
 
 /**
  * The scheduled-run workflow's one argument: the filter to run, the feed
- * plugin to sync, or the daily retention sweep (`retention.sweep`).
+ * plugin to sync, the daily retention sweep (`retention.sweep`), or the agent
+ * file whose `schedule` starts a sandbox chat (`agents.chats.create`, S75).
  */
 export type ScheduledRunWorkflowArgs =
 	| { kind: "filter"; filterId: number }
 	| { kind: "feed"; plugin: string }
-	| { kind: "sweep" };
+	| { kind: "sweep" }
+	| { kind: "agent"; agent: string };
 
 /** What the scheduled-run workflow returns: the API's answer, in short. */
 export type ScheduledRunResult = {
@@ -177,6 +179,8 @@ export type ScheduledRunResult = {
 	runIds: number[];
 	/** For a sweep: how many postings it expired. */
 	expired?: number;
+	/** For an agent: the chat it started. */
+	chatId?: number;
 	/** The API's message when it refused. */
 	message?: string;
 };

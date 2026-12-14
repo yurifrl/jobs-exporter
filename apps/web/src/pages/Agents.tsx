@@ -146,6 +146,9 @@ export function Agents({ chatId }: { chatId?: number | null }) {
 												{` · Model: ${agent.model} · Up to ${agent.maxSteps} steps · harness ${agent.harness}`}
 												{agent.shell && " · shell"}
 												{` · turns up to ${agent.maxTurnMinutes} min`}
+												{agent.schedule !== null &&
+													` · schedule ${agent.schedule.cron}`}
+												{agent.webhook && " · webhook"}
 											</p>
 											{agent.valid && (
 												<details>

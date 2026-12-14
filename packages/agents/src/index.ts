@@ -58,6 +58,7 @@ export {
 export {
 	type AgentDefinition,
 	type AgentInput,
+	type AgentSchedule,
 	type AgentsRuntime,
 	agentToolSchema,
 	checkAgentGraph,

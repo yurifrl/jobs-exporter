@@ -11,10 +11,13 @@ import {
 } from "./agentStream.ts";
 import { chatStatus, handleChat, type ToolCallLog } from "./chat.ts";
 import { errorResponse } from "./errors.ts";
+import { createHooks, HOOKS_PREFIX } from "./hooks.ts";
 import { handleMcp } from "./mcp.ts";
 import { checkOrigin } from "./origin.ts";
+import { createChatStarter } from "./router/chats.ts";
 import {
 	type ApiContext,
+	chatsDeps,
 	createRouter,
 	listImplemented,
 	type RouterDeps,
@@ -124,7 +127,14 @@ function notFound(): Response {
  * in. `server.ts` gives it to `Bun.serve`; tests call it directly.
  */
 export function createApp(options: AppOptions): App {
-	const router = createRouter(options);
+	const chats = chatsDeps(options);
+	const router = createRouter(options, chats);
+	// Agents' webhooks (S75): off unless AGENT_WEBHOOK_TOKEN is set.
+	const hooks = createHooks({
+		token: options.agents?.webhookToken ?? null,
+		startChat: createChatStarter(chats),
+		appUrl: options.apply?.appUrl ?? "http://127.0.0.1:4400",
+	});
 	const api = createApiHandler(router);
 	// Built once; throws at start if the router misses a contract procedure.
 	const procedures = listImplemented(router);
@@ -163,6 +173,9 @@ export function createApp(options: AppOptions): App {
 		}
 		if (pathname === AGENT_STREAM_PATH) {
 			return agentStream.handle(request);
+		}
+		if (pathname.startsWith(HOOKS_PREFIX)) {
+			return hooks.handle(request);
 		}
 		if (pathname === CHAT_STATUS_PATH && request.method === "GET") {
 			return chatStatus({ model: options.chatModel });

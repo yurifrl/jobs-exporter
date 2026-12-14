@@ -10,9 +10,13 @@ import {
 	expect,
 	test,
 } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { TASK_QUEUE, WORKFLOWS } from "@exporter/contract/workflows";
 import { filters } from "@exporter/filters";
 import { plugins, sources } from "@exporter/runs";
+import { ScheduleOverlapPolicy } from "@temporalio/client";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { eq } from "drizzle-orm";
 import {
@@ -26,6 +30,7 @@ import {
 	type ScheduleStore,
 	SWEEP_CRON,
 	SWEEP_SCHEDULE_ID,
+	scheduledAgents,
 	staggered,
 	targetOf,
 } from "./schedules.ts";
@@ -162,7 +167,36 @@ describe("schedule IDs and settings", () => {
 			plugin: "himalayas.api",
 		});
 		expect(targetOf("exporter-sweep")).toEqual({ kind: "sweep" });
+		expect(targetOf("exporter-agent-company-brief")).toEqual({
+			kind: "agent",
+			agent: "company-brief",
+		});
 		expect(targetOf("someone-else")).toBeUndefined();
+	});
+
+	test("agent files get Schedules only when agents are on and run in sandboxes (S75)", () => {
+		const known = new Map([["submissions.get", { attendedOnly: false }]]);
+		expect(
+			scheduledAgents(
+				{ agentsEnabled: true, agentsDir: "/a", runtime: "substrate" },
+				known,
+			),
+		).toEqual({ dir: "/a", operations: known });
+		expect(
+			scheduledAgents(
+				{ agentsEnabled: true, agentsDir: "/a", runtime: "local" },
+				known,
+			),
+		).toBeUndefined();
+		expect(
+			scheduledAgents({ agentsEnabled: true, agentsDir: "/a" }, known),
+		).toBeUndefined();
+		expect(
+			scheduledAgents(
+				{ agentsEnabled: false, agentsDir: "/a", runtime: "substrate" },
+				known,
+			),
+		).toBeUndefined();
 	});
 
 	test("the retention sweep fires once a day through the scheduled-run workflow", () => {
@@ -256,6 +290,53 @@ describe.skipIf(!TEST_DATABASE_URL)("schedules (Postgres and Temporal)", () => {
 		});
 		expect(wanted.map((s) => s.id)).toEqual(["exporter-sweep"]);
 		expect(wanted[0]?.target).toEqual({ kind: "sweep" });
+	});
+
+	test("wants one Schedule per valid agent file with a schedule (S75)", async () => {
+		const dir = await mkdtemp(path.join(tmpdir(), "agents-"));
+		try {
+			const file = (name: string, extra: string) =>
+				writeFile(
+					path.join(dir, `${name}.yaml`),
+					`name: ${name}\ndescription: d\ninstructions: i\n${extra}`,
+				);
+			await file(
+				"morning-notes",
+				"schedule:\n  cron: '0 8 * * 1-5'\n  message: Prepare notes.\n",
+			);
+			await file("no-schedule", "webhook: true\n");
+			await file(
+				"broken",
+				"tools: [submissions.submit]\nschedule: { cron: '0 9 * * *', message: m }\n",
+			);
+			const known = new Map([["submissions.submit", { attendedOnly: true }]]);
+			const settings = {
+				timeZone: TZ,
+				feedSyncIntervalHours: 24,
+				blockedPlugins: [],
+			};
+			const wanted = await desiredSchedules(testDb.db, {
+				...settings,
+				agents: { dir, operations: known },
+			});
+			expect(wanted.map((s) => s.id)).toEqual([
+				"exporter-sweep",
+				"exporter-agent-morning-notes",
+			]);
+			const agent = wanted[1] as DesiredSchedule;
+			expect(agent.target).toEqual({ kind: "agent", agent: "morning-notes" });
+			expect(agent.options.spec).toEqual({
+				cronExpressions: ["0 8 * * 1-5"],
+				timezone: TZ,
+			});
+			expect(agent.options.policies?.overlap).toBe(ScheduleOverlapPolicy.SKIP);
+			// Without `agents` (the local runtime), no agent gets one.
+			expect(
+				(await desiredSchedules(testDb.db, settings)).map((s) => s.id),
+			).toEqual(["exporter-sweep"]);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 
 	test("writes one Schedule per scheduled filter and per feed, and keeps them in step", async () => {
@@ -369,6 +450,7 @@ describe.skipIf(!TEST_DATABASE_URL)("schedules (Postgres and Temporal)", () => {
 				kind: "filter",
 				filterId: scheduled.id,
 				plugin: null,
+				agent: null,
 				spec: "@daily",
 				nextRunAt: expect.any(String),
 			},
@@ -377,6 +459,7 @@ describe.skipIf(!TEST_DATABASE_URL)("schedules (Postgres and Temporal)", () => {
 				kind: "sweep",
 				filterId: null,
 				plugin: null,
+				agent: null,
 				spec: SWEEP_CRON,
 				nextRunAt: expect.any(String),
 			},

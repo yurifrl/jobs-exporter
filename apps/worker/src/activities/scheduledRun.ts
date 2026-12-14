@@ -1,5 +1,6 @@
 // What a Temporal Schedule's workflow does: ask the API to run a filter, sync
-// a feed or sweep expired postings, as `schedule`. See "Schedules" in docs/designs/exporter-v1.md.
+// a feed, sweep expired postings or start an agent file's sandbox chat
+// (`agents.chats.create`, S75), as `schedule`. See "Schedules" in docs/designs/exporter-v1.md.
 // The API owns the admit step (budget, unattended rule, one unfinished run
 // per filter and plugin), so a scheduled run is admitted and recorded exactly
 // like one started from the page; the worker only knocks on the door.
@@ -22,9 +23,20 @@ export type ScheduledRunDeps = {
 /** The API route that starts `target`. */
 export function routeFor(target: ScheduledRunWorkflowArgs): string {
 	if (target.kind === "sweep") return "/api/retention/sweep";
+	if (target.kind === "agent") return "/api/agents/chats";
 	return target.kind === "filter"
 		? `/api/filters/${target.filterId}/run`
 		: `/api/feeds/${encodeURIComponent(target.plugin)}/sync`;
+}
+
+/**
+ * The request body for `target`: an agent's chat names the agent, and the
+ * API takes the message and inputs from the file's `schedule`.
+ */
+export function bodyFor(target: ScheduledRunWorkflowArgs): string {
+	return target.kind === "agent"
+		? JSON.stringify({ agent: target.agent })
+		: "{}";
 }
 
 export function createScheduledRunActivities(deps: ScheduledRunDeps) {
@@ -47,7 +59,7 @@ export function createScheduledRunActivities(deps: ScheduledRunDeps) {
 						"content-type": "application/json",
 						[STARTED_BY_HEADER]: "schedule",
 					},
-					body: "{}",
+					body: bodyFor(target),
 					signal: AbortSignal.timeout(60_000),
 				},
 				{ fetch: deps.fetch },
@@ -56,6 +68,8 @@ export function createScheduledRunActivities(deps: ScheduledRunDeps) {
 				runIds?: number[];
 				runId?: number;
 				total?: number;
+				/** An agent's chat. */
+				id?: number;
 				message?: string;
 			};
 			const runIds =
@@ -68,6 +82,9 @@ export function createScheduledRunActivities(deps: ScheduledRunDeps) {
 			}
 			if (!response.ok) {
 				return { status: response.status, runIds, message: body.message };
+			}
+			if (target.kind === "agent") {
+				return { status: response.status, runIds: [], chatId: body.id };
 			}
 			return target.kind === "sweep"
 				? { status: response.status, runIds, expired: body.total ?? 0 }

@@ -1,7 +1,17 @@
 import type { AgentChat } from "@exporter/contract";
+import { useEffect, useState } from "react";
 import type { Failure } from "../../client.ts";
 import { ErrorNote } from "../../components/ui.tsx";
 import { navigate } from "../../route.ts";
+import {
+	CHAT_FILTERS,
+	type ChatFilter,
+	filterChats,
+	isUnread,
+	markSeen,
+	originLabel,
+	readSeen,
+} from "./chatFilters.ts";
 import { NewChat } from "./NewChat.tsx";
 
 /** A chat's state as a coloured badge. */
@@ -54,6 +64,17 @@ export function ChatList({
 	/** Why "New chat" is off, when it is. */
 	reason: string | null;
 }) {
+	const [filter, setFilter] = useState<ChatFilter>("All");
+	const [seen, setSeen] = useState(readSeen);
+	const open = chats?.find((chat) => chat.id === openId);
+	const openActivity = open?.lastActivityAt;
+	// Opening a chat marks what it did so far as seen.
+	useEffect(() => {
+		if (openId !== null && openActivity !== undefined) {
+			setSeen(markSeen(openId, openActivity));
+		}
+	}, [openId, openActivity]);
+	const shown = chats === null ? [] : filterChats(chats, filter);
 	return (
 		<nav className="chat-list" aria-label="Chats">
 			<NewChat
@@ -69,27 +90,72 @@ export function ChatList({
 			) : chats.length === 0 ? (
 				<p className="empty">No chats yet.</p>
 			) : (
-				<ul>
-					{inTreeOrder(chats).map(([chat, depth]) => (
-						<li key={chat.id} style={{ paddingLeft: `${depth * 14}px` }}>
-							<a
-								href={`#agents/${chat.id}`}
-								className={chat.id === openId ? "chat-row open" : "chat-row"}
+				<>
+					<fieldset className="chat-filters" aria-label="Filter chats">
+						{CHAT_FILTERS.map((name) => (
+							<button
+								key={name}
+								type="button"
+								className={name === filter ? "chat-filter on" : "chat-filter"}
+								aria-pressed={name === filter}
+								onClick={() => setFilter(name)}
 							>
-								<span className="chat-row-title">{chat.title}</span>
-								<span className="muted small">
-									{chat.agent ?? "blank"} · {chat.harness}
-								</span>
-								<span>
-									<ChatBadge state={chat.state} />
-									{chat.queued > 0 && (
-										<span className="muted small"> · {chat.queued} queued</span>
-									)}
-								</span>
-							</a>
-						</li>
-					))}
-				</ul>
+								{name}
+							</button>
+						))}
+					</fieldset>
+					{shown.length === 0 && (
+						<p className="empty">
+							No {filter === "All" ? "" : `${filter.toLowerCase()} `}chats.
+						</p>
+					)}
+					<ul>
+						{inTreeOrder(shown).map(([chat, depth]) => {
+							const unread = isUnread(chat, seen);
+							const origin = originLabel(chat);
+							return (
+								<li key={chat.id} style={{ paddingLeft: `${depth * 14}px` }}>
+									<a
+										href={`#agents/${chat.id}`}
+										className={
+											chat.id === openId ? "chat-row open" : "chat-row"
+										}
+									>
+										<span
+											className={
+												unread ? "chat-row-title chat-unread" : "chat-row-title"
+											}
+										>
+											{unread && (
+												<span
+													className="chat-unread-dot"
+													role="img"
+													aria-label="unread"
+												/>
+											)}
+											{chat.title}
+										</span>
+										<span className="muted small">
+											{chat.agent ?? "blank"} · {chat.harness}
+										</span>
+										<span>
+											<ChatBadge state={chat.state} />
+											{origin !== null && (
+												<span className="badge chat-origin"> {origin}</span>
+											)}
+											{chat.queued > 0 && (
+												<span className="muted small">
+													{" "}
+													· {chat.queued} queued
+												</span>
+											)}
+										</span>
+									</a>
+								</li>
+							);
+						})}
+					</ul>
+				</>
 			)}
 		</nav>
 	);

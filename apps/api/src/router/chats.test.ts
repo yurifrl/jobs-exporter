@@ -32,11 +32,13 @@ import {
 import { createSubmission } from "@exporter/submissions";
 import { call, ORPCError } from "@orpc/server";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { createApp } from "../app.ts";
 import {
 	type AgentSettings,
 	ConfigError,
 	readSubstrateSettings,
 } from "../config.ts";
+import { allowedHosts } from "../origin.ts";
 import type { SignalChat } from "../temporal.ts";
 import { StartFailed } from "../temporal.ts";
 import {
@@ -61,6 +63,7 @@ const cli = as("cli");
 const mcp = as("mcp");
 const chat = as("chat");
 const agent = as("agent");
+const schedule = as("schedule");
 
 async function failure(promise: Promise<unknown>) {
 	const error = await promise.then(
@@ -76,13 +79,26 @@ describe("AGENTS_RUNTIME and SUBSTRATE_MAX_SANDBOXES", () => {
 		expect(readSubstrateSettings({})).toEqual({
 			runtime: "local",
 			maxSandboxes: 3,
+			webhookToken: null,
 		});
 		expect(
 			readSubstrateSettings({
 				AGENTS_RUNTIME: " Substrate ",
 				SUBSTRATE_MAX_SANDBOXES: "20",
 			}),
-		).toEqual({ runtime: "substrate", maxSandboxes: 20 });
+		).toEqual({ runtime: "substrate", maxSandboxes: 20, webhookToken: null });
+	});
+
+	test("read AGENT_WEBHOOK_TOKEN: at least 32 characters, or off", () => {
+		const token = "t".repeat(32);
+		expect(
+			readSubstrateSettings({ AGENT_WEBHOOK_TOKEN: token }).webhookToken,
+		).toBe(token);
+		expect(() =>
+			readSubstrateSettings({ AGENT_WEBHOOK_TOKEN: "short" }),
+		).toThrow(
+			"Invalid environment variable AGENT_WEBHOOK_TOKEN: it must be at least 32 characters with no spaces",
+		);
 	});
 
 	test("stop the API on a wrong value, naming it", () => {
@@ -617,6 +633,20 @@ instructions: Write the note.
 				path.join(dir, "shell-helper.yaml"),
 				"name: shell-helper\ndescription: d\nshell: true\ninstructions: i\n",
 			);
+			await writeFile(
+				path.join(dir, "morning.yaml"),
+				`name: morning
+description: Scheduled and hooked
+inputs:
+  topic: { type: text, required: true }
+schedule:
+  cron: "0 8 * * 1-5"
+  message: Prepare today's notes.
+  inputs: { topic: interviews }
+webhook: true
+instructions: Do it.
+`,
+			);
 		});
 
 		afterAll(async () => {
@@ -726,11 +756,195 @@ instructions: Write the note.
 			);
 		});
 
+		test("a schedule's chat takes its text and inputs from the file, and waits while the last one still runs (S75)", async () => {
+			const created = await call(
+				withFiles().agents.chats.create,
+				{ agent: "morning" },
+				schedule,
+			);
+			expect(created).toMatchObject({
+				agent: "morning",
+				startedBy: "schedule",
+				title: "morning: Prepare today's notes.",
+				queued: 1,
+			});
+			const detail = await call(
+				withFiles().agents.chats.get,
+				{ id: created.id },
+				page,
+			);
+			expect(detail.messages[0]?.text).toBe(
+				"topic: interviews\n\nPrepare today's notes.",
+			);
+			expect(detail.messages[0]?.sentBy).toBe("schedule");
+			await setChatState(db, created.id, "working", new Date());
+			const again = await failure(
+				call(withFiles().agents.chats.create, { agent: "morning" }, schedule),
+			);
+			expect(again.code).toBe("CONFLICT");
+			expect(again.data?.reason).toBe("still_running");
+			// Once it is idle, the next one starts.
+			await setChatState(db, created.id, "ready", new Date());
+			await finishAll(created.id);
+			const next = await call(
+				withFiles().agents.chats.create,
+				{ agent: "morning" },
+				schedule,
+			);
+			expect(next.id).not.toBe(created.id);
+			// A file with no schedule has nothing to start on its own.
+			const none = await failure(
+				call(
+					withFiles().agents.chats.create,
+					{ agent: "shell-helper" },
+					schedule,
+				),
+			);
+			expect(none.data?.reason).toBe("no_schedule");
+		});
+
+		describe("the webhook (S75)", () => {
+			const TOKEN = "w".repeat(40);
+			const hook = (
+				name: string,
+				body: unknown,
+				headers: Record<string, string> = {
+					authorization: `Bearer ${TOKEN}`,
+				},
+			) =>
+				new Request(`http://127.0.0.1:4400/hooks/agents/${name}`, {
+					method: "POST",
+					headers: {
+						host: "127.0.0.1:4400",
+						"content-type": "application/json",
+						...headers,
+					},
+					body: JSON.stringify(body),
+				});
+			const app = (over: Partial<AgentSettings> = {}) =>
+				createApp({
+					...deps({ agentsDir: dir, webhookToken: TOKEN, ...over }),
+					allowedHosts: allowedHosts(4400),
+				});
+
+			test("starts a chat as webhook and answers 202 with its link", async () => {
+				const response = await app().fetch(
+					hook("morning", {
+						text: "New mail arrived.",
+						inputs: { topic: "mail" },
+					}),
+				);
+				expect(response.status).toBe(202);
+				const body = (await response.json()) as { chatId: number; url: string };
+				expect(body.url).toBe(`http://127.0.0.1:4400/#agents/${body.chatId}`);
+				const detail = await call(
+					withFiles().agents.chats.get,
+					{ id: body.chatId },
+					page,
+				);
+				expect(detail).toMatchObject({
+					startedBy: "webhook",
+					agent: "morning",
+				});
+				expect(detail.messages[0]).toMatchObject({
+					sentBy: "webhook",
+					text: "topic: mail\n\nNew mail arrived.",
+				});
+				expect(signals).toHaveLength(1);
+			});
+
+			test("answers 401, 404, 400, 429 and 503 as the design lists", async () => {
+				const a = app();
+				expect((await a.fetch(hook("morning", { text: "x" }, {}))).status).toBe(
+					401,
+				);
+				expect(
+					(
+						await a.fetch(
+							hook("morning", { text: "x" }, { authorization: "Bearer nope" }),
+						)
+					).status,
+				).toBe(401);
+				// A file without `webhook: true`, and one that does not exist.
+				expect(
+					(await a.fetch(hook("shell-helper", { text: "x" }))).status,
+				).toBe(404);
+				expect((await a.fetch(hook("nobody", { text: "x" }))).status).toBe(404);
+				expect((await a.fetch(hook("morning", { text: "" }))).status).toBe(400);
+				expect(
+					(
+						await a.fetch(
+							hook("morning", { text: "x", inputs: { other: "y" } }),
+						)
+					).status,
+				).toBe(400);
+				expect(
+					(await a.fetch(hook("morning", { text: "x".repeat(20_001) }))).status,
+				).toBe(400);
+				// The substrate out of reach: 503 with the sentence.
+				probe = { state: "host_down" };
+				const down = await app().fetch(
+					hook("morning", { text: "x", inputs: { topic: "t" } }),
+				);
+				expect(down.status).toBe(503);
+				expect(((await down.json()) as { reason: string }).reason).toBe(
+					"substrate_host_down",
+				);
+				// Off: no token, or the local runtime.
+				const off = await app({ webhookToken: null }).fetch(
+					hook("morning", { text: "x" }),
+				);
+				expect(off.status).toBe(404);
+				expect(await off.text()).toContain("webhooks are off");
+				expect(
+					(
+						await app({ runtime: "local" }).fetch(
+							hook("morning", { text: "x", inputs: { topic: "t" } }),
+						)
+					).status,
+				).toBe(503);
+				expect(signals).toEqual([]);
+			});
+
+			test("takes at most 30 calls an hour per agent, and refuses when there is no room", async () => {
+				const a = app({ maxSandboxes: 1 });
+				const first = await a.fetch(
+					hook("morning", { text: "one", inputs: { topic: "t" } }),
+				);
+				expect(first.status).toBe(202);
+				const full = await a.fetch(
+					hook("morning", { text: "two", inputs: { topic: "t" } }),
+				);
+				expect(full.status).toBe(429);
+				expect(((await full.json()) as { reason: string }).reason).toBe(
+					"no_room",
+				);
+				for (let i = 2; i < 30; i++) {
+					await a.fetch(hook("morning", { text: "x", inputs: { topic: "t" } }));
+				}
+				const rate = await a.fetch(
+					hook("morning", { text: "x", inputs: { topic: "t" } }),
+				);
+				expect(rate.status).toBe(429);
+				expect(((await rate.json()) as { reason: string }).reason).toBe("rate");
+			});
+		});
+
 		test("agents.list shows the sandbox fields", async () => {
 			const listed = await call(withFiles().agents.list, {}, page);
 			expect(
 				listed.agents.find((agent) => agent.name === "note-writer"),
 			).toMatchObject({ harness: "omp", shell: false, maxTurnMinutes: 12 });
+			expect(
+				listed.agents.find((agent) => agent.name === "morning"),
+			).toMatchObject({
+				schedule: {
+					cron: "0 8 * * 1-5",
+					message: "Prepare today's notes.",
+					inputs: [{ name: "topic", value: "interviews" }],
+				},
+				webhook: true,
+			});
 		});
 	});
 });

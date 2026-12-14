@@ -36,7 +36,7 @@ import type {
 import { agentsRouter } from "./agents.ts";
 import { type Admit, effectGate, os } from "./base.ts";
 import { budgetGate } from "./budget.ts";
-import { chatsRouter, createSubstrateStatus } from "./chats.ts";
+import { type ChatsDeps, chatsRouter, createSubstrateStatus } from "./chats.ts";
 import { classifierRouter } from "./classifier.ts";
 import { companiesRouter } from "./companies.ts";
 import { cvRouter } from "./cv.ts";
@@ -141,7 +141,41 @@ export type RouterDeps = {
  * The contract's implementation. `os.router` is typed by the contract, so a
  * procedure added to the contract and not added here fails the typecheck.
  */
-export function createRouter(deps: RouterDeps) {
+/**
+ * What sandbox chats need, built once per app: `agents.chats.*` and the
+ * webhook (hooks.ts) share it, and with it the substrate probe's cache.
+ */
+export function chatsDeps(deps: RouterDeps): ChatsDeps {
+	const settings = deps.agents ?? {
+		agentsEnabled: false,
+		agentsDir: DEFAULT_AGENTS_DIR,
+	};
+	return {
+		db: deps.db,
+		now: deps.now ?? (() => new Date()),
+		settings,
+		operations: operationsByName(contract),
+		signalChat:
+			deps.signalChat ??
+			(async () => {
+				throw new Error("Temporal is not configured for sandbox chats");
+			}),
+		substrateStatus: createSubstrateStatus({
+			db: deps.db,
+			settings,
+			probe:
+				deps.probeSubstrate ??
+				(async () => {
+					throw new Error("Temporal is not configured for the substrate probe");
+				}),
+		}),
+	};
+}
+
+export function createRouter(
+	deps: RouterDeps,
+	chats: ChatsDeps = chatsDeps(deps),
+) {
 	const now = deps.now ?? (() => new Date());
 	const { db, settings } = deps;
 	const admit = deps.admit ?? budgetGate({ db, settings, now });
@@ -162,19 +196,8 @@ export function createRouter(deps: RouterDeps) {
 		evidenceDir: DEFAULT_EVIDENCE_DIR,
 		appUrl: "http://127.0.0.1:4400",
 	};
-	const agentSettings = deps.agents ?? {
-		agentsEnabled: false,
-		agentsDir: DEFAULT_AGENTS_DIR,
-	};
-	const substrateStatus = createSubstrateStatus({
-		db,
-		settings: agentSettings,
-		probe:
-			deps.probeSubstrate ??
-			(async () => {
-				throw new Error("Temporal is not configured for the substrate probe");
-			}),
-	});
+	const agentSettings = chats.settings;
+	const { substrateStatus } = chats;
 	return os.use(effectGate(admit)).router({
 		ping: ping(deps.runPing),
 		filters: filtersRouter({
@@ -237,18 +260,7 @@ export function createRouter(deps: RouterDeps) {
 				cancelAgentRun: deps.cancelAgentRun,
 				substrateStatus,
 			}),
-			chats: chatsRouter({
-				db,
-				now,
-				settings: agentSettings,
-				operations: operationsByName(contract),
-				signalChat:
-					deps.signalChat ??
-					(async () => {
-						throw new Error("Temporal is not configured for sandbox chats");
-					}),
-				substrateStatus,
-			}),
+			chats: chatsRouter(chats),
 		},
 		study: studyRouter({
 			db,

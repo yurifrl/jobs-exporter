@@ -56,13 +56,35 @@ export type AgentDefinition = {
 	shell: boolean;
 	/** The longest a turn may run in a sandbox, 1 to 240 minutes. */
 	maxTurnMinutes: number;
+	/**
+	 * Starts a chat on a cron expression read in `APP_TIMEZONE`, with this
+	 * message and these inputs (S75); sandbox only. Null: no schedule.
+	 */
+	schedule: AgentSchedule | null;
+	/** True: `POST /hooks/agents/<name>` starts a chat (S75); sandbox only. */
+	webhook: boolean;
 	instructions: string;
 	valid: boolean;
 	/** Why the file cannot run; null when valid. */
 	error: string | null;
 };
 
+/** When a scheduled chat starts, and what it is told. */
+export type AgentSchedule = {
+	/** Five fields, read in `APP_TIMEZONE`; Temporal checks it fully. */
+	cron: string;
+	/** The text of the chat's first message, after the input lines. */
+	message: string;
+	/** Checked against the file's inputs when the file is read. */
+	inputs: RunInput[];
+};
+
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+/**
+ * The shape of a five-field cron expression. The full check is Temporal's,
+ * when the schedule is made; its refusal is logged by the reconcile.
+ */
+const CRON = /^\S+( \S+){4}$/;
 const INPUT_NAME = /^[A-Za-z][A-Za-z0-9]*$/;
 /**
  * `agents/runs` would clash with `GET /agents/runs`, and `agents/chats` with
@@ -98,6 +120,19 @@ const AgentFile = z.strictObject({
 		.min(1)
 		.max(MAX_TURN_MINUTES_LIMIT)
 		.default(DEFAULT_MAX_TURN_MINUTES),
+	schedule: z
+		.strictObject({
+			cron: z
+				.string()
+				.trim()
+				.regex(CRON, "must be a cron expression of five fields"),
+			message: z.string().trim().min(1),
+			inputs: z
+				.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+				.default({}),
+		})
+		.optional(),
+	webhook: z.boolean().default(false),
 	instructions: z.string().trim().min(1),
 });
 
@@ -122,6 +157,8 @@ function invalid(name: string, error: string): AgentDefinition {
 		harness: "claude-code",
 		shell: false,
 		maxTurnMinutes: DEFAULT_MAX_TURN_MINUTES,
+		schedule: null,
+		webhook: false,
 		instructions: "",
 		valid: false,
 		error,
@@ -189,6 +226,20 @@ export function parseAgent(
 		harness: file.harness,
 		shell: file.shell,
 		maxTurnMinutes: file.maxTurnMinutes,
+		schedule:
+			file.schedule === undefined
+				? null
+				: {
+						cron: file.schedule.cron,
+						message: file.schedule.message,
+						inputs: Object.entries(file.schedule.inputs).map(
+							([name, value]) => ({
+								name,
+								value: typeof value === "string" ? value : String(value),
+							}),
+						),
+					},
+		webhook: file.webhook,
 		instructions: file.instructions,
 		valid: true,
 		error: null,
@@ -206,6 +257,10 @@ export function parseAgent(
 		}
 		if (file.agents.includes(file.name)) {
 			return "agents: an agent cannot call itself";
+		}
+		if (definition.schedule !== null) {
+			const checked = checkInputs(definition, definition.schedule.inputs);
+			if (!checked.ok) return `schedule.inputs: ${checked.error}`;
 		}
 		return toolProblem(file.tools, known);
 	})();
