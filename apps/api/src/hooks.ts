@@ -18,6 +18,7 @@
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import { ORPCError } from "@orpc/server";
+import { capBody } from "./body.ts";
 import type { StartChat } from "./router/chats.ts";
 
 export const HOOKS_PREFIX = "/hooks/agents/";
@@ -129,20 +130,16 @@ export function createHooks(deps: HooksDeps) {
 						"a webhook needs Authorization: Bearer <AGENT_WEBHOOK_TOKEN>",
 				});
 			}
-			const name = decodeURIComponent(
-				new URL(request.url).pathname.slice(HOOKS_PREFIX.length),
-			);
+			const name = new URL(request.url).pathname.slice(HOOKS_PREFIX.length);
 			if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) {
 				return answer(404, { message: `No agent named "${name}"` });
 			}
-			const declared = Number(request.headers.get("content-length") ?? "");
-			if (Number.isFinite(declared) && declared > BODY_MAX) {
+			// Read up to the cap, whatever Content-Length says or leaves out.
+			const capped = await capBody(request, BODY_MAX);
+			if (capped === null) {
 				return answer(400, { message: `the body is over ${BODY_MAX} bytes` });
 			}
-			const text = await request.text();
-			if (text.length > BODY_MAX) {
-				return answer(400, { message: `the body is over ${BODY_MAX} bytes` });
-			}
+			const text = await capped.text();
 			let raw: unknown;
 			try {
 				raw = JSON.parse(text);

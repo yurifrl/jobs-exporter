@@ -881,6 +881,25 @@ instructions: Do it.
 				expect(
 					(await a.fetch(hook("morning", { text: "x".repeat(20_001) }))).status,
 				).toBe(400);
+				// A body over 64 KB with no Content-Length (streamed) is refused
+				// without reading it all; a malformed name is not found.
+				const big = new ReadableStream<Uint8Array>({
+					pull(controller) {
+						controller.enqueue(new Uint8Array(16 * 1024).fill(32));
+					},
+				});
+				const streamed = await a.fetch(
+					new Request("http://127.0.0.1:4400/hooks/agents/morning", {
+						method: "POST",
+						headers: {
+							host: "127.0.0.1:4400",
+							authorization: `Bearer ${TOKEN}`,
+						},
+						body: big,
+					}),
+				);
+				expect(streamed.status).toBe(400);
+				expect((await a.fetch(hook("%E0", { text: "x" }))).status).toBe(404);
 				// The substrate out of reach: 503 with the sentence.
 				probe = { state: "host_down" };
 				const down = await app().fetch(
