@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+	changesSince,
 	chatFacts,
 	countLive,
 	createChatIfRoom,
@@ -191,5 +192,46 @@ describe.skipIf(!databaseUrl)("chats (Postgres)", () => {
 		expect(await listChats(state.db)).toEqual([]);
 		expect(await listChats(state.db, { state: "deleted" })).toHaveLength(1);
 		expect(await requestDelete(state.db, chat.id, now)).toEqual([]);
+	});
+	it("gives the rows changed after a cursor: every chat, and the asked chats' messages and parts", async () => {
+		const a = await create({ text: "one" });
+		const b = await create({ text: "other" });
+		const start = await currentSeq(state.db);
+		const [message] = await listMessages(state.db, a.id);
+		if (message === undefined) throw new Error("no message");
+		await startTurn(state.db, message.id, 1, now);
+		await upsertParts(state.db, message.id, 1, [
+			{ position: 0, kind: "text", input: "he" },
+		]);
+		await upsertParts(state.db, message.id, 1, [
+			{ position: 0, kind: "text", input: "hello" },
+		]);
+		const [other] = await listMessages(state.db, b.id);
+		if (other === undefined) throw new Error("no message");
+		await startTurn(state.db, other.id, 1, now);
+
+		const all = await changesSince(state.db, start, [a.id]);
+		expect(all.chats.map((c) => c.id).sort()).toEqual([a.id, b.id]);
+		expect(all.messages.map((m) => [m.id, m.state])).toEqual([
+			[message.id, "running"],
+		]);
+		// The part was written twice: it comes once, as it is now.
+		expect(all.parts.map((p) => [p.chatId, p.input])).toEqual([
+			[a.id, "hello"],
+		]);
+		expect(all.upTo).toBe(await currentSeq(state.db));
+		// Without chats asked for, only chat rows.
+		const chatsOnly = await changesSince(state.db, start);
+		expect(chatsOnly.messages).toEqual([]);
+		expect(chatsOnly.parts).toEqual([]);
+		// From the end, nothing.
+		const none = await changesSince(state.db, all.upTo, [a.id, b.id]);
+		expect(none).toEqual({
+			chats: [],
+			messages: [],
+			parts: [],
+			requests: [],
+			upTo: all.upTo,
+		});
 	});
 });

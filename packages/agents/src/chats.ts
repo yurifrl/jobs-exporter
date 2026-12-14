@@ -314,6 +314,109 @@ export async function currentSeq(db: Db): Promise<number> {
 	return Number(rows[0]?.seq ?? 0);
 }
 
+/** At most this many rows of each table come back from one `changesSince`. */
+export const CHANGES_PAGE = 500;
+
+/** The rows changed after a point of the change feed (`changesSince`). */
+export type Changes = {
+	chats: StoredChat[];
+	messages: StoredMessage[];
+	/** Each part with the chat its message belongs to. */
+	parts: (StoredPart & { chatId: number })[];
+	requests: StoredRequest[];
+	/**
+	 * The highest `seq` this answer covers: every row of the asked chats up
+	 * to it is in the answer. Below the feed's end when a table had more
+	 * than `CHANGES_PAGE` rows; ask again from here for the rest.
+	 */
+	upTo: number;
+};
+
+/**
+ * The change feed (S71: no separate event log): every chat row with `seq`
+ * above `after`, and the messages, parts and requests of the chats in
+ * `chatIds` above it, each in `seq` order. A deleted message is not in it:
+ * its chat's `deleted` tombstone says so.
+ */
+export async function changesSince(
+	db: Db,
+	after: number,
+	chatIds: readonly number[] = [],
+): Promise<Changes> {
+	const chats = await db
+		.select()
+		.from(agentChats)
+		.where(sql`${agentChats.seq} > ${after}`)
+		.orderBy(asc(agentChats.seq))
+		.limit(CHANGES_PAGE);
+	let messages: StoredMessage[] = [];
+	let parts: (StoredPart & { chatId: number })[] = [];
+	let requests: StoredRequest[] = [];
+	if (chatIds.length > 0) {
+		const ids = [...chatIds];
+		messages = await db
+			.select()
+			.from(agentChatMessages)
+			.where(
+				and(
+					sql`${agentChatMessages.seq} > ${after}`,
+					inArray(agentChatMessages.chatId, ids),
+				),
+			)
+			.orderBy(asc(agentChatMessages.seq))
+			.limit(CHANGES_PAGE);
+		const partRows = await db
+			.select({ part: agentChatParts, chatId: agentChatMessages.chatId })
+			.from(agentChatParts)
+			.innerJoin(
+				agentChatMessages,
+				eq(agentChatParts.messageId, agentChatMessages.id),
+			)
+			.where(
+				and(
+					sql`${agentChatParts.seq} > ${after}`,
+					inArray(agentChatMessages.chatId, ids),
+				),
+			)
+			.orderBy(asc(agentChatParts.seq))
+			.limit(CHANGES_PAGE);
+		parts = partRows.map((row) => ({ ...row.part, chatId: row.chatId }));
+		requests = await db
+			.select()
+			.from(agentChatRequests)
+			.where(
+				and(
+					sql`${agentChatRequests.seq} > ${after}`,
+					inArray(agentChatRequests.chatId, ids),
+				),
+			)
+			.orderBy(asc(agentChatRequests.seq))
+			.limit(CHANGES_PAGE);
+	}
+	// A full page may have more rows after it: the answer covers only up to
+	// the lowest last row of a full page.
+	let upTo = Math.max(
+		after,
+		...[chats, messages, parts, requests].flatMap((rows) =>
+			rows.map((row) => row.seq),
+		),
+	);
+	for (const rows of [chats, messages, parts, requests]) {
+		if (rows.length === CHANGES_PAGE) {
+			upTo = Math.min(upTo, rows.at(-1)?.seq ?? upTo);
+		}
+	}
+	const within = <T extends { seq: number }>(rows: T[]) =>
+		rows.filter((row) => row.seq <= upTo);
+	return {
+		chats: within(chats),
+		messages: within(messages),
+		parts: within(parts),
+		requests: within(requests),
+		upTo,
+	};
+}
+
 /** What the chat's workflow decides its next step from (`nextStep`). */
 export async function chatFacts(
 	db: Db,

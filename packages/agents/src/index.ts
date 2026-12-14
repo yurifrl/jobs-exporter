@@ -7,6 +7,9 @@ export {
 	agentChats,
 } from "./chat-tables.ts";
 export {
+	CHANGES_PAGE,
+	type Changes,
+	changesSince,
 	chatFacts,
 	chatWorkflowIdOf,
 	countLive,

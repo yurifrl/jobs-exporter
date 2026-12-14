@@ -16,6 +16,7 @@ import {
 import { navigate } from "../route.ts";
 import { ChatList } from "./agents/ChatList.tsx";
 import { Conversation } from "./agents/Conversation.tsx";
+import { useAgentStream } from "./agents/useAgentStream.ts";
 
 /** How often the substrate line is read again. */
 const SUBSTRATE_REFRESH_MS = 10_000;
@@ -42,6 +43,8 @@ export function Agents({ chatId }: { chatId?: number | null }) {
 	const loadAgents = useCallback(() => client.agents.list({}), []);
 	const loadRuns = useCallback(() => client.agents.listRuns({ limit: 30 }), []);
 	const agents = useLoad(loadAgents);
+	// The chats and the open chat, kept current by the API's stream.
+	const stream = useAgentStream(chatId ?? null);
 	const runs = useLoad(loadRuns);
 	const refreshRuns = useCallback(
 		() => runs.reload({ quiet: true }),
@@ -82,12 +85,23 @@ export function Agents({ chatId }: { chatId?: number | null }) {
 				</div>
 				<div className="chat-window">
 					<ChatList
+						chats={stream.chats}
+						failure={stream.listFailure}
 						openId={chatId ?? null}
 						canCreate={ready}
 						reason={substrateLine}
 					/>
-					<Conversation id={chatId ?? null} />
+					<Conversation
+						id={chatId ?? null}
+						chat={stream.chat}
+						failure={stream.chatFailure}
+					/>
 				</div>
+				{!stream.live && (
+					<p className="muted small">
+						The live view lost the API; it reconnects on its own.
+					</p>
+				)}
 			</section>
 
 			<details className="panel">

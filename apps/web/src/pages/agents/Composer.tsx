@@ -9,14 +9,11 @@ const CLOSED: Partial<Record<AgentChat["state"], string>> = {
 	ended: "This chat has ended.",
 };
 
-/** The box under a conversation: send a message, queued when a turn runs. */
-export function Composer({
-	chat,
-	onSent,
-}: {
-	chat: Pick<AgentChat, "id" | "state">;
-	onSent: () => void;
-}) {
+/**
+ * The box under a conversation: send a message, queued when a turn runs.
+ * The message shows up through the stream.
+ */
+export function Composer({ chat }: { chat: Pick<AgentChat, "id" | "state"> }) {
 	const [text, setText] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [failure, setFailure] = useState<Failure | null>(null);
@@ -31,7 +28,6 @@ export function Composer({
 		try {
 			await client.agents.chats.send({ id: chat.id, text });
 			setText("");
-			onSent();
 		} catch (error) {
 			setFailure(failureOf(error));
 		} finally {

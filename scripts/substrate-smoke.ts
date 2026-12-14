@@ -14,7 +14,7 @@
 // `--record` copies the first turn's raw harness stream from the sandbox into
 // apps/substrate/src/harnesses/fixtures/ (the parser's fixtures).
 //
-// Scenarios: basic (slice 1). Later slices add theirs.
+// Scenarios: basic (slice 1); stream (slice 2). Later slices add theirs.
 
 import { writeFileSync } from "node:fs";
 import { appFetch } from "@exporter/sources";
@@ -129,14 +129,7 @@ function check(ok: boolean, what: string): void {
 }
 
 async function basic(record: boolean): Promise<void> {
-	const listed = await api<{ substrate?: { state: string; message: string } }>(
-		"GET",
-		"/agents",
-	);
-	check(
-		listed.substrate?.state === "ready",
-		`the substrate is ready (${listed.substrate?.message ?? "agents.list has no substrate: runtime local"})`,
-	);
+	await substrateReady();
 	const t0 = Date.now();
 	const created = await api<{ id: number }>("POST", "/agents/chats", {
 		title: "smoke basic",
@@ -228,37 +221,7 @@ async function basic(record: boolean): Promise<void> {
 			}
 		}
 	} finally {
-		const deleted = await api<{ deleted: number[] }>(
-			"DELETE",
-			`/agents/chats/${created.id}`,
-		).catch((error: unknown) => {
-			log(`delete through the API failed: ${String(error)}`);
-			return { deleted: [] };
-		});
-		log(`asked to delete chats ${deleted.deleted.join(", ")}`);
-		const deadline = Date.now() + 3 * 60_000;
-		for (;;) {
-			const tombstones = await api<{ chats: { id: number }[] }>(
-				"GET",
-				"/agents/chats?state=deleted",
-			).catch(() => ({ chats: [] }));
-			if (tombstones.chats.some((chat) => chat.id === created.id)) {
-				log(`chat ${created.id} is deleted`);
-				break;
-			}
-			if (Date.now() > deadline) {
-				log(`chat ${created.id} did not reach deleted in 3 minutes`);
-				break;
-			}
-			await Bun.sleep(1000);
-		}
-		if (taskName?.startsWith(PREFIX)) {
-			const gone = await ax(["get", "task", taskName]);
-			if (gone.code === 0) {
-				log(`the task ${taskName} is still there: deleting it directly`);
-				await ax(["delete", "task", taskName]);
-			}
-		}
+		await cleanUp(created.id, taskName);
 	}
 	const after = await ax(["get", "tasks"]);
 	check(
@@ -268,10 +231,210 @@ async function basic(record: boolean): Promise<void> {
 	log(`smoke basic passed in ${Math.round((Date.now() - t0) / 1000)}s`);
 }
 
+/** One Server-Sent Event of the chat stream, and when this script read it. */
+type StreamEvent = { kind: string; data: unknown; at: number };
+
+/**
+ * Reads `/agents/stream` as the page does, handing each event to `onEvent`
+ * with the local time it arrived. Returns a function that closes it.
+ */
+async function openStream(
+	query: string,
+	onEvent: (event: StreamEvent) => void,
+): Promise<() => void> {
+	const controller = new AbortController();
+	const response = await appFetch(`${API}/agents/stream${query}`, {
+		signal: controller.signal,
+	});
+	if (!response.ok || response.body === null) {
+		throw new Error(`the stream answered ${response.status}`);
+	}
+	const reader = response.body.getReader();
+	const decoder = new TextDecoder();
+	void (async () => {
+		let buffer = "";
+		for (;;) {
+			const chunk = await reader.read().catch(() => ({ done: true as const }));
+			if (chunk.done) return;
+			const at = Date.now();
+			buffer += decoder.decode(chunk.value, { stream: true });
+			let end = buffer.indexOf("\n\n");
+			while (end >= 0) {
+				const block = buffer.slice(0, end);
+				buffer = buffer.slice(end + 2);
+				end = buffer.indexOf("\n\n");
+				const kind = /^event: (.+)$/m.exec(block)?.[1];
+				const data = /^data: (.+)$/m.exec(block)?.[1];
+				if (kind && data) onEvent({ kind, data: JSON.parse(data), at });
+			}
+		}
+	})();
+	return () => controller.abort();
+}
+
+/**
+ * The sandbox's clock minus this Mac's, from `date` over `ax ssh`: the
+ * sample with the shortest round trip, and half of it as the error.
+ */
+async function clockOffset(
+	task: string,
+): Promise<{ offsetMs: number; errorMs: number }> {
+	let best: { offsetMs: number; errorMs: number } | null = null;
+	for (let i = 0; i < 4; i++) {
+		const t0 = Date.now();
+		const said = await ax(["ssh", task, "--", "date", "+%s.%N"]);
+		const t1 = Date.now();
+		const remote = Number.parseFloat(said.out.trim()) * 1000;
+		if (said.code !== 0 || !Number.isFinite(remote)) continue;
+		const sample = { offsetMs: remote - (t0 + t1) / 2, errorMs: (t1 - t0) / 2 };
+		if (best === null || sample.errorMs < best.errorMs) best = sample;
+	}
+	if (best === null) throw new Error("could not read the sandbox's clock");
+	return best;
+}
+
+/** Deletes a chat through the API and waits for its tombstone; then checks its task is gone. */
+async function cleanUp(chatId: number, taskName: string | null): Promise<void> {
+	const deleted = await api<{ deleted: number[] }>(
+		"DELETE",
+		`/agents/chats/${chatId}`,
+	).catch((error: unknown) => {
+		log(`delete through the API failed: ${String(error)}`);
+		return { deleted: [] };
+	});
+	log(`asked to delete chats ${deleted.deleted.join(", ")}`);
+	const deadline = Date.now() + 3 * 60_000;
+	for (;;) {
+		const tombstones = await api<{ chats: { id: number }[] }>(
+			"GET",
+			"/agents/chats?state=deleted",
+		).catch(() => ({ chats: [] }));
+		if (tombstones.chats.some((chat) => chat.id === chatId)) {
+			log(`chat ${chatId} is deleted`);
+			break;
+		}
+		if (Date.now() > deadline) {
+			log(`chat ${chatId} did not reach deleted in 3 minutes`);
+			break;
+		}
+		await Bun.sleep(1000);
+	}
+	if (taskName?.startsWith(PREFIX)) {
+		const gone = await ax(["get", "task", taskName]);
+		if (gone.code === 0) {
+			log(`the task ${taskName} is still there: deleting it directly`);
+			await ax(["delete", "task", taskName]);
+		}
+	}
+}
+
+async function substrateReady(): Promise<void> {
+	const listed = await api<{ substrate?: { state: string; message: string } }>(
+		"GET",
+		"/agents",
+	);
+	check(
+		listed.substrate?.state === "ready",
+		`the substrate is ready (${listed.substrate?.message ?? "agents.list has no substrate: runtime local"})`,
+	);
+}
+
+/**
+ * Slice 2: the first part reaches the page's stream within 2 s of the
+ * harness writing it. The agent runs `date` once; the tool part's output is
+ * the sandbox's time when it ran, and the moment its event reaches this
+ * script is compared with it, corrected by the clocks' offset.
+ */
+async function stream(): Promise<void> {
+	await substrateReady();
+	const { cursor } = await api<{ cursor: number }>("GET", "/agents/chats");
+	const t0 = Date.now();
+	const created = await api<{ id: number }>("POST", "/agents/chats", {
+		title: "smoke stream",
+		text: "Run this exact command with Bash once: date +%s.%N\nThen answer with only its output.",
+	});
+	log(`created chat ${created.id}`);
+	const events: StreamEvent[] = [];
+	const close = await openStream(
+		`?chat=${created.id}&after=${cursor}`,
+		(event) => events.push(event),
+	);
+	let taskName: string | null = null;
+	try {
+		const done = await until(
+			"the reply",
+			created.id,
+			(chat) => chat.messages[0]?.state === "done",
+			6 * 60_000,
+		);
+		taskName = done.taskName;
+		check(
+			taskName?.startsWith(PREFIX) === true,
+			`the task is named ${PREFIX}* (${taskName})`,
+		);
+		await Bun.sleep(1500);
+		type PartEvent = {
+			messageId: number;
+			part: { kind: string; output: string | null; input: string };
+		};
+		const parts = events.filter((e) => e.kind === "part");
+		const kinds = [...new Set(events.map((e) => e.kind))];
+		log(
+			`stream events: ${events.length} (${kinds.join(", ")}), ${parts.length} part events`,
+		);
+		check(parts.length > 0, "parts arrived through the stream");
+		const firstPart = parts[0] as StreamEvent;
+		const working = events.find(
+			(e) =>
+				e.kind === "message" &&
+				(e.data as { message: { state: string } }).message.state === "running",
+		);
+		log(
+			`the first part arrived ${((firstPart.at - t0) / 1000).toFixed(1)} s after the chat was created${working ? `, ${((firstPart.at - working.at) / 1000).toFixed(1)} s after the turn started` : ""}`,
+		);
+		const tool = parts.find((e) => {
+			const output = (e.data as PartEvent).part.output;
+			return output !== null && /\d{9,}\.\d+/.test(output);
+		});
+		check(
+			tool !== undefined,
+			"the tool part's output (the sandbox's date) came through the stream",
+		);
+		const ranAt =
+			Number.parseFloat(
+				/(\d{9,}\.\d+)/.exec(
+					((tool as StreamEvent).data as PartEvent).part.output ?? "",
+				)?.[1] ?? "",
+			) * 1000;
+		const clock = await clockOffset(taskName as string);
+		const latency = (tool as StreamEvent).at - (ranAt - clock.offsetMs);
+		log(
+			`clock offset ${clock.offsetMs.toFixed(0)} ms (± ${clock.errorMs.toFixed(0)} ms); the tool's output reached the stream ${latency.toFixed(0)} ms after the command ran`,
+		);
+		check(
+			latency <= 2000,
+			`the part arrived within 2 s of the harness writing it (${(latency / 1000).toFixed(2)} s, ± ${(clock.errorMs / 1000).toFixed(2)} s)`,
+		);
+	} finally {
+		close();
+		await cleanUp(created.id, taskName);
+	}
+	const after = await ax(["get", "tasks"]);
+	check(
+		taskName !== null && !after.out.includes(taskName),
+		`the task ${taskName} is gone`,
+	);
+	log(`smoke stream passed in ${Math.round((Date.now() - t0) / 1000)}s`);
+}
+
 const [scenario, ...flags] = process.argv.slice(2);
 if (scenario === "basic") {
 	await basic(flags.includes("--record"));
+} else if (scenario === "stream") {
+	await stream();
 } else {
-	console.error("usage: bun scripts/substrate-smoke.ts basic [--record]");
+	console.error(
+		"usage: bun scripts/substrate-smoke.ts basic [--record] | stream",
+	);
 	process.exit(2);
 }

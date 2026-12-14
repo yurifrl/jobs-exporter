@@ -61,6 +61,11 @@ export default defineConfig({
 	plugins: [react()],
 	build: { outDir: "dist", emptyOutDir: true },
 	server: {
-		proxy: { "/api": toApi, "/chat": toApi, "/mcp": toApi },
+		proxy: {
+			"/api": toApi,
+			"/chat": toApi,
+			"/mcp": toApi,
+			"/agents/stream": toApi,
+		},
 	},
 });

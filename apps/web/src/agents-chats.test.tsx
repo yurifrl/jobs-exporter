@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
-import { SUBSTRATE_OFF_MESSAGE } from "@exporter/contract";
+import {
+	type AgentChatDetail,
+	type AgentChatEvent,
+	SUBSTRATE_OFF_MESSAGE,
+} from "@exporter/contract";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 beforeAll(async () => {
@@ -31,12 +35,14 @@ const chat = {
 	messages: [
 		{
 			id: 1,
+			chatId: 1,
 			position: 1,
 			text: "list files",
 			sentBy: "page",
 			state: "done",
 			activity: null,
 			error: null,
+			seq: 3,
 			parts: [
 				{
 					attempt: 1,
@@ -46,6 +52,7 @@ const chat = {
 					output: null,
 					isError: false,
 					toolName: null,
+					seq: 4,
 				},
 				{
 					attempt: 1,
@@ -55,11 +62,14 @@ const chat = {
 					output: "total 0",
 					isError: false,
 					toolName: "Bash",
+					seq: 4,
 				},
 			],
 		},
 	],
 	children: [],
+	cursor: 5,
+	seq: 5,
 	createdAt: NOW,
 };
 
@@ -94,7 +104,13 @@ function fake(listAnswer: unknown) {
 test("the conversation shows text and a tool call with input and output", async () => {
 	fake({ enabled: true, agents: [] });
 	const { Conversation } = await import("./pages/agents/Conversation.tsx");
-	const host = await mount(<Conversation id={1} />);
+	const host = await mount(
+		<Conversation
+			id={1}
+			chat={chat as unknown as AgentChatDetail}
+			failure={null}
+		/>,
+	);
 	expect(host.textContent).toContain("Here they are");
 	const tool = host.querySelector("details.tool");
 	expect(tool?.querySelector("summary")?.textContent).toBe("Bash");
@@ -109,4 +125,146 @@ test("Agents shows the off sentence when the list has no substrate", async () =>
 	expect(host.querySelector("[data-testid=substrate-line]")?.textContent).toBe(
 		SUBSTRATE_OFF_MESSAGE,
 	);
+});
+
+// The stream: events applied by seq --------------------------------------
+
+type Detail = AgentChatDetail;
+const detail = () => structuredClone(chat) as unknown as Detail;
+
+test("applyChatEvent keeps the newest seq of each row, keeps parts across a message event, and places early parts", async () => {
+	const { applyChatEvent, EMPTY_VIEW } = await import(
+		"./pages/agents/useAgentStream.ts"
+	);
+	const start = { ...EMPTY_VIEW, chats: [detail()], detail: detail() };
+	const message = (over: object) =>
+		({
+			kind: "message",
+			message: { ...detail().messages[0], parts: [], ...over },
+		}) as AgentChatEvent;
+	const part = (messageId: number, over: object) =>
+		({
+			kind: "part",
+			chatId: 1,
+			messageId,
+			part: { ...detail().messages[0]?.parts[0], ...over },
+		}) as AgentChatEvent;
+
+	// A newer message row: its state changes, its parts stay.
+	let view = applyChatEvent(start, message({ state: "failed", seq: 9 }));
+	expect(view.detail?.messages[0]?.state).toBe("failed");
+	expect(view.detail?.messages[0]?.parts).toHaveLength(2);
+	// An older one changes nothing.
+	expect(applyChatEvent(view, message({ state: "done", seq: 8 }))).toBe(view);
+
+	// A part grows; a stale copy of it is ignored.
+	view = applyChatEvent(
+		view,
+		part(1, { input: "Here they are, all", seq: 10 }),
+	);
+	expect(view.detail?.messages[0]?.parts[0]?.input).toBe("Here they are, all");
+	expect(applyChatEvent(view, part(1, { input: "old", seq: 6 }))).toBe(view);
+	// A new attempt's part comes after the earlier attempt's.
+	view = applyChatEvent(view, part(1, { attempt: 2, position: 0, seq: 11 }));
+	expect(view.detail?.messages[0]?.parts.map((p) => p.attempt)).toEqual([
+		1, 1, 2,
+	]);
+
+	// A part before its message waits for it.
+	view = applyChatEvent(view, part(2, { input: "early", seq: 12 }));
+	expect(view.detail?.messages).toHaveLength(1);
+	view = applyChatEvent(
+		view,
+		message({ id: 2, position: 2, state: "running", seq: 13 }),
+	);
+	expect(view.detail?.messages.map((m) => m.id)).toEqual([1, 2]);
+	expect(view.detail?.messages[1]?.parts.map((p) => p.input)).toEqual([
+		"early",
+	]);
+	// A retried message moves to the end of the queue.
+	view = applyChatEvent(
+		view,
+		message({ id: 1, position: 3, state: "queued", seq: 14 }),
+	);
+	expect(view.detail?.messages.map((m) => m.id)).toEqual([2, 1]);
+});
+
+test("applyChatEvent keeps the list newest first, merges the open chat and drops a deleted one", async () => {
+	const { applyChatEvent, EMPTY_VIEW } = await import(
+		"./pages/agents/useAgentStream.ts"
+	);
+	const start = { ...EMPTY_VIEW, chats: [detail()], detail: detail() };
+	const event = (over: object) =>
+		({ kind: "chat", chat: { ...detail(), ...over } }) as AgentChatEvent;
+	let view = applyChatEvent(start, event({ id: 2, title: "Two", seq: 7 }));
+	expect(view.chats?.map((c) => c.id)).toEqual([2, 1]);
+	view = applyChatEvent(view, event({ state: "working", queued: 2, seq: 8 }));
+	expect(view.detail).toMatchObject({ state: "working", queued: 2 });
+	expect(view.detail?.messages).toHaveLength(1);
+	expect(view.chats?.find((c) => c.id === 1)?.state).toBe("working");
+	view = applyChatEvent(view, event({ state: "deleted", seq: 9 }));
+	expect(view.chats?.map((c) => c.id)).toEqual([2]);
+	expect(view.detail?.state).toBe("deleted");
+});
+
+/** A stand-in for the browser's EventSource that the test feeds. */
+class FakeEventSource {
+	static last: FakeEventSource | null = null;
+	readonly listeners = new Map<string, ((e: MessageEvent) => void)[]>();
+	onopen: (() => void) | null = null;
+	onerror: (() => void) | null = null;
+	closed = false;
+	readonly url: string;
+	constructor(url: string) {
+		this.url = url;
+		FakeEventSource.last = this;
+	}
+	addEventListener(kind: string, listener: (e: MessageEvent) => void) {
+		this.listeners.set(kind, [...(this.listeners.get(kind) ?? []), listener]);
+	}
+	emit(event: AgentChatEvent) {
+		for (const listener of this.listeners.get(event.kind) ?? []) {
+			listener(new MessageEvent(event.kind, { data: JSON.stringify(event) }));
+		}
+	}
+	close() {
+		this.closed = true;
+	}
+}
+
+test("the Agents tab opens the stream from the cursor it read and draws its events", async () => {
+	fake({ enabled: true, agents: [] });
+	const saved = globalThis.EventSource;
+	globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+	try {
+		const { act } = await import("react");
+		const { Agents } = await import("./pages/Agents.tsx");
+		const host = await mount(<Agents chatId={1} />);
+		await act(async () => {
+			await Bun.sleep(10);
+		});
+		const source = FakeEventSource.last;
+		expect(source?.url).toBe("/agents/stream?after=0&chat=1");
+		await act(async () => {
+			source?.emit({
+				kind: "part",
+				chatId: 1,
+				messageId: 1,
+				part: {
+					attempt: 1,
+					position: 2,
+					kind: "text",
+					toolCallId: null,
+					toolName: null,
+					input: "streamed in",
+					output: null,
+					isError: false,
+					seq: 20,
+				},
+			});
+		});
+		expect(host.textContent).toContain("streamed in");
+	} finally {
+		globalThis.EventSource = saved;
+	}
 });

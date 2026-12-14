@@ -4,6 +4,11 @@ import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import type { AnyRouter } from "@orpc/server";
 import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
 import type { LanguageModel } from "ai";
+import {
+	AGENT_STREAM_PATH,
+	type AgentStreamOptions,
+	createAgentStream,
+} from "./agentStream.ts";
 import { chatStatus, handleChat, type ToolCallLog } from "./chat.ts";
 import { errorResponse } from "./errors.ts";
 import { handleMcp } from "./mcp.ts";
@@ -42,10 +47,14 @@ export type AppOptions = RouterDeps & {
 	 * the API's own routes are 404.
 	 */
 	staticDir?: string;
+	/** The chat stream's timings (agentStream.ts); tests shorten them. */
+	agentStream?: Omit<AgentStreamOptions, "db">;
 };
 
 export type App = {
 	fetch: (request: Request) => Promise<Response>;
+	/** Ends the open streams to the page (the server is stopping). */
+	close: () => void;
 };
 
 /**
@@ -120,6 +129,10 @@ export function createApp(options: AppOptions): App {
 	// Built once; throws at start if the router misses a contract procedure.
 	const procedures = listImplemented(router);
 	let openApi: ReturnType<typeof generateOpenApi> | undefined;
+	const agentStream = createAgentStream({
+		db: options.db,
+		...options.agentStream,
+	});
 	const page =
 		options.staticDir === undefined
 			? undefined
@@ -147,6 +160,9 @@ export function createApp(options: AppOptions): App {
 				model: options.chatModel,
 				log: options.chatLog,
 			});
+		}
+		if (pathname === AGENT_STREAM_PATH) {
+			return agentStream.handle(request);
 		}
 		if (pathname === CHAT_STATUS_PATH && request.method === "GET") {
 			return chatStatus({ model: options.chatModel });
@@ -178,6 +194,7 @@ export function createApp(options: AppOptions): App {
 	}
 
 	return {
+		close: () => agentStream.close(),
 		async fetch(request) {
 			try {
 				return await route(request);

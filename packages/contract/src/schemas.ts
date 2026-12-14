@@ -2752,6 +2752,8 @@ export const AgentChatPart = z.object({
 	/** The tool's result; null until there is one. */
 	output: z.string().nullable(),
 	isError: z.boolean(),
+	/** Its place in the change feed. */
+	seq: z.number().int().nonnegative(),
 });
 export type AgentChatPart = z.infer<typeof AgentChatPart>;
 
@@ -2775,8 +2777,24 @@ export const AgentChatMessage = z.object({
 	finishedAt: Timestamp.nullable(),
 	/** Every attempt's parts, by attempt and position. */
 	parts: z.array(AgentChatPart),
+	/** Its place in the change feed. */
+	seq: z.number().int().nonnegative(),
 });
 export type AgentChatMessage = z.infer<typeof AgentChatMessage>;
+
+/**
+ * One event of the page's stream, `GET /agents/stream?chat=<id>&after=<seq>`
+ * (apps/api/src/agentStream.ts; not an operation). The SSE event name is
+ * `kind`. Each carries a row as it is now; the page keeps a row's newest
+ * `seq`. A message comes without its parts: they come as `part` events.
+ */
+export type AgentChatEvent =
+	| { kind: "chat"; chat: AgentChat }
+	| { kind: "message"; message: AgentChatMessage }
+	| { kind: "part"; chatId: number; messageId: number; part: AgentChatPart };
+
+/** The path of the page's stream of chat changes. */
+export const AGENT_STREAM_PATH = "/agents/stream";
 
 /** A chat with its transcript and the chats it started. */
 export const AgentChatDetail = AgentChat.extend({

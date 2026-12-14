@@ -7,6 +7,7 @@
  *   POST /chat               the chat
  *   GET  /chat/status        whether the chat is configured
  *   POST /mcp                the MCP endpoint
+ *   GET  /agents/stream      sandbox chat changes, as Server-Sent Events
  *   GET  /, /assets/...      the web page, from apps/web/dist (WEB_DIST_DIR)
  */
 import { backfillDerived } from "@exporter/postings";
@@ -175,6 +176,8 @@ async function shutdown(): Promise<void> {
 	}
 	stopping = true;
 	schedules.stop();
+	// The page's chat streams never end on their own.
+	app.close();
 	// `stop()` refuses new connections at once and resolves when the open
 	// requests are done; `stop(true)` closes them.
 	await Promise.race([

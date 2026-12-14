@@ -32,6 +32,7 @@ import {
 import type {
 	AgentChat,
 	AgentChatMessage,
+	AgentChatPart,
 	StartedBy,
 	SubstrateStatus,
 } from "@exporter/contract";
@@ -117,7 +118,8 @@ export function createSubstrateStatus(deps: {
 	};
 }
 
-function toChat(chat: StoredChat, queued: number): AgentChat {
+/** A chat row as the contract shows it. */
+export function toChat(chat: StoredChat, queued: number): AgentChat {
 	return {
 		id: chat.id,
 		title: chat.title,
@@ -146,7 +148,8 @@ function toChat(chat: StoredChat, queued: number): AgentChat {
 	};
 }
 
-function toMessage(
+/** A message row (and its parts, when given) as the contract shows it. */
+export function toMessage(
 	message: StoredMessage & { parts?: StoredPart[] },
 ): AgentChatMessage {
 	return {
@@ -165,16 +168,23 @@ function toMessage(
 		queuedAt: message.queuedAt.toISOString(),
 		startedAt: message.startedAt?.toISOString() ?? null,
 		finishedAt: message.finishedAt?.toISOString() ?? null,
-		parts: (message.parts ?? []).map((part) => ({
-			attempt: part.attempt,
-			position: part.position,
-			kind: part.kind,
-			toolCallId: part.toolCallId,
-			toolName: part.toolName,
-			input: part.input,
-			output: part.output,
-			isError: part.isError,
-		})),
+		parts: (message.parts ?? []).map(toPart),
+		seq: message.seq,
+	};
+}
+
+/** A part row as the contract shows it. */
+export function toPart(part: StoredPart): AgentChatPart {
+	return {
+		attempt: part.attempt,
+		position: part.position,
+		kind: part.kind,
+		toolCallId: part.toolCallId,
+		toolName: part.toolName,
+		input: part.input,
+		output: part.output,
+		isError: part.isError,
+		seq: part.seq,
 	};
 }
 

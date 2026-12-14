@@ -3,29 +3,35 @@ import type {
 	AgentChatMessage,
 	AgentChatPart,
 } from "@exporter/contract";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { client, type Failure, failureOf } from "../../client.ts";
-import { useRefreshWhile } from "../../components/RunStatus.tsx";
-import { ErrorNote, formatNumber, useLoad } from "../../components/ui.tsx";
+import { ErrorNote, formatNumber } from "../../components/ui.tsx";
 import { navigate } from "../../route.ts";
 import { ChatBadge } from "./ChatList.tsx";
 import { Composer } from "./Composer.tsx";
 
-/** Re-read every second while something is starting, working or queued. */
-const CHAT_REFRESH_MS = 1000;
-
-function isBusy(chat: AgentChatDetail): boolean {
-	return (
-		chat.state === "starting" ||
-		chat.state === "working" ||
-		chat.messages.some(
-			(message) => message.state === "queued" || message.state === "running",
-		)
-	);
+/** 1st, 2nd, 3rd, 4th, ... 11th, 12th, 13th, 21st. */
+export function ordinal(n: number): string {
+	const teen = n % 100 >= 11 && n % 100 <= 13;
+	const suffix = teen
+		? "th"
+		: ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10];
+	return `${n}${suffix ?? "th"}`;
 }
 
-/** The open chat: its header, its messages with their replies, and the composer. */
-export function Conversation({ id }: { id: number | null }) {
+/**
+ * The open chat: its header, its messages with their replies, and the
+ * composer. `chat` is kept current by the stream (useAgentStream).
+ */
+export function Conversation({
+	id,
+	chat,
+	failure,
+}: {
+	id: number | null;
+	chat: AgentChatDetail | null;
+	failure: Failure | null;
+}) {
 	if (id === null) {
 		return (
 			<div className="chat-conversation">
@@ -33,57 +39,41 @@ export function Conversation({ id }: { id: number | null }) {
 			</div>
 		);
 	}
-	return <OpenConversation key={id} id={id} />;
-}
-
-function OpenConversation({ id }: { id: number }) {
-	const load = useCallback(() => client.agents.chats.get({ id }), [id]);
-	const loaded = useLoad(load);
-	const refresh = useCallback(
-		() => loaded.reload({ quiet: true }),
-		[loaded.reload],
-	);
-	useRefreshWhile(
-		loaded.data !== null && isBusy(loaded.data),
-		refresh,
-		CHAT_REFRESH_MS,
-	);
-
-	if (loaded.failure?.code === "NOT_FOUND") {
+	if (failure?.code === "NOT_FOUND" || chat?.state === "deleted") {
 		return (
 			<div className="chat-conversation">
 				<p className="empty">This chat was deleted.</p>
 			</div>
 		);
 	}
-	if (loaded.data === null) {
+	if (chat === null || chat.id !== id) {
 		return (
 			<div className="chat-conversation">
-				{loaded.failure !== null ? (
-					<ErrorNote failure={loaded.failure} what="Could not load the chat" />
+				{failure !== null ? (
+					<ErrorNote failure={failure} what="Could not load the chat" />
 				) : (
 					<p className="muted">Loading chat…</p>
 				)}
 			</div>
 		);
 	}
-	const chat = loaded.data;
-	if (chat.state === "deleted") {
-		return (
-			<div className="chat-conversation">
-				<p className="empty">This chat was deleted.</p>
-			</div>
-		);
-	}
+	// Each queued message's place in the queue, in the order they will run.
+	const queue = chat.messages
+		.filter((message) => message.state === "queued")
+		.map((message) => message.id);
 	return (
 		<div className="chat-conversation">
 			<Header chat={chat} />
 			<div className="chat-messages">
 				{chat.messages.map((message) => (
-					<Message key={message.id} message={message} />
+					<Message
+						key={message.id}
+						message={message}
+						place={queue.indexOf(message.id) + 1}
+					/>
 				))}
 			</div>
-			<Composer chat={chat} onSent={() => loaded.reload({ quiet: true })} />
+			<Composer chat={chat} />
 		</div>
 	);
 }
@@ -121,18 +111,29 @@ function Header({ chat }: { chat: AgentChatDetail }) {
 	);
 }
 
-function Message({ message }: { message: AgentChatMessage }) {
+function Message({
+	message,
+	place,
+}: {
+	message: AgentChatMessage;
+	/** Its place in the queue, 1 for the next; 0 when not queued. */
+	place: number;
+}) {
 	const latest = Math.max(0, ...message.parts.map((part) => part.attempt));
 	const parts = message.parts.filter((part) => part.attempt === latest);
 	const sender =
 		message.sentBy === "page" || message.sentBy === "cli"
 			? "you"
 			: message.sentBy;
+	const state =
+		message.state === "queued" && place > 0
+			? `queued, ${ordinal(place)}`
+			: message.state;
 	return (
-		<div className="chat-message">
+		<div className="chat-message" data-message={message.id}>
 			<div className="msg msg-user">
 				<div className="msg-role">
-					{sender} · {message.state}
+					{sender} · {state}
 					{message.attempts > 1 && ` · attempt ${message.attempts}`}
 				</div>
 				<p className="msg-text">{message.text}</p>
@@ -141,8 +142,10 @@ function Message({ message }: { message: AgentChatMessage }) {
 				{parts.map((part) => (
 					<Part key={`${part.attempt}-${part.position}`} part={part} />
 				))}
-				{message.state === "running" && message.activity !== null && (
-					<p className="muted small">{message.activity}</p>
+				{message.state === "running" && (
+					<p className="muted small chat-activity">
+						{message.activity ?? "working"}…
+					</p>
 				)}
 				{message.error !== null && (
 					<p className="field-error">{message.error}</p>
