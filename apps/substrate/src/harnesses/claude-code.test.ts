@@ -2,6 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { facts } from "../../test/fixtures.ts";
 import { claudeCode, createClaudeParser } from "./claude-code.ts";
 
 function replay(fixture: string) {
@@ -33,14 +34,15 @@ describe("the Claude Code parser", () => {
 		expect(tool?.isError).toBe(false);
 		expect(tool?.toolCallId).toMatch(/^toolu_/);
 		expect(text?.input).toBe("done");
+		const recorded = facts("claude-code-tool-turn.jsonl");
 		expect(parser.result).toEqual({
 			ok: true,
-			session: {
-				id: "aa167a72-c563-4e9c-96de-ac4cfb42d688",
-				at: "2bda9548-cb99-4782-900a-952ed7ce1e66",
-			},
+			session: { id: recorded.session, at: recorded.at },
 		});
-		expect(parser.usage).toEqual({ input: 6 + 1746 + 1623, output: 117 });
+		expect(parser.usage).toEqual({
+			input: recorded.input,
+			output: recorded.output,
+		});
 		expect(parser.activity).toBeNull();
 	});
 
@@ -50,7 +52,7 @@ describe("the Claude Code parser", () => {
 		expect(parser.parts[1]?.input).toContain("hello.txt");
 		expect(parser.result).toMatchObject({
 			ok: true,
-			session: { id: "42da8f72-f515-477c-959c-f1dee55eee7e" },
+			session: { id: facts("claude-code-fork-turn.jsonl").session },
 		});
 	});
 

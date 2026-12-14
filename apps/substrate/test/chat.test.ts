@@ -56,6 +56,7 @@ import {
 import { createAgentChatActivities } from "../../worker/src/activities/agentChat.ts";
 import { createSubstrateActivities } from "../src/activities.ts";
 import { createAx } from "../src/ax.ts";
+import { facts } from "./fixtures.ts";
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 if (!DB_URL) {
@@ -71,6 +72,9 @@ const FAKE_HARNESS = fileURLToPath(
 const WORKFLOWS_PATH = fileURLToPath(
 	new URL("../../worker/src/workflows/index.ts", import.meta.url),
 );
+
+/** The recorded first turn the fake harness replays. */
+const tool = facts("claude-code-tool-turn.jsonl");
 
 const blank: NewChat = {
 	title: "Blank",
@@ -267,10 +271,10 @@ describe.skipIf(!DB_URL)(
 					expect(chat).toMatchObject({
 						state: "ready",
 						taskName: `exporter-test-${chatId}`,
-						sessionId: "aa167a72-c563-4e9c-96de-ac4cfb42d688",
-						sessionAt: "2bda9548-cb99-4782-900a-952ed7ce1e66",
-						inputTokens: 3375,
-						outputTokens: 117,
+						sessionId: tool.session,
+						sessionAt: tool.at,
+						inputTokens: tool.input,
+						outputTokens: tool.output,
 					});
 					expect(first[0]).toMatchObject({
 						attempts: 1,
@@ -328,9 +332,9 @@ describe.skipIf(!DB_URL)(
 					expect(runs[0]?.argv).not.toContain("--resume");
 					expect(runs[1]?.argv.slice(-5)).toEqual([
 						"--resume",
-						"aa167a72-c563-4e9c-96de-ac4cfb42d688",
+						tool.session,
 						"--resume-session-at",
-						"2bda9548-cb99-4782-900a-952ed7ce1e66",
+						tool.at,
 						"--fork-session",
 					]);
 					expect(runs[0]?.argv).toContain("claude-haiku-5-5");
