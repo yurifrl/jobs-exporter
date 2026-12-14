@@ -40,7 +40,7 @@ import {
 	type TestDatabase,
 } from "../test-db.ts";
 import { testDeps } from "../test-deps.ts";
-import { createSubstrateStatus } from "./chats.ts";
+import { createSubstrateStatus, PROBE_GRACE_MS } from "./chats.ts";
 import { createRouter, type RouterDeps } from "./index.ts";
 
 if (!TEST_DATABASE_URL) {
@@ -231,6 +231,53 @@ describe.skipIf(!TEST_DATABASE_URL)("sandbox chats (Postgres)", () => {
 		now = 31_000;
 		await status();
 		expect(probes).toBe(2);
+	});
+
+	test("stays ready through a failed probe shortly after a passed one, and says so", async () => {
+		let now = Date.parse("2026-12-14T10:00:00Z");
+		let answer: SubstrateProbeResult = { state: "ready", tasks: 0 };
+		const status = createSubstrateStatus({
+			db,
+			settings: { agentsEnabled: true, agentsDir: "/x", runtime: "substrate" },
+			probe: async () => answer,
+			clock: () => now,
+		});
+		expect((await status()).lastCheck).toBeUndefined();
+		answer = {
+			state: "unreachable",
+			error: "timeout waiting for kubectl port-forward",
+		};
+		now += 60_000;
+		const graced = await status();
+		expect(graced.state).toBe("ready");
+		expect(graced.lastCheck).toEqual({
+			error:
+				"The substrate on admin@talos-default cannot be reached: timeout waiting for kubectl port-forward.",
+			lastReadyAt: "2026-12-14T10:00:00.000Z",
+		});
+		expect(graced.message).toBe(
+			"0 of 3 sandboxes in use. The last check failed; one passed at 10:00:00 UTC. The substrate on admin@talos-default cannot be reached: timeout waiting for kubectl port-forward.",
+		);
+		// Failing for longer than the grace period is an outage.
+		now += PROBE_GRACE_MS;
+		const out = await status();
+		expect(out.state).toBe("unreachable");
+		expect(out.lastCheck).toBeUndefined();
+		// A host that is down is said at once, grace or not.
+		answer = { state: "ready", tasks: 0 };
+		now += 31_000;
+		await status();
+		answer = { state: "host_down" };
+		now += 31_000;
+		expect((await status()).state).toBe("host_down");
+		// With no passed probe before it, a failure is not graced.
+		const fresh = createSubstrateStatus({
+			db,
+			settings: { agentsEnabled: true, agentsDir: "/x", runtime: "substrate" },
+			probe: async () => ({ state: "unreachable", error: "no tunnel" }),
+			clock: () => now,
+		});
+		expect((await fresh()).state).toBe("unreachable");
 	});
 
 	test("creates a blank chat from the page: starting, its first message queued, its workflow woken", async () => {

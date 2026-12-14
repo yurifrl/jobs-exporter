@@ -2570,6 +2570,15 @@ export const SubstrateStatus = z.object({
 		/** `SUBSTRATE_MAX_SANDBOXES`. */
 		max: z.number().int().positive(),
 	}),
+	/**
+	 * Set while the state stays `ready` although the newest probe failed
+	 * (`unreachable`): one passed a few minutes before, so the failure is
+	 * taken for a slow tunnel, not an outage. `error` is the failure's
+	 * sentence, `lastReadyAt` when a probe last passed.
+	 */
+	lastCheck: z
+		.object({ error: z.string(), lastReadyAt: z.string() })
+		.optional(),
 });
 export type SubstrateStatus = z.infer<typeof SubstrateStatus>;
 

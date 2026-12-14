@@ -59,9 +59,25 @@ export type ChatsDeps = {
 const PROBE_CACHE_MS = 30_000;
 
 /**
+ * How long a passed probe vouches for the substrate when the next ones fail
+ * with `unreachable`. ax's kubectl tunnel is slow to open at times (0.6 to
+ * 26 s observed) while running chats still work, so one failed probe does
+ * not switch New chat off; failures for longer than this do.
+ */
+export const PROBE_GRACE_MS = 5 * 60_000;
+
+/** "14:03:12 UTC": when a probe last passed, in the page's sentence. */
+function clockTime(at: number): string {
+	return `${new Date(at).toISOString().slice(11, 19)} UTC`;
+}
+
+/**
  * Where sandbox chats stand: off (runtime local, or agents off), the host
  * down, the substrate unreachable, or ready with the sandboxes in use. The
  * probe runs on the host through Temporal; its answer is kept 30 seconds.
+ * An `unreachable` within `PROBE_GRACE_MS` of a passed probe keeps the state
+ * `ready` and says that the last check failed and when one last passed
+ * (`lastCheck`). A host that is down is reported at once.
  */
 export function createSubstrateStatus(deps: {
 	db: PostgresJsDatabase;
@@ -74,6 +90,7 @@ export function createSubstrateStatus(deps: {
 		at: number;
 		status: Omit<SubstrateStatus, "sandboxes">;
 	} | null = null;
+	let lastReadyAt: number | null = null;
 	return async () => {
 		const max = deps.settings.maxSandboxes ?? DEFAULT_MAX_SANDBOXES;
 		if (deps.settings.runtime !== "substrate" || !deps.settings.agentsEnabled) {
@@ -107,15 +124,36 @@ export function createSubstrateStatus(deps: {
 					}),
 				};
 			}
-			cached = { at: clock(), status };
+			const at = clock();
+			if (status.state === "ready") {
+				lastReadyAt = at;
+			} else if (
+				status.state === "unreachable" &&
+				lastReadyAt !== null &&
+				at - lastReadyAt <= PROBE_GRACE_MS
+			) {
+				// One slow tunnel is not an outage: running chats still work.
+				status = {
+					state: "ready",
+					message: "",
+					lastCheck: {
+						error: status.message,
+						lastReadyAt: new Date(lastReadyAt).toISOString(),
+					},
+				};
+			}
+			cached = { at, status };
 		}
 		const { status } = cached;
+		const readySentence = substrateSentence("ready", { live, max });
 		return {
 			...status,
 			message:
-				status.state === "ready"
-					? substrateSentence("ready", { live, max })
-					: status.message,
+				status.state !== "ready"
+					? status.message
+					: status.lastCheck === undefined
+						? readySentence
+						: `${readySentence} The last check failed; one passed at ${clockTime(Date.parse(status.lastCheck.lastReadyAt))}. ${status.lastCheck.error}`,
 			sandboxes: { live, max },
 		};
 	};
