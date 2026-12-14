@@ -321,3 +321,43 @@ test("a failed message folds its earlier attempts and offers Retry with its warn
 		{ op: "stop", input: { id: 1 } },
 	]);
 });
+
+test("a ready chat offers Pause; a paused one says why and offers Continue", async () => {
+	fake({ enabled: true, agents: [] });
+	const { act } = await import("react");
+	const { Conversation } = await import("./pages/agents/Conversation.tsx");
+	const ready = { ...detail(), desired: "run", pauseReason: null } as Detail;
+	let host = await mount(<Conversation id={1} chat={ready} failure={null} />);
+	const button = (label: string) =>
+		[...host.querySelectorAll("button")].find((b) => b.textContent === label);
+	expect(button("Continue")).toBeUndefined();
+	await act(async () => {
+		button("Pause")?.click();
+	});
+	expect(asked).toEqual([{ op: "pause", input: { id: 1 } }]);
+
+	const paused = {
+		...detail(),
+		state: "paused",
+		desired: "paused",
+		pauseReason: "owner",
+	} as Detail;
+	host = await mount(<Conversation id={1} chat={paused} failure={null} />);
+	expect(button("Pause")).toBeUndefined();
+	expect(host.querySelector("[data-testid=pause-line]")?.textContent).toContain(
+		"Messages wait until you press Continue",
+	);
+	expect(host.textContent).toContain(
+		"The chat is paused: this message waits until you press Continue.",
+	);
+	await act(async () => {
+		button("Continue")?.click();
+	});
+	expect(asked.at(-1)).toEqual({ op: "continue", input: { id: 1 } });
+
+	const idle = { ...paused, pauseReason: "idle" } as Detail;
+	host = await mount(<Conversation id={1} chat={idle} failure={null} />);
+	expect(host.querySelector("[data-testid=pause-line]")?.textContent).toContain(
+		"A new message brings it back up",
+	);
+});

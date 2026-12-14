@@ -17,7 +17,7 @@
 import {
 	IDLE_MINUTES,
 	MAX_AUTOMATIC_RETRIES,
-	MAX_HISTORY_EVENTS,
+	PAUSED_DURING_TURN_TEXT,
 	substrateSentence,
 } from "@exporter/agents/chat-rules";
 import {
@@ -43,6 +43,7 @@ import type { AgentChatActivities } from "../activities/agentChat.ts";
 
 export const wakeSignal = defineSignal(CHAT_SIGNALS.wake);
 export const stopSignal = defineSignal(CHAT_SIGNALS.stop);
+export const pauseSignal = defineSignal(CHAT_SIGNALS.pause);
 export const deleteSignal = defineSignal(CHAT_SIGNALS.delete);
 
 /** Reads and writes in Postgres, on the main worker. */
@@ -122,6 +123,8 @@ export async function agentChatWorkflow(
 	// while the turn is being set up ends it as soon as it starts; one that
 	// comes while nothing runs is forgotten when the chat goes idle.
 	let stopAsked = false;
+	// Pause is stored (`desired = paused`); the signal only cuts a turn short.
+	let pauseAsked = false;
 	let turnScope: CancellationScope | undefined;
 	setHandler(wakeSignal, () => {
 		woken = true;
@@ -129,6 +132,11 @@ export async function agentChatWorkflow(
 	setHandler(stopSignal, () => {
 		woken = true;
 		stopAsked = true;
+		turnScope?.cancel();
+	});
+	setHandler(pauseSignal, () => {
+		woken = true;
+		pauseAsked = true;
 		turnScope?.cancel();
 	});
 	setHandler(deleteSignal, () => {
@@ -141,7 +149,9 @@ export async function agentChatWorkflow(
 		// A signal that arrives while the rows are read sets this again, so
 		// the wait below returns at once and the rows are read again.
 		woken = false;
-		const { step, maxTurnMinutes } = await db.chatNextStep({ chatId });
+		const { step, maxTurnMinutes, historyLimit } = await db.chatNextStep({
+			chatId,
+		});
 		switch (step.kind) {
 			case "done":
 				return;
@@ -191,7 +201,7 @@ export async function agentChatWorkflow(
 					await db.chatStartTurn({ messageId, attempt });
 					const scope = new CancellationScope();
 					turnScope = scope;
-					if (stopAsked || deleteAsked) scope.cancel();
+					if (stopAsked || deleteAsked || pauseAsked) scope.cancel();
 					try {
 						const result = await scope.run(() =>
 							turnHost(maxTurnMinutes).substrateTurn({
@@ -230,7 +240,11 @@ export async function agentChatWorkflow(
 									messageId,
 									outcome: {
 										state: "stopped",
-										error: deleteAsked ? "the chat is being deleted" : null,
+										error: deleteAsked
+											? "the chat is being deleted"
+											: pauseAsked
+												? PAUSED_DURING_TURN_TEXT
+												: null,
 									},
 								});
 								await host.substrateStopTurn({ chatId }).catch(() => undefined);
@@ -245,20 +259,58 @@ export async function agentChatWorkflow(
 					break;
 				}
 				stopAsked = false;
+				pauseAsked = false;
 				if (outcome !== null) await db.finishMessage({ messageId, outcome });
 				continue;
 			}
 
+			case "pause": {
+				await db.chatSetState({ chatId, state: "pausing" });
+				try {
+					await host.substrateStopTurn({ chatId });
+					await host.substrateSuspend({ chatId });
+				} catch (error) {
+					// The sandbox may still run: the chat says why; Continue or
+					// Delete acts on it.
+					await db.chatFailed({
+						chatId,
+						error: `could not pause the sandbox: ${hostError(error)}`,
+					});
+					pauseAsked = false;
+					continue;
+				}
+				await db.chatPaused({ chatId });
+				pauseAsked = false;
+				continue;
+			}
+
+			case "end": {
+				// An idle unattended chat: the task goes, the transcript stays.
+				try {
+					await host.substrateStopTurn({ chatId });
+					await host.substrateDelete({ chatId });
+				} catch (error) {
+					await db.chatFailed({
+						chatId,
+						error: `could not end the sandbox: ${hostError(error)}`,
+					});
+					continue;
+				}
+				await db.chatEnded({ chatId });
+				return;
+			}
+
 			case "idle": {
 				stopAsked = false;
+				pauseAsked = false;
 				const info = workflowInfo();
-				if (
-					info.continueAsNewSuggested ||
-					info.historyLength > MAX_HISTORY_EVENTS
-				) {
+				if (info.continueAsNewSuggested || info.historyLength > historyLimit) {
 					await continueAsNew<typeof agentChatWorkflow>({ chatId });
 				}
-				await condition(() => woken, `${IDLE_MINUTES} minutes`);
+				const woke = await condition(() => woken, `${IDLE_MINUTES} minutes`);
+				// Nothing for IDLE_MINUTES: pause it (or end it), unless
+				// something arrived meanwhile.
+				if (!woke) await db.chatIdle({ chatId });
 				continue;
 			}
 

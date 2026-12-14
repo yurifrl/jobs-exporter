@@ -97,6 +97,22 @@ function useControl() {
 	return { busy, failure, run };
 }
 
+/** What a paused or pausing chat says about itself. */
+export function pauseLine(
+	chat: Pick<AgentChatDetail, "state" | "desired" | "pauseReason">,
+): string | null {
+	if (
+		chat.state === "pausing" ||
+		(chat.desired === "paused" && chat.state !== "paused")
+	) {
+		return "Pausing: the turn is stopped and the sandbox suspended.";
+	}
+	if (chat.state !== "paused") return null;
+	return chat.pauseReason === "idle"
+		? "Paused after 30 idle minutes to free its sandbox. A new message brings it back up; its files and memory are kept."
+		: "Paused by you: its sandbox is suspended, its files and memory are kept. Messages wait until you press Continue.";
+}
+
 function Header({ chat }: { chat: AgentChatDetail }) {
 	const control = useControl();
 	const remove = () => {
@@ -109,6 +125,13 @@ function Header({ chat }: { chat: AgentChatDetail }) {
 		});
 	};
 	const stoppable = chat.state === "working" || chat.state === "starting";
+	const pausable =
+		chat.desired === "run" &&
+		(chat.state === "ready" ||
+			chat.state === "working" ||
+			chat.state === "starting");
+	const continuable = chat.state === "paused" || chat.state === "failed";
+	const act = (action: () => Promise<unknown>) => () => control.run(action);
 	return (
 		<div className="chat-head">
 			<div className="panel-head">
@@ -118,11 +141,27 @@ function Header({ chat }: { chat: AgentChatDetail }) {
 						<button
 							type="button"
 							disabled={control.busy}
-							onClick={() =>
-								control.run(() => client.agents.chats.stop({ id: chat.id }))
-							}
+							onClick={act(() => client.agents.chats.stop({ id: chat.id }))}
 						>
 							Stop
+						</button>
+					)}{" "}
+					{pausable && (
+						<button
+							type="button"
+							disabled={control.busy}
+							onClick={act(() => client.agents.chats.pause({ id: chat.id }))}
+						>
+							Pause
+						</button>
+					)}{" "}
+					{continuable && (
+						<button
+							type="button"
+							disabled={control.busy}
+							onClick={act(() => client.agents.chats.continue({ id: chat.id }))}
+						>
+							Continue
 						</button>
 					)}{" "}
 					<button type="button" disabled={control.busy} onClick={remove}>
@@ -136,6 +175,11 @@ function Header({ chat }: { chat: AgentChatDetail }) {
 				{chat.taskName !== null && ` · ${chat.taskName}`}
 				{` · ${formatNumber(chat.inputTokens)} in / ${formatNumber(chat.outputTokens)} out`}
 			</p>
+			{pauseLine(chat) !== null && (
+				<p className="muted small" data-testid="pause-line">
+					{pauseLine(chat)}
+				</p>
+			)}
 			{chat.error !== null && <p className="field-error">{chat.error}</p>}
 			{control.failure !== null && <ErrorNote failure={control.failure} />}
 		</div>

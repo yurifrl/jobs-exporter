@@ -13,10 +13,14 @@ import {
 	listChats,
 	listMessages,
 	markDeleted,
+	markIdle,
+	markPaused,
 	type NewChat,
 	nameTask,
 	queueMessage,
 	requestDelete,
+	requestPause,
+	resumeChatIfRoom,
 	retryMessage,
 	setChatState,
 	startTurn,
@@ -288,5 +292,74 @@ describe.skipIf(!databaseUrl)("chats (Postgres)", () => {
 			ok: false,
 			reason: "no_message",
 		});
+	});
+	it("pauses a live chat, stops its running message when paused, and resumes it only with room", async () => {
+		const chat = await create({ text: "one" });
+		const [message] = await listMessages(state.db, chat.id);
+		if (message === undefined) throw new Error("no message");
+		await startTurn(state.db, message.id, 1, now);
+		const paused = await requestPause(state.db, chat.id, now);
+		expect(paused).toMatchObject({
+			ok: true,
+			chat: { desired: "paused", pauseReason: "owner", state: "working" },
+		});
+		expect((await chatFacts(state.db, chat.id))?.chat).toEqual({
+			state: "working",
+			desired: "paused",
+			pauseReason: "owner",
+			unattended: false,
+		});
+		await markPaused(state.db, chat.id, now);
+		const [stopped] = await listMessages(state.db, chat.id);
+		expect(stopped).toMatchObject({
+			state: "stopped",
+			error: "the chat was paused during this turn",
+		});
+		expect(await countLive(state.db)).toBe(0);
+		// The cap holds against a resume: two other chats fill it.
+		await create({}, 3);
+		await create({}, 3);
+		expect(await resumeChatIfRoom(state.db, chat.id, now, 2)).toEqual({
+			ok: false,
+			reason: "no_room",
+			live: 2,
+		});
+		const resumed = await resumeChatIfRoom(state.db, chat.id, now, 3);
+		expect(resumed).toMatchObject({
+			ok: true,
+			chat: { state: "starting", desired: "run", pauseReason: null },
+		});
+		expect(await resumeChatIfRoom(state.db, chat.id, now, 3)).toMatchObject({
+			ok: false,
+			reason: "not_paused",
+		});
+	});
+
+	it("marks a chat idle only when it is ready with nothing queued", async () => {
+		const chat = await create({ text: "one" });
+		expect(await markIdle(state.db, chat.id, now)).toBe(false); // starting
+		await setChatState(state.db, chat.id, "ready", now);
+		expect(await markIdle(state.db, chat.id, now)).toBe(false); // queued
+		const [message] = await listMessages(state.db, chat.id);
+		if (message === undefined) throw new Error("no message");
+		await startTurn(state.db, message.id, 1, now);
+		await finishMessage(state.db, message.id, { state: "done" }, now);
+		expect(await markIdle(state.db, chat.id, now)).toBe(true);
+		expect(await getChat(state.db, chat.id)).toMatchObject({
+			desired: "paused",
+			pauseReason: "idle",
+		});
+	});
+
+	it("calls a chat unattended while only a schedule or webhook spoke in it", async () => {
+		const chat = await create({ text: "brief", startedBy: "schedule" });
+		expect((await chatFacts(state.db, chat.id))?.chat.unattended).toBe(true);
+		await queueMessage(
+			state.db,
+			chat.id,
+			{ text: "thanks", sentBy: "page" },
+			now,
+		);
+		expect((await chatFacts(state.db, chat.id))?.chat.unattended).toBe(false);
 	});
 });

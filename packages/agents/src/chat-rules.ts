@@ -92,7 +92,7 @@ export const MAX_LEVELS = 3;
 export const MAX_DESCENDANTS = 10;
 export const DEFAULT_MAX_TURN_MINUTES = 30;
 export const MAX_TURN_MINUTES_LIMIT = 240;
-/** A chat with no queued message waits this long before it is paused (slice 4). */
+/** A chat with no queued message waits this long before it is paused (or ended). */
 export const IDLE_MINUTES = 30;
 /** A turn's workflow history grows; past this many events it continues as new. */
 export const MAX_HISTORY_EVENTS = 2000;
@@ -126,6 +126,9 @@ export function titleFrom(text: string | undefined, fallback: string): string {
  */
 export const MAX_AUTOMATIC_RETRIES = 2;
 
+/** Why a message running when its chat was paused stopped. */
+export const PAUSED_DURING_TURN_TEXT = "the chat was paused during this turn";
+
 /** Why a turn stopped at `maxTurnMinutes`. */
 export function turnDeadlineText(minutes: number): string {
 	return `the turn ran longer than ${minutes} ${minutes === 1 ? "minute" : "minutes"} (maxTurnMinutes)`;
@@ -157,7 +160,19 @@ export function turnIdOf(messageId: number, attempt: number): string {
 export type ChatFacts = {
 	state: ChatState;
 	desired: ChatDesired;
+	pauseReason: PauseReason | null;
+	/**
+	 * Started by a schedule or a webhook, and every message came from one:
+	 * such a chat ends when idle instead of pausing (S75).
+	 */
+	unattended: boolean;
 };
+
+/** Who may start a chat that ends on its own when idle (S75). */
+export const UNATTENDED_STARTERS: readonly ChatStarter[] = [
+	"schedule",
+	"webhook",
+];
 
 /** What `nextStep` reads of each message. */
 export type MessageFacts = {
@@ -170,14 +185,18 @@ export type MessageFacts = {
 /**
  * What the chat's workflow does next.
  * - `delete`: stop any turn, delete the task and the rows (keep a tombstone).
- * - `bringUp`: start the sandbox and set it up.
+ * - `pause`: stop any turn and suspend the task (Pause, or idle).
+ * - `end`: an idle unattended chat: delete the task, keep the transcript.
+ * - `bringUp`: start (or resume) the sandbox and set it up.
  * - `turn`: run the queued message with the lowest position.
- * - `idle`: nothing queued; wait for a signal.
- * - `wait`: a failed chat; wait for a signal (Continue or Delete).
+ * - `idle`: nothing queued; wait for a signal, or pause after `IDLE_MINUTES`.
+ * - `wait`: a failed or paused chat; wait for a signal (Continue or Delete).
  * - `done`: the chat is deleted or ended; the workflow returns.
  */
 export type ChatStep =
 	| { kind: "delete" }
+	| { kind: "pause" }
+	| { kind: "end" }
 	| { kind: "bringUp" }
 	| { kind: "turn"; messageId: number; attempt: number }
 	| { kind: "idle" }
@@ -193,7 +212,16 @@ export function nextStep(
 		return { kind: "done" };
 	if (chat.desired === "deleted") return { kind: "delete" };
 	if (chat.state === "failed") return { kind: "wait" };
-	if (chat.state === "starting") return { kind: "bringUp" };
+	if (chat.desired === "paused") {
+		if (chat.state === "paused") return { kind: "wait" };
+		if (chat.pauseReason === "idle" && chat.unattended) return { kind: "end" };
+		return { kind: "pause" };
+	}
+	// Continue and a message to an idle chat set `starting`; a paused row
+	// that wants to run is brought up the same way.
+	if (chat.state === "starting" || chat.state === "paused") {
+		return { kind: "bringUp" };
+	}
 	// A turn the rows show as running (a new workflow for the chat, say) is
 	// run again under the same attempt: the host re-attaches to it.
 	const running = messages.find((message) => message.state === "running");

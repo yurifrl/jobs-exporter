@@ -14,12 +14,15 @@
 // `--record` copies the first turn's raw harness stream from the sandbox into
 // apps/substrate/src/harnesses/fixtures/ (the parser's fixtures).
 //
-// Scenarios: basic (slice 1); stream (slice 2); stop and restart (slice 3).
+// Scenarios: basic (slice 1); stream (slice 2); stop and restart (slice 3);
+// pause and room (slice 4).
 //
-// `restart` runs its own substrate host (from this environment, the same
-// variables `task dev` reads), so the stack's own host must be stopped
-// first: it kills it, with its `ax` processes, in the middle of a turn and
-// starts a new one. Logs go to .tmp/smoke/.
+// `restart` and `room` run their own substrate host, and `pause` its own
+// API, worker and host (from this environment, the same variables `task dev`
+// reads), so the stack's own must be stopped first. `restart` kills the host,
+// with its `ax` processes, in the middle of a turn and starts a new one;
+// `pause` restarts all three while the chat is paused; `room` starts the
+// host with SUBSTRATE_TASK_MEMORY=64Gi. Logs go to .tmp/smoke/.
 
 import { mkdirSync, openSync, writeFileSync } from "node:fs";
 import { appFetch } from "@exporter/sources";
@@ -452,7 +455,10 @@ const ROOT = new URL("../", import.meta.url).pathname;
 const owned = new Map<string, ReturnType<typeof Bun.spawn>>();
 let runs = 0;
 
-function startOwned(name: "substrate" | "worker" | "api"): void {
+function startOwned(
+	name: "substrate" | "worker" | "api",
+	env: Record<string, string> = {},
+): void {
 	const where = {
 		substrate: ["apps/substrate", "src/main.ts"],
 		worker: ["apps/worker", "src/worker.ts"],
@@ -463,7 +469,7 @@ function startOwned(name: "substrate" | "worker" | "api"): void {
 	const out = openSync(logFile, "a");
 	const child = Bun.spawn(["bun", where[1] as string], {
 		cwd: `${ROOT}${where[0]}`,
-		env: process.env,
+		env: { ...process.env, ...env },
 		stdout: out,
 		stderr: out,
 		detached: true,
@@ -508,16 +514,20 @@ async function apiUp(ms = 60_000): Promise<void> {
 }
 
 /** Waits until the substrate state is ready (a restarted host may take a probe or two). */
-async function readyAgain(ms = 90_000): Promise<void> {
+async function readyAgain(ms = 180_000): Promise<void> {
 	const deadline = Date.now() + ms;
+	let said = "";
 	for (;;) {
-		const listed = await api<{ substrate?: { state: string } }>(
-			"GET",
-			"/agents",
-		).catch(() => ({ substrate: undefined }));
+		const listed = await api<{
+			substrate?: { state: string; message: string };
+		}>("GET", "/agents").catch((error: unknown) => ({
+			substrate: { state: "error", message: String(error) },
+		}));
 		if (listed.substrate?.state === "ready") return;
-		if (Date.now() > deadline)
-			throw new Error("the substrate is not ready again");
+		said = listed.substrate?.message ?? "agents.list has no substrate";
+		if (Date.now() > deadline) {
+			throw new Error(`the substrate is not ready again: ${said}`);
+		}
 		await Bun.sleep(2000);
 	}
 }
@@ -701,6 +711,144 @@ async function restart(): Promise<void> {
 	}
 }
 
+/**
+ * Slice 4: a chat writes a file and answers; it is paused (its task is
+ * suspended); the API, the worker and the host are restarted; Continue
+ * brings it back, and the agent still has its file and remembers its words.
+ */
+async function pause(): Promise<void> {
+	const stack = ["api", "worker", "substrate"] as const;
+	for (const name of stack) startOwned(name);
+	try {
+		await apiUp();
+		await readyAgain();
+		const t0 = Date.now();
+		const created = await api<{ id: number }>("POST", "/agents/chats", {
+			title: "smoke pause",
+			text: "Write /workspace/note.txt containing the word KIWI, then answer with the single word: written.",
+		});
+		log(`created chat ${created.id}`);
+		let taskName: string | null = null;
+		try {
+			const first = await until(
+				"the first reply",
+				created.id,
+				(chat) => chat.messages[0]?.state === "done",
+				6 * 60_000,
+			);
+			taskName = first.taskName;
+			log(`first reply: "${textOf(first.messages[0])}"`);
+			const asked = Date.now();
+			await api("POST", `/agents/chats/${created.id}/pause`, {});
+			await until(
+				"the paused chat",
+				created.id,
+				(chat) => chat.state === "paused",
+				3 * 60_000,
+			);
+			log(`paused in ${((Date.now() - asked) / 1000).toFixed(1)} s`);
+			// A suspended task reads "Unknown" in `ax get tasks` and `state: 8`
+			// in `ax get task` (observed); its Ready condition says why.
+			const yaml = (await ax(["get", "task", taskName as string])).out;
+			const reason = /reason: (\w+)\s+message: (.+)/.exec(
+				yaml.slice(yaml.indexOf("type: Ready")),
+			);
+			log(
+				`the task's Ready condition: ${reason?.[1]} (${reason?.[2]?.trim()})`,
+			);
+			check(reason?.[1] === "Suspended", "the task is suspended");
+			const listed = await api<{ substrate?: { sandboxes: { live: number } } }>(
+				"GET",
+				"/agents",
+			);
+			check(
+				listed.substrate?.sandboxes.live === 0,
+				"a paused chat holds no sandbox place",
+			);
+
+			for (const name of stack) killOwned(name, "SIGTERM");
+			await Bun.sleep(5000);
+			for (const name of stack) startOwned(name);
+			await apiUp();
+			await readyAgain();
+
+			const resumedAt = Date.now();
+			await api("POST", `/agents/chats/${created.id}/continue`, {});
+			await until(
+				"the chat back up",
+				created.id,
+				(chat) => chat.state === "ready",
+				6 * 60_000,
+			);
+			log(`continued in ${((Date.now() - resumedAt) / 1000).toFixed(1)} s`);
+			await api("POST", `/agents/chats/${created.id}/messages`, {
+				text: "Without using any tool: which file did you write, and what was your exact answer to my first message? Then read the file with a tool and give its content.",
+			});
+			const second = await until(
+				"the reply after Continue",
+				created.id,
+				(chat) => chat.messages[1]?.state === "done",
+				5 * 60_000,
+			);
+			const answer = textOf(second.messages[1]);
+			log(`reply after Continue: "${answer}"`);
+			check(/note\.txt/i.test(answer), "it recalls the file it wrote");
+			check(/written/i.test(answer), "it recalls its words");
+			check(/KIWI/.test(answer), "the file is still there with its content");
+		} finally {
+			await cleanUp(created.id, taskName);
+		}
+		log(`smoke pause passed in ${Math.round((Date.now() - t0) / 1000)}s`);
+	} finally {
+		await stopAll();
+	}
+}
+
+/**
+ * Slice 4: with SUBSTRATE_TASK_MEMORY=64Gi the cluster has no room for the
+ * sandbox; the chat fails with the cluster's words, and no task is left.
+ */
+async function room(): Promise<void> {
+	startOwned("substrate", { SUBSTRATE_TASK_MEMORY: "64Gi" });
+	try {
+		await readyAgain();
+		const t0 = Date.now();
+		const created = await api<{ id: number }>("POST", "/agents/chats", {
+			title: "smoke room",
+			text: "Answer ok.",
+		});
+		log(`created chat ${created.id}`);
+		const task = `${PREFIX}${created.id}`;
+		let error: string | null = null;
+		try {
+			const deadline = Date.now() + 6 * 60_000;
+			for (;;) {
+				const chat = await api<Chat>("GET", `/agents/chats/${created.id}`);
+				if (chat.state === "failed") {
+					error = chat.error;
+					break;
+				}
+				if (Date.now() > deadline) throw new Error("the chat did not fail");
+				await Bun.sleep(1000);
+			}
+			log(
+				`the chat failed after ${Math.round((Date.now() - t0) / 1000)} s: ${error}`,
+			);
+			check(
+				/no worker has room/i.test(error ?? ""),
+				"the chat's error is the cluster's no-room answer",
+			);
+			const left = await ax(["get", "task", task]);
+			check(left.code !== 0, `no task ${task} is left`);
+		} finally {
+			await cleanUp(created.id, task);
+		}
+		log(`smoke room passed in ${Math.round((Date.now() - t0) / 1000)}s`);
+	} finally {
+		await stopAll();
+	}
+}
+
 const [scenario, ...flags] = process.argv.slice(2);
 if (scenario === "basic") {
 	await basic(flags.includes("--record"));
@@ -710,9 +858,13 @@ if (scenario === "basic") {
 	await stop();
 } else if (scenario === "restart") {
 	await restart();
+} else if (scenario === "pause") {
+	await pause();
+} else if (scenario === "room") {
+	await room();
 } else {
 	console.error(
-		"usage: bun scripts/substrate-smoke.ts basic [--record] | stream | stop | restart",
+		"usage: bun scripts/substrate-smoke.ts basic [--record] | stream | stop | restart | pause | room",
 	);
 	process.exit(2);
 }

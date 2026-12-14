@@ -24,8 +24,10 @@ import {
 	LIVE_STATES,
 	type MessageFacts,
 	type MessageState,
+	PAUSED_DURING_TURN_TEXT,
 	type PartKind,
 	RETRYABLE_STATES,
+	UNATTENDED_STARTERS,
 } from "./chat-rules.ts";
 import {
 	agentChatMessages,
@@ -504,20 +506,181 @@ export async function chatFacts(
 } | null> {
 	const chat = await getChat(db, chatId);
 	if (chat === null) return null;
-	const messages = await db
+	const rows = await db
 		.select({
 			id: agentChatMessages.id,
 			position: agentChatMessages.position,
 			state: agentChatMessages.state,
 			attempts: agentChatMessages.attempts,
+			sentBy: agentChatMessages.sentBy,
 		})
 		.from(agentChatMessages)
 		.where(eq(agentChatMessages.chatId, chatId));
+	const unattended =
+		UNATTENDED_STARTERS.includes(chat.startedBy) &&
+		rows.every((row) => UNATTENDED_STARTERS.includes(row.sentBy));
 	return {
-		chat: { state: chat.state, desired: chat.desired },
-		messages,
+		chat: {
+			state: chat.state,
+			desired: chat.desired,
+			pauseReason: chat.pauseReason,
+			unattended,
+		},
+		messages: rows.map(({ sentBy: _, ...message }) => message),
 		maxTurnMinutes: chat.maxTurnMinutes,
 	};
+}
+
+export type PauseOutcome =
+	| { ok: true; chat: StoredChat }
+	| { ok: false; reason: "no_chat" | "not_live"; state?: ChatState };
+
+/**
+ * Asks to pause a chat that holds a sandbox (Pause): `desired = paused`,
+ * reason `owner`. A chat already paused or pausing is returned as it is.
+ */
+export async function requestPause(
+	db: Db,
+	chatId: number,
+	now: Date,
+): Promise<PauseOutcome> {
+	const chat = await getChat(db, chatId);
+	if (chat === null) return { ok: false, reason: "no_chat" };
+	if (chat.desired === "paused" || chat.state === "paused") {
+		return { ok: true, chat };
+	}
+	if (!LIVE_STATES.includes(chat.state) || chat.desired !== "run") {
+		return { ok: false, reason: "not_live", state: chat.state };
+	}
+	const [row] = await db
+		.update(agentChats)
+		.set({
+			desired: "paused",
+			pauseReason: "owner",
+			lastActivityAt: now,
+			seq: nextSeq,
+		})
+		.where(and(eq(agentChats.id, chatId), eq(agentChats.desired, "run")))
+		.returning();
+	return row === undefined
+		? { ok: false, reason: "not_live", state: chat.state }
+		: { ok: true, chat: row };
+}
+
+export type ResumeOutcome =
+	| { ok: true; chat: StoredChat }
+	| {
+			ok: false;
+			reason: "no_chat" | "not_paused" | "no_room";
+			state?: ChatState;
+			live?: number;
+	  };
+
+/**
+ * Brings a paused or failed chat back (Continue, or a message to a chat
+ * paused for being idle): `starting`, `desired = run`, only when fewer than
+ * `limit` chats hold a sandbox. Counted and set under the same lock as
+ * `createChatIfRoom`, so the cap holds against both.
+ */
+export async function resumeChatIfRoom(
+	db: Db,
+	chatId: number,
+	now: Date,
+	limit: number,
+): Promise<ResumeOutcome> {
+	return db.transaction(async (tx) => {
+		await tx.execute(sql`select pg_advisory_xact_lock(${CHAT_LIMIT_LOCK})`);
+		const [chat] = await tx
+			.select()
+			.from(agentChats)
+			.where(eq(agentChats.id, chatId))
+			.for("update");
+		if (chat === undefined) return { ok: false as const, reason: "no_chat" };
+		if (
+			(chat.state !== "paused" && chat.state !== "failed") ||
+			chat.desired === "deleted"
+		) {
+			return { ok: false as const, reason: "not_paused", state: chat.state };
+		}
+		const live = await countLive(tx);
+		if (live >= limit) return { ok: false as const, reason: "no_room", live };
+		const [row] = await tx
+			.update(agentChats)
+			.set({
+				state: "starting",
+				desired: "run",
+				pauseReason: null,
+				error: null,
+				lastActivityAt: now,
+				seq: nextSeq,
+			})
+			.where(eq(agentChats.id, chatId))
+			.returning();
+		if (row === undefined) throw new Error("the chat was not resumed");
+		return { ok: true as const, chat: row };
+	});
+}
+
+/**
+ * The sandbox is suspended: the chat is `paused`. A message still marked
+ * running (a turn the pause cut, or one from before a restart) is stopped.
+ */
+export async function markPaused(
+	db: Db,
+	chatId: number,
+	now: Date,
+): Promise<void> {
+	await db.transaction(async (tx) => {
+		await tx
+			.update(agentChatMessages)
+			.set({
+				state: "stopped",
+				error: PAUSED_DURING_TURN_TEXT,
+				activity: null,
+				finishedAt: now,
+				seq: nextSeq,
+			})
+			.where(
+				and(
+					eq(agentChatMessages.chatId, chatId),
+					eq(agentChatMessages.state, "running"),
+				),
+			);
+		await tx
+			.update(agentChats)
+			.set({ state: "paused", error: null, lastActivityAt: now, seq: nextSeq })
+			.where(eq(agentChats.id, chatId));
+	});
+}
+
+/**
+ * After `IDLE_MINUTES` with nothing to do: asks to pause the chat (reason
+ * `idle`), only if it is still ready, wants to run and has no message
+ * queued or running. Returns whether it did.
+ */
+export async function markIdle(
+	db: Db,
+	chatId: number,
+	now: Date,
+): Promise<boolean> {
+	const rows = await db
+		.update(agentChats)
+		.set({
+			desired: "paused",
+			pauseReason: "idle",
+			lastActivityAt: now,
+			seq: nextSeq,
+		})
+		.where(
+			and(
+				eq(agentChats.id, chatId),
+				eq(agentChats.state, "ready"),
+				eq(agentChats.desired, "run"),
+				sql`not exists (select 1 from ${agentChatMessages} where ${agentChatMessages.chatId} = ${chatId} and ${agentChatMessages.state} in ('queued', 'running'))`,
+			),
+		)
+		.returning({ id: agentChats.id });
+	return rows.length > 0;
 }
 
 /** Sets a chat's state; `error` is cleared unless given. */

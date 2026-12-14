@@ -83,7 +83,26 @@ export function createSubstrateActivities(deps: SubstrateDeps) {
 					chatId,
 					`${deps.taskPrefix}${chatId}`,
 				);
-				await bringUpTask(ax, taskName, deps.task, beat);
+				const before = await taskState(ax, taskName);
+				if (before === null && chat.sessionId !== null) {
+					// The sandbox held the agent's memory and files: making a new
+					// one would pretend to continue a conversation it cannot.
+					throw ApplicationFailure.nonRetryable(
+						`the sandbox ${taskName} is gone (deleted outside the app), and the agent's memory and files with it; delete this chat and start a new one`,
+						"TaskGone",
+					);
+				}
+				try {
+					await bringUpTask(ax, taskName, deps.task, beat);
+				} catch (error) {
+					// A new chat's task that found no room holds nothing: it goes,
+					// so no task is left behind. A paused chat's task keeps its
+					// files for a later Continue.
+					if (error instanceof NoRoomError && chat.sessionId === null) {
+						await deleteTask(ax, taskName).catch(() => undefined);
+					}
+					throw error;
+				}
 				beat();
 				await ax.run([
 					"ssh",

@@ -1357,6 +1357,24 @@ export const contract = {
 				})
 				.input(ById)
 				.output(AgentChat),
+			pause: write
+				.route({
+					method: "POST",
+					path: "/agents/chats/{id}/pause",
+					summary:
+						"Pause a sandbox chat: a running turn is stopped and the sandbox is suspended, freeing its place; its files and memory stay. Messages sent meanwhile wait until Continue",
+				})
+				.input(ById)
+				.output(AgentChat),
+			continue: write
+				.route({
+					method: "POST",
+					path: "/agents/chats/{id}/continue",
+					summary:
+						"Bring a paused or failed sandbox chat back up (refused when the sandboxes are all in use); its queued messages then run",
+				})
+				.input(ById)
+				.output(AgentChat),
 			list: read
 				.route({
 					method: "GET",

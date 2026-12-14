@@ -25,6 +25,8 @@ import {
 	type NewChat,
 	queueMessage,
 	requestDelete,
+	requestPause,
+	resumeChatIfRoom,
 	SANDBOX_STOPPED_TEXT,
 	substrateSentence,
 } from "@exporter/agents";
@@ -220,12 +222,13 @@ describe.skipIf(!DB_URL)(
 		async function workers(
 			env: TestWorkflowEnvironment,
 			hostActivities: ReturnType<typeof host> | null,
+			maxHistoryEvents?: number,
 		) {
 			const main = await Worker.create({
 				connection: env.nativeConnection,
 				taskQueue: TASK_QUEUE,
 				workflowBundle: bundle,
-				activities: createAgentChatActivities({ db }),
+				activities: createAgentChatActivities({ db, maxHistoryEvents }),
 			});
 			const substrate =
 				hostActivities === null ? null : await hostWorker(env, hostActivities);
@@ -237,8 +240,13 @@ describe.skipIf(!DB_URL)(
 			env: TestWorkflowEnvironment,
 			hostActivities: ReturnType<typeof host> | null,
 			work: () => Promise<void>,
+			maxHistoryEvents?: number,
 		) {
-			const { main, substrate } = await workers(env, hostActivities);
+			const { main, substrate } = await workers(
+				env,
+				hostActivities,
+				maxHistoryEvents,
+			);
 			const hostRun = substrate?.run();
 			try {
 				await main.runUntil(work);
@@ -417,6 +425,12 @@ describe.skipIf(!DB_URL)(
 						.split("\n")
 						.filter((line) => line.startsWith('["resume"'));
 					expect(resumes).toHaveLength(1);
+					// A new chat's task that found no room is not left behind.
+					expect(
+						existsSync(
+							path.join(dir, "tasks", `exporter-test-${created.chat.id}`),
+						),
+					).toBe(false);
 				});
 			} finally {
 				await env.teardown();
@@ -712,6 +726,197 @@ describe.skipIf(!DB_URL)(
 						);
 					},
 				);
+			} finally {
+				await env.teardown();
+			}
+		}, 90_000);
+
+		/** The fake task's state: RUNNING, SUSPENDED, or null when gone. */
+		async function taskStateOf(chatId: number) {
+			const file = path.join(dir, "tasks", `exporter-test-${chatId}`, "state");
+			return existsSync(file) ? (await readFile(file, "utf8")).trim() : null;
+		}
+
+		it("pauses with a queued message that waits, then continues it from the same session", async () => {
+			const env = await TestWorkflowEnvironment.createLocal();
+			try {
+				await withWorkers(env, host(), async () => {
+					const { chatId, handle } = await open(env, "first");
+					await until(
+						"the first reply",
+						() => messages(chatId),
+						(m) => m[0]?.state === "done",
+					);
+					await requestPause(db, chatId, new Date());
+					await handle.signal(CHAT_SIGNALS.pause);
+					const paused = await until(
+						"the paused chat",
+						() => getChat(db, chatId),
+						(c) => c?.state === "paused",
+					);
+					expect(paused?.pauseReason).toBe("owner");
+					expect(await taskStateOf(chatId)).toBe("SUSPENDED");
+
+					await queueMessage(
+						db,
+						chatId,
+						{ text: "second", sentBy: "page" },
+						new Date(),
+					);
+					await handle.signal(CHAT_SIGNALS.wake);
+					await new Promise((resolve) => setTimeout(resolve, 1500));
+					expect((await messages(chatId))[1]?.state).toBe("queued");
+					expect((await getChat(db, chatId))?.state).toBe("paused");
+
+					const resumed = await resumeChatIfRoom(db, chatId, new Date(), 3);
+					expect(resumed.ok).toBe(true);
+					await handle.signal(CHAT_SIGNALS.wake);
+					await until(
+						"the second reply",
+						() => messages(chatId),
+						(m) => m[1]?.state === "done",
+					);
+					expect(await taskStateOf(chatId)).toBe("RUNNING");
+					expect((await harnessRuns())[1]?.argv).toContain("--resume");
+				});
+			} finally {
+				await env.teardown();
+			}
+		}, 60_000);
+
+		it("stops a running turn when paused, and fails a continue whose task was deleted outside the app", async () => {
+			const env = await TestWorkflowEnvironment.createLocal();
+			try {
+				await withWorkers(
+					env,
+					host({ FAKE_HARNESS_DELAY_MS: "200" }),
+					async () => {
+						const { chatId, handle } = await open(env, "first", {});
+						await until(
+							"a part",
+							() => messages(chatId),
+							(m) => (m[0]?.parts.length ?? 0) > 0,
+						);
+						await requestPause(db, chatId, new Date());
+						await handle.signal(CHAT_SIGNALS.pause);
+						await until(
+							"the paused chat",
+							() => getChat(db, chatId),
+							(c) => c?.state === "paused",
+						);
+						expect((await messages(chatId))[0]).toMatchObject({
+							state: "stopped",
+							error: "the chat was paused during this turn",
+						});
+						// A session, then the task vanishes while paused.
+						await db
+							.update(agentChats)
+							.set({ sessionId: "s-lost" })
+							.where(sql`id = ${chatId}`);
+						await rm(path.join(dir, "tasks", `exporter-test-${chatId}`), {
+							recursive: true,
+						});
+						await resumeChatIfRoom(db, chatId, new Date(), 3);
+						await handle.signal(CHAT_SIGNALS.wake);
+						const failed = await until(
+							"the failed chat",
+							() => getChat(db, chatId),
+							(c) => c?.state === "failed",
+						);
+						expect(failed?.error).toContain(
+							"is gone (deleted outside the app)",
+						);
+					},
+				);
+			} finally {
+				await env.teardown();
+			}
+		}, 60_000);
+
+		it("continues as new at an idle point and keeps the queue", async () => {
+			const env = await TestWorkflowEnvironment.createLocal();
+			try {
+				await withWorkers(
+					env,
+					host(),
+					async () => {
+						const { chatId, handle } = await open(env, "first");
+						await until(
+							"the first reply",
+							() => messages(chatId),
+							(m) => m[0]?.state === "done",
+						);
+						const firstRun = handle.signaledRunId;
+						// The next idle point is past the limit: it continues as new.
+						await until(
+							"continue-as-new",
+							() =>
+								env.client.workflow
+									.getHandle(handle.workflowId, firstRun)
+									.describe()
+									.then((d) => d.status.name),
+							(status) => status === "CONTINUED_AS_NEW",
+						);
+						await queueMessage(
+							db,
+							chatId,
+							{ text: "second", sentBy: "page" },
+							new Date(),
+						);
+						await env.client.workflow
+							.getHandle(handle.workflowId)
+							.signal(CHAT_SIGNALS.wake);
+						await until(
+							"the second reply",
+							() => messages(chatId),
+							(m) => m[1]?.state === "done",
+						);
+						expect((await harnessRuns())[1]?.argv).toContain("--resume");
+					},
+					1,
+				);
+			} finally {
+				await env.teardown();
+			}
+		}, 60_000);
+
+		it("pauses a chat after the idle minutes (time skipping), and a new message brings it up", async () => {
+			const env = await TestWorkflowEnvironment.createTimeSkipping();
+			try {
+				await withWorkers(env, host(), async () => {
+					const { chatId, handle } = await open(env, "first");
+					await until(
+						"the first reply",
+						() => messages(chatId),
+						(m) => m[0]?.state === "done",
+					);
+					await env.sleep("31 minutes");
+					const idle = await until(
+						"the idle pause",
+						() => getChat(db, chatId),
+						(c) => c?.state === "paused",
+					);
+					expect(idle).toMatchObject({
+						desired: "paused",
+						pauseReason: "idle",
+					});
+					expect(await taskStateOf(chatId)).toBe("SUSPENDED");
+					// What `agents.chats.send` does for an idle chat.
+					await resumeChatIfRoom(db, chatId, new Date(), 3);
+					await queueMessage(
+						db,
+						chatId,
+						{ text: "back", sentBy: "page" },
+						new Date(),
+					);
+					await handle.signal(CHAT_SIGNALS.wake);
+					await until(
+						"the reply after the idle pause",
+						() => messages(chatId),
+						(m) => m[1]?.state === "done",
+					);
+					expect(await taskStateOf(chatId)).toBe("RUNNING");
+				});
 			} finally {
 				await env.teardown();
 			}

@@ -9,25 +9,40 @@ import {
 	chatFacts,
 	finishMessage,
 	markDeleted,
+	markIdle,
+	markPaused,
 	nextStep,
 	setChatState,
 	startTurn,
 	type TurnOutcome,
 } from "@exporter/agents";
-import { DEFAULT_MAX_TURN_MINUTES } from "@exporter/agents/chat-rules";
+import {
+	DEFAULT_MAX_TURN_MINUTES,
+	MAX_HISTORY_EVENTS,
+} from "@exporter/agents/chat-rules";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 
 export type AgentChatDeps = {
 	db: PostgresJsDatabase;
 	now?: () => Date;
+	/** Past this many history events the workflow continues as new; tests lower it. */
+	maxHistoryEvents?: number;
 };
 
-/** What the workflow does next, and how long a turn may take. */
-export type ChatPlan = { step: ChatStep; maxTurnMinutes: number };
+/**
+ * What the workflow does next, how long a turn may take, and past how many
+ * history events it continues as new at an idle point.
+ */
+export type ChatPlan = {
+	step: ChatStep;
+	maxTurnMinutes: number;
+	historyLimit: number;
+};
 
 export function createAgentChatActivities(deps: AgentChatDeps) {
 	const { db } = deps;
 	const now = deps.now ?? (() => new Date());
+	const historyLimit = deps.maxHistoryEvents ?? MAX_HISTORY_EVENTS;
 
 	return {
 		/** Decides the next step from the chat's rows (`nextStep`). */
@@ -38,11 +53,13 @@ export function createAgentChatActivities(deps: AgentChatDeps) {
 				return {
 					step: { kind: "done" },
 					maxTurnMinutes: DEFAULT_MAX_TURN_MINUTES,
+					historyLimit,
 				};
 			}
 			return {
 				step: nextStep(facts.chat, facts.messages),
 				maxTurnMinutes: facts.maxTurnMinutes,
+				historyLimit,
 			};
 		},
 
@@ -58,6 +75,24 @@ export function createAgentChatActivities(deps: AgentChatDeps) {
 			await setChatState(db, args.chatId, "failed", now(), {
 				error: args.error,
 			});
+		},
+
+		/** The sandbox is suspended: `paused`; a turn it cut is stopped. */
+		async chatPaused(args: { chatId: number }): Promise<void> {
+			await markPaused(db, args.chatId, now());
+		},
+
+		/**
+		 * Idle for `IDLE_MINUTES`: asks to pause it (or, for an unattended
+		 * chat, to end it), unless something arrived meanwhile.
+		 */
+		async chatIdle(args: { chatId: number }): Promise<boolean> {
+			return markIdle(db, args.chatId, now());
+		},
+
+		/** An idle unattended chat's task is gone; its transcript stays. */
+		async chatEnded(args: { chatId: number }): Promise<void> {
+			await setChatState(db, args.chatId, "ended", now());
 		},
 
 		/** The task is gone: the transcript goes and a tombstone stays. */

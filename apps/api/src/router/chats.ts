@@ -5,7 +5,7 @@
 // runs `ax`.
 //
 // Blank chats only for now (agent files in sandboxes are slice 6): create,
-// send, retry, stop, list, get and delete.
+// send, retry, stop, pause, continue, list, get and delete.
 
 import {
 	CLOSED_STATES,
@@ -22,6 +22,8 @@ import {
 	queuedCounts,
 	queueMessage,
 	requestDelete,
+	requestPause,
+	resumeChatIfRoom,
 	retryMessage,
 	type StoredChat,
 	type StoredMessage,
@@ -243,6 +245,36 @@ export function chatsRouter(deps: ChatsDeps) {
 		}
 	}
 
+	/** Starting or bringing back a sandbox needs the substrate ready now. */
+	async function refuseUnlessReady(operation: string): Promise<void> {
+		const status = await deps.substrateStatus();
+		if (status.state === "ready") return;
+		throw new ORPCError(
+			status.state === "off" ? "PRECONDITION_FAILED" : "SERVICE_UNAVAILABLE",
+			{
+				message: `Refused "${operation}": ${status.message}`,
+				data: { reason: `substrate_${status.state}` },
+			},
+		);
+	}
+
+	/** Brings a paused or failed chat back when there is room. */
+	async function resume(chat: StoredChat, operation: string) {
+		await refuseUnlessReady(operation);
+		const resumed = await resumeChatIfRoom(db, chat.id, now(), max());
+		if (resumed.ok) return resumed.chat;
+		if (resumed.reason === "no_room") {
+			throw new ORPCError("TOO_MANY_REQUESTS", {
+				message: noRoomText(max()),
+				data: { reason: "no_room" },
+			});
+		}
+		throw new ORPCError("CONFLICT", {
+			message: `Refused "${operation}": chat ${chat.id} is ${resumed.state ?? "gone"}; only a paused or failed chat can continue`,
+			data: { reason: "not_paused" },
+		});
+	}
+
 	async function withQueued(chats: StoredChat[]): Promise<AgentChat[]> {
 		const counts = await queuedCounts(
 			db,
@@ -275,18 +307,7 @@ export function chatsRouter(deps: ChatsDeps) {
 					data: { reason: "harness_later" },
 				});
 			}
-			const status = await deps.substrateStatus();
-			if (status.state !== "ready") {
-				throw new ORPCError(
-					status.state === "off"
-						? "PRECONDITION_FAILED"
-						: "SERVICE_UNAVAILABLE",
-					{
-						message: `Refused "${operation}": ${status.message}`,
-						data: { reason: `substrate_${status.state}` },
-					},
-				);
-			}
+			await refuseUnlessReady(operation);
 			const created = await createChatIfRoom(
 				db,
 				{
@@ -334,7 +355,12 @@ export function chatsRouter(deps: ChatsDeps) {
 			const operation = "agents.chats.send";
 			refuseAgent(operation, context.startedBy);
 			refuseOff(operation);
-			const chat = await chatNamed(input.id);
+			let chat = await chatNamed(input.id);
+			// A chat paused for being idle comes back for a message (if there
+			// is room); one Yuri paused keeps it queued until he continues it.
+			if (chat.state === "paused" && chat.pauseReason === "idle") {
+				chat = await resume(chat, operation);
+			}
 			const queued = await queueMessage(
 				db,
 				chat.id,
@@ -403,6 +429,44 @@ export function chatsRouter(deps: ChatsDeps) {
 			}
 			const [withCount] = await withQueued([chat]);
 			return withCount ?? toChat(chat, 0);
+		}),
+
+		pause: os.agents.chats.pause.handler(async ({ input, context }) => {
+			const operation = "agents.chats.pause";
+			refuseAgent(operation, context.startedBy);
+			refuseOff(operation);
+			const chat = await chatNamed(input.id);
+			const paused = await requestPause(db, chat.id, now());
+			if (!paused.ok) {
+				throw new ORPCError("CONFLICT", {
+					message: `Refused "${operation}": chat ${chat.id} is ${paused.state ?? "gone"}; only a chat with a sandbox running can be paused`,
+					data: { reason: "not_live" },
+				});
+			}
+			try {
+				await deps.signalChat({
+					chatId: chat.id,
+					workflowId: chat.workflowId,
+					signal: "pause",
+				});
+			} catch (error) {
+				throw new ORPCError("SERVICE_UNAVAILABLE", {
+					message: `The pause is recorded, but the chat's workflow was not woken: ${describe(error)}`,
+					data: { reason: "workflow_not_signalled" },
+				});
+			}
+			const [withCount] = await withQueued([paused.chat]);
+			return withCount ?? toChat(paused.chat, 0);
+		}),
+
+		continue: os.agents.chats.continue.handler(async ({ input, context }) => {
+			const operation = "agents.chats.continue";
+			refuseAgent(operation, context.startedBy);
+			refuseOff(operation);
+			const resumed = await resume(await chatNamed(input.id), operation);
+			await wake(resumed, "The chat is set to continue");
+			const [withCount] = await withQueued([resumed]);
+			return withCount ?? toChat(resumed, 0);
 		}),
 
 		list: os.agents.chats.list.handler(async ({ input }) => {

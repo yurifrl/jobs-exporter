@@ -14,6 +14,8 @@ import {
 const chat = (over: Partial<ChatFacts> = {}): ChatFacts => ({
 	state: "ready",
 	desired: "run",
+	pauseReason: null,
+	unattended: false,
 	...over,
 });
 const message = (
@@ -23,6 +25,37 @@ const message = (
 ): MessageFacts => ({ id, position: id, state, attempts: 0, ...over });
 
 describe("nextStep", () => {
+	it("pauses a live chat asked to pause, then waits; brings it up when it is asked to run again", () => {
+		for (const state of ["ready", "working", "starting", "pausing"] as const) {
+			expect(
+				nextStep(chat({ state, desired: "paused", pauseReason: "owner" }), [
+					message(1, "queued"),
+				]),
+			).toEqual({ kind: "pause" });
+		}
+		// A paused chat keeps its queue waiting.
+		expect(
+			nextStep(chat({ state: "paused", desired: "paused" }), [
+				message(1, "queued"),
+			]),
+		).toEqual({ kind: "wait" });
+		expect(nextStep(chat({ state: "paused" }), [message(1, "queued")])).toEqual(
+			{ kind: "bringUp" },
+		);
+	});
+
+	it("ends an idle unattended chat instead of pausing it", () => {
+		const idle = { desired: "paused", pauseReason: "idle" } as const;
+		expect(nextStep(chat({ ...idle, unattended: true }), [])).toEqual({
+			kind: "end",
+		});
+		expect(nextStep(chat(idle), [])).toEqual({ kind: "pause" });
+		// Deleting wins over everything.
+		expect(
+			nextStep(chat({ ...idle, desired: "deleted", unattended: true }), []),
+		).toEqual({ kind: "delete" });
+	});
+
 	it("brings a new chat up before any turn", () => {
 		expect(
 			nextStep(chat({ state: "starting" }), [message(1, "queued")]),

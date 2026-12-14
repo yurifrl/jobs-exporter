@@ -13,12 +13,17 @@ const CLOSED: Partial<Record<AgentChat["state"], string>> = {
  * The box under a conversation: send a message, queued when a turn runs.
  * The message shows up through the stream.
  */
-export function Composer({ chat }: { chat: Pick<AgentChat, "id" | "state"> }) {
+export function Composer({
+	chat,
+}: {
+	chat: Pick<AgentChat, "id" | "state" | "pauseReason">;
+}) {
 	const [text, setText] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [failure, setFailure] = useState<Failure | null>(null);
 	const closed = CLOSED[chat.state] ?? null;
 	const queues = chat.state === "working" || chat.state === "starting";
+	const waits = chat.state === "paused" && chat.pauseReason !== "idle";
 
 	const submit = async (event: FormEvent) => {
 		event.preventDefault();
@@ -54,6 +59,12 @@ export function Composer({ chat }: { chat: Pick<AgentChat, "id" | "state"> }) {
 					<span className="muted small">
 						{" "}
 						A turn is running: this message will be queued.
+					</span>
+				)}
+				{waits && (
+					<span className="muted small">
+						{" "}
+						The chat is paused: this message waits until you press Continue.
 					</span>
 				)}
 				{closed !== null && <span className="muted small"> {closed}</span>}

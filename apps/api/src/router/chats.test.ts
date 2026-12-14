@@ -13,6 +13,9 @@ import {
 } from "bun:test";
 import {
 	finishMessage,
+	listMessages,
+	markIdle,
+	markPaused,
 	setChatState,
 	startTurn,
 	substrateSentence,
@@ -145,6 +148,15 @@ describe.skipIf(!TEST_DATABASE_URL)("sandbox chats (Postgres)", () => {
 		});
 	}
 	const on = (over: Partial<AgentSettings> = {}) => createRouter(deps(over));
+
+	/** Ends every unfinished message of a chat, as its turns would. */
+	async function finishAll(chatId: number) {
+		for (const message of await listMessages(db, chatId)) {
+			if (message.state === "queued" || message.state === "running") {
+				await finishMessage(db, message.id, { state: "done" }, new Date());
+			}
+		}
+	}
 
 	test("under the local runtime every write is refused with substrate_off, and reads work", async () => {
 		const local = on({ runtime: "local" });
@@ -448,5 +460,81 @@ describe.skipIf(!TEST_DATABASE_URL)("sandbox chats (Postgres)", () => {
 			call(on().agents.chats.retry, { id: created.id, messageId: 999 }, cli),
 		);
 		expect(missing.code).toBe("NOT_FOUND");
+	});
+	test("pauses a live chat, continues it when there is room, and wakes an idle chat for a message", async () => {
+		const created = await call(on().agents.chats.create, { text: "one" }, page);
+		for (const caller of [page, mcp]) {
+			expect(
+				await call(on().agents.chats.pause, { id: created.id }, caller),
+			).toMatchObject({ desired: "paused", pauseReason: "owner" });
+		}
+		expect(signals.filter((s) => s.signal === "pause")).toHaveLength(2);
+		expect(
+			(await failure(call(on().agents.chats.pause, { id: created.id }, agent)))
+				.data?.reason,
+		).toBe("agent_caller");
+		// The workflow suspends it; a message to a chat Yuri paused waits.
+		await markPaused(db, created.id, new Date());
+		signals = [];
+		const queued = await call(
+			on().agents.chats.send,
+			{ id: created.id, text: "later" },
+			page,
+		);
+		expect(queued.state).toBe("queued");
+		expect(
+			(await call(on().agents.chats.get, { id: created.id }, page)).state,
+		).toBe("paused");
+		// Continue is refused while the sandboxes are full.
+		for (let i = 0; i < 3; i++) await call(on().agents.chats.create, {}, page);
+		const full = await failure(
+			call(on().agents.chats.continue, { id: created.id }, page),
+		);
+		expect(full.code).toBe("TOO_MANY_REQUESTS");
+		expect(full.data?.reason).toBe("no_room");
+		expect(
+			await call(
+				on({ maxSandboxes: 5 }).agents.chats.continue,
+				{ id: created.id },
+				chat,
+			),
+		).toMatchObject({ state: "starting", desired: "run", pauseReason: null });
+		expect(signals.at(-1)).toMatchObject({
+			chatId: created.id,
+			signal: "wake",
+		});
+		const again = await failure(
+			call(
+				on({ maxSandboxes: 5 }).agents.chats.continue,
+				{ id: created.id },
+				page,
+			),
+		);
+		expect(again.data?.reason).toBe("not_paused");
+
+		// Idle: a message brings it back up.
+		await setChatState(db, created.id, "ready", new Date());
+		await finishAll(created.id);
+		expect(await markIdle(db, created.id, new Date())).toBe(true);
+		await markPaused(db, created.id, new Date());
+		await call(
+			on({ maxSandboxes: 5 }).agents.chats.send,
+			{ id: created.id, text: "wake up" },
+			page,
+		);
+		expect(
+			await call(on().agents.chats.get, { id: created.id }, page),
+		).toMatchObject({ state: "starting", desired: "run" });
+	});
+
+	test("refuses to continue when the substrate is not ready", async () => {
+		const created = await call(on().agents.chats.create, { text: "one" }, page);
+		await call(on().agents.chats.pause, { id: created.id }, page);
+		await markPaused(db, created.id, new Date());
+		probe = { state: "host_down" };
+		const down = await failure(
+			call(on().agents.chats.continue, { id: created.id }, page),
+		);
+		expect(down.data?.reason).toBe("substrate_host_down");
 	});
 });
