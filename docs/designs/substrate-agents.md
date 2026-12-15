@@ -64,7 +64,7 @@ Substrate host (`apps/substrate/src/config.ts`). It reads the same `.env`:
 
 The host clears every `*proxy*` variable before it calls `ax`, as the proof of concept does. (It cleared `AX_SERVER` too until `AX_SERVER` became a setting.)
 
-`scripts/dev.sh` starts a third process, `substrate` (`bun apps/substrate/src/main.ts`, log `.tmp/dev/substrate.log`), only when `AGENTS_RUNTIME=substrate`. `start`, `stop`, `restart` and `status` cover it. Compose and the chart do not get it.
+`scripts/dev.sh` starts a third process, `substrate` (`bun apps/substrate/src/main.ts`, log `.tmp/dev/substrate.log`), only when `AGENTS_RUNTIME=substrate`. `start`, `stop`, `restart` and `status` cover it. Compose does not get it; the chart does, behind `substrate.enabled` (see "In the cluster").
 
 ### Off, or out of reach
 
@@ -640,4 +640,28 @@ Done on 2026-12-14 on the branch `substrate-chat`, after slices 5 to 7. Where th
 - **A real schedule** on a throwaway Temporal dev server: an agent file with a cron one minute ahead (`APP_TIMEZONE=UTC`) was reconciled into `exporter-agent-smoke-scheduled`, fired at 23:11:00, and the API made chat 15 (`startedBy: schedule`, message "topic: lighthouse" and the file's message), which answered "scheduled: lighthouse" at 23:11:39; a manual trigger while it was working answered 409 `still_running`. Left alone, the chat ended on its own at 23:41:48, 30 minutes after its answer: state `ended`, no error, its task gone from `ax get tasks`, its transcript kept.
 - **Transport.** `ax ssh` failed often on its port-forward to the router ("timed out waiting for port-forward to svc/atenet-router", "Service atenet-router does not have a service port 80") and once on the server's gRPC ("while waiting for connections to become ready"); each failed turn stream was retried by Temporal and re-attached, and each dropped watcher was started again. No scenario failed on transport.
 - **Orphaned port-forwards (ax, not the app).** An `ax ssh` whose port-forward to the router times out leaves its `kubectl port-forward` running with no parent; about 30 piled up on the Mac during these checks. One that ends normally or is stopped with SIGTERM leaves none (checked by hand). Worth reporting to ax.
+
+## In the cluster
+
+Prepared on 2026-12-14 on the branch `substrate-chat`; not deployed.
+
+### What was built
+
+- **`AX_CONTEXT=none`** names no kube context: ax, and the kubectl that `ax ssh` starts, use the pod's ServiceAccount. Unset is still `admin@talos-default`.
+- **The image** `apps/substrate/Dockerfile` (`exporter-substrate`, built and pinned by `.github/workflows/deploy.yml` with the API and the worker): the host on `oven/bun:1.4.4-debian`, `ax` built from `github.com/google/ax` at `v0.4.0-rc.1` (the build checks the commit, `2701b10b`), and kubectl `v1.36.0`, the release ax itself pins, checked against dl.k8s.io's digests. No Python: `exporter-agent.py` is only read here and runs in the sandbox.
+- **The chart** renders, only when `substrate.enabled`: the Deployment `exporter-substrate` (one replica, `Recreate`, the same secret and env map as the worker, `AX_CONTEXT: none`, a shared process namespace so exited kubectl processes are reaped), its ServiceAccount, and the RBAC below; the API gets `AGENTS_RUNTIME=substrate` and `SUBSTRATE_MAX_SANDBOXES` (`substrate.maxSandboxes`, shared with the host) only then. Off, the rendered chart is unchanged.
+- **The cluster's values** (home-systems, `k8s/applications/exporter.yaml`): `api.env.AGENTS_ENABLED`, `substrate.enabled`, `AX_SERVER=http://ax-server.ax-system.svc.cluster.local:8080`, `CHAT_MODEL` and the task prefix `exporter-prd-chat-` (a development host on the same ax uses `exporter-chat-`, and chat IDs of two databases would name the same task).
+
+### How `ax ssh` reaches a sandbox (ax v0.4.0-rc.1, `cmd/ax/main.go` `dialGuest`)
+
+`ax ssh` asks ax-server for the task (`GetTask`, through `--server`), then connects to the sandbox itself, not through ax-server: to Agent Substrate's router `atenet-router` in `ate-system`, which accepts only mTLS clients whose SPIFFE id is in `ingressAllowedSpiffeIds` (ax-server's). With `ATENET_ROUTER_ADDR` set the CLI dials it in plaintext, and the router has no plaintext listener, so that path does not work here. Otherwise (`internal/tunnel/router_tls.go`) it reads the live ClusterTrustBundle, creates a PodCertificateRequest in `ax-system` for the ServiceAccount `ax-server` (the signer `podidentity.podcert.ate.dev/identity` issues it ax-server's identity), caches it for up to 30 minutes under `~/.ax`, and runs `kubectl port-forward svc/atenet-router :443` in `ate-system` for every call. So in the cluster the host still starts a kubectl port-forward per `ax ssh`; it goes to the API server inside the cluster instead of across the tailnet. The chart grants exactly those calls: `get` and `list` on `clustertrustbundles`; `create`, `get` and `delete` on `podcertificaterequests` in `ax-system`; `get` on the Service `atenet-router`, `get`, `list` and `watch` on pods, and `create` on `pods/portforward` in `ate-system`. The second grant lets the host act as ax-server towards the router, as Yuri's admin kubeconfig does today.
+
+### Not verified until a real deploy
+
+- That the API server accepts a PodCertificateRequest from a ServiceAccount (with RBAC only) for a pod that does not exist, as it does for the admin kubeconfig, and that the signer issues it.
+- That kubectl inside the pod finds the in-cluster config with no kubeconfig and no `--context`, and that the port-forward through the ambient mesh to the API server works.
+- How fast and how reliable `ax ssh` is from inside the cluster (from the Mac: 9 to 17 s, 2 of 5 failing).
+- Whether timed-out `ax ssh` calls leave kubectl port-forwards running in the pod, as on the Mac, and how much memory they hold (the limit is 1536Mi).
+- The substrate image built for amd64 (only arm64 was built, on the Mac) and the first CI pin of `imageTags.substrate`.
+- Migrations 0037 and 0038 on the cluster's database.
 
