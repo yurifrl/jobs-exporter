@@ -17,6 +17,10 @@ spec:
       # those hosts), so Kubernetes would inject API_PORT=tcp://... and
       # break the API. No service-link env vars.
       enableServiceLinks: false
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       # The kubelet writes these into /etc/hosts; entrypoint.sh adds them too.
       hostAliases:
         - ip: "0.0.0.0"

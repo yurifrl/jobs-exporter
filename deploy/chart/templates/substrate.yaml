@@ -40,6 +40,10 @@ spec:
       # The Services are named `api` and `firecrawl`; no service-link env vars
       # (see worker.yaml).
       enableServiceLinks: false
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       # An `ax ssh` whose port-forward times out can leave its kubectl behind
       # (seen on the Mac); with a shared process namespace the pause container
       # is PID 1 and reaps what exits, instead of Bun.
