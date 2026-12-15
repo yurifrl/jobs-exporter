@@ -52,6 +52,16 @@ describe("loadConfig", () => {
 		});
 	});
 
+	it("names no kube context when AX_CONTEXT is none (in the cluster)", () => {
+		expect(loadConfig({ ...base, AX_CONTEXT: "none" }).axContext).toBeNull();
+		expect(loadConfig({ ...base, AX_CONTEXT: " " }).axContext).toBe(
+			"admin@talos-default",
+		);
+		expect(loadConfig({ ...base, AX_CONTEXT: "kind-ax" }).axContext).toBe(
+			"kind-ax",
+		);
+	});
+
 	it("refuses any Gateway but claude-code (S77)", () => {
 		expect(() =>
 			loadConfig({ ...base, SUBSTRATE_GATEWAY: "open-web" }),

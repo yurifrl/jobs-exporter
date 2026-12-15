@@ -16,6 +16,9 @@ export const DEFAULT_IMAGE =
 /** The only Gateway known to keep LinkedIn out (S77). */
 export const GATEWAY = "claude-code";
 
+/** `AX_CONTEXT=none`: name no kube context (the host runs in the cluster). */
+export const AX_CONTEXT_NONE = "none";
+
 export const DEFAULT_API_URL = "http://127.0.0.1:4400";
 
 /** `agents/` at the repository root, found from this file's location. */
@@ -30,8 +33,12 @@ export type SubstrateConfig = {
 	apiUrl: string;
 	/** `AX_PATH`: the `ax` program; tests point it at the fake. */
 	axPath: string;
-	/** `AX_CONTEXT`: the kube context every `ax` call names. */
-	axContext: string;
+	/**
+	 * `AX_CONTEXT`: the kube context every `ax` call names; null (`none`):
+	 * no `--context`, so ax and the kubectl it starts use the pod's own
+	 * service account (in the cluster).
+	 */
+	axContext: string | null;
 	/**
 	 * `AX_SERVER`: the ax server every `ax` call names with `--server` (in the
 	 * tailnet, http://ax.syscd.space:18080); null: ax's own kubectl tunnel.
@@ -96,7 +103,7 @@ export function loadConfig(env: Env = process.env): SubstrateConfig {
 		databaseUrl: required(env, "DATABASE_URL"),
 		apiUrl: env.API_URL?.trim() || DEFAULT_API_URL,
 		axPath: env.AX_PATH?.trim() || "ax",
-		axContext: env.AX_CONTEXT?.trim() || AX_CONTEXT_DEFAULT,
+		axContext: axContext(env),
 		axServer,
 		image: env.SUBSTRATE_IMAGE?.trim() || DEFAULT_IMAGE,
 		gateway: GATEWAY,
@@ -109,6 +116,12 @@ export function loadConfig(env: Env = process.env): SubstrateConfig {
 			? resolve(env.AGENTS_DIR.trim())
 			: DEFAULT_AGENTS_DIR,
 	};
+}
+
+/** `AX_CONTEXT`: unset is the Mac's context, `none` names no context. */
+function axContext(env: Env): string | null {
+	const raw = env.AX_CONTEXT?.trim() || AX_CONTEXT_DEFAULT;
+	return raw === AX_CONTEXT_NONE ? null : raw;
 }
 
 function positiveInteger(env: Env, name: string, fallback: number): number {

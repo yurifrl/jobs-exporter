@@ -20,10 +20,17 @@ describe("ax", () => {
 	const servers = async () =>
 		(await readFile(path.join(dir, "servers.log"), "utf8")).trim().split("\n");
 
-	function ax(server: string | null, env: Record<string, string> = {}) {
+	const contexts = async () =>
+		(await readFile(path.join(dir, "contexts.log"), "utf8")).trim().split("\n");
+
+	function ax(
+		server: string | null,
+		env: Record<string, string> = {},
+		context: string | null = "fake",
+	) {
 		return createAx({
 			path: FAKE_AX,
-			context: "fake",
+			context,
 			server,
 			env: { ...process.env, FAKE_AX_DIR: dir, ...env },
 			pauseMs: () => 10,
@@ -43,6 +50,16 @@ describe("ax", () => {
 	it("names no server when it is unset", async () => {
 		await ax(null).run(["get", "tasks"]);
 		expect(await servers()).toEqual(["-"]);
+	});
+
+	it("names the kube context when it is set, and none in the cluster", async () => {
+		await ax(null).run(["get", "tasks"]);
+		await ax(null, {}, null).run(["get", "tasks"]);
+		await ax("http://ax.example:18080", {}, null).stream(["get", "tasks"], {
+			onLine: () => {},
+		});
+		expect(await contexts()).toEqual(["fake", "-", "-"]);
+		expect(await servers()).toEqual(["-", "-", "http://ax.example:18080"]);
 	});
 
 	it("retries when ax ssh's port-forward to the router does not open", async () => {

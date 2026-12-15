@@ -93,7 +93,7 @@ async function run(config: SubstrateConfig): Promise<void> {
 			}),
 		});
 		console.log(
-			`Substrate host started: task queue "${SUBSTRATE_TASK_QUEUE}", Temporal at ${config.temporalAddress}, ax context ${config.axContext}${config.axServer ? ` through ${config.axServer}` : ""}, tasks named ${config.taskPrefix}<id>, model ${config.chatModel ?? "(CHAT_MODEL unset)"}`,
+			`Substrate host started: task queue "${SUBSTRATE_TASK_QUEUE}", Temporal at ${config.temporalAddress}, ax context ${config.axContext ?? "(none: in-cluster service account)"}${config.axServer ? ` through ${config.axServer}` : ""}, tasks named ${config.taskPrefix}<id>, model ${config.chatModel ?? "(CHAT_MODEL unset)"}`,
 		);
 		await worker.run();
 		console.log("Substrate host stopped.");

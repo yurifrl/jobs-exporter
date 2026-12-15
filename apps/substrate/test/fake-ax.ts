@@ -16,7 +16,8 @@
 // "error reading server preface". `FAKE_AX_FAIL=router` makes the first call
 // fail as `ax ssh` does when its port-forward to the cluster's router does not
 // open. Every call is appended to `<FAKE_AX_DIR>/calls.log` (without the
-// global flags), and the `--server` it named (or `-`) to `servers.log`.
+// global flags), the `--server` it named (or `-`) to `servers.log`, and the
+// `--context` it named (or `-`) to `contexts.log`.
 
 import { spawnSync } from "node:child_process";
 import {
@@ -40,12 +41,15 @@ const AGENT = new URL("../src/sandbox/exporter-agent.py", import.meta.url)
 
 let args = process.argv.slice(2);
 let server = "-";
+let context = "-";
 while (args[0] === "--context" || args[0] === "--server") {
 	if (args[0] === "--server") server = args[1] ?? "";
+	else context = args[1] ?? "";
 	args = args.slice(2);
 }
 appendFileSync(path.join(dir, "calls.log"), `${JSON.stringify(args)}\n`);
 appendFileSync(path.join(dir, "servers.log"), `${server}\n`);
+appendFileSync(path.join(dir, "contexts.log"), `${context}\n`);
 const routerFailed = path.join(dir, "router-failed");
 if (process.env.FAKE_AX_FAIL === "router" && !existsSync(routerFailed)) {
 	writeFileSync(routerFailed, "");

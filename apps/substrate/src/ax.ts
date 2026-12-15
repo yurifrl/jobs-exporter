@@ -2,7 +2,9 @@
 // (`AX_PATH`), with an argument array and never a shell. spawn-rule.test.ts
 // holds it to that.
 //
-// Every call names the kube context, and the ax server when the host has one
+// Every call names the kube context when the host has one (`AX_CONTEXT`; in
+// the cluster it has none, and ax and its kubectl use the pod's service
+// account), and the ax server when the host has one
 // (`AX_SERVER`, `server` here): control calls (get, apply, resume, suspend,
 // delete) then go straight to it, through the tailnet gateway, instead of
 // through ax's own kubectl tunnel to the cluster. Every proxy variable is
@@ -56,7 +58,8 @@ export type Ax = {
 
 export type AxOptions = {
 	path: string;
-	context: string;
+	/** `AX_CONTEXT`: the kube context every call names; null: none. */
+	context: string | null;
 	/** `AX_SERVER`: the ax server every call names with `--server`; none: ax's own tunnel. */
 	server?: string | null;
 	/** The environment to clean; default the process's. */
@@ -80,6 +83,7 @@ export function createAx(options: AxOptions): Ax {
 	const env = axEnvironment(options.env ?? process.env);
 	const tries = options.tries ?? 5;
 	const pause = options.pauseMs ?? (() => 2000 + Math.random() * 4000);
+	const context = options.context ? ["--context", options.context] : [];
 	const server = options.server ? ["--server", options.server] : [];
 	// The first call opens the tunnel alone; the others wait for it.
 	let opened: Promise<unknown> | undefined;
@@ -89,15 +93,11 @@ export function createAx(options: AxOptions): Ax {
 		signal?: AbortSignal,
 		stdin?: string,
 	) {
-		const child = spawn(
-			options.path,
-			["--context", options.context, ...server, ...args],
-			{
-				env,
-				stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-				signal,
-			},
-		);
+		const child = spawn(options.path, [...context, ...server, ...args], {
+			env,
+			stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+			signal,
+		});
 		if (stdin !== undefined) child.stdin?.end(stdin);
 		return child;
 	}

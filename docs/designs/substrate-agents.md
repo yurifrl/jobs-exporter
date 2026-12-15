@@ -51,7 +51,7 @@ Substrate host (`apps/substrate/src/config.ts`). It reads the same `.env`:
 
 - `TEMPORAL_ADDRESS`, `DATABASE_URL` and `API_URL`, as the worker does.
 - `AX_PATH`: default `ax`. Tests point it at the fake.
-- `AX_CONTEXT`: default `admin@talos-default`.
+- `AX_CONTEXT`: default `admin@talos-default`. `none` (added for the cluster) names no context: ax, and the kubectl that `ax ssh` starts, use the pod's in-cluster service account.
 - `SUBSTRATE_IMAGE`: default the digest above.
 - `SUBSTRATE_GATEWAY`: default `claude-code`. Any other value stops the host (S77): `SUBSTRATE_GATEWAY must be claude-code: it is the only Gateway known to keep LinkedIn out`.
 - `SUBSTRATE_TASK_PREFIX`: default `exporter-chat-`. Tests use `exporter-test-`.
