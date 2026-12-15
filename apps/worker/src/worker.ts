@@ -150,6 +150,9 @@ function describe(error: unknown): string {
 
 try {
 	await run(loadConfig());
+	// Exit explicitly: Temporal's native runtime can keep the event loop alive
+	// after a drain, and a worker that never ends is never restarted.
+	process.exit(0);
 } catch (error) {
 	// One line, no stack trace; the API prints its errors the same way. A
 	// ConfigError (ours or the store's) names the variable and nothing else.
@@ -158,5 +161,9 @@ try {
 			? `worker: ${error.message}`
 			: `worker: failed: ${describe(error)}`,
 	);
-	process.exitCode = 1;
+	// Exit explicitly, not with `exitCode`: after a failed start (Temporal briefly
+	// down) the native runtime held the process open for 11 hours, and the pod sat
+	// "Running" with a dead worker, so Kubernetes never restarted it. `run()`'s
+	// `finally` blocks have closed the connection and the database by now.
+	process.exit(1);
 }
