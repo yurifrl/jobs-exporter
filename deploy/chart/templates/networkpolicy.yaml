@@ -21,3 +21,13 @@ spec:
                 values: [exporter-api, exporter-worker]
       ports:
         - {protocol: TCP, port: 3002}
+        # Istio ambient: mesh traffic from those pods arrives through ztunnel
+        # on the HBONE port, not on 3002.
+        - {protocol: TCP, port: 15008}
+    # Istio ambient rewrites the kubelet's probes to come from this link-local
+    # address. Without this rule the readiness probe is denied and the pod
+    # never becomes Ready.
+    - from:
+        - ipBlock: {cidr: 169.254.7.127/32}
+      ports:
+        - {protocol: TCP, port: 3002}

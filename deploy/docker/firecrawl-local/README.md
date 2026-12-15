@@ -27,7 +27,7 @@ The port is published on `127.0.0.1` only.
 
 ### seccomp.json
 
-Playwright's published profile, unmodified. It is Docker's default profile plus `clone`, `setns` and `unshare`. JSON has no comments, so the provenance is here:
+Playwright's published profile plus the syscalls Docker's default profile has gained since (`openat2`, `close_range`, `faccessat2`, `pidfd_open` and 26 more) and `clone3`. Without the first group runc's own init segfaults under the profile (libpathrs opening procfs); without `clone3` glibc gets EPERM instead of ENOSYS and cannot start threads. Playwright's profile is Docker's default plus `clone`, `setns` and `unshare`. JSON has no comments, so the provenance is here:
 
 - Source: https://raw.githubusercontent.com/microsoft/playwright/main/utils/docker/seccomp_profile.json (fetched 2026-11-22)
 - Licence: Apache-2.0 (Microsoft Playwright, https://github.com/microsoft/playwright/blob/main/LICENSE)
