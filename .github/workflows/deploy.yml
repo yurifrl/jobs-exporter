@@ -71,6 +71,8 @@ jobs:
             dockerfile: apps/api/Dockerfile
           - image: exporter-worker
             dockerfile: apps/worker/Dockerfile
+          - image: exporter-substrate
+            dockerfile: apps/substrate/Dockerfile
     env:
       IMAGE: ${{ github.repository_owner }}/${{ matrix.image }}
       TAG: ${{ needs.changes.outputs.tag }}
@@ -194,7 +196,7 @@ jobs:
           for attempt in 1 2 3; do
             git fetch origin main
             git checkout -B deploy-pin origin/main
-            yq -i ".imageTags.api = \"${TAG}\" | .imageTags.worker = \"${TAG}\"" deploy/chart/values.yaml
+            yq -i ".imageTags.api = \"${TAG}\" | .imageTags.worker = \"${TAG}\" | .imageTags.substrate = \"${TAG}\"" deploy/chart/values.yaml
             yq -i ".imageTags.firecrawl = \"${FC_TAG}\"" deploy/chart/values.yaml
             if git diff --quiet -- deploy/chart/values.yaml; then
               echo "values.yaml already pins ${TAG}, nothing to commit"
