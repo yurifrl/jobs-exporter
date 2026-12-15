@@ -1,13 +1,16 @@
 # Image tags, rewritten by .github/workflows/deploy.yml with yq. Keep this
-# block at the top level with these three keys.
+# block at the top level with these four keys. `substrate` is empty until the
+# first build of exporter-substrate pins it.
 imageTags:
   api: sha-7fcb090
   worker: sha-7fcb090
   firecrawl: fc-450a5af3349e-multiarch
+  substrate: ""
 images:
   api: ghcr.io/yurifrl/exporter-api
   worker: ghcr.io/yurifrl/exporter-worker
   firecrawl: ghcr.io/yurifrl/exporter-firecrawl
+  substrate: ghcr.io/yurifrl/exporter-substrate
 # Page and API host. `host` is the canonical one (APP_URL); `extraHosts` are
 # also routed and accepted by the origin check.
 host: exporter.example.com
@@ -73,6 +76,39 @@ worker:
   resources:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {memory: 1Gi}
+# The substrate host (apps/substrate): sandbox chats on ax. Off by default;
+# turn it on together with api.env AGENTS_ENABLED and AGENTS_RUNTIME=substrate.
+substrate:
+  enabled: false
+  replicas: 1
+  # Chats holding a sandbox at once (1 to 20); the API and the host must agree.
+  maxSandboxes: 3
+  # Added to api.env only while the host is enabled (a key in api.env wins).
+  # Sandbox chats also need api.env AGENTS_ENABLED.
+  apiEnv:
+    AGENTS_RUNTIME: substrate
+    SUBSTRATE_MAX_SANDBOXES: "{{ .Values.substrate.maxSandboxes }}"
+  # Where ax and Agent Substrate run; the RBAC in substrate.yaml goes there.
+  ax:
+    namespace: ax-system
+    substrateNamespace: ate-system
+  env:
+    TEMPORAL_ADDRESS: "{{ .Values.temporalAddress }}"
+    API_URL: http://api:4400
+    # In the cluster: no kube context, so ax and its kubectl use the pod's
+    # ServiceAccount.
+    AX_CONTEXT: none
+    # The ax server, such as http://ax-server.ax-system.svc.cluster.local:8080.
+    AX_SERVER: ""
+    SUBSTRATE_MAX_SANDBOXES: "{{ .Values.substrate.maxSandboxes }}"
+    # A chat's task is <prefix><chat id>. Another host on the same ax (a
+    # development one) must use a different prefix.
+    SUBSTRATE_TASK_PREFIX: exporter-chat-
+  resources:
+    requests: {cpu: 100m, memory: 384Mi}
+    # Bun and the Temporal worker, plus an ax and a kubectl per `ax ssh` in
+    # flight (a watcher and a turn per live chat, and each answer).
+    limits: {memory: 1536Mi}
 migrate:
   resources:
     requests: {cpu: 50m, memory: 128Mi}
