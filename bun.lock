@@ -77,6 +77,33 @@
         "typescript": "catalog:",
       },
     },
+    "apps/substrate": {
+      "name": "@exporter/substrate",
+      "version": "0.0.0",
+      "dependencies": {
+        "@exporter/agents": "workspace:*",
+        "@exporter/contract": "workspace:*",
+        "@exporter/sources": "workspace:*",
+        "@exporter/store": "workspace:*",
+        "@orpc/client": "catalog:",
+        "@orpc/openapi-client": "catalog:",
+        "@temporalio/activity": "1.25.0",
+        "@temporalio/client": "1.25.0",
+        "@temporalio/common": "1.25.0",
+        "@temporalio/worker": "1.25.0",
+        "drizzle-orm": "catalog:",
+      },
+      "devDependencies": {
+        "@temporalio/testing": "1.25.0",
+        "@temporalio/workflow": "1.25.0",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "drizzle-kit": "0.31.11",
+        "postgres": "4.1.1",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "apps/web": {
       "name": "@exporter/web",
       "version": "0.0.0",
@@ -536,6 +563,8 @@
     "@exporter/study": ["@exporter/study@workspace:packages/study"],
 
     "@exporter/submissions": ["@exporter/submissions@workspace:packages/submissions"],
+
+    "@exporter/substrate": ["@exporter/substrate@workspace:apps/substrate"],
 
     "@exporter/web": ["@exporter/web@workspace:apps/web"],
 

@@ -274,10 +274,17 @@ export const APP_HOSTS: ReadonlySet<string> = new Set([
 	"api",
 ]);
 
+/** The API's stream of sandbox chat changes, outside `/api/` (read only). */
+export const APP_STREAM_PATH = "/agents/stream";
+/** The agents' webhook, outside `/api/` (`POST /hooks/agents/<name>`). */
+export const APP_HOOKS_PREFIX = "/hooks/agents/";
+
 /**
  * Sends a request to the app's own API, under `/api/` (the worker's
- * scheduled runs ask it to start a run). Refuses any host not on
- * `APP_HOSTS` and any other path. Never follows a redirect.
+ * scheduled runs ask it to start a run), to its chat stream
+ * (`/agents/stream`, which the substrate smoke check reads) or to an agent's
+ * webhook (`/hooks/agents/<name>`, which `smoke webhook` calls). Refuses any
+ * host not on `APP_HOSTS` and any other path. Never follows a redirect.
  */
 export async function appFetch(
 	input: string | URL,
@@ -300,9 +307,13 @@ export async function appFetch(
 			`appFetch: ${url.hostname} is not the app's own API`,
 		);
 	}
-	if (!url.pathname.startsWith("/api/")) {
+	if (
+		!url.pathname.startsWith("/api/") &&
+		url.pathname !== APP_STREAM_PATH &&
+		!/^\/hooks\/agents\/[a-z0-9-]+$/.test(url.pathname)
+	) {
 		throw new AccessRefusedError(
-			`appFetch: only the API's /api/ routes, got ${url.pathname}`,
+			`appFetch: only the API's /api/ routes, ${APP_STREAM_PATH} and ${APP_HOOKS_PREFIX}<name>, got ${url.pathname}`,
 		);
 	}
 	const send = options.fetch ?? globalThis.fetch;

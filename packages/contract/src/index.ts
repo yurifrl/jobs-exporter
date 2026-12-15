@@ -3,6 +3,15 @@ import * as z from "zod";
 import type { OperationMeta } from "./effect.ts";
 import {
 	AddStageInput,
+	AgentChat,
+	AgentChatCreateInput,
+	AgentChatDeleteOutput,
+	AgentChatDetail,
+	AgentChatListInput,
+	AgentChatListOutput,
+	AgentChatMessage,
+	AgentChatRetryInput,
+	AgentChatSendInput,
 	AgentDefinition,
 	AgentListRunsInput,
 	AgentListRunsOutput,
@@ -1305,6 +1314,98 @@ export const contract = {
 			})
 			.input(ById)
 			.output(AgentRun),
+		// Sandbox chats (docs/designs/substrate-agents.md): one agent per ax
+		// sandbox, under AGENTS_RUNTIME=substrate. An agent in a sandbox uses
+		// none of these; it has only its MCP tools.
+		chats: {
+			create: write
+				.route({
+					method: "POST",
+					path: "/agents/chats",
+					summary:
+						"Start a sandbox chat: an agent in its own ax sandbox (AGENTS_RUNTIME=substrate), with a first message. Without agent it is a blank chat with only a harness (page and CLI only). Returns the chat at once, in state starting; tell Yuri to watch it at #agents/<id>",
+				})
+				.input(AgentChatCreateInput)
+				.output(AgentChat),
+			send: write
+				.route({
+					method: "POST",
+					path: "/agents/chats/{id}/messages",
+					summary:
+						"Queue a message to a sandbox chat; it runs after the messages before it. Refused for a chat that is deleted or being deleted",
+				})
+				.input(AgentChatSendInput)
+				.output(AgentChatMessage),
+			// A retry may do again what the failed attempt did (files, commands,
+			// app writes): a person decides, not chat or MCP (S74).
+			retry: write
+				.meta({ effect: "write", attendedOnly: true })
+				.route({
+					method: "POST",
+					path: "/agents/chats/{id}/messages/{messageId}/retry",
+					summary:
+						"Run a failed or stopped message of a sandbox chat again, as a new attempt at the end of the queue. What the failed attempt did in the sandbox or the app stays; a retry may do it again",
+				})
+				.input(AgentChatRetryInput)
+				.output(AgentChatMessage),
+			stop: write
+				.route({
+					method: "POST",
+					path: "/agents/chats/{id}/stop",
+					summary:
+						"Stop the turn a sandbox chat is running: the agent's process ends, the message is stopped and the agent forgets it; what it did stays, and queued messages run after it",
+				})
+				.input(ById)
+				.output(AgentChat),
+			pause: write
+				.route({
+					method: "POST",
+					path: "/agents/chats/{id}/pause",
+					summary:
+						"Pause a sandbox chat: a running turn is stopped and the sandbox is suspended, freeing its place; its files and memory stay. Messages sent meanwhile wait until Continue",
+				})
+				.input(ById)
+				.output(AgentChat),
+			continue: write
+				.route({
+					method: "POST",
+					path: "/agents/chats/{id}/continue",
+					summary:
+						"Bring a paused or failed sandbox chat back up (refused when the sandboxes are all in use); its queued messages then run",
+				})
+				.input(ById)
+				.output(AgentChat),
+			list: read
+				.route({
+					method: "GET",
+					path: "/agents/chats",
+					summary:
+						"List sandbox chats, newest first, of one agent, one submission or one state, or all but the deleted ones; with the change feed's cursor",
+				})
+				.input(AgentChatListInput)
+				.output(AgentChatListOutput),
+			get: read
+				.route({
+					method: "GET",
+					path: "/agents/chats/{id}",
+					summary:
+						"Read a sandbox chat: its state, every message in order with each reply's thinking, text and tool calls, and the chats it started",
+				})
+				.input(ById)
+				.output(AgentChatDetail),
+			// Destroys the sandbox's files and the agents under it, which the
+			// app cannot restore: a person deletes, not chat or MCP.
+			delete: write
+				.meta({ effect: "write", attendedOnly: true })
+				.route({
+					method: "DELETE",
+					path: "/agents/chats/{id}",
+					summary:
+						"Delete a sandbox chat, its sandbox and every chat it started; the transcript goes too and a tombstone stays",
+				})
+				.input(ById)
+				.output(AgentChatDeleteOutput),
+		},
 	},
 
 	// The study section (ST2): topic pages of study blocks, sources, cards

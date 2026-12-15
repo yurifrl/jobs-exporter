@@ -23,7 +23,12 @@ spec:
           ports:
             - {name: http, containerPort: 4400}
           envFrom: {{- include "exporter.secretEnvFrom" . | nindent 12 }}
-          env: {{- include "exporter.env" (dict "env" .Values.api.env "root" .) | nindent 12 }}
+          {{- /* The substrate host's settings for the API, only while it is on. */}}
+          {{- $env := .Values.api.env }}
+          {{- if .Values.substrate.enabled }}
+          {{- $env = merge (deepCopy .Values.api.env) .Values.substrate.apiEnv }}
+          {{- end }}
+          env: {{- include "exporter.env" (dict "env" $env "root" .) | nindent 12 }}
           readinessProbe:
             tcpSocket: {port: 4400}
             periodSeconds: 10

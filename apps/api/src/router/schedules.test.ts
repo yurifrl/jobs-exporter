@@ -50,6 +50,7 @@ describe("schedules.list", () => {
 					kind: "feed" as const,
 					filterId: null,
 					plugin: "remotive.api",
+					agent: null,
 					spec: "every 24h",
 					nextRunAt: "2026-11-22T00:00:00.000Z",
 				},

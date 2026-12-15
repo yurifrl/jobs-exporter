@@ -76,6 +76,7 @@ export function StudyCompany({ id }: { id: number }) {
 							data={data}
 							cvItems={cv.data?.items ?? []}
 							agentsEnabled={agents.data?.enabled ?? false}
+							substrate={agents.data?.runtime === "substrate"}
 							reload={() => reload({ quiet: true })}
 						/>
 					)}
@@ -90,11 +91,14 @@ export function WarRoom({
 	data,
 	cvItems = [],
 	agentsEnabled = false,
+	substrate = false,
 	reload = () => {},
 }: {
 	data: WarRoomData;
 	cvItems?: CvItem[];
 	agentsEnabled?: boolean;
+	/** Agents run as sandbox chats (`agents.list` runtime). */
+	substrate?: boolean;
 	reload?: () => void;
 }) {
 	const apps = data.applications;
@@ -146,6 +150,7 @@ export function WarRoom({
 						<Brief
 							apps={apps}
 							agentsEnabled={agentsEnabled}
+							substrate={substrate}
 							focus={app.submissionId}
 						/>
 						<People data={data} />
@@ -649,21 +654,34 @@ function Stories({
 function Brief({
 	apps,
 	agentsEnabled,
+	substrate,
 	focus,
 }: {
 	apps: Application[];
 	agentsEnabled: boolean;
+	substrate: boolean;
 	focus: number;
 }) {
 	const briefs = apps.filter((a) => a.brief !== null);
-	const [run, setRun] = useState<{ id: number } | string | null>(null);
+	const [run, setRun] = useState<{ id: number; href: string } | string | null>(
+		null,
+	);
 	async function write() {
+		const inputs = [{ name: "submissionId", value: String(focus) }];
 		try {
-			const started = await client.agents.run({
-				name: "company-brief",
-				inputs: [{ name: "submissionId", value: String(focus) }],
-			});
-			setRun({ id: started.id });
+			if (substrate) {
+				const chat = await client.agents.chats.create({
+					agent: "company-brief",
+					inputs,
+				});
+				setRun({ id: chat.id, href: `#agents/${chat.id}` });
+			} else {
+				const started = await client.agents.run({
+					name: "company-brief",
+					inputs,
+				});
+				setRun({ id: started.id, href: `#agentrun/${started.id}` });
+			}
 		} catch (e) {
 			setRun(describeError(e));
 		}
@@ -687,8 +705,8 @@ function Brief({
 						</button>
 						{!agentsEnabled && <span className="st-small">Agents are off</span>}
 						{typeof run === "object" && run !== null && (
-							<a className="st-small" href={`#agentrun/${run.id}`}>
-								Run {run.id} started
+							<a className="st-small" href={run.href}>
+								{substrate ? "Chat" : "Run"} {run.id} started
 							</a>
 						)}
 						{typeof run === "string" && (

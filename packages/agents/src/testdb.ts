@@ -11,6 +11,13 @@ import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach } from "vitest";
+import {
+	agentChatMessages,
+	agentChatParts,
+	agentChatRequests,
+	agentChatSeq,
+	agentChats,
+} from "./chat-tables.ts";
 import { agentRunInputs, agentRunSteps, agentRuns } from "./tables.ts";
 
 export const databaseUrl = process.env.TEST_DATABASE_URL ?? "";
@@ -44,7 +51,16 @@ export function useDatabase() {
 		state.db = drizzle(state.client);
 		const statements = await generateMigration(
 			generateDrizzleJson({}),
-			generateDrizzleJson({ agentRuns, agentRunInputs, agentRunSteps }),
+			generateDrizzleJson({
+				agentRuns,
+				agentRunInputs,
+				agentRunSteps,
+				agentChatSeq,
+				agentChats,
+				agentChatMessages,
+				agentChatParts,
+				agentChatRequests,
+			}),
 		);
 		for (const statement of statements) {
 			// drizzle-kit names the public schema; build in ours instead.
@@ -60,7 +76,7 @@ export function useDatabase() {
 
 	beforeEach(async () => {
 		await state.client.unsafe(
-			"truncate agent_runs, agent_run_inputs, agent_run_steps restart identity cascade",
+			"truncate agent_runs, agent_run_inputs, agent_run_steps, agent_chats, agent_chat_messages, agent_chat_parts, agent_chat_requests restart identity cascade",
 		);
 	});
 

@@ -1,0 +1,12 @@
+name: smoke-hook
+description: Smoke check of the webhook (S75), answering the word it was sent
+inputs:
+  source: { type: text, description: Who sent it, required: false }
+harness: claude-code
+shell: false
+maxTurnMinutes: 5
+webhook: true
+instructions: |
+  You check that the agents' webhook works. The message you get holds one
+  made-up code word in capital letters. Answer in one line: "received" and the
+  code word. Do nothing else.

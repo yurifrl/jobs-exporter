@@ -7,6 +7,7 @@
 import {
 	type AgentDefinition as AgentFile,
 	checkInputs,
+	checkRuntime,
 	createRunIfRoom,
 	finishRun,
 	getRun,
@@ -23,6 +24,7 @@ import type {
 	AgentRunDetail,
 	AgentRunStep,
 	AgentSummary,
+	SubstrateStatus,
 } from "@exporter/contract";
 import { submissions } from "@exporter/submissions";
 import { ORPCError } from "@orpc/server";
@@ -44,6 +46,8 @@ export type AgentsDeps = {
 	operations: KnownOperations;
 	startAgentRun: StartAgentRun;
 	cancelAgentRun: CancelAgentRun;
+	/** Where sandbox chats stand; asked only under `AGENTS_RUNTIME=substrate`. */
+	substrateStatus?: () => Promise<SubstrateStatus>;
 };
 
 function toSummary(file: AgentFile): AgentSummary {
@@ -55,6 +59,11 @@ function toSummary(file: AgentFile): AgentSummary {
 		agents: file.agents,
 		model: file.model,
 		maxSteps: file.maxSteps,
+		harness: file.harness,
+		shell: file.shell,
+		maxTurnMinutes: file.maxTurnMinutes,
+		schedule: file.schedule,
+		webhook: file.webhook,
 		valid: file.valid,
 		error: file.error,
 	};
@@ -119,10 +128,22 @@ export function agentsRouter(deps: AgentsDeps) {
 	}
 
 	return {
-		list: os.agents.list.handler(async () => ({
-			enabled: settings.agentsEnabled,
-			agents: (await files()).map(toSummary),
-		})),
+		list: os.agents.list.handler(async () => {
+			const listed = {
+				enabled: settings.agentsEnabled,
+				agents: (await files()).map(toSummary),
+			};
+			// Under the default runtime the answer is what it was before
+			// sandbox chats; the page reads that as "off".
+			if (settings.runtime !== "substrate" || !deps.substrateStatus) {
+				return listed;
+			}
+			return {
+				...listed,
+				runtime: settings.runtime,
+				substrate: await deps.substrateStatus(),
+			};
+		}),
 
 		get: os.agents.get.handler(async ({ input }) => {
 			const file = await fileNamed(input.name);
@@ -144,11 +165,26 @@ export function agentsRouter(deps: AgentsDeps) {
 					data: { reason: "agents_off" },
 				});
 			}
+			// Under the substrate runtime agents run as chats in sandboxes (S71).
+			if (settings.runtime === "substrate") {
+				throw new ORPCError("PRECONDITION_FAILED", {
+					message:
+						'Refused "agents.run": agents run in sandboxes here (AGENTS_RUNTIME=substrate): start one with agents.chats.create (agent, inputs, text)',
+					data: { reason: "use_chats" },
+				});
+			}
 			const file = await fileNamed(input.name);
 			if (!file.valid) {
 				throw new ORPCError("BAD_REQUEST", {
 					message: `Refused "agents.run": agent "${file.name}" is not valid: ${file.error}`,
 					data: { reason: "agent_invalid" },
+				});
+			}
+			const needsSandbox = checkRuntime(file, "local");
+			if (needsSandbox !== undefined) {
+				throw new ORPCError("PRECONDITION_FAILED", {
+					message: `Refused "agents.run": ${needsSandbox}`,
+					data: { reason: "needs_sandbox" },
 				});
 			}
 			const checked = checkInputs(file, input.inputs);

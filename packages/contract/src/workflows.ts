@@ -46,7 +46,95 @@ export const WORKFLOWS = {
 	 * under the workflow ID stored in that row (`apply-run-<id>`).
 	 */
 	applyRun: "applyRunWorkflow",
+	/**
+	 * One sandbox chat (docs/designs/substrate-agents.md), workflow ID
+	 * `agent-chat-<id>`. The API starts it with `signalWithStart`; it calls
+	 * the substrate host's activities on `SUBSTRATE_TASK_QUEUE`.
+	 */
+	agentChat: "agentChatWorkflow",
+	/** Asks the substrate host whether `ax` answers (`agents.list`). */
+	substrateProbe: "substrateProbeWorkflow",
 } as const;
+
+/** The task queue of the substrate host (apps/substrate): activities only. */
+export const SUBSTRATE_TASK_QUEUE = "exporter-substrate";
+
+/**
+ * The chat workflow's signals. Each only wakes it: what to do is read from
+ * the chat's rows. `wake`: a message was queued or retried. `stop`: stop the
+ * current turn (not stored: it ends the turn running now). `pause` (slice
+ * 4). `delete`: `desired` is `deleted`.
+ */
+export const CHAT_SIGNALS = {
+	wake: "wake",
+	stop: "stop",
+	pause: "pause",
+	delete: "delete",
+} as const;
+export type ChatSignal = keyof typeof CHAT_SIGNALS;
+
+/** The chat workflow's one argument; continue-as-new carries only this. */
+export type AgentChatWorkflowArgs = { chatId: number };
+
+/** What the probe workflow says of the substrate. */
+export type SubstrateProbeResult =
+	| { state: "ready"; tasks: number }
+	| { state: "host_down" }
+	| { state: "unreachable"; error: string };
+
+/** One turn of a chat: the message and the attempt it runs as. */
+export type SubstrateTurnArgs = {
+	chatId: number;
+	messageId: number;
+	attempt: number;
+};
+
+/** How a turn ended. Its parts are already in Postgres. */
+export type SubstrateTurnResult =
+	| {
+			ok: true;
+			session: { id: string; at: string | null };
+			inputTokens: number;
+			outputTokens: number;
+	  }
+	| {
+			ok: false;
+			error: string;
+			inputTokens: number;
+			outputTokens: number;
+			/**
+			 * The turn left no output and its process is gone: the connection
+			 * or the harness's start failed. The workflow starts it again as a
+			 * new attempt, at most `MAX_AUTOMATIC_RETRIES` times (S74).
+			 */
+			noOutput?: boolean;
+	  };
+
+/**
+ * The substrate host's activities, on `SUBSTRATE_TASK_QUEUE`. A plain type,
+ * so the worker's workflows name them without importing the host; the host
+ * implements it with `satisfies SubstrateActivities`. Each reads the chat's
+ * row itself (its task, harness and session).
+ */
+export type SubstrateActivities = {
+	/** Creates or resumes the chat's task, waits until it runs, sets it up. */
+	substrateBringUp(args: { chatId: number }): Promise<{ taskName: string }>;
+	/** Runs (or re-attaches to) one turn and writes its parts as they stream. */
+	substrateTurn(args: SubstrateTurnArgs): Promise<SubstrateTurnResult>;
+	/** Ends the chat's running turn in the sandbox, if any. */
+	substrateStopTurn(args: { chatId: number }): Promise<void>;
+	/** Suspends the chat's task (slice 4). */
+	substrateSuspend(args: { chatId: number }): Promise<void>;
+	/** Deletes the chat's task; a task already gone is fine. */
+	substrateDelete(args: { chatId: number }): Promise<void>;
+	/** `ax get tasks`: how many tasks the substrate lists. */
+	substrateProbe(): Promise<{ tasks: number }>;
+	/**
+	 * Follows the chat's request spool and answers what its agent asks (app
+	 * operations, subagents) until cancelled. Runs beside the turns.
+	 */
+	substrateWatch(args: { chatId: number }): Promise<void>;
+};
 
 /** The fixed workflow ID of the classifier sweep: one at a time. */
 export const CLASSIFY_WORKFLOW_ID = "exporter-classify";
@@ -74,12 +162,14 @@ export type FeedSyncWorkflowArgs = { runId: number };
 
 /**
  * The scheduled-run workflow's one argument: the filter to run, the feed
- * plugin to sync, or the daily retention sweep (`retention.sweep`).
+ * plugin to sync, the daily retention sweep (`retention.sweep`), or the agent
+ * file whose `schedule` starts a sandbox chat (`agents.chats.create`, S75).
  */
 export type ScheduledRunWorkflowArgs =
 	| { kind: "filter"; filterId: number }
 	| { kind: "feed"; plugin: string }
-	| { kind: "sweep" };
+	| { kind: "sweep" }
+	| { kind: "agent"; agent: string };
 
 /** What the scheduled-run workflow returns: the API's answer, in short. */
 export type ScheduledRunResult = {
@@ -89,6 +179,8 @@ export type ScheduledRunResult = {
 	runIds: number[];
 	/** For a sweep: how many postings it expired. */
 	expired?: number;
+	/** For an agent: the chat it started. */
+	chatId?: number;
 	/** The API's message when it refused. */
 	message?: string;
 };

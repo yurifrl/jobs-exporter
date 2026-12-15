@@ -1,4 +1,4 @@
-import type { AgentRun } from "@exporter/contract";
+import { type AgentRun, SUBSTRATE_OFF_MESSAGE } from "@exporter/contract";
 import { useCallback, useEffect } from "react";
 import { client } from "../client.ts";
 import {
@@ -6,6 +6,7 @@ import {
 	AgentBadge,
 	AgentRunForm,
 } from "../components/AgentRunForm.tsx";
+import { useRefreshWhile } from "../components/RunStatus.tsx";
 import {
 	formatDateTime,
 	formatNumber,
@@ -13,6 +14,12 @@ import {
 	useLoad,
 } from "../components/ui.tsx";
 import { navigate } from "../route.ts";
+import { ChatList } from "./agents/ChatList.tsx";
+import { Conversation } from "./agents/Conversation.tsx";
+import { useAgentStream } from "./agents/useAgentStream.ts";
+
+/** How often the substrate line is read again. */
+const SUBSTRATE_REFRESH_MS = 10_000;
 
 /** Calls `refresh` every few seconds while some run is still running. */
 export function useRefreshWhileRunning(
@@ -28,33 +35,77 @@ export function useRefreshWhileRunning(
 }
 
 /**
- * The Agents tab (SM6): the agent files with what each may do, a form to run
- * one, and the recent runs. Reading works with running agents turned off.
+ * The Agents tab: the sandbox chats (a list and the open conversation), then
+ * the agent files (SM6) and the runs on the worker in folded panels. Reading
+ * works with running agents turned off.
  */
-export function Agents() {
+export function Agents({ chatId }: { chatId?: number | null }) {
 	const loadAgents = useCallback(() => client.agents.list({}), []);
 	const loadRuns = useCallback(() => client.agents.listRuns({ limit: 30 }), []);
 	const agents = useLoad(loadAgents);
+	// The chats and the open chat, kept current by the API's stream.
+	const stream = useAgentStream(chatId ?? null);
 	const runs = useLoad(loadRuns);
 	const refreshRuns = useCallback(
 		() => runs.reload({ quiet: true }),
 		[runs.reload],
 	);
 	useRefreshWhileRunning(runs.data?.runs ?? [], refreshRuns);
+	// The substrate line (and its sandboxes in use) is read again every 10 s
+	// under the substrate runtime; the API keeps the probe's answer 30 s.
+	const refreshAgents = useCallback(
+		() => agents.reload({ quiet: true }),
+		[agents.reload],
+	);
+	useRefreshWhile(
+		agents.data?.substrate !== undefined,
+		refreshAgents,
+		SUBSTRATE_REFRESH_MS,
+	);
+
+	const substrate = agents.data?.substrate;
+	const ready = substrate?.state === "ready";
+	const substrateLine =
+		agents.data === null
+			? null
+			: agents.data.substrate === undefined
+				? SUBSTRATE_OFF_MESSAGE
+				: agents.data.substrate.message;
 
 	return (
 		<>
 			<section className="panel">
 				<div className="panel-head">
-					<h2>Agents</h2>
-					{agents.data !== null && (
-						<span className="muted">
-							{agents.data.enabled
-								? "Running agents is on"
-								: "Running agents is off"}
+					<h2>Chats</h2>
+					{substrateLine !== null && (
+						<span className="muted" data-testid="substrate-line">
+							{substrateLine}
 						</span>
 					)}
 				</div>
+				<div className="chat-window">
+					<ChatList
+						chats={stream.chats}
+						failure={stream.listFailure}
+						openId={chatId ?? null}
+						canCreate={ready}
+						reason={substrateLine}
+					/>
+					<Conversation
+						id={chatId ?? null}
+						chat={stream.chat}
+						failure={stream.chatFailure}
+					/>
+				</div>
+				{!stream.live && (
+					<p className="muted small">
+						The live view lost the API; it reconnects on its own.
+					</p>
+				)}
+			</section>
+
+			<details className="panel">
+				<summary>Agent files</summary>
 				<p className="muted small">
 					An agent is a file in <code>agents/</code>: its instructions, the
 					operations it may call and the agents it may call. A run works on the
@@ -92,7 +143,12 @@ export function Agents() {
 												Tools: {agent.tools.join(", ") || "none"}
 												{agent.agents.length > 0 &&
 													` · Calls agents: ${agent.agents.join(", ")}`}
-												{` · Model: ${agent.model} · Up to ${agent.maxSteps} steps`}
+												{` · Model: ${agent.model} · Up to ${agent.maxSteps} steps · harness ${agent.harness}`}
+												{agent.shell && " · shell"}
+												{` · turns up to ${agent.maxTurnMinutes} min`}
+												{agent.schedule !== null &&
+													` · schedule ${agent.schedule.cron}`}
+												{agent.webhook && " · webhook"}
 											</p>
 											{agent.valid && (
 												<details>
@@ -111,22 +167,14 @@ export function Agents() {
 						</>
 					)}
 				</LoadGate>
-			</section>
+			</details>
 
-			<section className="panel">
-				<div className="panel-head">
-					<h2>Recent runs</h2>
-				</div>
-				<LoadGate loaded={runs} what="agent runs">
-					{(data) =>
-						data.runs.length === 0 ? (
-							<p className="empty">No agent runs yet.</p>
-						) : (
-							<AgentRunsTable runs={data.runs} />
-						)
-					}
-				</LoadGate>
-			</section>
+			{(runs.data?.runs.length ?? 0) > 0 && runs.data !== null && (
+				<details className="panel">
+					<summary>Runs on the worker</summary>
+					<AgentRunsTable runs={runs.data.runs} />
+				</details>
+			)}
 		</>
 	);
 }

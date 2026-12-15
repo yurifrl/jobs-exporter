@@ -414,12 +414,30 @@ describe("appFetch reaches only the app's own API", () => {
 			{},
 			{ fetch: fake },
 		);
-		expect(calls).toEqual(["http://127.0.0.1:4400/api/searches/1/run"]);
+		await appFetch(
+			"http://127.0.0.1:4400/agents/stream?chat=1",
+			{},
+			{ fetch: fake },
+		);
+		await appFetch(
+			"http://127.0.0.1:4400/hooks/agents/smoke-hook",
+			{},
+			{ fetch: fake },
+		);
+		expect(calls).toEqual([
+			"http://127.0.0.1:4400/api/searches/1/run",
+			"http://127.0.0.1:4400/agents/stream?chat=1",
+			"http://127.0.0.1:4400/hooks/agents/smoke-hook",
+		]);
 		for (const target of [
 			"https://www.linkedin.com/api/jobs",
 			"https://remotive.com/api/remote-jobs",
 			"http://127.0.0.1.example.com/api/x",
 			"http://127.0.0.1:4400/chat",
+			"http://127.0.0.1:4400/agents/streams",
+			"http://127.0.0.1:4400/hooks/agents/",
+			"http://127.0.0.1:4400/hooks/agents/a/b",
+			"http://127.0.0.1:4400/hooks/other",
 			"file:///api/x",
 		]) {
 			await expect(
@@ -427,6 +445,6 @@ describe("appFetch reaches only the app's own API", () => {
 				target,
 			).rejects.toThrow(AccessRefusedError);
 		}
-		expect(calls).toHaveLength(1);
+		expect(calls).toHaveLength(3);
 	});
 });

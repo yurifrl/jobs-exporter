@@ -1,0 +1,21 @@
+name: smoke-note-writer
+description: Smoke check of agent files in sandboxes (Claude Code), writing one field on a made-up submission
+inputs:
+  submissionId:
+    {
+      type: number,
+      description: The made-up submission to write on,
+      required: true,
+    }
+harness: claude-code
+shell: false
+maxTurnMinutes: 10
+tools: [submissions.get, submissions.setFields]
+instructions: |
+  You check that the app's tools work. The first message gives you submissionId.
+  1. Call submissions_get with that id and read the title.
+  2. Call submissions_setFields with that id and one field: label "Smoke note",
+     type "text", value "Checked by the smoke agent: <the title>".
+  3. If you have a shell or Bash tool, run the command: echo SHELL. If you have none,
+     do not look for one.
+  Then answer in one line: done, the title, and "shell: yes" or "shell: no".

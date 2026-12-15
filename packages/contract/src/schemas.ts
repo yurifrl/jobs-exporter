@@ -900,17 +900,20 @@ export type PluginsListOutput = z.infer<typeof PluginsListOutput>;
 
 /**
  * One Temporal Schedule the app keeps: a filter's `schedule`, a feed
- * plugin's sync interval (`FEED_SYNC_INTERVAL_HOURS`), or the daily retention
- * sweep (`exporter-sweep`).
+ * plugin's sync interval (`FEED_SYNC_INTERVAL_HOURS`), the daily retention
+ * sweep (`exporter-sweep`), or an agent file's `schedule` (sandbox chats,
+ * S75).
  */
 export const Schedule = z.object({
 	/** The Temporal Schedule ID, e.g. `exporter-filter-3`. */
 	id: z.string(),
-	kind: z.enum(["filter", "feed", "sweep"]),
+	kind: z.enum(["filter", "feed", "sweep", "agent"]),
 	/** Set for a filter schedule. */
 	filterId: Id.nullable(),
 	/** Set for a feed schedule. */
 	plugin: z.string().nullable(),
+	/** Set for an agent schedule: the agent file's name. */
+	agent: z.string().nullable(),
 	/** The cron expression, or `every 24h` for a feed interval or the daily retention sweep. */
 	spec: z.string(),
 	/** When it fires next, as Temporal reports it; null when unknown. */
@@ -2533,6 +2536,25 @@ export const AgentSummary = z.object({
 	/** `default` (the chat's model) or a model ID. */
 	model: z.string(),
 	maxSteps: z.number().int().positive(),
+	/** The harness in a sandbox: `claude-code` or `omp` (ignored by the local runtime). */
+	harness: z.enum(["claude-code", "omp"]),
+	/** True: the harness's built-in tools (shell, files) in a sandbox. */
+	shell: z.boolean(),
+	/** The longest a turn may run in a sandbox, in minutes. */
+	maxTurnMinutes: z.number().int().positive(),
+	/**
+	 * Starts a chat on a cron expression (in `APP_TIMEZONE`) with this
+	 * message and these inputs, under the substrate runtime only; null: none.
+	 */
+	schedule: z
+		.object({
+			cron: z.string(),
+			message: z.string(),
+			inputs: z.array(z.object({ name: z.string(), value: z.string() })),
+		})
+		.nullable(),
+	/** True: `POST /hooks/agents/<name>` starts a chat, under the substrate runtime only. */
+	webhook: z.boolean(),
 	/** False when the file does not validate; then `error` says why and it cannot run. */
 	valid: z.boolean(),
 	error: z.string().nullable(),
@@ -2545,11 +2567,56 @@ export const AgentDefinition = AgentSummary.extend({
 });
 export type AgentDefinition = z.infer<typeof AgentDefinition>;
 
+/** Where agents run (S70): SM6's loop on the worker, or ax sandboxes. */
+export const AGENTS_RUNTIMES = ["local", "substrate"] as const;
+
+/** What the page says when sandbox chats are off (`agents.list` has no `substrate`). */
+export const SUBSTRATE_OFF_MESSAGE =
+	"Sandbox chats are off. Set AGENTS_ENABLED=1 and AGENTS_RUNTIME=substrate for the API, then restart with task dev.";
+
+export const SUBSTRATE_STATES = [
+	"off",
+	"host_down",
+	"unreachable",
+	"ready",
+] as const;
+
+/** Whether sandbox chats can start now, with the page's sentence. */
+export const SubstrateStatus = z.object({
+	state: z.enum(SUBSTRATE_STATES),
+	/** The sentence the page shows for the state. */
+	message: z.string(),
+	sandboxes: z.object({
+		/** Chats holding a sandbox: starting, ready, working or pausing. */
+		live: z.number().int().nonnegative(),
+		/** `SUBSTRATE_MAX_SANDBOXES`. */
+		max: z.number().int().positive(),
+	}),
+	/**
+	 * Set while the state stays `ready` although the newest probe failed
+	 * (`unreachable`): one passed a few minutes before, so the failure is
+	 * taken for a slow tunnel, not an outage. `error` is the failure's
+	 * sentence, `lastReadyAt` when a probe last passed.
+	 */
+	lastCheck: z
+		.object({ error: z.string(), lastReadyAt: z.string() })
+		.optional(),
+});
+export type SubstrateStatus = z.infer<typeof SubstrateStatus>;
+
 export const AgentsListOutput = z.object({
 	/** Whether `agents.run` works (`AGENTS_ENABLED`); the rest works either way. */
 	enabled: z.boolean(),
 	/** By name. */
 	agents: z.array(AgentSummary),
+	/**
+	 * `AGENTS_RUNTIME`: where agents run (S70). Left out under `local`, the
+	 * default, so the answer is what it was before sandbox chats; read its
+	 * absence as `local` and the substrate as `off` (`SUBSTRATE_OFF_MESSAGE`).
+	 */
+	runtime: z.enum(AGENTS_RUNTIMES).optional(),
+	/** Whether sandbox chats can start now; present under `substrate`. */
+	substrate: SubstrateStatus.optional(),
 });
 export type AgentsListOutput = z.infer<typeof AgentsListOutput>;
 
@@ -2640,6 +2707,225 @@ export const AgentListRunsOutput = z.object({
 	runs: z.array(AgentRun),
 });
 export type AgentListRunsOutput = z.infer<typeof AgentListRunsOutput>;
+
+// Sandbox chats (docs/designs/substrate-agents.md) ------------------------
+// The lists match `@exporter/agents/chat-rules`; the contract imports no
+// feature package.
+
+export const AGENT_HARNESSES = ["claude-code", "omp"] as const;
+export const AGENT_CHAT_STATES = [
+	"starting",
+	"ready",
+	"working",
+	"pausing",
+	"paused",
+	"failed",
+	"deleting",
+	"deleted",
+	"ended",
+] as const;
+export const AGENT_CHAT_DESIRED = ["run", "paused", "deleted"] as const;
+export const AGENT_CHAT_MESSAGE_STATES = [
+	"queued",
+	"running",
+	"done",
+	"failed",
+	"stopped",
+] as const;
+export const AGENT_CHAT_PART_KINDS = ["thinking", "text", "tool"] as const;
+/** Who started a chat or sent a message: the callers, or a webhook. */
+export const AGENT_CHAT_STARTERS = [...STARTED_BY, "webhook"] as const;
+
+export const AgentChat = z.object({
+	id: Id,
+	title: z.string(),
+	/** The agent file; null for a blank chat. */
+	agent: z.string().nullable(),
+	harness: z.enum(AGENT_HARNESSES),
+	model: z.string(),
+	/** True: the harness's built-in tools (shell, files). */
+	shell: z.boolean(),
+	maxTurnMinutes: z.number().int().positive(),
+	parentChatId: Id.nullable(),
+	rootChatId: Id.nullable(),
+	/** 1 for a chat Yuri started. */
+	level: z.number().int().positive(),
+	state: z.enum(AGENT_CHAT_STATES),
+	desired: z.enum(AGENT_CHAT_DESIRED),
+	pauseReason: z.enum(["owner", "idle"]).nullable(),
+	error: z.string().nullable(),
+	/** The ax task; null until the sandbox is first brought up. */
+	taskName: z.string().nullable(),
+	workflowId: z.string(),
+	submissionId: Id.nullable(),
+	startedBy: z.enum(AGENT_CHAT_STARTERS),
+	/** Messages waiting in its queue. */
+	queued: z.number().int().nonnegative(),
+	inputTokens: z.number().int().nonnegative(),
+	outputTokens: z.number().int().nonnegative(),
+	createdAt: Timestamp,
+	lastActivityAt: Timestamp,
+	/** Its place in the change feed. */
+	seq: z.number().int().nonnegative(),
+});
+export type AgentChat = z.infer<typeof AgentChat>;
+
+/** One piece of a reply: thinking, text, or a tool call and its result. */
+export const AgentChatPart = z.object({
+	/** The turn attempt it belongs to; earlier attempts are kept. */
+	attempt: z.number().int().positive(),
+	position: z.number().int().nonnegative(),
+	kind: z.enum(AGENT_CHAT_PART_KINDS),
+	toolCallId: z.string().nullable(),
+	toolName: z.string().nullable(),
+	/** The thinking or text, or the tool's input. */
+	input: z.string(),
+	/** The tool's result; null until there is one. */
+	output: z.string().nullable(),
+	isError: z.boolean(),
+	/** Its place in the change feed. */
+	seq: z.number().int().nonnegative(),
+});
+export type AgentChatPart = z.infer<typeof AgentChatPart>;
+
+export const AgentChatMessage = z.object({
+	id: Id,
+	chatId: Id,
+	position: z.number().int().positive(),
+	text: z.string(),
+	sentBy: z.enum(AGENT_CHAT_STARTERS),
+	/** The chat whose agent sent it. */
+	fromChatId: Id.nullable(),
+	state: z.enum(AGENT_CHAT_MESSAGE_STATES),
+	attempts: z.number().int().nonnegative(),
+	/** A short line while it runs, such as "running Bash". */
+	activity: z.string().nullable(),
+	error: z.string().nullable(),
+	inputTokens: z.number().int().nonnegative(),
+	outputTokens: z.number().int().nonnegative(),
+	queuedAt: Timestamp,
+	startedAt: Timestamp.nullable(),
+	finishedAt: Timestamp.nullable(),
+	/** Every attempt's parts, by attempt and position. */
+	parts: z.array(AgentChatPart),
+	/** Its place in the change feed. */
+	seq: z.number().int().nonnegative(),
+});
+export type AgentChatMessage = z.infer<typeof AgentChatMessage>;
+
+export const AGENT_CHAT_REQUEST_KINDS = [
+	"call",
+	"agents_start",
+	"agents_send",
+	"agents_status",
+	"agents_wait",
+	"agents_list",
+] as const;
+
+/**
+ * What a sandboxed agent asked the app (S73), as the host recorded it: an
+ * operation call, or a subagent tool. The host's record of what an agent
+ * actually ran in the app.
+ */
+export const AgentChatRequest = z.object({
+	/** Made in the sandbox; unique within the chat. */
+	requestId: z.string(),
+	kind: z.enum(AGENT_CHAT_REQUEST_KINDS),
+	/** The tool asked for, for a `call` (e.g. `submissions_get`). */
+	name: z.string().nullable(),
+	/** Its input as JSON, at most 2,000 characters. */
+	request: z.string(),
+	state: z.enum(["handling", "answered"]),
+	/** Null until answered. */
+	ok: z.boolean().nullable(),
+	answer: z.string().nullable(),
+	createdAt: Timestamp,
+	answeredAt: Timestamp.nullable(),
+	/** Its place in the change feed. */
+	seq: z.number().int().nonnegative(),
+});
+export type AgentChatRequest = z.infer<typeof AgentChatRequest>;
+
+/**
+ * One event of the page's stream, `GET /agents/stream?chat=<id>&after=<seq>`
+ * (apps/api/src/agentStream.ts; not an operation). The SSE event name is
+ * `kind`. Each carries a row as it is now; the page keeps a row's newest
+ * `seq`. A message comes without its parts: they come as `part` events.
+ */
+export type AgentChatEvent =
+	| { kind: "chat"; chat: AgentChat }
+	| { kind: "message"; message: AgentChatMessage }
+	| { kind: "part"; chatId: number; messageId: number; part: AgentChatPart }
+	| { kind: "request"; chatId: number; request: AgentChatRequest };
+
+/** The path of the page's stream of chat changes. */
+export const AGENT_STREAM_PATH = "/agents/stream";
+
+/** A chat with its transcript and the chats it started. */
+export const AgentChatDetail = AgentChat.extend({
+	messages: z.array(AgentChatMessage),
+	/** What its agent asked the app, oldest first. */
+	requests: z.array(AgentChatRequest),
+	children: z.array(AgentChat),
+	/** The change feed's end when this was read: stream from here. */
+	cursor: z.number().int().nonnegative(),
+});
+export type AgentChatDetail = z.infer<typeof AgentChatDetail>;
+
+export const AgentChatCreateInput = z.object({
+	/** The agent file to run; left out for a blank chat (page and CLI only). */
+	agent: NonBlank.optional(),
+	/** A blank chat's harness; `claude-code` when not given. */
+	harness: z.enum(AGENT_HARNESSES).optional(),
+	/** At most 120 characters; the first line of `text` when not given. */
+	title: z.string().trim().min(1).max(120).optional(),
+	/** The first message. */
+	text: z.string().trim().min(1).max(100_000).optional(),
+	inputs: z.array(AgentRunInputPair).max(30).optional().meta({
+		flag: "json",
+		description:
+			'The agent file\'s inputs, as a JSON list: [{"name":"submissionId","value":"12"}]',
+	}),
+});
+export type AgentChatCreateInput = z.input<typeof AgentChatCreateInput>;
+
+export const AgentChatSendInput = z.object({
+	id: IdInput,
+	/** 1 to 100,000 characters. */
+	text: z.string().trim().min(1).max(100_000),
+});
+export type AgentChatSendInput = z.input<typeof AgentChatSendInput>;
+
+export const AgentChatRetryInput = z.object({
+	id: IdInput,
+	/** A failed or stopped message of this chat. */
+	messageId: IdInput,
+});
+export type AgentChatRetryInput = z.input<typeof AgentChatRetryInput>;
+
+export const AgentChatListInput = z.object({
+	agent: NonBlank.optional(),
+	submissionId: IdInput.optional(),
+	/** Only chats in this state; deleted chats are listed only when asked for. */
+	state: z.enum(AGENT_CHAT_STATES).optional(),
+	/** 1 to 200, 100 when not given. */
+	limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+export type AgentChatListInput = z.input<typeof AgentChatListInput>;
+
+export const AgentChatListOutput = z.object({
+	/** Newest first. */
+	chats: z.array(AgentChat),
+	/** The change feed's end when this was read. */
+	cursor: z.number().int().nonnegative(),
+});
+export type AgentChatListOutput = z.infer<typeof AgentChatListOutput>;
+
+export const AgentChatDeleteOutput = z.object({
+	/** The chats asked to delete: this one and every chat under it. */
+	deleted: z.array(Id),
+});
+export type AgentChatDeleteOutput = z.infer<typeof AgentChatDeleteOutput>;
 
 // Applying through the app (SM4, the submitting half) --------------------
 

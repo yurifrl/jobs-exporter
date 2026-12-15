@@ -12,11 +12,15 @@
 // Every Schedule starts `scheduledRunWorkflow`, which asks the API to run the
 // filter or sync the feed as `schedule`: the same admit step as the page. The
 // one exception is `exporter-sweep`, once a day, which asks the API to expire
-// old postings (`retention.sweep`, "Retention" in the design).
+// old postings (`retention.sweep`, "Retention" in the design). Under the
+// substrate runtime with agents on, each valid agent file with a `schedule`
+// gets `exporter-agent-<name>`, which asks the API to start a sandbox chat
+// of that agent (`agents.chats.create`, S75 in docs/designs/substrate-agents.md).
 // Missed runs are skipped (catch-up window of one minute), and a run does not
 // start while the last one is unfinished (overlap SKIP; the admit step also
 // refuses a second unfinished run of a filter and plugin).
 
+import { type KnownOperations, readAgents } from "@exporter/agents";
 import type { Schedule, SchedulesListOutput } from "@exporter/contract";
 import {
 	type ScheduledRunWorkflowArgs,
@@ -34,7 +38,7 @@ import {
 } from "@temporalio/client";
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { ConfigError, type Env } from "./config.ts";
+import { type AgentSettings, ConfigError, type Env } from "./config.ts";
 
 /** Every Schedule this app keeps has an ID starting with this. */
 export const SCHEDULE_PREFIX = "exporter-";
@@ -63,6 +67,12 @@ export type ScheduleSettings = {
 	feedSyncIntervalHours: number;
 	/** Plugins the API never runs; they get no feed schedule. */
 	blockedPlugins: readonly string[];
+	/**
+	 * Where agent files are read for their `schedule`: set only when agents
+	 * are on and run in sandboxes (`AGENTS_RUNTIME=substrate`); unset, no
+	 * agent gets a Schedule.
+	 */
+	agents?: { dir: string; operations: KnownOperations };
 };
 
 /** One Schedule that should exist. */
@@ -83,6 +93,7 @@ export const SWEEP_CRON = "30 3 * * *";
 
 export function scheduleId(target: ScheduledRunWorkflowArgs): string {
 	if (target.kind === "sweep") return SWEEP_SCHEDULE_ID;
+	if (target.kind === "agent") return `${SCHEDULE_PREFIX}agent-${target.agent}`;
 	return target.kind === "filter"
 		? `${SCHEDULE_PREFIX}filter-${target.filterId}`
 		: `${SCHEDULE_PREFIX}feed-${target.plugin}`;
@@ -151,8 +162,9 @@ export function desiredSchedule(
 
 /**
  * What should exist: one Schedule per enabled filter with a schedule, one
- * per loaded, unblocked feed plugin of a source that is on, and the daily
- * retention sweep (always).
+ * per loaded, unblocked feed plugin of a source that is on, the daily
+ * retention sweep (always), and one per valid agent file with a `schedule`
+ * when `settings.agents` is set.
  */
 export async function desiredSchedules(
 	db: PostgresJsDatabase,
@@ -188,7 +200,43 @@ export async function desiredSchedules(
 			settings,
 		),
 		desiredSchedule({ kind: "sweep" }, { cron: SWEEP_CRON }, settings.timeZone),
+		...(await agentSchedules(settings)),
 	];
+}
+
+/**
+ * Where agent files are read for their `schedule`s: only when agents are on
+ * and run in sandboxes (S75); undefined otherwise, so no agent gets a Schedule.
+ */
+export function scheduledAgents(
+	settings: AgentSettings,
+	operations: KnownOperations,
+): ScheduleSettings["agents"] {
+	return settings.agentsEnabled && settings.runtime === "substrate"
+		? { dir: settings.agentsDir, operations }
+		: undefined;
+}
+
+/** One Schedule per valid agent file with a `schedule`, when agents run in sandboxes. */
+async function agentSchedules(
+	settings: ScheduleSettings,
+): Promise<DesiredSchedule[]> {
+	if (settings.agents === undefined) return [];
+	const files = await readAgents(
+		settings.agents.dir,
+		settings.agents.operations,
+	);
+	return files.flatMap((file) =>
+		file.valid && file.schedule !== null
+			? [
+					desiredSchedule(
+						{ kind: "agent", agent: file.name },
+						{ cron: file.schedule.cron },
+						settings.timeZone,
+					),
+				]
+			: [],
+	);
 }
 
 /**
@@ -429,6 +477,7 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
 							kind: target.kind,
 							filterId: target.kind === "filter" ? target.filterId : null,
 							plugin: target.kind === "feed" ? target.plugin : null,
+							agent: target.kind === "agent" ? target.agent : null,
 							spec: specOf(s.fingerprint),
 							nextRunAt: s.nextRunAt?.toISOString() ?? null,
 						};
@@ -460,6 +509,8 @@ export function targetOf(id: string): ScheduledRunWorkflowArgs | undefined {
 	if (filter) return { kind: "filter", filterId: Number(filter[1]) };
 	const feed = /^exporter-feed-(.+)$/.exec(id);
 	if (feed) return { kind: "feed", plugin: feed[1] as string };
+	const agent = /^exporter-agent-(.+)$/.exec(id);
+	if (agent) return { kind: "agent", agent: agent[1] as string };
 	return undefined;
 }
 

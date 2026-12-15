@@ -1,0 +1,144 @@
+{{- if .Values.substrate.enabled }}
+{{- $ax := .Values.substrate.ax }}
+# The substrate host (sandbox chats): a Temporal worker with activities only,
+# on the task queue `exporter-substrate`, that drives the `ax` CLI. It serves
+# no HTTP. See docs/designs/substrate-agents.md, "In the cluster".
+#
+# Control calls (get, apply, resume, suspend, delete) go to ax-server over
+# plain gRPC (AX_SERVER). `ax ssh` (every turn, watcher and answer) then
+# reaches the sandbox through Agent Substrate's router, which accepts only
+# mTLS clients with ax-server's SPIFFE id. ax v0.4.0-rc.1 gets that identity
+# the way it does on the Mac, with kubectl: it reads the live
+# ClusterTrustBundle, creates a PodCertificateRequest for the ServiceAccount
+# ax-server in {{ $ax.namespace }}, and opens `kubectl port-forward
+# svc/atenet-router :443` in {{ $ax.substrateNamespace }}. The rules below are
+# exactly those calls, for this pod's ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: exporter-substrate
+  labels: {{- include "exporter.labels" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: exporter-substrate
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels: {{- include "exporter.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.substrate.replicas }}
+  # One host at a time: two would each count up to the sandbox cap.
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: exporter-substrate}
+  template:
+    metadata:
+      labels: {app: exporter-substrate}
+    spec:
+      serviceAccountName: exporter-substrate
+      # The Services are named `api` and `firecrawl`; no service-link env vars
+      # (see worker.yaml).
+      enableServiceLinks: false
+      # An `ax ssh` whose port-forward times out can leave its kubectl behind
+      # (seen on the Mac); with a shared process namespace the pause container
+      # is PID 1 and reaps what exits, instead of Bun.
+      shareProcessNamespace: true
+      # A turn in flight is stopped within shutdownForceTime (30 s) and retried
+      # by Temporal on the next host.
+      terminationGracePeriodSeconds: 45
+      containers:
+        - name: substrate
+          image: {{ .Values.images.substrate }}:{{ required "imageTags.substrate is pinned by .github/workflows/deploy.yml; enable the host after the first pin" .Values.imageTags.substrate }}
+          envFrom: {{- include "exporter.secretEnvFrom" . | nindent 12 }}
+          env: {{- include "exporter.env" (dict "env" .Values.substrate.env "root" .) | nindent 12 }}
+          resources: {{- toYaml .Values.substrate.resources | nindent 12 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: exporter-substrate-trust-bundles
+  labels: {{- include "exporter.labels" . | nindent 4 }}
+rules:
+  # kubectl get clustertrustbundles -l podcert.ate.dev/canarying=live
+  - apiGroups: [certificates.k8s.io]
+    resources: [clustertrustbundles]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: exporter-substrate-trust-bundles
+  labels: {{- include "exporter.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: exporter-substrate-trust-bundles
+subjects:
+  - kind: ServiceAccount
+    name: exporter-substrate
+    namespace: {{ .Release.Namespace }}
+---
+# The router's client certificate: a PodCertificateRequest for ax-server's
+# ServiceAccount, created, read until signed, and deleted (cached by ax for up
+# to 30 minutes). This lets the pod act as ax-server towards the router.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: exporter-substrate-router-cert
+  namespace: {{ $ax.namespace }}
+  labels: {{- include "exporter.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [certificates.k8s.io]
+    resources: [podcertificaterequests]
+    verbs: [create, get, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: exporter-substrate-router-cert
+  namespace: {{ $ax.namespace }}
+  labels: {{- include "exporter.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: exporter-substrate-router-cert
+subjects:
+  - kind: ServiceAccount
+    name: exporter-substrate
+    namespace: {{ .Release.Namespace }}
+---
+# kubectl port-forward svc/atenet-router: the Service, its pods, the forward.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: exporter-substrate-router-forward
+  namespace: {{ $ax.substrateNamespace }}
+  labels: {{- include "exporter.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [services]
+    resourceNames: [atenet-router]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/portforward]
+    verbs: [create, get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: exporter-substrate-router-forward
+  namespace: {{ $ax.substrateNamespace }}
+  labels: {{- include "exporter.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: exporter-substrate-router-forward
+subjects:
+  - kind: ServiceAccount
+    name: exporter-substrate
+    namespace: {{ .Release.Namespace }}
+{{- end }}

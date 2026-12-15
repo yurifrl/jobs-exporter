@@ -4,12 +4,21 @@ import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import type { AnyRouter } from "@orpc/server";
 import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
 import type { LanguageModel } from "ai";
+import {
+	AGENT_STREAM_PATH,
+	type AgentStreamOptions,
+	createAgentStream,
+} from "./agentStream.ts";
+import { capBody } from "./body.ts";
 import { chatStatus, handleChat, type ToolCallLog } from "./chat.ts";
 import { errorResponse } from "./errors.ts";
+import { createHooks, HOOKS_PREFIX } from "./hooks.ts";
 import { handleMcp } from "./mcp.ts";
 import { checkOrigin } from "./origin.ts";
+import { createChatStarter } from "./router/chats.ts";
 import {
 	type ApiContext,
+	chatsDeps,
 	createRouter,
 	listImplemented,
 	type RouterDeps,
@@ -42,10 +51,14 @@ export type AppOptions = RouterDeps & {
 	 * the API's own routes are 404.
 	 */
 	staticDir?: string;
+	/** The chat stream's timings (agentStream.ts); tests shorten them. */
+	agentStream?: Omit<AgentStreamOptions, "db">;
 };
 
 export type App = {
 	fetch: (request: Request) => Promise<Response>;
+	/** Ends the open streams to the page (the server is stopping). */
+	close: () => Promise<void>;
 };
 
 /**
@@ -81,31 +94,6 @@ export function generateOpenApi() {
 export const STUDY_BODY_MAX = 2 * 1024 * 1024;
 const STUDY_PREFIX = `${API_PREFIX}/study/`;
 
-/**
- * The request with its body read, or null when the body is over `max`
- * bytes. A Content-Length over the cap is refused unread; otherwise the body
- * is read only up to the cap, whatever the header claims.
- */
-async function capBody(request: Request, max: number): Promise<Request | null> {
-	const declared = Number(request.headers.get("content-length") ?? "");
-	if (Number.isFinite(declared) && declared > max) return null;
-	if (!request.body) return request;
-	const reader = request.body.getReader();
-	const chunks: Uint8Array[] = [];
-	let size = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		size += value.byteLength;
-		if (size > max) {
-			await reader.cancel();
-			return null;
-		}
-		chunks.push(value);
-	}
-	return new Request(request, { body: Buffer.concat(chunks) });
-}
-
 function notFound(): Response {
 	return errorResponse("NOT_FOUND", "No route here");
 }
@@ -115,11 +103,22 @@ function notFound(): Response {
  * in. `server.ts` gives it to `Bun.serve`; tests call it directly.
  */
 export function createApp(options: AppOptions): App {
-	const router = createRouter(options);
+	const chats = chatsDeps(options);
+	const router = createRouter(options, chats);
+	// Agents' webhooks (S75): off unless AGENT_WEBHOOK_TOKEN is set.
+	const hooks = createHooks({
+		token: options.agents?.webhookToken ?? null,
+		startChat: createChatStarter(chats),
+		appUrl: options.apply?.appUrl ?? "http://127.0.0.1:4400",
+	});
 	const api = createApiHandler(router);
 	// Built once; throws at start if the router misses a contract procedure.
 	const procedures = listImplemented(router);
 	let openApi: ReturnType<typeof generateOpenApi> | undefined;
+	const agentStream = createAgentStream({
+		db: options.db,
+		...options.agentStream,
+	});
 	const page =
 		options.staticDir === undefined
 			? undefined
@@ -147,6 +146,12 @@ export function createApp(options: AppOptions): App {
 				model: options.chatModel,
 				log: options.chatLog,
 			});
+		}
+		if (pathname === AGENT_STREAM_PATH) {
+			return agentStream.handle(request);
+		}
+		if (pathname.startsWith(HOOKS_PREFIX)) {
+			return hooks.handle(request);
 		}
 		if (pathname === CHAT_STATUS_PATH && request.method === "GET") {
 			return chatStatus({ model: options.chatModel });
@@ -178,6 +183,7 @@ export function createApp(options: AppOptions): App {
 	}
 
 	return {
+		close: () => agentStream.close(),
 		async fetch(request) {
 			try {
 				return await route(request);

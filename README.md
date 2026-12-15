@@ -93,7 +93,7 @@ Evidence (S20), kept for every attempt: the final address, the page's text (at m
 
 ### Agents
 
-An agent is one YAML file in `agents/`, named like its file (`field-filler.yaml`): its instructions, the operations it may call and the other agents it may call. A run executes the file on the app's own Temporal worker (the workflow `agentRun`) and keeps a record: what it was asked, each step, and its answer. It has no power of its own: it calls the same operations as the chat, over HTTP, as the caller `agent`, so everything the chat cannot do an agent cannot do. What it writes is marked as AI's, it cannot overwrite what you typed, the profile entries it adds wait for your review, and it cannot send or submit (`mail.send` is not a tool it can have; nor are `mail.search` and `mail.link`). Limits: at most 8 tool calls run per model reply, at most 10 child runs in a whole tree, at most 3 top-level runs running at once (`agents.run` then answers `TOO_MANY_REQUESTS`), and a ceiling on the tokens one run uses, `AGENT_MAX_TOKENS` on the worker (default 400000). ax is not used yet.
+An agent is one YAML file in `agents/`, named like its file (`field-filler.yaml`): its instructions, the operations it may call and the other agents it may call. A run executes the file on the app's own Temporal worker (the workflow `agentRun`) and keeps a record: what it was asked, each step, and its answer. It has no power of its own: it calls the same operations as the chat, over HTTP, as the caller `agent`, so everything the chat cannot do an agent cannot do. What it writes is marked as AI's, it cannot overwrite what you typed, the profile entries it adds wait for your review, and it cannot send or submit (`mail.send` is not a tool it can have; nor are `mail.search` and `mail.link`). Limits: at most 8 tool calls run per model reply, at most 10 child runs in a whole tree, at most 3 top-level runs running at once (`agents.run` then answers `TOO_MANY_REQUESTS`), and a ceiling on the tokens one run uses, `AGENT_MAX_TOKENS` on the worker (default 400000). This is the default runtime (`AGENTS_RUNTIME=local`); with `AGENTS_RUNTIME=substrate` agents run in ax sandboxes instead (below).
 
 ```yaml
 name: field-filler            # must equal the file name: lower case letters, digits, dashes
@@ -114,6 +114,35 @@ instructions: |
 The first message to the model is the inputs as `name: value` lines; the run's answer is the model's last text. An input named `submissionId` (a number) ties the run to a submission. A file that does not validate (bad YAML, an unknown or attended-only tool, an agent that is not there, a call cycle) is listed with its error and cannot run. Limits: agents may call agents three levels deep, no agent may reach itself, a tool result over 20,000 characters goes back to the model cut, and a run that is still asking for tools at `maxSteps` ends failed. Six are shipped: `field-filler`, `answer-writer`, `cv-tailor`, `company-brief`, `follow-up-writer` and `form-reader`.
 
 Operations: `agents.list`, `agents.get`, `agents.run`, `agents.getRun`, `agents.listRuns` and `agents.cancelRun`, as API routes, chat tools, MCP tools (`agents_run`, ...) and CLI commands (`jobs agents run --name field-filler --inputs '[{"name":"submissionId","value":"12"}]'`). With `AGENTS_ENABLED` unset `agents.run` answers `PRECONDITION_FAILED` and `agents.list` and `agents.get` still work, so the chat or Claude Code can read an agent and do the same task itself from its instructions. A run needs `ANTHROPIC_API_KEY` and `CHAT_MODEL` in the worker's environment; the worker reaches the API at `API_URL`. The three agent tables are not readable through `sql.query`.
+
+### Agents in sandboxes (the substrate)
+
+With `AGENTS_RUNTIME=substrate` an agent runs as a **chat** in its own ax sandbox on the home cluster instead of on the worker (design `docs/designs/substrate-agents.md`, S68 to S77, proposed). The harness in the sandbox is Claude Code or omp; it reaches the app only through an MCP server in the sandbox, whose calls the **substrate host** (`apps/substrate`) checks against the agent file and sends to the API as the caller `agent`. The Agents tab becomes a chat window: start a chat from an agent file or a blank one (page and CLI only), watch it think and call tools, queue messages, Stop, Retry, Pause, Continue and Delete. An agent may start other agents (`agents_start` and friends), each a chat under its parent.
+
+Agent files gain `harness` (`claude-code` or `omp`), `shell` (default false: only the MCP tools), `maxTurnMinutes` (1 to 240, default 30), `schedule` and `webhook`:
+
+```yaml
+schedule:                 # a chat on a cron expression, read in APP_TIMEZONE
+  cron: "0 8 * * 1-5"
+  message: Prepare notes for today's interviews.
+  inputs: { submissionId: 12 }
+webhook: true             # POST /hooks/agents/<name> starts a chat
+```
+
+A schedule is a Temporal Schedule `exporter-agent-<name>` (reconciled with the others) that asks the API to start the chat as `schedule`; it skips a run while the last one is still working. The webhook is `POST /hooks/agents/<name>` with `Authorization: Bearer <AGENT_WEBHOOK_TOKEN>` and `{"text": "...", "inputs": {...}}`; it answers `202 {chatId, url}`, `401`, `404` (off, unknown agent or no `webhook: true`), `429` (30 calls an hour per agent, or no room) or `503` (the substrate is off or out of reach). The API listens on 127.0.0.1, so only programs on this machine can call it. A scheduled or webhook chat ends on its own after 30 idle minutes (its sandbox deleted, the transcript kept); the chat list's "Unattended" filter shows them, unread until opened.
+
+Running it, on the Mac that has `ax` and the kube context:
+
+```sh
+# in .env, besides the usual
+AGENTS_ENABLED=1
+AGENTS_RUNTIME=substrate
+AX_SERVER=http://ax.syscd.space:18080   # optional; ax's control calls skip its kubectl tunnel
+CHAT_MODEL=claude-haiku-5-5             # the model of an agent file with model: default
+task dev                                # starts the substrate host too (log .tmp/dev/substrate.log)
+```
+
+The page's substrate line says whether chats can start (off, host down, cluster out of reach, or "N of 3 sandboxes in use"). Cluster checks run by hand against a stack on a throwaway database, with the host started with `SUBSTRATE_TASK_PREFIX=exporter-test-`: `task substrate:smoke -- basic | stream | stop | restart | pause | room | omp | agent-file | subagents | webhook` (`agent-file` and `webhook` need the API and host started with `AGENTS_DIR=apps/substrate/test/agents`; `webhook` needs `AGENT_WEBHOOK_TOKEN` set for the API and the script). Each deletes the chats and tasks it made.
 
 ## Sources
 
@@ -147,9 +176,9 @@ Secrets come from 1Password: `.env.op` holds `op://` references only, and `task 
 
 | Variable | Read by | Notes |
 | --- | --- | --- |
-| `DATABASE_URL`, `DATABASE_READONLY_URL` | api, worker, `migrate` | Host addresses (127.0.0.1:5432) in `.env`; Compose builds its own. |
+| `DATABASE_URL`, `DATABASE_READONLY_URL` | api, worker, substrate (`DATABASE_URL`), `migrate` | Host addresses (127.0.0.1:5432) in `.env`; Compose builds its own. |
 | `POSTGRES_PASSWORD`, `EXPORTER_READONLY_PASSWORD` | Compose, `migrate` | Letters, digits, `-` and `_` only. |
-| `TEMPORAL_ADDRESS` | api, worker | `task dev` defaults to `127.0.0.1:7233`. |
+| `TEMPORAL_ADDRESS` | api, worker, substrate | `task dev` defaults to `127.0.0.1:7233`. |
 | `API_PORT`, `API_HOST` | api | Default `4400`, `127.0.0.1`. |
 | `API_URL` | worker | Where scheduled runs and agent runs call the API. Default `http://127.0.0.1:4400`; Compose sets `http://api:4400`. |
 | `BRIGHTDATA_API_TOKEN` | worker | LinkedIn through Bright Data. |
@@ -159,9 +188,9 @@ Secrets come from 1Password: `.env.op` holds `op://` references only, and `task 
 | `LINKEDIN_PRIMARY` | api | Which LinkedIn plugin a filter uses. Default `linkedin.brightdata`. |
 | `APP_TIMEZONE` | api | Zone for schedules and the month. |
 | `ALLOWED_HOSTS` | api | Optional. Comma list of public hostnames (no port means the default port) accepted as `Host` and `Origin` (http and https) besides loopback, for example `exporter.example.com` behind a gateway that ends TLS. |
-| `AGENT_MAX_TOKENS` | worker | The most tokens (input and output, every model call) one agent run may use before it fails. Default `400000`. |
+| `AGENT_MAX_TOKENS` | worker, substrate | The most tokens (input and output, every model call) one agent run, or one turn of a sandbox chat, may use before it fails. Default `400000`. |
 | `AGENTS_ENABLED` | api | `1` or `true` lets `agents.run` start runs. Off by default (a run spends model tokens and writes through the API); reading the agent files works either way. |
-| `AGENTS_DIR` | api, worker | The folder of agent files. Default `agents/` at the repository root; the Dockerfiles copy it to `/app/agents`. |
+| `AGENTS_DIR` | api, worker, substrate | The folder of agent files. Default `agents/` at the repository root; the Dockerfiles copy it to `/app/agents`. |
 | `MAIL_ENABLED`, `CALENDAR_ENABLED` | api | `1` or `true` turns on the `mail.*` operations and `calendar.upcoming`. Off by default and off in Compose (the containers have no `gws`). |
 | `FIRECRAWL_URL`, `FIRECRAWL_TOKEN` | api | Where Firecrawl Local is (only loopback, `localhost` and `firecrawl` hosts are accepted) and its bearer token. Unset: the `html` form reader answers "Firecrawl is not configured". Compose sets both for the `firecrawl` service. |
 | `SUBMIT_DRIVER` | api, worker | `off` (default), `playwright` or `firecrawl`: the browser of the submit step. `playwright` needs `PLAYWRIGHT_WS_URL`, `firecrawl` needs `FIRECRAWL_URL`; a missing one stops the process at start. |
@@ -172,6 +201,12 @@ Secrets come from 1Password: `.env.op` holds `op://` references only, and `task 
 | `GWS_PATH` | api | The Google Workspace CLI binary. Default `gws`. |
 | `FEED_SYNC_INTERVAL_HOURS` | api | Feed schedule interval, 1 to 720. Default 24. |
 | `EXPORTER_API_URL` | cli | Default `http://127.0.0.1:4400`. |
+| `AGENTS_RUNTIME` | api | `local` (default: agent runs on the worker) or `substrate` (sandbox chats on ax; `task dev` then starts the substrate host). |
+| `SUBSTRATE_MAX_SANDBOXES` | api, substrate | Chats holding a sandbox at once, 1 to 20. Default 3. |
+| `AGENT_WEBHOOK_TOKEN` | api | Optional, at least 32 characters, from 1Password. The bearer token of `POST /hooks/agents/<name>`; unset, webhooks are off. |
+| `AX_SERVER` | substrate | Optional. The ax server every `ax` call names with `--server` (`http://ax.syscd.space:18080` in the tailnet); unset, ax reaches the cluster through its own kubectl tunnel. `ax ssh` opens its own port-forward either way. |
+| `AX_PATH`, `AX_CONTEXT` | substrate | The `ax` program (default `ax`) and the kube context (default `admin@talos-default`; `none` names no context, so ax and its kubectl use the pod's service account, as in the cluster). |
+| `SUBSTRATE_TASK_PREFIX`, `SUBSTRATE_TASK_MEMORY`, `SUBSTRATE_IMAGE` | substrate | A chat's task is `<prefix><chat id>` (default `exporter-chat-`; smoke checks use `exporter-test-`), its memory (default `2Gi`) and the image (pinned by digest). `SUBSTRATE_GATEWAY` may only be `claude-code`. |
 
 ## Checks
 

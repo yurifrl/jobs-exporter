@@ -16,6 +16,7 @@ import {
 	addStep,
 	agentToolSchema,
 	checkInputs,
+	checkRuntime,
 	countChildRuns,
 	createRun,
 	finishRun,
@@ -36,8 +37,8 @@ import {
 } from "@exporter/agents/loop";
 import {
 	contract,
-	listProcedures,
 	operationsByName,
+	operationTool,
 	STARTED_BY_HEADER,
 } from "@exporter/contract";
 import { appFetch, type FetchLike } from "@exporter/sources";
@@ -55,7 +56,6 @@ import {
 	tool,
 } from "ai";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import * as z from "zod";
 
 /** The model is not configured: the run fails, and retrying does not help. */
 export class AgentConfigError extends Error {
@@ -126,25 +126,17 @@ export function anthropicModels(config: {
 	};
 }
 
-const PROCEDURES = new Map(
-	listProcedures(contract).map((listed) => [listed.name, listed.procedure]),
-);
 const KNOWN = operationsByName(contract);
 
 /** The JSON Schema of an operation's input, as a model tool takes it. */
 export function operationSchema(operation: string): object {
-	const procedure = PROCEDURES.get(operation);
-	if (procedure === undefined) throw new Error(`no operation ${operation}`);
-	const schema = z.toJSONSchema(procedure["~orpc"].inputSchema as z.ZodType, {
-		io: "input",
-		unrepresentable: "any",
-	});
-	const { $schema: _draft, ...rest } = schema;
-	return rest;
+	const tool = operationTool(contract, operation);
+	if (tool === undefined) throw new Error(`no operation ${operation}`);
+	return tool.inputSchema;
 }
 
 function operationSummary(operation: string): string {
-	return PROCEDURES.get(operation)?.["~orpc"].route.summary ?? operation;
+	return operationTool(contract, operation)?.description ?? operation;
 }
 
 /** The conversation as the AI SDK takes it. */
@@ -471,6 +463,13 @@ export function createAgentActivities(deps: AgentDeps) {
 				return {
 					ok: false,
 					text: `agent ${args.agent} cannot run: ${file === undefined ? "there is no such file" : file.error}`,
+				};
+			}
+			const needsSandbox = checkRuntime(file, "local");
+			if (needsSandbox !== undefined) {
+				return {
+					ok: false,
+					text: `agent ${args.agent} cannot run: ${needsSandbox}`,
 				};
 			}
 			const checked = checkInputs(file, inputsFromTool(args.input));

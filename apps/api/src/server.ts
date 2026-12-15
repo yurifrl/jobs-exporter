@@ -7,8 +7,11 @@
  *   POST /chat               the chat
  *   GET  /chat/status        whether the chat is configured
  *   POST /mcp                the MCP endpoint
+ *   GET  /agents/stream      sandbox chat changes, as Server-Sent Events
+ *   POST /hooks/agents/<name> starts an agent's sandbox chat (AGENT_WEBHOOK_TOKEN)
  *   GET  /, /assets/...      the web page, from apps/web/dist (WEB_DIST_DIR)
  */
+import { contract, operationsByName } from "@exporter/contract";
 import { backfillDerived } from "@exporter/postings";
 import {
 	openReadOnly,
@@ -25,12 +28,17 @@ import {
 	readMailSettings,
 	readRunSettings,
 	readServerConfig,
+	readSubstrateSettings,
 } from "./config.ts";
 import { createEngines } from "./exercises/engines.ts";
 import { formsHttp } from "./forms.ts";
 import { GWS_TIMEOUT_MS, runGws } from "./gws.ts";
 import { allowedHosts, serverHosts } from "./origin.ts";
-import { createSchedules, readFeedSyncIntervalHours } from "./schedules.ts";
+import {
+	createSchedules,
+	readFeedSyncIntervalHours,
+	scheduledAgents,
+} from "./schedules.ts";
 import { staticDirFromEnv } from "./static.ts";
 import { createTemporal } from "./temporal.ts";
 
@@ -52,7 +60,12 @@ const settings = orExit(() => readRunSettings());
 // Gmail and Calendar through `gws`; both off unless MAIL_ENABLED / CALENDAR_ENABLED.
 const mailSettings = orExit(() => readMailSettings());
 // Agent runs; off unless AGENTS_ENABLED (the files are readable either way).
-const agentSettings = orExit(() => readAgentSettings());
+// AGENTS_RUNTIME (local by default) and SUBSTRATE_MAX_SANDBOXES: sandbox chats
+// on the ax substrate (docs/designs/substrate-agents.md).
+const agentSettings = orExit(() => ({
+	...readAgentSettings(),
+	...readSubstrateSettings(),
+}));
 // Submitting through a browser driver; off unless SUBMIT_DRIVER is set.
 const applySettings = orExit(() => readApplySettings());
 // Form reading; Firecrawl Local's address is optional (the Greenhouse reader
@@ -96,6 +109,9 @@ const schedules = createSchedules({
 		timeZone: settings.timeZone,
 		feedSyncIntervalHours: orExit(() => readFeedSyncIntervalHours()),
 		blockedPlugins: settings.blockedPlugins,
+		// Agent files' `schedule`s start sandbox chats (S75): only when agents
+		// are on and run in sandboxes.
+		agents: scheduledAgents(agentSettings, operationsByName(contract)),
 	},
 	client: temporal.client,
 });
@@ -108,6 +124,8 @@ const app = createApp({
 	startApplyRun: temporal.startApplyRun,
 	apply: applySettings,
 	cancelAgentRun: temporal.cancelAgentRun,
+	signalChat: temporal.signalChat,
+	probeSubstrate: temporal.probeSubstrate,
 	describeClassify: temporal.describeClassify,
 	agents: agentSettings,
 	schedules,
@@ -167,6 +185,8 @@ async function shutdown(): Promise<void> {
 	}
 	stopping = true;
 	schedules.stop();
+	// The page's chat streams never end on their own.
+	await app.close();
 	// `stop()` refuses new connections at once and resolves when the open
 	// requests are done; `stop(true)` closes them.
 	await Promise.race([
