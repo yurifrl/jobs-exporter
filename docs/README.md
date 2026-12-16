@@ -20,3 +20,5 @@ Documentation for the exporter app.
 - `notes/m1-library-notes.md`: what the installed libraries do and how milestone 1 uses them, with the decisions taken while building it. A practical reference for the next milestone. Where it differs from the design, the notes are right.
 
 - `legacy/job-searching-skill/`: the earlier skill (`SKILL.md`), its stopgap fetcher (`scripts/sync.py`, `sync.toml`) and its local data (`data/`, git-ignored). Reference only.
+- `submission-manager-status.md`: what was asked of the submission manager, what was built, what was not, and what was never tried for real.
+- `spikes/st0-json-render/`: the spike that compared json-render with the earlier chat UI format (prompts, schemas, bundle sizes, test runs). Reference only.

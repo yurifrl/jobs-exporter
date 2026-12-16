@@ -2224,15 +2224,26 @@ export const CvExportYamlInput = CvRenderInput.extend({
 });
 export type CvExportYamlInput = z.input<typeof CvExportYamlInput>;
 
-export const CvExportToFileInput = z.object({
-	id: IdInput,
-	/**
-	 * An absolute path ending in `.yml` or `.yaml`, in a folder that exists:
-	 * saved on the CV, then written. Left out: the path saved on the CV. `null`
-	 * clears the saved path and writes nothing.
-	 */
-	path: z.string().trim().min(1).max(4096).nullable().optional(),
-});
+export const CvExportToFileInput = z
+	.object({
+		id: IdInput,
+		/**
+		 * An absolute path ending in `.yml` or `.yaml`, in a folder that exists:
+		 * saved on the CV, then written. Left out: the path saved on the CV. `null`
+		 * clears the saved path and writes nothing.
+		 */
+		path: z.string().trim().min(1).max(4096).nullable().optional(),
+		/**
+		 * `no`: save `path` on the CV and write nothing, after the checks an
+		 * export would run (path, folder, an existing file is a CV file this
+		 * export can write onto, writable). Needs `path`. Not given or `yes`:
+		 * export.
+		 */
+		write: z.enum(["yes", "no"]).optional(),
+	})
+	.refine((input) => input.write !== "no" || typeof input.path === "string", {
+		message: "write no saves a path without exporting: give the path",
+	});
 export type CvExportToFileInput = z.input<typeof CvExportToFileInput>;
 
 export const CvExportToFileOutput = z.object({

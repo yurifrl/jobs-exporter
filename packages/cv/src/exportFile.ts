@@ -38,11 +38,14 @@ const errorCode = (error: unknown) =>
  * must be absolute and end in `.yml` or `.yaml`, and its folder must exist (no
  * folder is made). An existing file must be a CV file, and is written onto;
  * when the text would not change, nothing is written. Throws `CvInputError`
- * for a refused path and `YamlError` for a file that is not a CV file.
+ * for a refused path and `YamlError` for a file that is not a CV file. With
+ * `write: false` it runs the same checks (and that the file or its folder is
+ * writable) and writes nothing.
  */
 export async function writeYamlFile(
 	path: string,
 	source: YamlSource,
+	options: { write?: boolean } = {},
 ): Promise<WrittenFile> {
 	if (!isAbsolute(path)) {
 		throw new CvInputError(`The path must be absolute: ${path}`);
@@ -88,6 +91,18 @@ export async function writeYamlFile(
 			`${path} is not a CV file, so it was not overwritten. ${error.message}`,
 		);
 	}
+	// With `write` off, only the checks: the path as an export would find it.
+	if (options.write === false) {
+		const what = existing === null ? dirname(target) : target;
+		await access(what, constants.W_OK).catch(() => {
+			throw new CvInputError(
+				existing === null
+					? `The folder is not writable: ${what}`
+					: `The file is not writable: ${path}`,
+			);
+		});
+		return { path, changed: false };
+	}
 	if (text === before) return { path, changed: false };
 
 	const temporary = join(
@@ -115,12 +130,14 @@ export async function writeYamlFile(
 /**
  * "Export to file" for a CV. With a `path`, saves it on the CV and writes
  * there; without, writes to the saved path. `path: null` clears the saved
- * path and writes nothing. The path is saved only once a write succeeded.
+ * path and writes nothing. With `write: false` and a `path`, the path is
+ * checked as an export would check it and saved, and nothing is written. The
+ * path is saved only once the write or the checks succeeded.
  */
 export async function exportToFile(
 	db: Db,
 	versionId: number,
-	input: { path?: string | null },
+	input: { path?: string | null; write?: boolean },
 ): Promise<{ path: string | null; changed: boolean }> {
 	const version = await getVersion(db, versionId);
 	if (!version) throw new CvNotFoundError(`No CV with ID ${versionId}.`);
@@ -134,13 +151,18 @@ export async function exportToFile(
 		if (version.exportPath !== null) await save(null);
 		return { path: null, changed: false };
 	}
+	if (input.write === false && !input.path?.trim()) {
+		throw new CvInputError(
+			"To save a path without exporting, give the path to save.",
+		);
+	}
 	const path = input.path?.trim() || version.exportPath;
 	if (!path) {
 		throw new CvInputError(
 			"This CV has no export file saved: give a path to save and export to.",
 		);
 	}
-	const written = await writeYamlFile(path, version);
+	const written = await writeYamlFile(path, version, { write: input.write });
 	if (path !== version.exportPath) await save(path);
 	return written;
 }

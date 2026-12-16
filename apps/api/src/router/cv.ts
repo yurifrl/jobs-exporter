@@ -332,7 +332,12 @@ export function cvRouter({ db, now }: CvDeps) {
 		// Writes a file on this machine, at a path from the request: the page and
 		// the CLI only (the operation is `attendedOnly`).
 		exportToFile: os.cv.exportToFile.handler(({ input }) =>
-			mapped(() => exportToFile(db, input.id, { path: input.path })),
+			mapped(() =>
+				exportToFile(db, input.id, {
+					path: input.path,
+					write: input.write !== "no",
+				}),
+			),
 		),
 
 		importYaml: os.cv.importYaml.handler(({ input, context }) =>

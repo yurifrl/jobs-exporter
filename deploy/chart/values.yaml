@@ -2,10 +2,10 @@
 # block at the top level with these four keys. `substrate` is empty until the
 # first build of exporter-substrate pins it.
 imageTags:
-  api: sha-c00753e
-  worker: sha-c00753e
-  firecrawl: fc-450a5af3349e-multiarch
-  substrate: "sha-c00753e"
+  api: sha-08ae02c
+  worker: sha-08ae02c
+  firecrawl: fc-aa30e5920a75-multiarch
+  substrate: "sha-08ae02c"
 images:
   api: ghcr.io/yurifrl/exporter-api
   worker: ghcr.io/yurifrl/exporter-worker

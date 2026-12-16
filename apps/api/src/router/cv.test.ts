@@ -1041,6 +1041,31 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 					call(router().cv.exportToFile, { id: fork.id }, cli),
 				);
 				expect(none.code).toBe("BAD_REQUEST");
+				// write no: saves a good path and writes nothing; a bad one is
+				// refused and not saved.
+				const other = join(folder, "other.yml");
+				expect(
+					await call(
+						router().cv.exportToFile,
+						{ id: fork.id, path: other, write: "no" },
+						cli,
+					),
+				).toEqual({ path: other, changed: false });
+				expect(await readdir(folder)).toEqual(["cv.yml"]);
+				expect(
+					(await call(router().cv.getVersion, { id: fork.id }, cli)).exportPath,
+				).toBe(other);
+				const bad = await failure(
+					call(
+						router().cv.exportToFile,
+						{ id: fork.id, path: join(folder, "cv.txt"), write: "no" },
+						cli,
+					),
+				);
+				expect(bad.code).toBe("BAD_REQUEST");
+				expect(
+					(await call(router().cv.getVersion, { id: fork.id }, cli)).exportPath,
+				).toBe(other);
 				const relative = await failure(
 					call(router().cv.exportToFile, { id: cv.id, path: "cv.yml" }, cli),
 				);
@@ -1064,6 +1089,15 @@ describe("cv.exportToFile (no database)", () => {
 				const error = await failure(
 					call(router.cv.exportToFile, { id: 1, path }, as(startedBy)),
 				);
+				expect(error.code, startedBy).toBe("FORBIDDEN");
+				const saving = await failure(
+					call(
+						router.cv.exportToFile,
+						{ id: 1, path, write: "no" },
+						as(startedBy),
+					),
+				);
+				expect(saving.code, startedBy).toBe("FORBIDDEN");
 				expect(error.code, startedBy).toBe("FORBIDDEN");
 				expect(error.data, startedBy).toMatchObject({
 					reason: "attended_only",

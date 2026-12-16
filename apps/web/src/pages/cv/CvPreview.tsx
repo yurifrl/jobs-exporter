@@ -1,7 +1,12 @@
 import { CV_TEMPLATES, type CvTemplate } from "@exporter/contract";
 import { useEffect, useRef, useState } from "react";
 import { client, failureOf } from "../../client.ts";
-import { documentName, download, printPdf } from "../../components/download.ts";
+import {
+	documentName,
+	download,
+	printPdf,
+	saveAs,
+} from "../../components/download.ts";
 import { PageFrame, ScaledPage } from "../../components/page.tsx";
 import { CvError, useCv } from "./CvState.tsx";
 
@@ -52,6 +57,12 @@ function useRendered(): { html: string | null; problem: string | null } {
 }
 
 const PDF_HINT_KEY = "cv:pdfhint";
+
+const YAML_TYPE = {
+	mime: "text/yaml",
+	description: "YAML file",
+	extensions: [".yml", ".yaml"],
+};
 
 /** The Preview view: template, downloads, and the page. */
 export function CvPreview() {
@@ -124,13 +135,16 @@ export function CvPreview() {
 						onClick={() =>
 							void run(
 								"preview",
-								async () => {
-									const done = await client.cv.exportYaml({
-										id: cv.id,
-										withIds: withIds ? "yes" : "no",
-									});
-									download(`${documentName("CV")}.yml`, done.text, "text/yaml");
-								},
+								// The save window opens first, from the click; the
+								// text is fetched once a file is chosen.
+								() =>
+									saveAs(`${documentName("CV")}.yml`, YAML_TYPE, async () => {
+										const done = await client.cv.exportYaml({
+											id: cv.id,
+											withIds: withIds ? "yes" : "no",
+										});
+										return done.text;
+									}),
 								{ reload: false },
 							)
 						}
@@ -182,9 +196,10 @@ export function CvPreview() {
 }
 
 /**
- * "Export to file": the CV's YAML written straight to a file on this machine,
- * at a path saved on the CV (`cv.exportToFile`). An existing file keeps its
- * formatting. Always the site's format: the ids toggle does not apply.
+ * "Export to file": a file path saved on the CV (`cv.exportToFile`), behind
+ * "+". Saving checks the path and writes nothing; "Export" then writes the
+ * CV's YAML onto that file, keeping its formatting. Always the site's format:
+ * the ids toggle does not apply.
  */
 function CvExportFile() {
 	const { cv, run, clearFailure } = useCv();
@@ -207,13 +222,17 @@ function CvExportFile() {
 		clearFailure("file");
 	}, [cv.id]);
 
-	const exportTo = async (path?: string) => {
+	/** One call of `cv.exportToFile`; `after` runs only if it is still this CV's latest. */
+	const send = async (
+		input: { path?: string | null; write?: "no" },
+		after: (done: { path: string | null; changed: boolean }) => void,
+	) => {
 		const request = {};
 		latest.current = request;
 		setWritten(null);
 		setBusy(true);
 		const done = await run("file", () =>
-			client.cv.exportToFile({ id: cv.id, path }),
+			client.cv.exportToFile({ id: cv.id, ...input }),
 		);
 		if (latest.current !== request) {
 			// Its failure is another CV's: drop it, unless a newer request owns the line.
@@ -222,18 +241,21 @@ function CvExportFile() {
 		}
 		latest.current = null;
 		setBusy(false);
-		if (!done.ok || done.value.path === null) return;
-		setEditing(false);
-		setWritten(
-			done.value.changed
-				? `Written to ${done.value.path}`
-				: `No changes: ${done.value.path} is already up to date`,
-		);
+		if (done.ok) after(done.value);
 	};
+
+	const exportNow = () =>
+		send({}, (done) =>
+			setWritten(
+				done.changed
+					? `Written to ${done.path}`
+					: `No changes: ${done.path} is already up to date`,
+			),
+		);
 
 	return (
 		<div className="cvx-pvtools cvx-filetools">
-			{saved === null || editing ? (
+			{editing ? (
 				<>
 					<input
 						type="text"
@@ -242,37 +264,69 @@ function CvExportFile() {
 						placeholder="/absolute/path/to/cv.yml"
 						value={draft}
 						spellCheck={false}
+						// biome-ignore lint/a11y/noAutofocus: the field opens on a click of "+"
+						autoFocus
 						onChange={(event) => setDraft(event.target.value)}
 					/>
 					<button
 						type="button"
 						disabled={busy || draft.trim() === ""}
-						onClick={() => void exportTo(draft.trim())}
+						onClick={() =>
+							void send({ path: draft.trim(), write: "no" }, () =>
+								setEditing(false),
+							)
+						}
 					>
-						Save and export
+						Save
 					</button>
-					{saved !== null && (
-						<button type="button" onClick={() => setEditing(false)}>
-							Cancel
-						</button>
-					)}
+					<button
+						type="button"
+						disabled={busy}
+						onClick={() => {
+							clearFailure("file");
+							setEditing(false);
+						}}
+					>
+						Cancel
+					</button>
 				</>
 			) : (
 				<>
-					<button type="button" disabled={busy} onClick={() => void exportTo()}>
-						Export to file
-					</button>
-					<span className="muted small cvx-grow">{saved}</span>
+					{saved !== null && (
+						<>
+							<button
+								type="button"
+								disabled={busy}
+								onClick={() => void exportNow()}
+							>
+								Export
+							</button>
+							<span className="muted small">{saved}</span>
+							<button
+								type="button"
+								className="cvx-small"
+								aria-label="Remove the saved path"
+								title="Remove the saved path"
+								disabled={busy}
+								onClick={() => void send({ path: null }, () => {})}
+							>
+								×
+							</button>
+						</>
+					)}
 					<button
 						type="button"
 						className="cvx-small"
+						aria-label="Add a file path to export to"
+						title="Add a file path to export to"
+						disabled={busy}
 						onClick={() => {
-							setDraft(saved);
+							setDraft(saved ?? "");
 							setWritten(null);
 							setEditing(true);
 						}}
 					>
-						Change
+						+
 					</button>
 				</>
 			)}
