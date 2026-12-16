@@ -220,6 +220,15 @@ bun run test     # database tests need TEST_DATABASE_URL (a throwaway Postgres)
 
 No test calls a provider, a job site or a model.
 
+## Known limits
+
+- **One user.** The app has no login and holds one person's profile, CV and applications.
+- **Brazil is built into the job filters.** The classifier decides whether a role is open to someone in Brazil, and the filters are named for it (`openToBrazil`, `--brazil`, `--near-brazil-time`). For a user elsewhere these verdicts do not apply; making the country a setting is not built.
+
+## License
+
+[CC BY-NC-SA 4.0](LICENSE) (Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International). You may use, change and share this project for non-commercial purposes, with credit, and anything you build from it must be shared under the same license. Commercial use is not allowed. Because of that restriction this is a source-available project, not open source as the Open Source Initiative defines it.
+
 ## References
 
 Projects and sites looked at for ideas. Not dependencies.
