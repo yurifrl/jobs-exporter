@@ -227,6 +227,52 @@ proficiencies:
 		expect(await readdir(folder)).toEqual(["config.yml"]);
 	});
 
+	it("with write off, checks the path and writes nothing", async () => {
+		const path = join(folder, "cv.yml");
+		expect(await writeYamlFile(path, source(), { write: false })).toEqual({
+			path,
+			changed: false,
+		});
+		expect(await readdir(folder)).toEqual([]);
+		await writeFile(path, FORMATTED);
+		await writeYamlFile(path, source("Staff Engineer"), { write: false });
+		expect(await readFile(path, "utf8")).toBe(FORMATTED);
+	});
+
+	it("with write off, refuses what an export would refuse", async () => {
+		const refused: [string, (path: string) => Promise<void>, RegExp][] = [
+			["cv.txt", async () => {}, /\.yml or \.yaml/],
+			["missing/cv.yml", async () => {}, /folder does not exist/],
+			[
+				"other.yml",
+				(path) => writeFile(path, "shopping:\n  - milk\n"),
+				/not a CV file/,
+			],
+			["crlf.yml", (path) => writeFile(path, "title: T\r\n"), /formatting/],
+			[
+				"ids.yml",
+				(path) => writeFile(path, "title: T\nids:\n  title: t-role\n"),
+				/holds ids/,
+			],
+			[
+				"locked.yml",
+				async (path) => {
+					await writeFile(path, FORMATTED);
+					await chmod(path, 0o444);
+				},
+				/not writable/,
+			],
+		];
+		for (const [name, prepare, message] of refused) {
+			const path = join(folder, name);
+			await prepare(path);
+			const error = await failure(
+				writeYamlFile(path, source(), { write: false }),
+			);
+			expect(error.message, name).toMatch(message);
+		}
+	});
+
 	it("leaves no temporary file when the write fails", async () => {
 		const path = join(folder, "cv.yml");
 		await writeFile(path, FORMATTED);
@@ -293,6 +339,28 @@ describe.skipIf(!databaseUrl)("export to file against Postgres", () => {
 		const { id } = await cv();
 		await failure(exportToFile(state.db, id, { path: "relative.yml" }));
 		expect((await getVersion(state.db, id))?.exportPath).toBeNull();
+	});
+
+	it("with write no, saves a good path and writes nothing; a bad one is not saved", async () => {
+		const { id } = await cv();
+		const path = join(folder, "cv.yml");
+		expect(await exportToFile(state.db, id, { path, write: false })).toEqual({
+			path,
+			changed: false,
+		});
+		expect((await getVersion(state.db, id))?.exportPath).toBe(path);
+		expect(await readdir(folder)).toEqual([]);
+		await failure(
+			exportToFile(state.db, id, {
+				path: join(folder, "cv.txt"),
+				write: false,
+			}),
+		);
+		expect((await getVersion(state.db, id))?.exportPath).toBe(path);
+		const none = await failure(
+			exportToFile(state.db, id, { write: false, path: undefined }),
+		);
+		expect(none.message).toMatch(/give the path to save/);
 	});
 
 	it("is not copied by a fork", async () => {
