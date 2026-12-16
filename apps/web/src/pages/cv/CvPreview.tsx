@@ -1,7 +1,12 @@
 import { CV_TEMPLATES, type CvTemplate } from "@exporter/contract";
 import { useEffect, useRef, useState } from "react";
 import { client, failureOf } from "../../client.ts";
-import { documentName, download, printPdf, saveAs } from "../../components/download.ts";
+import {
+	documentName,
+	download,
+	printPdf,
+	saveAs,
+} from "../../components/download.ts";
 import { PageFrame, ScaledPage } from "../../components/page.tsx";
 import { CvError, useCv } from "./CvState.tsx";
 
