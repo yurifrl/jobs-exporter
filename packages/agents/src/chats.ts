@@ -1,7 +1,7 @@
 // Database functions for sandbox chats. See "Storage" in
 // docs/designs/substrate-agents.md.
 //
-// Postgres holds what is true and what Yuri asked for: the chat's state,
+// Postgres holds what is true and what the user asked for: the chat's state,
 // `desired`, the queue and each message's state. The chat's workflow reads
 // them (`chatFacts` and `nextStep` in chat-rules.ts) and keeps nothing of its
 // own. Every write sets `seq` from `agent_chat_seq`, the change feed.
@@ -144,7 +144,7 @@ export type QueueOutcome =
 
 /**
  * Adds a message at the end of a chat's queue. The position is given under a
- * lock on the chat row, so messages from Yuri and from a parent agent share
+ * lock on the chat row, so messages from the user and from a parent agent share
  * one queue in the order they arrived. Refused for a chat that is deleted,
  * being deleted or ended.
  */

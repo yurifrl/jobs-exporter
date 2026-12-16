@@ -1,6 +1,6 @@
 // The skills and tools a posting mentions, by canonical name (D70,
 // proposed). The one skill list of the app: `stats.topSkills` counts these.
-// It leans on Yuri's field (SRE, platform, AI agent infrastructure) and the
+// It leans on the user's field (SRE, platform, AI agent infrastructure) and the
 // profile's core skills, plus the wider market (frontend, data, soft
 // skills) so the stats can compare. Add a line to track more, and bump
 // CLASSIFIER_VERSION so stored postings are classified again.

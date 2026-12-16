@@ -1,4 +1,4 @@
-// Yuri's "this is wrong" on a card or a page block. Flags resolve themselves
+// The user's "this is wrong" on a card or a page block. Flags resolve themselves
 // (pages.ts and cards.ts): a retired or deleted card's flags, and a block's
 // when a new page version changes or removes it.
 import { asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";

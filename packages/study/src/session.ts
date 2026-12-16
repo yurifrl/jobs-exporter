@@ -195,7 +195,7 @@ export type SessionItem =
 			cards: SessionCard[];
 			source: SourceRow | null;
 			why: Chip[];
-			/** Yuri's latest run; null before the first. */
+			/** The user's latest run; null before the first. */
 			last: { score: number; max: number; at: Date } | null;
 	  }
 	| {
@@ -205,7 +205,7 @@ export type SessionItem =
 			/** Picked for the session's interview. */
 			picked: boolean;
 			why: Chip[];
-			/** Yuri's latest telling; null before the first. */
+			/** The user's latest telling; null before the first. */
 			last: LastPractice | null;
 	  }
 	| {
@@ -219,7 +219,7 @@ export type SessionItem =
 				text: string | null;
 			};
 			why: Chip[];
-			/** Yuri's latest answer; null before the first. */
+			/** The user's latest answer; null before the first. */
 			last: LastPractice | null;
 	  };
 
@@ -423,7 +423,7 @@ function cardChips(
 }
 
 /**
- * Whether a drill is due: never run by Yuri, or its latest run is below
+ * Whether a drill is due: never run by the user, or its latest run is below
  * full marks and older than 2 days, or at full marks and older than 30.
  */
 export function drillDue(

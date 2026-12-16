@@ -54,7 +54,7 @@ export type StoredEntry = {
 	origin: Origin;
 	originNote: string | null;
 	sourceSubmissionId: number | null;
-	/** Null until Yuri reviews it. */
+	/** Null until the user reviews it. */
 	reviewedAt: Date | null;
 	createdAt: Date;
 	updatedAt: Date;
@@ -174,7 +174,7 @@ export type SetEntriesOptions = {
 	now: Date;
 };
 
-const REVIEWED_REASON = "reviewed by Yuri; pass overwrite to replace";
+const REVIEWED_REASON = "reviewed by the user; pass overwrite to replace";
 
 const rowsKey = (rows: readonly ValueRow[]) =>
 	JSON.stringify(

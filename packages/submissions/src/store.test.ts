@@ -602,11 +602,11 @@ describe.skipIf(!databaseUrl)(
 				expect(rows?.n).toBe(0);
 			});
 
-			it("skips a value Yuri typed for a protected caller, and still applies the other keys", async () => {
+			it("skips a value the user typed for a protected caller, and still applies the other keys", async () => {
 				const id = await make();
 				await put(
 					id,
-					[{ label: "Full name", type: "text", value: { text: "Yuri" } }],
+					[{ label: "Full name", type: "text", value: { text: "Alex" } }],
 					{
 						origin: "user",
 					},
@@ -630,7 +630,7 @@ describe.skipIf(!databaseUrl)(
 				]);
 				expect(result?.fields[0]).toMatchObject({
 					label: "New",
-					value: { text: "Yuri" },
+					value: { text: "Alex" },
 					valueOrigin: "user",
 					originNote: null,
 				});
@@ -665,7 +665,7 @@ describe.skipIf(!databaseUrl)(
 				expect(result?.fields[0]?.value).toEqual({ text: "x" });
 			});
 
-			it("replaces a value Yuri typed with overwrite, or for an unprotected caller", async () => {
+			it("replaces a value the user typed with overwrite, or for an unprotected caller", async () => {
 				const id = await make();
 				await put(id, [{ label: "A", type: "text", value: { text: "user" } }], {
 					origin: "user",
@@ -807,7 +807,7 @@ describe.skipIf(!databaseUrl)(
 					expect(kept?.fields[0]?.profileKey).toBe("identity.full_name");
 				});
 
-				it("is not applied with a value that is skipped because Yuri typed it", async () => {
+				it("is not applied with a value that is skipped because the user typed it", async () => {
 					const id = await make();
 					await put(
 						id,

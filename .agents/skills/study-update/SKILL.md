@@ -50,7 +50,7 @@ Keep a run log as you go (topics, what was sent, what was dropped and why, what 
 For each active submission:
 
 1. **Linked posting** (`postingId` set): `postings_get` and read the description.
-2. **No posting, a form address that is not LinkedIn:** `postings_findByUrl` with the `formUrl`. One match whose `matchedBy` is `ats` (or one `url` match of the same company and title): link it with `submissions_update` `{ id, postingId }`, then `postings_get`. It may show `matchesFilter: false`; that is expected (the C6 Bank roles are stored but match no filter). Skip a match that is `expired`. Several plausible matches: link none, list them in the report.
+2. **No posting, a form address that is not LinkedIn:** `postings_findByUrl` with the `formUrl`. One match whose `matchedBy` is `ats` (or one `url` match of the same company and title): link it with `submissions_update` `{ id, postingId }`, then `postings_get`. It may show `matchesFilter: false`; that is expected (the Acme Bank roles are stored but match no filter). Skip a match that is `expired`. Several plausible matches: link none, list them in the report.
 3. **No posting found**, or a LinkedIn-only address: list it in the report as "no posting, not counted". Do not read its form page instead.
    A submission with a LinkedIn-only form address but a `postingId` already set is not skipped: its stored posting is read with `postings_get`, which contacts nobody, and it counts like any other (The user, 2026-12-03). The LinkedIn address itself is never opened. A LinkedIn-only submission with no `postingId` stays "no posting, not counted".
 

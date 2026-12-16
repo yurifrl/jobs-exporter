@@ -580,7 +580,7 @@ describe("gradeSql", () => {
 		expect(gradeSql(props, other, [noWhere]).hint).toBeNull();
 	});
 
-	test("the hint comes from the first pitfall that equals Yuri's rows", () => {
+	test("the hint comes from the first pitfall that equals the user's rows", () => {
 		const two = { ...props, pitfalls: [{ hint: "first" }, { hint: "second" }] };
 		const other = raw([["x", "1"]]);
 		expect(gradeSql(two, noWhere, [other, noWhere]).hint).toBe("second");

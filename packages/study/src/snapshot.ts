@@ -65,7 +65,7 @@ export type SnapshotTopic = {
 	 * by `attemptKey`; a clip's or plain item's carries its `watched` tick.
 	 */
 	latest: Map<string, BlockResult>;
-	/** Drill blocks with a finished run by Yuri (only his runs are recorded). */
+	/** Drill blocks with a finished run by the user (only their runs are recorded). */
 	drillsDone: Set<string>;
 	mastery: number | null;
 	/** The newest review or attempt of the topic. */

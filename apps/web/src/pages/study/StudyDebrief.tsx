@@ -87,7 +87,7 @@ function readDraft(key: string): Draft | null {
 type Row = {
 	key: number;
 	text: string;
-	/** The slug picked, "" for untagged; null while the suggestion is still Yuri's to take. */
+	/** The slug picked, "" for untagged; null while the suggestion is still the user's to take. */
 	topic: string | null;
 	suggestion: Suggested["topics"] | null;
 	outcome: Outcome | null;

@@ -332,7 +332,7 @@ export type ApplySettings = {
 	submitDriver: SubmitDriverName;
 	/** `EVIDENCE_DIR`: where the screenshots of attempts are kept. */
 	evidenceDir: string;
-	/** `APP_URL`: the address of the page, for the link given to Yuri. */
+	/** `APP_URL`: the address of the page, for the link given to the user. */
 	appUrl: string;
 };
 

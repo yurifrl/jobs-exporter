@@ -153,24 +153,30 @@ describe.skipIf(!TEST_DATABASE_URL)("profile operations (Postgres)", () => {
 		});
 
 		test("an agent cannot overwrite a reviewed entry without overwrite either", async () => {
-			await set([text("a.x", "X", "Yuri's answer")]);
+			await set([text("a.x", "X", "Alex's answer")]);
 			const refused = await set([text("a.x", "X", "Agent's answer")], agent);
 			expect(refused.entries).toEqual([]);
 			expect(refused.skipped).toEqual([
-				{ key: "a.x", reason: "reviewed by Yuri; pass overwrite to replace" },
+				{
+					key: "a.x",
+					reason: "reviewed by the user; pass overwrite to replace",
+				},
 			]);
 		});
 
 		test("an MCP caller cannot overwrite a reviewed entry without overwrite", async () => {
-			await set([text("a.x", "X", "Yuri's answer")]);
+			await set([text("a.x", "X", "Alex's answer")]);
 			const refused = await set([text("a.x", "X", "AI's answer")], mcp);
 			expect(refused.entries).toEqual([]);
 			expect(refused.skipped).toEqual([
-				{ key: "a.x", reason: "reviewed by Yuri; pass overwrite to replace" },
+				{
+					key: "a.x",
+					reason: "reviewed by the user; pass overwrite to replace",
+				},
 			]);
 			const stored = await call(router().profile.list, {}, cli);
 			expect(stored.entries[0]).toMatchObject({
-				value: { text: "Yuri's answer" },
+				value: { text: "Alex's answer" },
 				reviewed: true,
 				origin: "user",
 			});
@@ -441,7 +447,7 @@ describe.skipIf(!TEST_DATABASE_URL)("profile operations (Postgres)", () => {
 		});
 
 		test("an import by an AI is unreviewed and leaves a reviewed entry alone", async () => {
-			await set([text("a.x", "X", "Yuri's")]);
+			await set([text("a.x", "X", "Alex's")]);
 			const { entries, skipped } = await call(
 				router().profile.importYaml,
 				{
@@ -450,7 +456,10 @@ describe.skipIf(!TEST_DATABASE_URL)("profile operations (Postgres)", () => {
 				mcp,
 			);
 			expect(skipped).toEqual([
-				{ key: "a.x", reason: "reviewed by Yuri; pass overwrite to replace" },
+				{
+					key: "a.x",
+					reason: "reviewed by the user; pass overwrite to replace",
+				},
 			]);
 			expect(entries.map((e) => [e.key, e.reviewed, e.origin])).toEqual([
 				["a.y", false, "ai"],

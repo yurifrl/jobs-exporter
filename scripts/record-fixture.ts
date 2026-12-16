@@ -10,7 +10,7 @@
 //   bun scripts/record-fixture.ts --plugin linkedin.brightdata --snapshot s_abc
 //
 // It is the only way to call a provider outside a search run or a feed sync.
-// Run it only when Yuri asks.
+// Run it only when the user asks.
 //
 // What bounds the spending is the cap: at most MAX_CAP records per call,
 // checked when the arguments are read and again where the request is built.

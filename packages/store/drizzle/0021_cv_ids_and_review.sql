@@ -4,7 +4,7 @@
 -- @exporter/cv.
 --
 -- `cv_items.slug` is the readable id. Each existing item gets `<kind>-<id>`
--- (`skill-12`); Claude and Yuri name them afterwards.
+-- (`skill-12`); Claude and the user name them afterwards.
 --
 -- `cv_items.content_by` says who last wrote an item's content; `user` for
 -- every existing item.

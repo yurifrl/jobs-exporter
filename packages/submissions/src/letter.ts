@@ -1,5 +1,5 @@
 // The cover letter as one printable page (SM9). The page and the apply driver
-// both render this, so the PDF the employer gets is the page Yuri reviewed.
+// both render this, so the PDF the employer gets is the page the user reviewed.
 // See "The letter as a field" in docs/designs/submission-manager-sm9.md.
 
 /**

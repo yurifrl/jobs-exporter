@@ -14,12 +14,12 @@ import {
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
-/** A company Yuri keeps a record of. */
+/** A company the user keeps a record of. */
 export const companies = pgTable(
 	"companies",
 	{
 		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-		/** As Yuri wants it shown, trimmed, not blank. */
+		/** As the user wants it shown, trimmed, not blank. */
 		name: text("name").notNull(),
 		/** The normalised name (`companyNameKey`); unique, never blank. */
 		nameKey: text("name_key").notNull(),
@@ -45,7 +45,7 @@ export const companies = pgTable(
 	],
 );
 
-/** A person Yuri may contact at a company. */
+/** A person the user may contact at a company. */
 export const companyPeople = pgTable(
 	"company_people",
 	{
@@ -61,7 +61,7 @@ export const companyPeople = pgTable(
 		linkedinUrl: text("linkedin_url"),
 		/** Used to find the mail of a submission (SM5). */
 		email: text("email"),
-		/** The custom message Yuri may send himself. The app never sends it. */
+		/** The custom message the user may send themself. The app never sends it. */
 		message: text("message"),
 		notes: text("notes"),
 		createdAt: at("created_at").notNull().defaultNow(),

@@ -60,7 +60,7 @@ export type ItemResult =
 			durationMs: number;
 	  }
 	| {
-			/** A story told or a probe answered (ST6): the points ticked and Yuri's own grade. */
+			/** A story told or a probe answered (ST6): the points ticked and the user's own grade. */
 			kind: "practice";
 			outcome: Outcome;
 			covered: number[];
@@ -527,7 +527,7 @@ export function keyItem(item: PlayerItem): KeyItem {
 
 /**
  * The grade the ticks suggest: every point said is nailed; half or more
- * (2 or 3 of a story's 4) is shaky; fewer is blanked. Yuri may change it.
+ * (2 or 3 of a story's 4) is shaky; fewer is blanked. The user may change it.
  */
 export function suggestedOutcome(ticked: number, points: number): Outcome {
 	if (points > 0 && ticked >= points) return "nailed";

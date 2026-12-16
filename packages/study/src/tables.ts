@@ -40,7 +40,7 @@ export type StartedBy = (typeof STARTED_BY)[number];
 /** The AI callers, capped per day: the contract's `AI_CALLERS`. */
 export const AI_CALLERS: readonly StartedBy[] = ["chat", "mcp", "agent"];
 /**
- * The callers that are Yuri himself, the page and the CLI: the runs
+ * The callers that are the user themself, the page and the CLI: the runs
  * package's `ATTENDED`. Only their grades and answers are recorded, so an AI
  * caller cannot make the evidence (mastery, weakness, score) it then cites.
  */
@@ -473,7 +473,7 @@ export const studyAttempts = pgTable(
 	],
 );
 
-/** Yuri's "this is wrong" on a card or a block; resolves itself. */
+/** The user's "this is wrong" on a card or a block; resolves itself. */
 export const studyFlags = pgTable(
 	"study_flags",
 	{
@@ -511,7 +511,7 @@ export const studyFlags = pgTable(
 );
 
 /**
- * What Yuri was asked in an interview round, and how it went (ST6): his own
+ * What the user was asked in an interview round, and how it went (ST6): their own
  * data, written only by the page and the CLI. The keys to `submissions` and
  * `submission_stages` are in the store's hand-written migration.
  */
@@ -615,7 +615,7 @@ export const studyInterviewStories = pgTable(
 );
 
 /**
- * A question an interviewer may ask about one of Yuri's CV lines (ST6), with
+ * A question an interviewer may ask about one of the user's CV lines (ST6), with
  * what a strong answer covers. `cv_item_id` refers to `cv_items.id` (on
  * delete cascade), the key in the store's hand-written migration.
  */
@@ -651,7 +651,7 @@ export const studyProbes = pgTable(
 );
 
 /**
- * One telling of a story or answer to a probe (ST6), self-graded by Yuri.
+ * One telling of a story or answer to a probe (ST6), self-graded by the user.
  * `story_id` refers to `profile_stories.id` (on delete cascade), the key in
  * the store's hand-written migration. Only the page and the CLI record.
  */
@@ -699,7 +699,7 @@ export const studyPractice = pgTable(
 	],
 );
 
-/** The entries Yuri starred (study home); stale ids are cleaned up by `study.star`. */
+/** The entries the user starred (study home); stale ids are cleaned up by `study.star`. */
 export const studyStars = pgTable("study_stars", {
 	entryId: text("entry_id").primaryKey(),
 	createdAt: at("created_at").notNull().defaultNow(),

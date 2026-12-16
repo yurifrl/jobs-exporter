@@ -205,7 +205,7 @@ const noRun = async (): Promise<RunOutput> => {
 describe("the error caret", () => {
 	test("points at Postgres's position after leading blank lines", async () => {
 		const { caretAt } = await import("./pages/study/exercise.tsx");
-		// Postgres counts from the first character Yuri typed: frm is at 12.
+		// Postgres counts from the first character the user typed: frm is at 12.
 		expect(caretAt("\n\n  select frm t", 12)).toEqual({
 			line: 3,
 			column: 10,
@@ -283,7 +283,7 @@ describe("a sql exercise on a topic page", () => {
 		await d.unmount();
 	});
 
-	test("Run shows Yuri's own rows with no marks and records nothing", async () => {
+	test("Run shows the user's own rows with no marks and records nothing", async () => {
 		const answer = mock(noAnswer);
 		const run = mock(async (_block: string, query: string) => rows(query));
 		const d = await draw(answer, run);

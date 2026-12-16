@@ -15,7 +15,7 @@ Email and calendar go through the Google Workspace CLI `gws`, already installed 
 - **Nothing watches the mailbox.** Mail is searched when someone asks, for one submission at a time.
 - **An AI cannot search the mailbox or link a thread.** `mail.search` and `mail.link` are `attendedOnly` (the page and the CLI), like `mail.send`: they are not MCP, chat or agent tools, and an agent file that names them is invalid. (An earlier version let an AI run the search the app builds from the company name and people's addresses, and link what it found; both inputs are writable by an AI, so that was a free search of the mailbox in two or three calls, and it was removed after review.) The AI asks the user to link the threads on the submission's page.
 - **An AI reads only linked threads.** `mail.readThread` and `mail.listThreads` stay open to an AI; `mail.readThread` takes a link row's id, not a Gmail thread id.
-- **Each link records who made it.** Links are made by the page or the CLI, so `linked_by` is `yuri` for new links; rows made by an AI before the change keep `ai`, and the page shows them with a mark and an unlink button (`mail.unlink` stays open to an AI).
+- **Each link records who made it.** Links are made by the page or the CLI, so `linked_by` is `user` for new links; rows made by an AI before the change keep `ai`, and the page shows them with a mark and an unlink button (`mail.unlink` stays open to an AI).
 - **Drafts live in the app's database, not in Gmail**, until sent. Sending is `attendedOnly`.
 - **Message bodies are not stored.** A link row keeps the subject, the people, the dates and Gmail's snippet. Bodies are fetched live when read.
 - **The calendar is read-only**, and nothing is stored.
@@ -53,9 +53,9 @@ The exact `gws` arguments and the JSON they return must be confirmed against `gw
 
 ### Tables
 
-`submission_threads`: `id`; `submission_id` (plain integer; foreign key cascade in the hand-written migration); `gmail_thread_id` (text); `subject`; `participants` (text, comma-separated addresses); `last_message_at`; `snippet`; `linked_by` (`yuri` or `ai`); `created_at`. Unique on (`submission_id`, `gmail_thread_id`).
+`submission_threads`: `id`; `submission_id` (plain integer; foreign key cascade in the hand-written migration); `gmail_thread_id` (text); `subject`; `participants` (text, comma-separated addresses); `last_message_at`; `snippet`; `linked_by` (`user` or `ai`); `created_at`. Unique on (`submission_id`, `gmail_thread_id`).
 
-`mail_drafts`: `id`; `submission_id` (as above, cascade); `thread_id` (references `submission_threads`, set null on delete; null = a new conversation); `to_addresses`, `cc_addresses` (text, comma-separated); `subject`; `body` (plain text); `origin` (`yuri` or `ai`: who last wrote it); `status` (`draft`, `sending` or `sent`); `gmail_message_id` (null until sent, and null when the user settled a send by hand); `sent_at`; `created_at`, `updated_at`.
+`mail_drafts`: `id`; `submission_id` (as above, cascade); `thread_id` (references `submission_threads`, set null on delete; null = a new conversation); `to_addresses`, `cc_addresses` (text, comma-separated); `subject`; `body` (plain text); `origin` (`user` or `ai`: who last wrote it); `status` (`draft`, `sending` or `sent`); `gmail_message_id` (null until sent, and null when the user settled a send by hand); `sent_at`; `created_at`, `updated_at`.
 
 Both tables go wholly into `READONLY_EXCLUDED`.
 
@@ -73,7 +73,7 @@ A sent draft cannot be changed or sent again, and neither can one in the state `
 | `mail.readThread` | `POST /submissions/{id}/threads/{threadId}/read` | read | `{id, threadId}` | `{subject, messages[]}`; also refreshes the row's subject, snippet and date |
 | `mail.setDraft` | `POST /submissions/{id}/drafts` | write | `{id, draftId?, threadId?, to?: string[], cc?: string[], subject?, body?}`; without `draftId` it creates | `MailDraft` |
 | `mail.listDrafts` | `GET /submissions/{id}/drafts` | read | `{id}` | `{drafts: MailDraft[]}` |
-| `mail.deleteDraft` | `DELETE /submissions/{id}/drafts/{draftId}` | write | `{id, draftId}`; an AI caller is refused (CONFLICT, reason `yuri_draft`) when the draft's origin is `yuri` | none |
+| `mail.deleteDraft` | `DELETE /submissions/{id}/drafts/{draftId}` | write | `{id, draftId}`; an AI caller is refused (CONFLICT, reason `user_draft`) when the draft's origin is `user` | none |
 | `mail.send` | `POST /submissions/{id}/drafts/{draftId}/send` | write, `attendedOnly` | `{id, draftId}` | `MailDraft` |
 | `mail.resolveDraft` | `POST /submissions/{id}/drafts/{draftId}/resolve` | write, `attendedOnly` | `{id, draftId, outcome: "sent" \| "draft"}` | `MailDraft` |
 | `calendar.upcoming` | `GET /calendar/upcoming` | read | `{days?` (default 30, max 90)`}` | `{events: CalendarEvent[]}` |

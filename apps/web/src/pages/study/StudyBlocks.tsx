@@ -65,7 +65,7 @@ export type PageData = Pick<
 		answer: Answer | PartAnswer,
 		item?: string,
 	) => Promise<Verdict | null>;
-	/** Runs a query on a sql check (`study.runExercise`): Yuri's rows, not graded. */
+	/** Runs a query on a sql check (`study.runExercise`): the user's rows, not graded. */
 	run: (block: string, query: string) => Promise<RunOutput>;
 };
 

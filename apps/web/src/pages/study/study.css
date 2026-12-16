@@ -1,5 +1,5 @@
 /*
- * The study section (ST2), brought over from .agents/plans/study-mocks/mocks.css.
+ * The study section (ST2).
  * Every class has the st- prefix (the mock's .btn, .bar and .stack collide with
  * styles.css), and the new tokens live on .st-root, so styles.css keeps its own.
  * Blocks lay themselves out by their own column (container queries); the
@@ -1567,7 +1567,7 @@
 	min-height: 28px;
 }
 
-/* ---------- drills (ST4): mocks.css 738–821 with the st- prefix ---------- */
+/* ---------- drills (ST4): with the st- prefix ---------- */
 .st-root {
 	--term-bg: #17171a;
 	--term-text: #dedee2;
@@ -2157,7 +2157,7 @@
 	font-size: 15px;
 }
 
-/* ---------- diagrams (ST4): mocks.css 671–692 ---------- */
+/* ---------- diagrams (ST4) ---------- */
 .st-diagram {
 	background: var(--panel);
 	border: 1px solid var(--border);

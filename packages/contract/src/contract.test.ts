@@ -1717,7 +1717,7 @@ describe("study", () => {
 	const input = (name: keyof typeof contract.study) =>
 		zodShape(contract.study[name]["~orpc"].inputSchema);
 
-	it("effects and routes are the design's; only the deletes and Yuri's debriefs are attended only", () => {
+	it("effects and routes are the design's; only the deletes and the user's debriefs are attended only", () => {
 		const reads = [
 			"catalog",
 			"listSources",
@@ -1986,7 +1986,7 @@ describe("ST6: debriefs, stories, probes and practice", () => {
 	const profile = (name: keyof typeof contract.profile) =>
 		zodShape(contract.profile[name]["~orpc"].inputSchema);
 
-	it("only Yuri reviews a story: profile.reviewStory is attended only, the rest of the bank is open", () => {
+	it("only the user reviews a story: profile.reviewStory is attended only, the rest of the bank is open", () => {
 		const meta = (name: keyof typeof contract.profile) =>
 			contract.profile[name]["~orpc"].meta;
 		expect(meta("reviewStory").attendedOnly).toBe(true);

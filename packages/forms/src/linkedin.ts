@@ -1,6 +1,6 @@
 // The `linkedin` reader: never fetches. LinkedIn is not contacted from this
 // machine, and its apply page needs a login that Firecrawl Local does not
-// have (S7, S23). Yuri opens the page himself.
+// have (S7, S23). The user opens the page themself.
 
 import type { FormReader } from "./reader.ts";
 

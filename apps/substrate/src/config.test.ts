@@ -40,10 +40,10 @@ describe("loadConfig", () => {
 				SUBSTRATE_TASK_MEMORY: "64Gi",
 				SUBSTRATE_MAX_SANDBOXES: "2",
 				CHAT_MODEL: "claude-haiku-5-5",
-				AX_SERVER: "http://ax.syscd.space:18080",
+				AX_SERVER: "http://ax.example.com:18080",
 			}),
 		).toMatchObject({
-			axServer: "http://ax.syscd.space:18080",
+			axServer: "http://ax.example.com:18080",
 			axPath: "/tmp/fake-ax.ts",
 			taskPrefix: "exporter-test-",
 			taskMemory: "64Gi",
@@ -86,7 +86,7 @@ describe("loadConfig", () => {
 			loadConfig({ ...base, SUBSTRATE_TASK_MEMORY: "lots" }),
 		).toThrow("SUBSTRATE_TASK_MEMORY");
 		expect(() =>
-			loadConfig({ ...base, AX_SERVER: "ax.syscd.space:18080" }),
+			loadConfig({ ...base, AX_SERVER: "ax.example.com:18080" }),
 		).toThrow("AX_SERVER");
 	});
 });

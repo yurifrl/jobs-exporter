@@ -1,5 +1,5 @@
 // Applying through the app (SM4, the submitting half): the fingerprint of the
-// values Yuri reviewed, the attempts with their evidence, and the state of
+// values the user reviewed, the attempts with their evidence, and the state of
 // `submissions.apply_action`. See docs/designs/submission-manager-sm4-submit.md.
 //
 // A missing row gives `null` or a named refusal, never an error the router
@@ -53,7 +53,7 @@ export type Fingerprinted = {
 /**
  * SHA-256 over the form link, each field's ID, label, type and value parts in
  * position order, the attached CV revision ID and the letter text (S27,
- * S62). Yuri's click carries the fingerprint of what the page showed; the
+ * S62). The user's click carries the fingerprint of what the page showed; the
  * app refuses when it differs.
  */
 export function valuesFingerprint(submission: Fingerprinted): string {
@@ -82,7 +82,7 @@ export type ApprovalResult =
 	| { ok: true }
 	| { ok: false; reason: "missing" | "submitted" | "in_progress" };
 
-/** `awaiting_approval`: an AI asked Yuri to review. Not from a final or running state. */
+/** `awaiting_approval`: an AI asked the user to review. Not from a final or running state. */
 export async function requestApproval(
 	db: PostgresJsDatabase,
 	submissionId: number,
@@ -113,7 +113,7 @@ export type CreateAttemptInput = {
 	submissionId: number;
 	kind: AttemptKind;
 	driver: AttemptDriver;
-	/** The fingerprint Yuri's click carried. */
+	/** The fingerprint the user's click carried. */
 	fingerprint: string;
 	now: Date;
 };
@@ -130,7 +130,7 @@ const STALE_REASON =
 
 /**
  * Starts an attempt: under the submission's row lock it checks that the values
- * are those Yuri reviewed, that the submission is not already submitted and
+ * are those the user reviewed, that the submission is not already submitted and
  * that no attempt is running (one older than `STALE_ATTEMPT_MS` is closed as
  * failed first). A submit sets the state to `in_progress`.
  */

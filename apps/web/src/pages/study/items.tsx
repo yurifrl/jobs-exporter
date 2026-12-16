@@ -1092,7 +1092,7 @@ export function CheckSequence({
 
 /**
  * A clip: a span of one FOSDEM talk, played in `FosdemVideo`. In the player,
- * "I watched it" records `watched: true` (Yuri's word) and Skip `watched:
+ * "I watched it" records `watched: true` (the user's word) and Skip `watched:
  * false`; Space plays or pauses. On a topic page it plays and records
  * nothing. A plain playlist item is drawn the same way.
  */

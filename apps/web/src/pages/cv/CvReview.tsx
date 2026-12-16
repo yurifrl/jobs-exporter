@@ -2,7 +2,7 @@ import type { CvVersionItem } from "@exporter/contract";
 import { client } from "../../client.ts";
 import { type AnyItem, CvError, plural, useCv, useWork } from "./CvState.tsx";
 
-/** Claude's changes to a CV, and its texts Yuri has not read. */
+/** Claude's changes to a CV, and its texts the user has not read. */
 
 /** The notice at the top of the CV: what Claude changed, and "Approve all". */
 export function ApprovalNotice() {
@@ -83,7 +83,7 @@ export function Marks({ item }: { item: CvVersionItem }) {
 	);
 }
 
-/** The tag for a text Claude wrote that Yuri has not read, with "Mark as read". */
+/** The tag for a text Claude wrote that the user has not read, with "Mark as read". */
 export function NotRead({ item, where }: { item: AnyItem; where: string }) {
 	const { run } = useWork();
 	if (item.contentBy !== "claude") {

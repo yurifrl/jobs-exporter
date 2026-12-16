@@ -1,7 +1,7 @@
 // Stories and CV probes (ST6), shared by the session player, the war room,
 // the story bank and the probes page: the story card, and the two practice
 // items. Practice is self-graded: a timer that counts down and never stops
-// Yuri, then the points as a checklist (its space held from the start, so
+// The user, then the points as a checklist (its space held from the start, so
 // revealing it moves nothing), then nailed, shaky or blanked, suggested
 // from the ticks and changeable. Saving calls `study.practice` once.
 
@@ -405,7 +405,7 @@ export function StoryItem({
 	);
 }
 
-/** "Answer as you would in the interview": a question on Yuri's CV line. */
+/** "Answer as you would in the interview": a question on the user's CV line. */
 export function ProbeItem({
 	probe,
 	cvItem,

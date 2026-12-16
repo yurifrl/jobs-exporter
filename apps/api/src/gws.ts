@@ -1,7 +1,7 @@
 // The one place that starts `gws`, the Google Workspace CLI (SM5). It lives
 // here, not in `packages/mail`, because the access rule's test
 // (packages/sources/src/access-rule.test.ts) allows no child process in a
-// package. `gws` talks to Google about Yuri's own mailbox and calendar and to
+// package. `gws` talks to Google about the user's own mailbox and calendar and to
 // no job site. `@exporter/mail` takes the function as `run`, so tests there
 // pass a fake.
 

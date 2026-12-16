@@ -1,4 +1,4 @@
-// What Yuri starred: the server's list, kept in step with the stars given on
+// What the user starred: the server's list, kept in step with the stars given on
 // this page (the shared star store), first four, the rest in the Library.
 // Unstarring a row here removes it, so focus moves to the next row's star
 // (or the one before, else the heading) instead of falling to the page,

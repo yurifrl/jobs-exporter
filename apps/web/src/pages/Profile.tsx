@@ -47,7 +47,7 @@ function useAction(onDone: () => void) {
 
 // Value editor ------------------------------------------------------------
 
-/** What every input of one entry's value holds while Yuri edits it. */
+/** What every input of one entry's value holds while the user edits it. */
 type Draft = {
 	text: string;
 	date: string;

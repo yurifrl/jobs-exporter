@@ -77,7 +77,7 @@ const CLOSED_SCOPES: Partial<Record<RemoteScope, string>> = {
 };
 
 /**
- * Whether Yuri, who lives in Brazil, can be hired, by the skill's lenient
+ * Whether the user, who lives in Brazil, can be hired, by the skill's lenient
  * rule: `no` only when the posting says so plainly; `unverified` when it
  * does not say. Brazil is fixed here until the profile (v2) holds it.
  */

@@ -163,7 +163,7 @@ export const StudySetDemandInput = z.object({
 					)
 					.max(50),
 				/**
-				 * The CV items that show the topic (ST6): each item Yuri's
+				 * The CV items that show the topic (ST6): each item the user's
 				 * (contentBy user), the quote copied from its current text.
 				 * Replaces what is stored; left out keeps it.
 				 */
@@ -617,7 +617,7 @@ const PlaylistPart = z.discriminatedUnion("mode", [
 	z.object({ mode: z.enum(["per-clip", "plain"]), item: z.string() }),
 ]);
 
-/** Yuri's latest practice of a story or probe (ST6). */
+/** The user's latest practice of a story or probe (ST6). */
 const LastPracticeView = z.object({
 	outcome: z.enum(OUTCOMES),
 	at: Timestamp,
@@ -638,7 +638,7 @@ export const StoryView = z.object({
 	origin: z.enum(ORIGINS),
 	/** Where a draft's words came from. */
 	originNote: z.string().nullable(),
-	/** False until Yuri reviews it: an unreviewed story is never shown or used as his. */
+	/** False until the user reviews it: an unreviewed story is never shown or used as theirs. */
 	reviewed: z.boolean(),
 	reviewedAt: Timestamp.nullable(),
 	createdAt: Timestamp,
@@ -752,7 +752,7 @@ export const SessionItem = z.discriminatedUnion("kind", [
 		cards: z.array(CardView),
 		source: SourceView.nullable(),
 		why: z.array(Chip),
-		/** Yuri's latest run; null before the first. */
+		/** The user's latest run; null before the first. */
 		last: z
 			.object({
 				score: z.number().int(),
@@ -771,7 +771,7 @@ export const SessionItem = z.discriminatedUnion("kind", [
 		last: LastPracticeView.nullable(),
 	}),
 	z.object({
-		/** "Answer as you would in the interview" (ST6): a question on Yuri's CV line. */
+		/** "Answer as you would in the interview" (ST6): a question on the user's CV line. */
 		kind: z.literal("probe"),
 		probe: z.object({
 			id: Id,
@@ -910,7 +910,7 @@ export const StudyVerdict = z.discriminatedUnion("kind", [
 		),
 		missing: z.number().int(),
 		orderWrong: z.boolean(),
-		/** A pitfall's hint, when Yuri's rows equal that pitfall's. */
+		/** A pitfall's hint, when the user's rows equal that pitfall's. */
 		hint: z.string().nullable(),
 		result: z.object({
 			columns: z.array(z.string()),
@@ -994,7 +994,7 @@ export const StudyRunExerciseInput = z.object({
 export type StudyRunExerciseInput = z.input<typeof StudyRunExerciseInput>;
 
 export const StudyRunExerciseOutput = z.object({
-	/** Yuri's own rows, not compared; null when the query failed. */
+	/** The user's own rows, not compared; null when the query failed. */
 	result: z
 		.object({
 			columns: z.array(z.string()),
@@ -1558,7 +1558,7 @@ export const ProbeView = z.object({
 		})
 		.nullable(),
 	question: z.string(),
-	/** What a strong answer covers, never facts about Yuri. */
+	/** What a strong answer covers, never facts about the user. */
 	points: z.array(z.string()),
 	/** The CV line changed since this was written: left out of sessions, to be rewritten. */
 	stale: z.boolean(),

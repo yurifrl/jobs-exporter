@@ -28,7 +28,7 @@ Words used here:
 - **Caller**: how a request reached the API. The API records one of `page`, `cli`, `mcp`, `chat` or `schedule` for each request. It sets `mcp` and `chat` itself. For HTTP requests it takes `page` or `schedule` from a request header and records anything else as `cli`, so the value is what the caller claims, not proof.
 - **Effect label**: each operation is marked `read`, `write` or `costly`. The **effect gate** is the check that runs before every operation and applies those labels. An operation can also be marked `attendedOnly`, which hides it from MCP and the web chat; SM1 marks none.
 - **Firecrawl Local**: an open source scraper (scrape, crawl and map) that runs on this machine as a Docker container and works with the Firecrawl MCP and SDKs. In SM1 it runs outside the app's Compose file.
-- **Origin**: the mark on a field's value saying who wrote it, `yuri` or `ai`.
+- **Origin**: the mark on a field's value saying who wrote it, `user` or `ai`.
 
 ## The Problem
 
@@ -83,7 +83,7 @@ SM1 gives each application a record. An AI that the user already uses does the r
 
 *   **Given**: A filled submission in stage `saved`.
 *   **When**: The user opens the paste page, corrects two values in place, copies each value into the employer's form, submits there, and clicks "Mark as applied".
-*   **Then**: The two corrected values are stored with the origin `yuri`. A stage row `applied` is added with the current date. The earlier `saved` row is kept.
+*   **Then**: The two corrected values are stored with the origin `user`. A stage row `applied` is added with the current date. The earlier `saved` row is kept.
 
 ### CUJ 3: A submission with no posting
 
@@ -123,7 +123,7 @@ SM1 gives each application a record. An AI that the user already uses does the r
 
 ### CUJ 9: The AI sends the form again
 
-*   **Given**: A submission whose "Full name" value the user corrected on the paste page, so its origin is `yuri`.
+*   **Given**: A submission whose "Full name" value the user corrected on the paste page, so its origin is `user`.
 *   **When**: The AI calls `submissions.setFields` through MCP with the whole form again, including a new value for "Full name" and a new value for another field.
 *   **Then**: The "Full name" value is unchanged and is listed under `skipped` in the reply. The other field is updated. The AI replaces the user's value only by sending `overwrite: true` on that field.
 
@@ -180,7 +180,7 @@ A submission points at a posting, not at a job. Postings are never deleted today
 | `outcome` | text | yes | | | Free text for how the stage ended ("passed", "no reply"). No fixed values in SM1. |
 | `note` | text | yes | | | Interview format and prep notes go here in SM1. |
 | `person_id` | integer | yes | | | The interviewer or contact, a person from a company record. The FK to `company_people.id`, on delete set null, is in migration 0009. It is not checked against the submission's company. |
-| `set_by` | text | no | | check `set_by in ('yuri','ai')` | Filled from the caller. |
+| `set_by` | text | no | | check `set_by in ('user','ai')` | Filled from the caller. |
 
 The current stage is the stage of the row with the newest `entered_at`. When two rows have the same `entered_at`, the one added later (the higher `id`) wins. The current stage is not copied onto `submissions`, so the two cannot disagree. Creating a submission adds a `saved` row.
 
@@ -201,7 +201,7 @@ The current stage is the stage of the row with the newest `entered_at`. When two
 | `required` | boolean | no | `false` | | |
 | `position` | integer | no | | | Order on the page. Not unique; ties are ordered by `id`. |
 | `hint` | text | yes | | | The form's own help text, if any. |
-| `value_origin` | text | yes | | check `value_origin is null or value_origin in ('yuri','ai')` | Who wrote the current value. Null while the field has no value. |
+| `value_origin` | text | yes | | check `value_origin is null or value_origin in ('user','ai')` | Who wrote the current value. Null while the field has no value. |
 | `origin_note` | text | yes | | | Free text, for example "from the CV" or "drafted from the job description". Null while the field has no value. |
 | `updated_at` | timestamptz | no | `now()` | | See "When `updated_at` changes". |
 
@@ -395,9 +395,9 @@ Eighteen operations; each method and path pair is unique. "Optional" below means
     5.  `type` and `label` are required when an item creates a field; `required` defaults to false. On update `type` may be omitted; a `type` that differs from the stored one is refused ("a field's type cannot change"). A blank label is refused.
     6.  An omitted key leaves the stored value. `hint: null` clears the hint. `options`, when given, replaces the whole list in the given order; `options: []` removes all of them. `options` on a field that is not `choice` or `multi_choice` is refused.
     7.  `position` omitted on create means last: one more than the largest position in the submission (0 when it has no fields; items created in the same call count). A given position is stored as it is; ties are ordered by `id`. Other fields are not renumbered.
-    8.  Skipping (S40): when the caller is `mcp` or `chat`, the field's `value_origin` is `yuri` and the item has a `value` key (a value or `null`), the item's value is skipped unless the item has `overwrite: true`. The item's other keys are still applied, except `originNote`, which is skipped with the value. A skipped value is not checked. The field appears in `skipped` as `{ id, label, reason }`, where `reason` says the user typed the value and `overwrite: true` replaces it.
+    8.  Skipping (S40): when the caller is `mcp` or `chat`, the field's `value_origin` is `user` and the item has a `value` key (a value or `null`), the item's value is skipped unless the item has `overwrite: true`. The item's other keys are still applied, except `originNote`, which is skipped with the value. A skipped value is not checked. The field appears in `skipped` as `{ id, label, reason }`, where `reason` says the user typed the value and `overwrite: true` replaces it.
     9.  `value`: an omitted `value` leaves the value alone. `null` clears it. A value is checked as in "Value shape in the API", after the item's `options` are applied.
-    10. `value_origin` is set only when the stored value changes: `ai` when the caller is `mcp`, `chat` or `schedule`, `yuri` when it is `page` or `cli`. Sending the value a field already has changes nothing. A cleared value sets `value_origin` and `origin_note` to null.
+    10. `value_origin` is set only when the stored value changes: `ai` when the caller is `mcp`, `chat` or `schedule`, `user` when it is `page` or `cli`. Sending the value a field already has changes nothing. A cleared value sets `value_origin` and `origin_note` to null.
     11. `originNote`, when given, sets `origin_note`. When a value changes and `originNote` is omitted, `origin_note` is set to null, so an old note does not describe a new value.
 
 **`submissions.deleteField`**: input `id`, `fieldId`; output `{}`. NOT_FOUND when the submission, or a field of it with that ID, does not exist. The remaining fields keep their positions.
@@ -461,9 +461,9 @@ Timestamps are ISO 8601 strings with an offset. `Id` is an integer of at least 1
 | `stages` | `StageRow[]`, oldest first: by `enteredAt`, then `id` |
 | `createdAt`, `updatedAt` | timestamp |
 
-**`Field`**: `id`; `label`; `type`; `required` (boolean); `position`; `hint` (string or null); `options` (list of option labels in order; empty for types without options); `value` (`FieldValue` or null); `valueOrigin` (`yuri`, `ai` or null); `originNote` (string or null); `updatedAt`.
+**`Field`**: `id`; `label`; `type`; `required` (boolean); `position`; `hint` (string or null); `options` (list of option labels in order; empty for types without options); `value` (`FieldValue` or null); `valueOrigin` (`user`, `ai` or null); `originNote` (string or null); `updatedAt`.
 
-**`StageRow`**: `id`; `stage`; `enteredAt`; `outcome` (string or null); `note` (string or null); `personId` (`Id` or null); `setBy` (`yuri` or `ai`).
+**`StageRow`**: `id`; `stage`; `enteredAt`; `outcome` (string or null); `note` (string or null); `personId` (`Id` or null); `setBy` (`user` or `ai`).
 
 **`Skipped`**: `{ id, label, reason }`.
 
@@ -532,7 +532,7 @@ The fields are, in order: text, long text, choice (options Brazil, Chile), multi
 
 ### Who wrote a value
 
-The API already knows how each call arrived. The origin of a value and the `set_by` of a stage row come from the caller: `mcp`, `chat` and `schedule` give `ai`; `page` and `cli` give `yuri`. Nothing in SM1 sends a request as `schedule`; if a request claimed it, it would be recorded as `ai`. The CV text and the note carry no origin.
+The API already knows how each call arrived. The origin of a value and the `set_by` of a stage row come from the caller: `mcp`, `chat` and `schedule` give `ai`; `page` and `cli` give `user`. Nothing in SM1 sends a request as `schedule`; if a request claimed it, it would be recorded as `ai`. The CV text and the note carry no origin.
 
 Known limit: the origin is a label, not an audit. The API records a request's caller from a header, so an AI that uses the CLI, or any local program that sends the page's header, is recorded as the user. The same limit applies to S40: the skip rule protects the user's values from callers the API itself sets (`mcp` and `chat`). A program that reaches the API over HTTP is not stopped by it. The rule guards against an AI's mistake, not against a determined caller.
 
@@ -888,7 +888,7 @@ The test files named below are specified in the Verification Plan, under "Test c
     *   `listSubmissions(db, { stage?, companyId?, postingId?, page, limit })`: summaries ordered by the current stage row's `entered_at`, newest first, ties by `id` descending; the current stage is the row with the newest (`entered_at`, `id`); returns the page and `total`. `listCompanySubmissions(db, companyId, cap)` is the same list for one company with `submissionsTotal`.
     *   `updateSubmission(db, id, changes, now)`: omitted keys unchanged, `null` clears where allowed; `null` when missing.
     *   `deleteSubmission(db, id)`: `true` or `false`; fields, options, values and stage rows go by cascade.
-    *   `setFields(db, { submissionId, items, origin, protectUserValues, now })`: the rules 1 to 11 of `submissions.setFields` in one transaction; `origin` is `yuri` or `ai`; `protectUserValues` is true for the `mcp` and `chat` callers. Returns `{ fields, skipped }`, or `null` when the submission is missing. Throws `FieldInputError` for any item problem.
+    *   `setFields(db, { submissionId, items, origin, protectUserValues, now })`: the rules 1 to 11 of `submissions.setFields` in one transaction; `origin` is `user` or `ai`; `protectUserValues` is true for the `mcp` and `chat` callers. Returns `{ fields, skipped }`, or `null` when the submission is missing. Throws `FieldInputError` for any item problem.
     *   `deleteField(db, submissionId, fieldId, now)`: `true` or `false`.
     *   `addStage(db, { submissionId, stage, date?, outcome?, note?, personId?, setBy, now, timeZone })`: applies the date rule; throws `StageDateError` for a date after today; `null` when the submission is missing.
     *   `deleteStage(db, submissionId, stageId, now)`: `"deleted"`, `"missing"` or `"last"`.
@@ -961,7 +961,7 @@ The test files named below are specified in the Verification Plan, under "Test c
     *   `create`: with `postingId`, reads the posting from `@exporter/postings` (not found gives NOT_FOUND), copies title, company and `applyUrl ?? url` for the keys not given, then calls `companyNameKey` and `findCompanyByKey` from `@exporter/companies` to set `companyId`; it catches `EmptyCompanyNameError` and leaves `companyId` null. Passes `set_by` from the caller.
     *   `get`: adds the `company` summary (`getCompany`).
     *   `update`: when `companyId` is an ID, checks it with `getCompany` (NOT_FOUND otherwise).
-    *   `setFields`: `origin` is `ai` for the callers `mcp`, `chat` and `schedule`, `yuri` for `page` and `cli`; `protectUserValues` is true for `mcp` and `chat`.
+    *   `setFields`: `origin` is `ai` for the callers `mcp`, `chat` and `schedule`, `user` for `page` and `cli`; `protectUserValues` is true for `mcp` and `chat`.
     *   `addStage`: checks `personId` with `getPerson` from `@exporter/companies` (NOT_FOUND otherwise); `StageDateError` becomes BAD_REQUEST. `deleteStage` maps `"last"` to CONFLICT.
     *   `text`: loads the submission and calls `renderText`.
     *   Rows are mapped to the contract's shapes by small local functions, as `toSearch` does.
@@ -1207,10 +1207,10 @@ Each row is the input and the expected result. IDs in the cases are the ones the
 | money, multi_choice and file values set, read back | equal to what was sent |
 | `position` given as 5 on two fields | both stored with 5, ordered by `id` |
 | first field with no position on an empty submission, then another without | 0 then 1 |
-| value set with `origin: "ai"`; same value sent again with `origin: "yuri"` | origin stays `ai`, `updated_at` unchanged |
-| different value sent with `origin: "yuri"` | origin `yuri`; `origin_note` null unless sent |
+| value set with `origin: "ai"`; same value sent again with `origin: "user"` | origin stays `ai`, `updated_at` unchanged |
+| different value sent with `origin: "user"` | origin `user`; `origin_note` null unless sent |
 | `value: null` | no value rows; origin and origin note null |
-| field with origin `yuri`; item `{ id, label: "New", value: { text: "x" } }` with `protectUserValues` | `skipped` has `{ id, label: "New", reason }`; label changed; value unchanged |
+| field with origin `user`; item `{ id, label: "New", value: { text: "x" } }` with `protectUserValues` | `skipped` has `{ id, label: "New", reason }`; label changed; value unchanged |
 | same with `overwrite: true`; with `protectUserValues` false | value replaced |
 | `addStage` `applied` with no date | new row, `entered_at` = the clock; it is the current stage (equal to the `saved` row's time, higher `id`) |
 | clock 2026-11-22T01:00:00Z, zone `America/Sao_Paulo`; date `2026-11-21` | `entered_at` = the clock |
@@ -1262,7 +1262,7 @@ Where a case needs a company or a person, the test creates it with the `@exporte
 | `create({ title: "T", companyName: "..." })` | created, `companyId` null |
 | `create({ postingId: 9999 })` | NOT_FOUND |
 | `get` of a missing ID | NOT_FOUND |
-| `setFields` by `mcp` with a text item; by `page` | `valueOrigin` `"ai"`; `"yuri"`; a stage row added by `chat` has `setBy` `"ai"`, by `cli` `"yuri"` |
+| `setFields` by `mcp` with a text item; by `page` | `valueOrigin` `"ai"`; `"user"`; a stage row added by `chat` has `setBy` `"ai"`, by `cli` `"user"` |
 | a request that claims `schedule` | `valueOrigin` `"ai"` |
 | The user's value skipped (CUJ 9): field set by `page`, then `setFields` by `mcp` with `{ id, label: "Renamed", value: { text: "new" } }` | `skipped` has the field; value unchanged; label `"Renamed"`; same call with `overwrite: true` replaces it and sets `"ai"`; same call by `chat` skips; by `cli` and `page` replace |
 | `setFields` with 0 items; with 101 items | BAD_REQUEST |

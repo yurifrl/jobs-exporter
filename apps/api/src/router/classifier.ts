@@ -1,7 +1,7 @@
 // `classifier.status` (D70, proposed): what the Classifier page shows. How
 // far classification has got, the sweep's progress from Temporal, what the
 // classifier produced (each attribute's values, how many from Jev), and per
-// role family how many postings fit Yuri. Counted in Postgres, one query per
+// role family how many postings fit the user. Counted in Postgres, one query per
 // part.
 
 import {

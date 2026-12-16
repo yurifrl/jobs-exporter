@@ -15,7 +15,7 @@ export type BankStory = {
 	/** `ai` for a draft Claude wrote. */
 	origin: "user" | "ai";
 	originNote: string | null;
-	/** False for an AI draft Yuri has not reviewed: never used as his. */
+	/** False for an AI draft the user has not reviewed: never used as theirs. */
 	reviewed: boolean;
 	reviewedAt: Date | null;
 	createdAt: Date;
@@ -40,7 +40,7 @@ export type CvLine = {
 	position: number;
 	title: string | null;
 	text: string | null;
-	/** `claude` until Yuri writes or accepts it: not his claim before. */
+	/** `claude` until the user writes or accepts it: not their claim before. */
 	contentBy: "user" | "claude";
 	/** Whether any CV picks it (a settled pick, not one Claude proposed). */
 	picked: boolean;

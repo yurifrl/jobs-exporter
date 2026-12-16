@@ -6,7 +6,7 @@
 // It needs `Authorization: Bearer <AGENT_WEBHOOK_TOKEN>`, compared in
 // constant time; with no token set it answers 404 "webhooks are off". The
 // API listens on 127.0.0.1, so only programs on this machine can call it; an
-// outside service needs a tunnel Yuri sets up himself. Each agent takes at
+// outside service needs a tunnel the user sets up themself. Each agent takes at
 // most 30 calls an hour, counted in this process's memory.
 //
 // Body: {"text": string (1 to 20,000 characters), "inputs"?: {name: value}}.

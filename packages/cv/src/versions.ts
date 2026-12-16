@@ -2,9 +2,9 @@
 // items it picks. See "Behaviour" in docs/designs/submission-manager-sm8.md.
 //
 // A CV has no text of its own: it is a list of picks of library items
-// (`cv_picks`). By Yuri a change to the picks applies at once. By Claude an
+// (`cv_picks`). By the user a change to the picks applies at once. By Claude an
 // added pick is stored with the mark `added`, a removed one stays with the
-// mark `removed`, and the CV needs Yuri's approval before it can be sent (S67:
+// mark `removed`, and the CV needs the user's approval before it can be sent (S67:
 // it can be attached before, as it renders, Claude's proposal included).
 // A missing row gives `null` or `false`; a bad input throws one of the errors
 // in `library.ts`. Functions that write take the clock; none reads it.
@@ -94,7 +94,7 @@ export type StoredVersion = SectionSettings & {
 	needsApproval: boolean;
 	/** Where "Export to file" writes the CV's YAML; null when none is saved. */
 	exportPath: string | null;
-	/** The picks Claude changed that Yuri has not settled. */
+	/** The picks Claude changed that the user has not settled. */
 	pending: number;
 	/** Set when this is a snapshot of the CV rather than the CV. */
 	snapshot: SnapshotInfo | null;
@@ -344,7 +344,7 @@ async function applyPicks(
 		const existing = state.get(itemId);
 		if (existing) {
 			// Adding back what Claude proposed to remove, or settling a mark as
-			// Yuri leaves it.
+			// The user leaves it.
 			if (existing.pending === "removed" || (!claude && existing.pending)) {
 				existing.pending = null;
 				existing.reason = null;
@@ -405,7 +405,7 @@ async function applyPicks(
 		if (!pick) return;
 		for (const member of [pick, ...childrenOf(itemId)]) {
 			if (!claude || member.pending === "added") {
-				// Yuri's removal is final, and Claude's removal of what it added
+				// The user's removal is final, and Claude's removal of what it added
 				// is a take-back.
 				state.delete(member.itemId);
 			} else if (member.pending === null) {
@@ -475,7 +475,7 @@ async function applyPicks(
 	return changed;
 }
 
-/** Marks a CV as changed: the time, and Claude's change needs Yuri's approval. */
+/** Marks a CV as changed: the time, and Claude's change needs the user's approval. */
 export async function touchVersion(
 	tx: Db,
 	versionId: number,
@@ -548,7 +548,7 @@ export type SetPicksInput = {
 
 /**
  * Adds, removes and reorders the picks of a CV, in that order: removes first,
- * then adds, then the order. By Yuri it applies at once. By Claude an added
+ * then adds, then the order. By the user it applies at once. By Claude an added
  * pick is marked `added`, a removed one stays marked `removed`, and the CV
  * needs approval. Returns the CV, or null when it is missing.
  */
@@ -750,7 +750,7 @@ const SECTION_FIELDS = [
 /**
  * Renames a CV, links it to a submission, changes its brief, its template or
  * its section settings. By Claude a change of the template or the section
- * settings needs Yuri's approval. Returns the CV, or null when it is missing.
+ * settings needs the user's approval. Returns the CV, or null when it is missing.
  */
 export async function updateVersion(
 	db: Db,
@@ -917,7 +917,7 @@ export type ReviewInput =
 	| { all: "accept" };
 
 /**
- * Yuri settles the marks Claude left. Accept keeps an added pick and deletes a
+ * The user settles the marks Claude left. Accept keeps an added pick and deletes a
  * removed one; reject does the reverse. A deleted pick takes its bullets with
  * it. When no mark is left the CV no longer needs approval; `all: "accept"`
  * settles every mark and clears the approval even when no mark is left (an

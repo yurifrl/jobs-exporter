@@ -43,10 +43,10 @@ export type SqlRun =
 	| { ok: false; code: "query_timeout"; message: string };
 
 /**
- * Whose per-minute budget a call counts toward: "owner" (Yuri's answers and
+ * Whose per-minute budget a call counts toward: "owner" (the user's answers and
  * runs from the page or the CLI), "ai" (an AI caller's answers, runs, page
  * gates and dataset loads; AI callers also hold at most half the engine's
- * places), or "none" (Yuri's page gates and loads, bounded by their own caps).
+ * places), or "none" (the user's page gates and loads, bounded by their own caps).
  */
 export type EngineBudget = "owner" | "ai" | "none";
 
@@ -357,8 +357,8 @@ function runRefusal(run: Exclude<SqlRun, { ok: true }>): StudyRefusal {
 }
 
 /**
- * Grades Yuri's query on a `sql` check: the engine runs it; when it is
- * wrong, the pitfalls run too, and the first whose rows equal Yuri's gives
+ * Grades the user's query on a `sql` check: the engine runs it; when it is
+ * wrong, the pitfalls run too, and the first whose rows equal the user's gives
  * the hint. A query that fails or times out is refused, not graded.
  */
 export async function gradeSqlAnswer(
@@ -418,7 +418,7 @@ export type ExerciseRun = {
 	ms: number;
 };
 
-/** Runs Yuri's query on a `sql` check's dataset and shows his own rows, not compared. */
+/** Runs the user's query on a `sql` check's dataset and shows their own rows, not compared. */
 export async function runSqlExercise(
 	db: Db,
 	engines: Engines,

@@ -1,6 +1,6 @@
 // The study parts of the company war room (`study.company`, ST6), computed
 // from the snapshot for a company's submissions: readiness per role, the
-// topics the roles share, what Yuri was asked, the stories for the next
+// topics the roles share, what the user was asked, the stories for the next
 // round, what a scoped session would hold, and what the night-before sheet
 // needs. Only what the data holds: no predicted stage, no guessed field. The
 // router adds the company record, its people, the stage rows and the brief.

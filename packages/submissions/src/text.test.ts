@@ -274,10 +274,10 @@ describe("renderText", () => {
 				field({
 					label: "Cover letter",
 					type: "long_text",
-					value: { text: "Yuri's own words." },
+					value: { text: "Alex's own words." },
 				}),
 			],
 		});
-		expect(text).toContain("Cover letter\nYuri's own words.");
+		expect(text).toContain("Cover letter\nAlex's own words.");
 	});
 });

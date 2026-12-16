@@ -86,7 +86,7 @@ export const agentChats = pgTable(
 		),
 		/** The top-level chat of its tree; its own ID for a top-level chat. */
 		rootChatId: integer("root_chat_id"),
-		/** 1 for a chat Yuri started, one more per agent above it. */
+		/** 1 for a chat the user started, one more per agent above it. */
 		level: integer("level").notNull().default(1),
 		state: text("state").$type<ChatState>().notNull().default("starting"),
 		desired: text("desired").$type<ChatDesired>().notNull().default("run"),

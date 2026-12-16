@@ -1,7 +1,7 @@
 // One sandbox chat. See "Temporal (the chat workflow)" in
 // docs/designs/substrate-agents.md.
 //
-// Postgres holds what is true and what Yuri asked for; this workflow keeps
+// Postgres holds what is true and what the user asked for; this workflow keeps
 // nothing of its own. Each loop reads the next step from the rows
 // (`chatNextStep`, decided by `nextStep` in @exporter/agents/chat-rules) and
 // runs it. Signals only wake it, so a lost signal is repaired by the next one

@@ -373,7 +373,7 @@ describe.skipIf(!WS)("the playwright driver (a real browser)", () => {
 		site.hosts.length = 0;
 	});
 
-	/** The fields of the test form, filled in the way Yuri would. */
+	/** The fields of the test form, filled in the way the user would. */
 	async function fields(): Promise<PlanField[]> {
 		const reference = path.join(folder, "reference.txt");
 		await writeFile(reference, "A reference letter");

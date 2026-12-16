@@ -131,7 +131,7 @@ describe("feedFetch", () => {
 		const { calls, fake } = recorder();
 		const response = await feedFetch(
 			"https://himalayas.app/jobs/api/search?sort=recent&page=1",
-			{ headers: { accept: "application/json", "user-agent": "Yuri" } },
+			{ headers: { accept: "application/json", "user-agent": "Alex" } },
 			{ fetch: fake },
 		);
 		expect(await response.text()).toBe("ok");

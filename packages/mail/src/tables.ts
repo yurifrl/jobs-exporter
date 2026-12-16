@@ -20,7 +20,7 @@ export type MailOrigin = (typeof MAIL_ORIGINS)[number];
 
 /**
  * `sending`: the app has called Gmail and has no answer yet, or got none it
- * could trust (a timeout). Yuri settles it by hand after looking in Gmail.
+ * could trust (a timeout). The user settles it by hand after looking in Gmail.
  */
 export const DRAFT_STATUSES = ["draft", "sending", "sent"] as const;
 export type DraftStatus = (typeof DRAFT_STATUSES)[number];
@@ -65,7 +65,7 @@ export const submissionThreads = pgTable(
 );
 
 /**
- * A message written in the app. It lives here, not in Gmail, until Yuri sends
+ * A message written in the app. It lives here, not in Gmail, until the user sends
  * it from the page.
  */
 export const mailDrafts = pgTable(
@@ -87,7 +87,7 @@ export const mailDrafts = pgTable(
 		/** Who last wrote it. */
 		origin: text("origin").$type<MailOrigin>().notNull(),
 		status: text("status").$type<DraftStatus>().notNull().default("draft"),
-		/** Null until sent, and when Yuri settled a send by hand. */
+		/** Null until sent, and when the user settled a send by hand. */
 		gmailMessageId: text("gmail_message_id"),
 		sentAt: at("sent_at"),
 		createdAt: at("created_at").notNull().defaultNow(),

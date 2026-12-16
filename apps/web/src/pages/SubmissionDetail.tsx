@@ -826,7 +826,7 @@ function Suggestions({
 
 // Fields ------------------------------------------------------------------
 
-/** What every input of one field holds while Yuri edits it. */
+/** What every input of one field holds while the user edits it. */
 type Draft = {
 	text: string;
 	date: string;
@@ -856,7 +856,7 @@ function draftOf(field: Field): Draft {
 	};
 }
 
-/** The draft parts the field's type uses, to tell whether Yuri changed them. */
+/** The draft parts the field's type uses, to tell whether the user changed them. */
 function partsOf(field: Field, draft: Draft): string[] {
 	switch (field.type) {
 		case "multi_choice":

@@ -482,7 +482,7 @@ export async function seed(args: SeedArgs, call: Call = cli(args.api)) {
 			],
 		})) as { debrief: { id: number } };
 
-		// Two stories as Yuri (the CLI), reviewed; one AI draft, sent as the agent.
+		// Two stories as the user (the CLI), reviewed; one AI draft, sent as the agent.
 		const [b0, b1, b2, b3] = war.bullets;
 		const first = (await call(["profile", "setStory"], {
 			title: "Cutting checkout latency at Acme Payments",
@@ -516,7 +516,7 @@ export async function seed(args: SeedArgs, call: Call = cli(args.api)) {
 				task: "Turn the gap into a clear explanation before the technical round.",
 				action:
 					"Draft only: reread the Service and kube-proxy docs, then sketch the path from client to pod and rehearse it aloud.",
-				result: "Draft: to be filled in by Yuri after the practice.",
+				result: "Draft: to be filled in by the user after the practice.",
 				competencies: [COMPETENCIES[7]],
 				originNote:
 					"From your debrief note of the Example Bank recruiter screen",

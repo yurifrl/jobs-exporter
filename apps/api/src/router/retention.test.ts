@@ -688,7 +688,7 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 		const handEntered = (formUrl: string) =>
 			createSubmission(
 				db,
-				{ title: "Platform", companyName: "C6 Bank", formUrl, setBy: "user" },
+				{ title: "Platform", companyName: "Acme Bank", formUrl, setBy: "user" },
 				NOW,
 			);
 

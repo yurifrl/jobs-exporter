@@ -11,7 +11,7 @@ import { STARTED_BY_HEADER, type StartedBy } from "@exporter/contract";
  * narrows what may run: the unattended rule refuses more for it, never less.
  * `agent` (the worker's agent runs call the API over HTTP) is safe for
  * the same reason: chat, MCP and agents are the AI callers (`AI_CALLERS`),
- * held to every protection of Yuri's values, so claiming it narrows.
+ * held to every protection of the user's values, so claiming it narrows.
  * `chat` and `mcp` are set by the code that runs them. Anything else, or no
  * header, is recorded as `cli`.
  */

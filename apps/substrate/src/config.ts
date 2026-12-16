@@ -41,7 +41,7 @@ export type SubstrateConfig = {
 	axContext: string | null;
 	/**
 	 * `AX_SERVER`: the ax server every `ax` call names with `--server` (in the
-	 * tailnet, http://ax.syscd.space:18080); null: ax's own kubectl tunnel.
+	 * tailnet, http://ax.example.com:18080); null: ax's own kubectl tunnel.
 	 */
 	axServer: string | null;
 	image: string;
@@ -95,7 +95,7 @@ export function loadConfig(env: Env = process.env): SubstrateConfig {
 	const axServer = env.AX_SERVER?.trim() || null;
 	if (axServer !== null && !/^https?:\/\/[^\s/]+\/?$/.test(axServer)) {
 		throw new ConfigError(
-			`Invalid environment variable AX_SERVER: "${axServer}" is not an address such as http://ax.syscd.space:18080`,
+			`Invalid environment variable AX_SERVER: "${axServer}" is not an address such as http://ax.example.com:18080`,
 		);
 	}
 	return {

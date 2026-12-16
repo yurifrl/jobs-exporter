@@ -1,7 +1,7 @@
 // The company war room (`#study/company/<id>`, ST6 section 2): everything
 // on it comes from `study.company`, and every section has its empty state.
 // No predicted stage, no reported question, nothing labelled as an example:
-// the stage rows are the tracker's, the questions are Yuri's own debriefs.
+// the stage rows are the tracker's, the questions are the user's own debriefs.
 
 import {
 	type CvItem,

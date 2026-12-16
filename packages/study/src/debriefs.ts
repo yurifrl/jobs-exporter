@@ -1,5 +1,5 @@
-// The debrief (ST6): what Yuri was asked in an interview round and how each
-// question went. His own data: only the page and the CLI write it (the
+// The debrief (ST6): what the user was asked in an interview round and how each
+// question went. Their own data: only the page and the CLI write it (the
 // operations are `attendedOnly`); an AI caller may only tag an untagged
 // question. Nothing else is stored: scoring reads debriefs at read time. See
 // "4. The debrief" in docs/designs/study-st6.md.
@@ -383,7 +383,7 @@ export async function tagQuestion(
 				problem(
 					"already_tagged",
 					"/questionId",
-					`question ${question.id} is already tagged; only Yuri changes a tag`,
+					`question ${question.id} is already tagged; only the user changes a tag`,
 				),
 			);
 		if (!topic)

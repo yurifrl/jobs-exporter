@@ -1,5 +1,5 @@
 /**
- * The `manifest` check (ST5): Yuri edits a Kubernetes manifest and the app
+ * The `manifest` check (ST5): the user edits a Kubernetes manifest and the app
  * runs declarative assertions over it. Pure: parsing with caps, the path
  * grammar, the ten assertion ops, `gradeManifest`, and the save-time rules.
  * Nothing is executed and no schema server is involved.
@@ -91,7 +91,7 @@ export type ManifestAssertion = z.infer<typeof manifestAssertion>;
 /** The fields a `manifest` Check adds to the shared ones. */
 export const manifestCheckFields = {
 	kind: z.literal("manifest"),
-	/** The broken YAML Yuri edits. */
+	/** The broken YAML the user edits. */
 	starter: code(MANIFEST_CHARS_MAX),
 	/** The fixed YAML. */
 	solution: code(MANIFEST_CHARS_MAX),

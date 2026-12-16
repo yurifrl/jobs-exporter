@@ -137,7 +137,7 @@ Running it, on the Mac that has `ax` and the kube context:
 # in .env, besides the usual
 AGENTS_ENABLED=1
 AGENTS_RUNTIME=substrate
-AX_SERVER=http://ax.syscd.space:18080   # optional; ax's control calls skip its kubectl tunnel
+AX_SERVER=http://ax.example.com:18080   # optional; ax's control calls skip its kubectl tunnel
 CHAT_MODEL=claude-haiku-5-5             # the model of an agent file with model: default
 task dev                                # starts the substrate host too (log .tmp/dev/substrate.log)
 ```
@@ -204,7 +204,7 @@ Secrets come from 1Password: `.env.op` holds `op://` references only, and `task 
 | `AGENTS_RUNTIME` | api | `local` (default: agent runs on the worker) or `substrate` (sandbox chats on ax; `task dev` then starts the substrate host). |
 | `SUBSTRATE_MAX_SANDBOXES` | api, substrate | Chats holding a sandbox at once, 1 to 20. Default 3. |
 | `AGENT_WEBHOOK_TOKEN` | api | Optional, at least 32 characters, from 1Password. The bearer token of `POST /hooks/agents/<name>`; unset, webhooks are off. |
-| `AX_SERVER` | substrate | Optional. The ax server every `ax` call names with `--server` (`http://ax.syscd.space:18080` in the tailnet); unset, ax reaches the cluster through its own kubectl tunnel. `ax ssh` opens its own port-forward either way. |
+| `AX_SERVER` | substrate | Optional. The ax server every `ax` call names with `--server` (`http://ax.example.com:18080` in the tailnet); unset, ax reaches the cluster through its own kubectl tunnel. `ax ssh` opens its own port-forward either way. |
 | `AX_PATH`, `AX_CONTEXT` | substrate | The `ax` program (default `ax`) and the kube context (default `admin@talos-default`; `none` names no context, so ax and its kubectl use the pod's service account, as in the cluster). |
 | `SUBSTRATE_TASK_PREFIX`, `SUBSTRATE_TASK_MEMORY`, `SUBSTRATE_IMAGE` | substrate | A chat's task is `<prefix><chat id>` (default `exporter-chat-`; smoke checks use `exporter-test-`), its memory (default `2Gi`) and the image (pinned by digest). `SUBSTRATE_GATEWAY` may only be `claude-code`. |
 

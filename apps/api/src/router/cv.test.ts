@@ -436,7 +436,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 	});
 
 	describe("who writes", () => {
-		test("the page and the CLI are Yuri; chat, MCP and agents are Claude", async () => {
+		test("the page and the CLI are the user; chat, MCP and agents are Claude", async () => {
 			const { go, rust } = await seed();
 			for (const [startedBy, author] of [
 				["page", "user"],
@@ -487,7 +487,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			expect(read.items[0]?.contentBy).toBe("user");
 		});
 
-		test("Claude's picks are marked with a reason, and Yuri settles them with cv.review", async () => {
+		test("Claude's picks are marked with a reason, and the user settles them with cv.review", async () => {
 			const { go, rust } = await seed();
 			const cv = await makeVersion("General", [go.id, rust.id]);
 			const proposed = await call(
@@ -517,7 +517,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				["skill-go", null],
 				["rust", "removed"],
 			]);
-			// Claude rewords its own copy, never Yuri's item.
+			// Claude rewords its own copy, never the user's item.
 			const reworded = await call(
 				router().cv.setItems,
 				{ items: [{ id: "skill-go-v2", title: "Golang" }] },
@@ -664,7 +664,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			);
 			expect(attached.cvRevisionId).not.toBeNull();
 			expect(attached.cvText).toContain("Go");
-			// The approval stays for Yuri's review.
+			// The approval stays for the user's review.
 			const { versions } = await call(router().cv.listVersions, {}, cli);
 			expect(versions.find((v) => v.id === cv.id)?.needsApproval).toBe(true);
 			const detached = await call(
@@ -694,7 +694,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 	});
 
 	describe("YAML and the renders", () => {
-		test("imports into a new CV, into a CV and into the library, by Yuri and by Claude", async () => {
+		test("imports into a new CV, into a CV and into the library, by the user and by Claude", async () => {
 			const r = router();
 			const made = await call(
 				r.cv.importYaml,
@@ -774,7 +774,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 		test("tags: set by either caller, listed, filtered, and written to YAML with ids", async () => {
 			const r = router();
 			const { go, rust, job, b1 } = await seed();
-			// Yuri tags a bullet and a skill; Claude (MCP) tags an existing item, which is not content.
+			// The user tags a bullet and a skill; Claude (MCP) tags an existing item, which is not content.
 			await call(
 				r.cv.setItems,
 				{
@@ -999,7 +999,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			}
 		});
 
-		test("cv.review is for Yuri only: chat, MCP and agents are refused", async () => {
+		test("cv.review is for the user only: chat, MCP and agents are refused", async () => {
 			const { go } = await seed();
 			const cv = await makeVersion("General", [go.id]);
 			for (const startedBy of ["chat", "mcp", "agent"] as const) {

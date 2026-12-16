@@ -577,7 +577,7 @@ describe.skipIf(!databaseUrl)("studying (Postgres)", () => {
 			{
 				id: 1,
 				title: "SRE",
-				companyName: "C6 Bank",
+				companyName: "Acme Bank",
 				companyId: null,
 				stage: "interviewing",
 				stageIds: [11],

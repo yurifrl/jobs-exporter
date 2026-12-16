@@ -41,7 +41,7 @@ import {
 /** A connection or a transaction handle. */
 export type Db = PgDatabase<PostgresJsQueryResultHKT>;
 
-/** An input is not allowed: a message for Yuri or an agent. */
+/** An input is not allowed: a message for the user or an agent. */
 export class CvInputError extends Error {
 	constructor(message: string) {
 		super(message);
@@ -301,8 +301,8 @@ export type ItemInput = {
 	 */
 	tags?: string[];
 	/**
-	 * `true` on an existing item: Yuri has read its text, so the content is
-	 * his from now on. Refused for an AI caller.
+	 * `true` on an existing item: the user has read its text, so the content is
+	 * theirs from now on. Refused for an AI caller.
 	 */
 	reviewed?: boolean;
 };
@@ -534,7 +534,7 @@ async function newSlug(
 }
 
 const REFUSED_CONTENT =
-	"An AI caller does not change what an item of Yuri's says: duplicate it with cv.duplicateItem, change the copy with cv.setItems (allowed on an item you wrote), then pick the copy and unpick the original.";
+	"An AI caller does not change what an item of the user's says: duplicate it with cv.duplicateItem, change the copy with cv.setItems (allowed on an item you wrote), then pick the copy and unpick the original.";
 const REFUSED_PLACE =
 	"An AI caller does not rename an item or move a bullet to another experience or project.";
 
@@ -547,7 +547,7 @@ async function setOne(
 ): Promise<ItemRow> {
 	if (input.reviewed !== undefined && author === "claude") {
 		throw new CvInputError(
-			`${where}: only Yuri marks the text of an item as read (reviewed).`,
+			`${where}: only the user marks the text of an item as read (reviewed).`,
 		);
 	}
 	const given = {
@@ -648,8 +648,8 @@ async function setOne(
 		note: input.note === undefined ? current.note : input.note,
 	};
 	checkContent(current.kind, merged, where);
-	// The last to write the content: whoever changes it, or Yuri when he says
-	// he has read it. A rename, a note or a position leaves it.
+	// The last to write the content: whoever changes it, or the user when they say
+	// they have read it. A rename, a note or a position leaves it.
 	const contentChanged = CONTENT_FIELDS.some(
 		(field) => merged[field] !== current[field],
 	);
@@ -672,7 +672,7 @@ async function setOne(
 		.where(eq(cvItems.id, id))
 		.returning();
 	// Claude's new text changes every CV that picks the item: each needs
-	// Yuri's approval again before a submission it is attached to is sent (S67).
+	// The user's approval again before a submission it is attached to is sent (S67).
 	if (contentChanged && author === "claude") {
 		const pickedBy = tx
 			.select({ versionId: cvPicks.versionId })

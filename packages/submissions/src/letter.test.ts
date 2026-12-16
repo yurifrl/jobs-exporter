@@ -21,8 +21,8 @@ describe("renderLetterHtml", () => {
 	});
 
 	it("keeps a single newline inside a paragraph as a line break", () => {
-		expect(paragraphs(renderLetterHtml("Yuri\nBrazil"))).toEqual([
-			"Yuri<br>Brazil",
+		expect(paragraphs(renderLetterHtml("Alex\nBrazil"))).toEqual([
+			"Alex<br>Brazil",
 		]);
 	});
 

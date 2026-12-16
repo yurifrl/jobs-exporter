@@ -6,7 +6,7 @@ Demand says which submissions ask for a topic, with the line that shows it. The 
 
 For each active submission's posting (`postings_get`):
 
-1. Read the whole description, requirements and "nice to have" included. Many C6 Bank postings are in Portuguese: read them as they are; the topic is in English, the quote stays in Portuguese.
+1. Read the whole description, requirements and "nice to have" included. Many Acme Bank postings are in Portuguese: read them as they are; the topic is in English, the quote stays in Portuguese.
 2. List the **technical things the role will be asked about**: tools, systems, practices. Skip soft skills, benefits and generic lines ("passion for technology").
 3. Map each to a topic slug from the list below (or from `study_listTopics`). Make a new slug only when nothing fits.
 4. For each pair, copy **one quote**: the shortest line of the posting that shows it, word for word, up to 300 characters. Never paraphrase a quote and never write one from memory.

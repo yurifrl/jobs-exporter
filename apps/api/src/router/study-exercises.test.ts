@@ -336,7 +336,7 @@ describe.skipIf(!TEST_DATABASE_URL)(
 		}, 60_000);
 
 		test("an engine that did not start answers 503 engine_unavailable, not a refused query or dataset, and records nothing", async () => {
-			// Seeded as Yuri, so the AI budget the other tests share is untouched.
+			// Seeded as the user, so the AI budget the other tests share is untouched.
 			const { r, doc } = await seed(page);
 			await put(r, doc(), page);
 			const notStarted = new EngineUnavailable(

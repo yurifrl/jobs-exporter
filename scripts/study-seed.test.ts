@@ -202,7 +202,7 @@ describe("seed", () => {
 		expect(creates[2]).toBe(
 			"Pessoa Especialista Sênior de Engenharia de Plataformas | Observability & Runtime Engineering",
 		);
-		// Two stories as Yuri, one draft as the agent with an originNote.
+		// Two stories as the user, one draft as the agent with an originNote.
 		const stories = only("profile setStory");
 		expect(stories.map((l) => l.opts)).toEqual([
 			undefined,

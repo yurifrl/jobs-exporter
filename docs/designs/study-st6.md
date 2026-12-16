@@ -22,8 +22,8 @@ Checked on `main` at `d7fff5b` and against the live app through MCP on 2026-12-0
 
 | Area | On main | Real data today | Operations ST6 can use |
 |---|---|---|---|
-| Companies and people (`packages/companies`) | yes (SM1) | **1 record, `acme` (id 2)**. **None of the 14 submissions has `companyId` set** | `companies.get/list/create/update`, `addPerson/updatePerson/deletePerson`; `listPeople`, `companyNameKey` |
-| Submissions and stages (`packages/submissions`) | yes | 14 submissions, all at `saved`. 7 are named "Acme Bank"; 2 of those have no `postingId` (ids 8 and 11) | `submissions.get/list` (filter `companyId`), `update` (takes `companyId`, `postingId`, `note`), `addStage` (**date not after today**), `deleteStage` |
+| Companies and people (`packages/companies`) | yes (SM1) | **One record, `acme`**. **No submission had `companyId` set when this was written** | `companies.get/list/create/update`, `addPerson/updatePerson/deletePerson`; `listPeople`, `companyNameKey` |
+| Submissions and stages (`packages/submissions`) | yes | The tracker held only `saved` submissions when this was written; some had no `postingId` | `submissions.get/list` (filter `companyId`), `update` (takes `companyId`, `postingId`, `note`), `addStage` (**date not after today**), `deleteStage` |
 | Profile (`packages/profile`) | yes (SM2) | 45 entries, reviewed and not | `profile.list/get/set/delete`, `profile.review` (`attendedOnly`). AI callers write `origin: ai`, unreviewed, and cannot overwrite a reviewed entry without `overwrite` (`protectReviewed`) |
 | CV (`packages/cv`) | yes (SM3, SM7, SM8) | 7 experiences (one is the parking item `declined-drafts`), 76 bullets (many are rewordings through `versionOf`), several versions including one named for Acme Bank | `cv.listItems` (with `usedIn`, `contentBy`, tags), `cv.getVersion`, snapshots of what was sent (`submissions.cvRevisionId`) |
 | `company-brief` agent (`agents/company-brief.yaml`) | yes (SM6) | never run on real data; agents are off unless `AGENTS_ENABLED` | writes the section `== Company brief (agent) ==` into `submissions.note`, with "Questions to expect" and "Questions to ask them" |
@@ -150,7 +150,7 @@ All of them open `#study/debrief/<submissionId>`.
 | result | text not null | 1 to 800 |
 | competencies | text[] not null | 1 to 4, distinct, from `COMPETENCIES` |
 | cv_item_id | integer | foreign key in 0034 to `cv_items.id`, on delete set null |
-| origin | text not null | `yuri` or `ai` (profile's `ORIGINS`) |
+| origin | text not null | `user` or `ai` (profile's `ORIGINS`) |
 | origin_note | text | required for `ai`: where the words came from, 1 to 300 |
 | reviewed_at | timestamptz | null until the user reviews it |
 | created_at, updated_at | | |
@@ -161,10 +161,10 @@ All of them open `#study/debrief/<submissionId>`.
 
 | Caller | Create | Edit | Delete | Review |
 |---|---|---|---|---|
-| Page, CLI | yes; written as `origin: yuri`, reviewed at once (as `profile.set` does for the user) | any story; the result is their and reviewed | any | `profile.reviewStory` (`attendedOnly`) |
+| Page, CLI | yes; written as `origin: user`, reviewed at once (as `profile.set` does for the user) | any story; the result is theirs and reviewed | any | `profile.reviewStory` (`attendedOnly`) |
 | AI callers | **a draft only**: `origin: ai`, `reviewed_at` null, `origin_note` required; at most **5 drafts a day** and **20 unreviewed drafts in all** (`draft_cap`) | only its own unreviewed drafts (`story_not_draft` for anything else; **no `overwrite`**, stricter than profile entries) | only unreviewed AI drafts (`story_not_draft`) | never |
 
-**Never shown as their until reviewed:**
+**Never shown as theirs until reviewed:**
 
 - `profile.listStories` returns `reviewed: boolean`.
 - The story bank page lists unreviewed AI drafts in a separate section, "Drafts from Claude · not yours until you review them", with the `origin_note`.
@@ -235,7 +235,7 @@ The spoken, model-scored version is ST7. It is recorded in `study_practice` (sec
 
 **The CV in the gap term** (the plan's "no evidence in the CV"; proposed). The skill records, per topic, the CV items that show it, through `study.setDemand`: `topics[].cv?: { cvItemId, quote }[]` (0 to 10, replaced whole, stored in `study_topics.cv_evidence jsonb`).
 
-- Gate: the item exists and is their (`contentBy: yuri`), and the quote is an exact substring of its current text after whitespace is collapsed (`cv_quote_mismatch`).
+- Gate: the item exists and is their (`contentBy: user`), and the quote is an exact substring of its current text after whitespace is collapsed (`cv_quote_mismatch`).
 - At read time it counts only while that still holds.
 - `cvFactor = 0.8` when at least one entry resolves, otherwise 1, in `gap = (1 − mastery) × cvFactor`, before the debrief floor of section 4.
 - The topic lists show "on your CV" with the item's title. It is a small weight on purpose: a claim on the CV is also exactly what the interviewer will dig into, and probes cover that.
@@ -460,7 +460,7 @@ Tests:
 
 ## 12. Problems with the plan
 
-1. **Applications are not linked to companies.** All 14 submissions have `companyId` null. The only company record is `acme`, whose name key does not match "Acme Bank". The war room, keyed by company, would be empty for the seven Acme Bank roles. **Smallest fix:** rename the record to "Acme Bank" (`companies.update`) and link the seven with "Link" on the empty war room (open question 1). Linking new submissions automatically by name key on `submissions.create` is a later change.
+1. **Applications are not linked to companies.** No submission had a `companyId` when this was written. The only company record is `acme`, whose name key does not match "Acme Bank". The war room, keyed by company, would be empty for the Acme Bank roles. **Smallest fix:** rename the record to "Acme Bank" (`companies.update`) and link them with "Link" on the empty war room (open question 1). Linking new submissions automatically by name key on `submissions.create` is a later change.
 2. **`AGENTS.md` says SM2 and SM3 are unmerged; they are merged and migrated.** Slice 1 corrects the status line, so later designs do not plan around a missing package.
 3. **"One page per topic or per company" (plan, `study_pages`) is not needed.** The war room is computed from data (section 2), so ST2's note "ST6 relaxes `topic_id` unique" is dropped. A company page written by an agent would be a second place for content without evidence.
 4. **The `stories` block is not a page block in ST6.** Stories are picked per interview (`study_interview_stories`) and drawn by the app. A behavioural round has no topic page to hold a block. The catalog row in the plan should read "stories picked for an interview (`study.pickStories`)".
@@ -473,7 +473,7 @@ Tests:
 
 ## Open questions for the user
 
-1. **The Acme Bank war room needs the seven applications linked to one company record.** Should the record `acme` be renamed "Acme Bank" and all seven linked? Recommended: yes. One rename and seven clicks on the war room, and later applications link from their page.
+1. **The Acme Bank war room needs its applications linked to one company record.** Should the record `acme` be renamed "Acme Bank" and all its applications linked? Recommended: yes. One rename and a click per application on the war room, and later applications link from their page.
 2. **Questions other people say Acme Bank asked (Glassdoor and the like):** show them at all? Recommended: no, not in ST6. Those sites block automated reading, and a rumoured question shown the night before can send you the wrong way. The war room shows what you were actually asked, from your debriefs.
 3. **After a debrief, should the application also move to "interviewing" on that day?** Recommended: yes, a checkbox ticked by default, so the stage history keeps up without a second step.
 4. **May Claude draft a story for you to review**, from your CV lines or a debrief note, marked as a draft and never used until you review it? Recommended: yes, at most 5 drafts a day. Only you can write or approve the final words.
@@ -494,7 +494,7 @@ Built in the `study-st6` worktree: interviews with `kind` and `covers`, debriefs
 9. **Ordinary sessions** with an interview within 7 days set the time of one story or probe per 12 minutes aside first and play them last. Stories for a behavioural, hiring manager or recruiter screen round; probes for any other kind and when the kind is unknown.
 10. **A scoped session** (`companyId` or `submissionId`) takes only its topics and its topics' due cards, debrief topics first (blanked, shaky, then the rest by mastery). A company with no application gives an empty session (and an empty preview), never the unscoped one; an unknown `submissionId` is NOT_FOUND. `study.nextSession`'s `minutes` lost its contract default: the router gives 12, or 20 for a mock.
 11. **Refusals:** one new code, `point_unknown` (a practice tick that is not a point), under the new reason `practice_refused`; `already_retired` also covers a probe, and `duplicate_item` a story picked twice. The other reasons are the design's (`debrief_refused`, `question_refused`, `probes_refused`, `interview_refused`, `demand_refused`) and `story_refused` for the story bank. `StoryRefusal` in `packages/profile` uses codes of `PAGE_REFUSALS`, and the refusal test now scans `packages/profile/src/stories.ts` too.
-12. **The story bank:** reviewing a draft keeps its `origin: ai` (where the words came from) and makes it usable; the user editing a draft makes it `origin: yuri` and reviewed. An AI caller's edit of its own draft keeps the earlier `originNote` when none is sent. The day cap counts AI drafts created since the local day started (later reviewed or not; counted from a log since the review fixes, point 1 of the last section); the "20 waiting" cap counts unreviewed AI drafts. A missing story on delete is NOT_FOUND. The story bank's operations take the app's time zone (`profileRouter` gained `timeZone`).
+12. **The story bank:** reviewing a draft keeps its `origin: ai` (where the words came from) and makes it usable; the user editing a draft makes it `origin: user` and reviewed. An AI caller's edit of its own draft keeps the earlier `originNote` when none is sent. The day cap counts AI drafts created since the local day started (later reviewed or not; counted from a log since the review fixes, point 1 of the last section); the "20 waiting" cap counts unreviewed AI drafts. A missing story on delete is NOT_FOUND. The story bank's operations take the app's time zone (`profileRouter` gained `timeZone`).
 13. **`StoryBank` returns whole stories** (origin, note, review and dates too), because a session's story item carries the same `StoryView` as `profile.listStories`. A snapshot loads only `reviewed()`, so a draft can never reach a session, a mock, the war room or the sheet.
 14. **`study.company` returns more than section 2's table**, all from data: per application `postingId`, `weakTopics` (its 3 weakest topics with their pages' Summary lines) and `brief.questionsToAsk`, and `shakyProbes`, for the night-before sheet; `focus`, `totalApplications` and `noPosting` (the applications with no stored posting) for the empty states. Whether agents are on is read from `agents.list` (`enabled`), not repeated here. The brief is the last `== Company brief (agent) ==` section of the note, up to the next `== ` heading; "Questions to ask them" runs to the next of the agent's section labels.
 15. **Smaller additions to existing outputs:** `TopicView.cvEvidence`; `TopicSummary.asked` (the worst outcome in any debrief) and `cvFactor`; `Preview.stories` and `probes`; `StudyHome.debriefDue`; `StudySession.scope`, `preset` and `round`; `InterviewView.kind` and `covers`. `setInterview`'s `kind` and `covers` left out keep what is stored; null clears them. A question tagged when the debrief is saved has `tagged_by` the page or the CLI.

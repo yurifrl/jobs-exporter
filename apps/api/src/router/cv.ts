@@ -53,7 +53,7 @@ function notFound(
 	return new ORPCError("NOT_FOUND", { message: `No ${what} with ID ${id}` });
 }
 
-/** An AI caller (chat, MCP, an agent) writes as Claude; the page and the CLI as Yuri. */
+/** An AI caller (chat, MCP, an agent) writes as Claude; the page and the CLI as the user. */
 const authorOf = (startedBy: StartedBy): CvAuthor =>
 	AI_CALLERS.includes(startedBy) ? "claude" : "user";
 
@@ -307,7 +307,7 @@ export function cvRouter({ db, now }: CvDeps) {
 			}),
 		),
 
-		// Only Yuri decides (the operation is `attendedOnly`).
+		// Only the user decides (the operation is `attendedOnly`).
 		review: os.cv.review.handler(({ input }) =>
 			mapped(async () => {
 				const decided = await reviewVersion(

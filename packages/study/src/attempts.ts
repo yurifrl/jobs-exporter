@@ -342,7 +342,7 @@ async function storedAttempt(
 }
 
 /**
- * Runs Yuri's query on a `sql` check's dataset (`study.runExercise`): his
+ * Runs the user's query on a `sql` check's dataset (`study.runExercise`): their
  * own rows, not compared and not recorded. Ungraded and unlimited but for
  * the caller's per-minute engine budget (L38).
  */

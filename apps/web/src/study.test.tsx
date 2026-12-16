@@ -2122,7 +2122,7 @@ describe("the debrief form (ST6)", () => {
 });
 
 describe("the story bank (ST6)", () => {
-	test("a draft is drawn only under Drafts from Claude, never with Yuri's stories", async () => {
+	test("a draft is drawn only under Drafts from Claude, never with the user's stories", async () => {
 		const { StoryBank } = await import("./pages/study/StudyStories.tsx");
 		const noop = async () => ({});
 		const m = await mount(
@@ -2145,7 +2145,7 @@ describe("the story bank (ST6)", () => {
 		expect(drafts?.textContent).toContain("A draft Claude wrote");
 		expect(drafts?.textContent).toContain("From your debrief note");
 		expect(drafts?.textContent).not.toContain("Halving the pager");
-		// Only Yuri's own stories can be practised.
+		// Only the user's own stories can be practised.
 		expect(drafts?.textContent).not.toContain("Practise");
 		await m.done();
 	});
@@ -2191,7 +2191,7 @@ describe("the study routes of ST6", () => {
 });
 
 describe("story and probe practice (ST6)", () => {
-	test("a story: the timer shows, the checklist is held hidden, the ticks suggest a grade Yuri can change, and study.practice is called once", async () => {
+	test("a story: the timer shows, the checklist is held hidden, the ticks suggest a grade the user can change, and study.practice is called once", async () => {
 		const { StoryItem } = await import("./pages/study/practice.tsx");
 		const calls: { outcome: string; covered: number[] }[] = [];
 		const finished: string[] = [];

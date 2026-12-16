@@ -62,7 +62,7 @@ function refusal(
 	ceiling: number | null,
 	used: number,
 ): { code: string; reason: string } | undefined {
-	// No ceiling set means no monthly limit (Yuri's call, 2026-11-21).
+	// No ceiling set means no monthly limit (the user's call, 2026-11-21).
 	if (ceiling === null) return undefined;
 	if (used >= ceiling) {
 		return {

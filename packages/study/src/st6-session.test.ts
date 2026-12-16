@@ -141,7 +141,7 @@ function mockSnapshot(
 		options.interviewAt === undefined ? daysFromNow(3) : options.interviewAt;
 	return snapshotOf({
 		topics: [t1, t2, t3, t4],
-		submissions: [submission(1, "interviewing", "C6 Bank", 7)],
+		submissions: [submission(1, "interviewing", "Acme Bank", 7)],
 		interviews: at ? [interview(1, at, { kind: options.kind ?? null })] : [],
 		debriefs: options.blankT4 ? [debrief(1, [[t4.row.id, "blanked"]])] : [],
 		stories: options.stories ?? STORIES,
@@ -192,7 +192,7 @@ describe("a scoped session", () => {
 		return snapshotOf({
 			topics: [tA, tB, tC, tD, tE, tF],
 			submissions: [
-				submission(1, "interviewing", "C6 Bank", 7),
+				submission(1, "interviewing", "Acme Bank", 7),
 				submission(2, "interviewing", "Acme", 8),
 			],
 			debriefs: [
@@ -562,7 +562,7 @@ describe("the practice schedule", () => {
 		});
 		return snapshotOf({
 			topics: [t],
-			submissions: [submission(1, "interviewing", "C6 Bank", 7)],
+			submissions: [submission(1, "interviewing", "Acme Bank", 7)],
 			interviews: [interview(1, daysFromNow(inDays), { kind })],
 			stories: [story(1), story(2), story(3)],
 			practice: new Map([
@@ -607,10 +607,10 @@ describe("companyView", () => {
 		return snapshotOf({
 			topics: [x, y],
 			submissions: [
-				submission(1, "applied", "C6 Bank", 7),
-				submission(2, "interviewing", "C6 Bank", 7),
-				submission(3, "screening", "C6 Bank", 7),
-				submission(4, "rejected", "C6 Bank", 7),
+				submission(1, "applied", "Acme Bank", 7),
+				submission(2, "interviewing", "Acme Bank", 7),
+				submission(3, "screening", "Acme Bank", 7),
+				submission(4, "rejected", "Acme Bank", 7),
 			],
 			interviews: withInterview
 				? [interview(3, daysFromNow(5), { kind: "behavioural" })]

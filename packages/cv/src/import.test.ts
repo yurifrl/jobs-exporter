@@ -64,7 +64,7 @@ previous:
 				(await listItems(state.db)).map((i) => [i.slug, i.tags]),
 			);
 
-		it("are created with the items, normalised, for Yuri and for Claude", async () => {
+		it("are created with the items, normalised, for the user and for Claude", async () => {
 			await run(TAGGED, { name: "Tagged", author: "user" });
 			expect(await tagsBySlug()).toMatchObject({
 				"skill-go": ["backend", "lang"],
@@ -616,7 +616,7 @@ proficiencies:
 			});
 			expect(library.find((i) => i.title === "Go")?.contentBy).toBe("claude");
 			const byUser = await run(
-				"content: Yuri's take.\nids:\n  content: main-summary\n",
+				"content: Alex's take.\nids:\n  content: main-summary\n",
 				{ target: "library", author: "user" },
 			);
 			expect(byUser.conflicts).toHaveLength(1);

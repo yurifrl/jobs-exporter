@@ -21,7 +21,7 @@ import {
 /**
  * Takes a snapshot of a CV as it renders today, as it would be if every mark
  * were accepted (picks Claude added are in, picks it removed are out), and
- * returns it with the CV as it was taken. A CV that needs Yuri's approval is
+ * returns it with the CV as it was taken. A CV that needs the user's approval is
  * not refused: the snapshot is marked `unreviewed`, and the approval gates
  * sending, not attaching (S67, `snapshotSendable`). Returns null when the CV
  * is missing.
@@ -257,8 +257,8 @@ export async function versionOfRevision(
 
 /**
  * Whether a snapshot may be sent (S67). A snapshot taken while the CV waited
- * for Yuri's review (`unreviewed`) may be sent only when the CV still exists,
- * no longer waits for him, and renders today exactly what the snapshot holds.
+ * for the user's review (`unreviewed`) may be sent only when the CV still exists,
+ * no longer waits for them, and renders today exactly what the snapshot holds.
  * Any other snapshot is what was attached and is sent as it is (S60).
  */
 export async function snapshotSendable(

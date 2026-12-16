@@ -1,8 +1,8 @@
-// The story bank (ST6): Yuri's STAR stories, under the reviewed rule of the
+// The story bank (ST6): the user's STAR stories, under the reviewed rule of the
 // profile entries and stricter for AI callers. An AI caller writes only an
 // unreviewed draft that says where its words came from, at most 5 a day and
 // 20 waiting in all; it may edit or delete only its own unreviewed drafts and
-// never review one. A draft is never shown as his until he reviews it. See
+// never review one. A draft is never shown as theirs until they review it. See
 // "5. The story bank" in docs/designs/study-st6.md.
 //
 // Refusals carry every problem, in the study gates' `{ code, path, message }`
@@ -110,8 +110,8 @@ const isDraft = (story: StoredStory) =>
 	story.origin === "ai" && story.reviewedAt === null;
 
 /**
- * Creates or replaces a story, all or nothing. Yuri's write is his and
- * reviewed at once (a draft he edits becomes his). An AI caller's is an
+ * Creates or replaces a story, all or nothing. The user's write is theirs and
+ * reviewed at once (a draft they edit becomes theirs). An AI caller's is an
  * unreviewed draft with `originNote`, within the caps, and replaces only an
  * unreviewed AI draft (no `overwrite`).
  */
@@ -148,7 +148,7 @@ export async function setStory(
 					problem(
 						"story_not_draft",
 						"/id",
-						`story ${input.id} is ${existing.reviewedAt ? "reviewed by Yuri" : "Yuri's"}; an AI caller edits only its own unreviewed drafts`,
+						`story ${input.id} is ${existing.reviewedAt ? "reviewed by the user" : "the user's"}; an AI caller edits only its own unreviewed drafts`,
 					),
 				);
 		}
@@ -178,7 +178,7 @@ export async function setStory(
 				problem(
 					"origin_note_required",
 					"/originNote",
-					"say where the words came from (Yuri's words in a conversation, a debrief note); a draft without it is refused",
+					"say where the words came from (the user's words in a conversation, a debrief note); a draft without it is refused",
 				),
 			);
 		if (ai && input.id === undefined) {
@@ -212,7 +212,7 @@ export async function setStory(
 					problem(
 						"draft_cap",
 						"/",
-						`${waiting?.n} drafts are waiting for Yuri's review, the most there may be; he reviews or deletes some first`,
+						`${waiting?.n} drafts are waiting for the user's review, the most there may be; they review or delete some first`,
 					),
 				);
 		}
@@ -267,7 +267,7 @@ export async function deleteStory(
 				problem(
 					"story_not_draft",
 					"/id",
-					`story ${id} is not an unreviewed AI draft; only Yuri deletes it`,
+					`story ${id} is not an unreviewed AI draft; only the user deletes it`,
 				),
 			]);
 		await tx.delete(profileStories).where(eq(profileStories.id, id));
@@ -276,7 +276,7 @@ export async function deleteStory(
 }
 
 /**
- * Marks stories reviewed by Yuri (the operation is page and CLI only); one
+ * Marks stories reviewed by the user (the operation is page and CLI only); one
  * already reviewed keeps its date. Changes nothing when any ID is unknown.
  */
 export async function reviewStories(

@@ -3,7 +3,7 @@
 // each, with the sentence it came from and what produced it.
 //
 // The job stores facts; fit is a filter over them. The one exception is the
-// `brazil` verdict, which compares the facts with Yuri's location until the
+// `brazil` verdict, which compares the facts with the user's location until the
 // profile (v2) holds it. See `brazilVerdict` in rules.ts.
 
 /** Bump when a rule or a question changes, so `classifyPending` redoes old rows. */

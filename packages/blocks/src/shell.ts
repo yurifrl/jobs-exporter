@@ -2,7 +2,7 @@
  * The `shell` check and dataset (ST5): a simulated terminal. No real shell
  * ever runs: a command line is looked up in the dataset's table of commands
  * and its fixed output is returned, with a few pipe filters (`grep`, `head`,
- * `tail`, `wc -l`) applied to it. Only the final answer Yuri types is graded.
+ * `tail`, `wc -l`) applied to it. Only the final answer the user types is graded.
  */
 import { z } from "zod";
 import { line, type PageProblem, problem } from "./primitives.ts";

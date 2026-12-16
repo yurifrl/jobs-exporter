@@ -530,7 +530,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 	});
 
 	describe("drafts", () => {
-		test("an AI makes a draft marked ai, Yuri's edit makes it his, and the thread must be linked to the submission", async () => {
+		test("an AI makes a draft marked ai, the user's edit makes it theirs, and the thread must be linked to the submission", async () => {
 			const id = await submission();
 			const other = await submission("Bravo");
 			const r = router();
@@ -603,7 +603,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 			).toBe("NOT_FOUND");
 		});
 
-		test("S40: an AI cannot change a draft Yuri wrote unless it passes overwrite, and then it is the AI's", async () => {
+		test("S40: an AI cannot change a draft the user wrote unless it passes overwrite, and then it is the AI's", async () => {
 			const id = await submission();
 			const r = router();
 			const draft = await call(
@@ -663,7 +663,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 			).toBe("NOT_FOUND");
 		});
 
-		test("S40: an AI cannot delete a draft Yuri wrote; the draft stays, and Yuri can delete it", async () => {
+		test("S40: an AI cannot delete a draft the user wrote; the draft stays, and the user can delete it", async () => {
 			const id = await submission();
 			const r = router();
 			const draft = await call(r.mail.setDraft, { id, body: "Mine" }, page);
@@ -742,7 +742,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 				]) {
 					expect(names, name).toContain(name);
 				}
-				// An AI neither searches the mailbox nor links threads: it reads what Yuri linked.
+				// An AI neither searches the mailbox nor links threads: it reads what the user linked.
 				for (const hidden of ["mail_send", "mail_search", "mail_link"]) {
 					expect(names, hidden).not.toContain(hidden);
 				}
@@ -840,7 +840,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 			expect((await call(r.mail.listThreads, { id }, cli)).threads).toEqual([]);
 		});
 
-		test("a send that timed out leaves the draft sending: it cannot be sent again, changed or deleted until Yuri settles it", async () => {
+		test("a send that timed out leaves the draft sending: it cannot be sent again, changed or deleted until the user settles it", async () => {
 			const id = await submission();
 			const r = router();
 			const draft = await call(

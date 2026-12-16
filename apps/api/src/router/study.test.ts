@@ -102,7 +102,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		const r = router();
 		const submissionId = await createSubmission(
 			db,
-			{ title: "SRE", companyName: "C6 Bank", setBy: "user" },
+			{ title: "SRE", companyName: "Acme Bank", setBy: "user" },
 			clock,
 		);
 		const stage = await addStage(db, {
@@ -191,7 +191,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		});
 		expect(written.why.dns).toEqual({
 			kind: "interview",
-			text: "C6 Bank · interviewing",
+			text: "Acme Bank · interviewing",
 		});
 
 		const at = new Date(clock.getTime() + 3 * 86_400_000).toISOString();
@@ -204,11 +204,11 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 			submissionId,
 			stageId,
 			setBy: "mcp",
-			companyName: "C6 Bank",
+			companyName: "Acme Bank",
 			stage: "interviewing",
 		});
 		const read = await call(r.study.getPage, { topic: "k8s-networking" }, mcp);
-		expect(read.why.dns?.text).toBe("C6 Bank SRE interview in 3 days");
+		expect(read.why.dns?.text).toBe("Acme Bank SRE interview in 3 days");
 		expect(read.videos["kube-proxy"]?.webm).toBe(
 			"https://video.fosdem.org/2025/ud2120/fosdem-2025-4146-discovering-the-magic-behind-opentelemetry-instrumentation.av1.webm",
 		);
@@ -497,7 +497,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		);
 		const session = await call(r.study.nextSession, {}, page);
 		expect(session.minutes).toBe(12);
-		expect(session.interview?.companyName).toBe("C6 Bank");
+		expect(session.interview?.companyName).toBe("Acme Bank");
 		expect(session.items.map((i) => i.kind)).toEqual([
 			"card",
 			"card",
@@ -511,7 +511,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		const first = session.items[0];
 		expect(first?.kind === "card" && first.why.map((c) => c.text)).toEqual([
 			"source: Kubernetes docs: Service",
-			"C6 Bank SRE interview in 3 days",
+			"Acme Bank SRE interview in 3 days",
 		]);
 
 		const id = "4f1d7f7a-3c9e-4c55-9b0c-2f8d3b8e6a11";
@@ -616,7 +616,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		expect(view.counts).toMatchObject({ topics: 2, pages: 1, cards: 12 });
 		expect(view.readiness[0]).toMatchObject({
 			submissionId,
-			companyName: "C6 Bank",
+			companyName: "Acme Bank",
 		});
 		expect(view.minutesByDay.at(-1)?.minutes).toBe(0.1);
 

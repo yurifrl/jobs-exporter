@@ -229,8 +229,8 @@ export function submissionsRouter({
 
 	/**
 	 * Why the attached CV cannot be sent, or null (S67): attaching is free, but
-	 * a snapshot taken while Claude's changes waited for Yuri is sent only once
-	 * he reviewed the CV and it still renders the same. Any other snapshot is
+	 * a snapshot taken while Claude's changes waited for the user is sent only once
+	 * they reviewed the CV and it still renders the same. Any other snapshot is
 	 * sent as it is (S60). The copy-and-paste page is not sending and is not
 	 * gated.
 	 */
@@ -239,10 +239,10 @@ export function submissionsRouter({
 		const check = await snapshotSendable(db, row.cvRevisionId);
 		if (check.ok) return null;
 		if (check.reason === "deleted") {
-			return "The attached CV was taken before Yuri reviewed it, and the CV was deleted: attach a CV again before it can be sent.";
+			return "The attached CV was taken before the user reviewed it, and the CV was deleted: attach a CV again before it can be sent.";
 		}
 		if (check.reason === "waiting") {
-			return `Claude changed CV "${check.name}" and Yuri has not approved it: he reviews it on the CV page (#cv/${check.versionId}) before it can be sent.`;
+			return `Claude changed CV "${check.name}" and the user has not approved it: they review it on the CV page (#cv/${check.versionId}) before it can be sent.`;
 		}
 		return `CV "${check.name}" changed since it was attached (#cv/${check.versionId}): attach it again (Update snapshot) before it can be sent.`;
 	}
@@ -676,8 +676,8 @@ export function submissionsRouter({
 				if (!(await getSubmission(tx, input.id))) {
 					throw notFound("submission", input.id);
 				}
-				// A snapshot keeps what Yuri attached, whatever happens to the items.
-				// A CV that waits for his approval is attached as it renders today;
+				// A snapshot keeps what the user attached, whatever happens to the items.
+				// A CV that waits for their approval is attached as it renders today;
 				// the approval gates sending (S67, `whyNotSendCv`).
 				const snapshot = await snapshotVersion(tx, versionId, now());
 				if (!snapshot) throw notFound("CV", versionId);

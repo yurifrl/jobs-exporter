@@ -1,4 +1,4 @@
-// Entries: everything on the study section Yuri can open, computed at read
+// Entries: everything on the study section the user can open, computed at read
 // time from the snapshot and the page revisions, never stored. Also the
 // Library's filters and sorts, and the home's parts. See
 // docs/designs/study-home.md, sections 1 to 3, 6 and 6.1.

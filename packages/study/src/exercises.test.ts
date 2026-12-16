@@ -355,7 +355,7 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 			]);
 		});
 
-		test("an AI caller's page write counts its evaluations toward the AI budget; Yuri's does not", async () => {
+		test("an AI caller's page write counts its evaluations toward the AI budget; the user's does not", async () => {
 			const { doc, put, engine } = await seed();
 			const limits: string[] = [];
 			const run = engine.run.bind(engine);
@@ -658,7 +658,7 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 			expect(await state.db.select().from(studyAttempts)).toHaveLength(2);
 		});
 
-		test("each caller's engine calls count toward its own budget: an AI caller's answers, runs and loads as ai, Yuri's answers and runs as owner, his loads not at all", async () => {
+		test("each caller's engine calls count toward its own budget: an AI caller's answers, runs and loads as ai, the user's answers and runs as owner, their loads not at all", async () => {
 			const { doc, put, engines, engine } = await seed();
 			await put(doc());
 			engine.budgets.length = 0;
@@ -703,7 +703,7 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 			]);
 		});
 
-		test("runExercise shows Yuri's own rows, not compared; a failure is an error, not a refusal", async () => {
+		test("runExercise shows the user's own rows, not compared; a failure is an error, not a refusal", async () => {
 			const { doc, put, engines } = await seed();
 			await put(doc());
 			const run = await runExercise(

@@ -130,7 +130,7 @@ export function StopsPlayer({
 	why?: readonly Chip[];
 	/** The session's: a stop's answer was recorded, right or not. */
 	onPart?: (item: string, correct: boolean) => void;
-	/** The session's: every stop is answered and Yuri goes on. */
+	/** The session's: every stop is answered and the user goes on. */
 	onFinish?: (tally: { answered: number; right: number }) => void;
 	onPhase?: (phase: Phase) => void;
 	ref?: Ref<ItemHandle>;

@@ -1,4 +1,4 @@
-// Probes (ST6): questions an interviewer may ask about one of Yuri's own CV
+// Probes (ST6): questions an interviewer may ask about one of the user's own CV
 // lines, with what a strong answer covers. Tied to CV items (through the
 // `CvLibrary` port), not to topics, and outside pages. A probe whose CV line
 // changed since it was written is stale: left out of sessions and listed for
@@ -160,7 +160,7 @@ export async function addProbes(
 					problem(
 						"cv_item_not_yours",
 						`${at}/cvItemId`,
-						`CV item ${line.slug} was written by Claude and Yuri has not accepted it`,
+						`CV item ${line.slug} was written by Claude and the user has not accepted it`,
 					),
 				);
 			if (!line.picked)

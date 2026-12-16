@@ -269,7 +269,7 @@ export const readingProps = z.strictObject({
 
 const drillGrade = z.enum(["good", "meh", "bad"]);
 const drillOption = z.strictObject({
-	/** The move, as Yuri would say it. */
+	/** The move, as the user would say it. */
 	text: line(200),
 	/** For the timeline: "rolled back to v2.40.3". */
 	short: line(40),
@@ -427,7 +427,7 @@ export const pageCatalog = defineCatalog(documentSchema, {
 			props: checkProps,
 			slots: [],
 			description:
-				"A question with a machine-checked answer, in six kinds: choice (exactly one correct option, by index), numeric (value, absolute tolerance, fixed unit), order (items written in the right order), sql (a dataset of kind sql; Yuri writes a query; expected result, a reference solution and 1 to 3 pitfalls, wrong queries with a hint each, that the save must prove wrong), manifest (a broken Kubernetes YAML starter, the fixed solution and 2 to 8 declarative assertions the solution must pass and the starter must not) or shell (a dataset of kind shell, a simulated terminal; Yuri types a short answer found by investigating; accepted answers and a solution of commands whose output shows the first). Its source must be primary.",
+				"A question with a machine-checked answer, in six kinds: choice (exactly one correct option, by index), numeric (value, absolute tolerance, fixed unit), order (items written in the right order), sql (a dataset of kind sql; the user writes a query; expected result, a reference solution and 1 to 3 pitfalls, wrong queries with a hint each, that the save must prove wrong), manifest (a broken Kubernetes YAML starter, the fixed solution and 2 to 8 declarative assertions the solution must pass and the starter must not) or shell (a dataset of kind shell, a simulated terminal; the user types a short answer found by investigating; accepted answers and a solution of commands whose output shows the first). Its source must be primary.",
 		},
 		Clip: {
 			props: clipProps,

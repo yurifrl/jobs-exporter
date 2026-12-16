@@ -1,6 +1,6 @@
 // Practising a story ("tell it in two minutes") or a probe ("answer as you
-// would in the interview") (ST6): Yuri ticks what he covered and grades the
-// telling himself. Only the page and the CLI record it; an AI caller is
+// would in the interview") (ST6): the user ticks what they covered and grades the
+// telling themself. Only the page and the CLI record it; an AI caller is
 // answered and nothing is stored. Also the stories picked for an interview
 // and the practice schedule. See "5. The story bank" and "7. Mock interview"
 // in docs/designs/study-st6.md.
@@ -19,7 +19,7 @@ import {
 	studyProbes,
 } from "./tables.ts";
 
-/** The parts of a story Yuri ticks: situation, task, action, result. */
+/** The parts of a story the user ticks: situation, task, action, result. */
 export const STAR_PARTS = 4;
 /** At most this many stories picked per interview. */
 export const PICKS_MAX = 3;
@@ -112,7 +112,7 @@ export async function practice(
 				problem(
 					"story_unreviewed",
 					"/storyId",
-					`story ${story.id} is a draft Yuri has not reviewed`,
+					`story ${story.id} is a draft the user has not reviewed`,
 				),
 			);
 	} else {
@@ -244,7 +244,7 @@ export async function pickStories(
 				problem(
 					"story_unreviewed",
 					`/storyIds/${i}`,
-					`story ${id} is a draft Yuri has not reviewed; it is never used as his`,
+					`story ${id} is a draft the user has not reviewed; it is never used as theirs`,
 				),
 			);
 	});

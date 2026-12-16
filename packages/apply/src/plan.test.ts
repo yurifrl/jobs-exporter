@@ -285,12 +285,12 @@ describe("buildPlan: files", () => {
 				{
 					label: "Reference letter",
 					type: "file",
-					value: { fileName: "ref.pdf", fileLocation: "/home/yuri/ref.pdf" },
+					value: { fileName: "ref.pdf", fileLocation: "/home/alex/ref.pdf" },
 				},
 				{
 					label: "Resume / CV",
 					type: "file",
-					value: { fileName: "cv.pdf", fileLocation: "/home/yuri/cv.pdf" },
+					value: { fileName: "cv.pdf", fileLocation: "/home/alex/cv.pdf" },
 				},
 			],
 			NO_FILES,
@@ -299,12 +299,12 @@ describe("buildPlan: files", () => {
 			{
 				kind: "upload",
 				selector: "#ref",
-				file: { kind: "path", path: "/home/yuri/ref.pdf", name: "ref.pdf" },
+				file: { kind: "path", path: "/home/alex/ref.pdf", name: "ref.pdf" },
 			},
 			{
 				kind: "upload",
 				selector: "#cv",
-				file: { kind: "path", path: "/home/yuri/cv.pdf", name: "cv.pdf" },
+				file: { kind: "path", path: "/home/alex/cv.pdf", name: "cv.pdf" },
 			},
 		]);
 	});

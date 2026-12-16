@@ -3,7 +3,7 @@
 // Whether it asks for a degree is the classifier's (`@exporter/classify`,
 // D70), which tells a strict requirement from "or equivalent experience".
 //
-// The rule from Yuri: a role is only treated as closed to Brazil when the
+// The rule from the user: a role is only treated as closed to Brazil when the
 // posting says so plainly. A remote job board's location field ("USA",
 // "Europe Only", "Canada, USA") is the board's hiring region, so it counts as
 // plain. Free text counts only for strong phrases ("US only", "must reside in

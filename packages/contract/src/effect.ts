@@ -23,7 +23,7 @@ export type StartedBy = (typeof STARTED_BY)[number];
 
 /**
  * The AI callers: chat, MCP and an agent run (SM6). What they write is marked
- * `ai`, and they may not overwrite what Yuri typed (S40) or reviewed (S18).
+ * `ai`, and they may not overwrite what the user typed (S40) or reviewed (S18).
  */
 export const AI_CALLERS: readonly StartedBy[] = ["chat", "mcp", "agent"];
 

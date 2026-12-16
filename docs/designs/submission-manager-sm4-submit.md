@@ -34,7 +34,7 @@ Firecrawl Local cannot click or type, so the step is done by a **browser driver*
 - `submissions.requestApproval` → `awaiting_approval`.
 - `submissions.submit` → `in_progress`, then `submitted` or `failed`.
 - A change to any field value while `awaiting_approval` leaves the state; the approval screen always shows the current values, and the click carries the fingerprint of what was shown (below).
-- On `submitted` the app adds the stage row `applied` (set by `yuri`, note "submitted by the app"), unless the newest stage is already `applied` or later.
+- On `submitted` the app adds the stage row `applied` (set by `user`, note "submitted by the app"), unless the newest stage is already `applied` or later.
 - A `failed` submission can be previewed and submitted again. A `submitted` one cannot.
 
 ## Approval tied to the values (S27)

@@ -1158,12 +1158,12 @@ export const PAGE_REFUSALS = {
 	duplicate_question:
 		"the same question twice in one debrief (lower case, spaces collapsed)",
 	already_tagged:
-		"study.tagQuestion by an AI caller on a question that already has a topic (only Yuri changes a tag)",
+		"study.tagQuestion by an AI caller on a question that already has a topic (only the user changes a tag)",
 	interview_unknown:
 		"study.pickStories for a submission with no interview set (study.setInterview first)",
 	story_unknown: "a story ID that is not in the story bank",
 	story_unreviewed:
-		"a story Yuri has not reviewed yet, picked for an interview or practised; a draft is never used as his",
+		"a story the user has not reviewed yet, picked for an interview or practised; a draft is never used as theirs",
 	story_not_draft:
 		"an AI caller editing or deleting a story that is not an unreviewed AI draft",
 	draft_cap:
@@ -1175,7 +1175,7 @@ export const PAGE_REFUSALS = {
 	cv_item_kind:
 		"a probe on a CV item that is not a bullet, experience, project, highlight or summary",
 	cv_item_not_yours:
-		"a CV item whose content Claude wrote and Yuri has not accepted (contentBy claude): not his claim",
+		"a CV item whose content Claude wrote and the user has not accepted (contentBy claude): not their claim",
 	cv_item_unused:
 		"a probe or CV evidence on a CV item no CV picks (a parked rewording or a declined draft)",
 	probe_item_full: "a CV item that would have more than 5 live probes",
@@ -1200,7 +1200,7 @@ export function pageWritingRules(): string {
 		.join("\n");
 	return `A study page is JSON of the form { "root": "page", "elements": { "page": { "type": "Page", "props": { "topic", "title" }, "children": ["<block key>", ...] }, "<block key>": block, ... } }. The tree is flat: the page lists 1 to ${PAGE_BLOCKS_MAX} blocks in order, and a block has no children and no "on". A block's key is its ID (lower case, digits and single hyphens, up to 64 characters); keep keys the same across versions, because answers and flags point at them. At most one Summary and one Sources block. Every block's topic is the page's topic. Only the study blocks below are allowed.
 
-why says what evidence a block stands on; the app writes the chip text from it. Its ref, by kind: demand "topic:<slug>/demand" (the topic has live demand); source "source:<id>" (listed in this page's Sources); weakness "topic:<slug>/mastery" (mastery known and below 70%); interview "submission:<id>/stage:<id>"; debrief "debrief:<id>/topic:<slug>" (a question Yuri was asked in that debrief is tagged with the topic). A demand, weakness or debrief ref names the block's own topic.
+why says what evidence a block stands on; the app writes the chip text from it. Its ref, by kind: demand "topic:<slug>/demand" (the topic has live demand); source "source:<id>" (listed in this page's Sources); weakness "topic:<slug>/mastery" (mastery known and below 70%); interview "submission:<id>/stage:<id>"; debrief "debrief:<id>/topic:<slug>" (a question the user was asked in that debrief is tagged with the topic). A demand, weakness or debrief ref names the block's own topic.
 
 Video comes from FOSDEM talks of 2025 or later only: find the talk page, read its subtitles with study.transcript (which returns the room, the archive talk page address and whether the video files exist), cut the span from the subtitles, and put the talk page in study.putSources as curated. A Reading quotes a passage verbatim from an InfoQ talk transcript (https://www.infoq.com/presentations/<slug>, curated). Neither a clip nor a reading may back a card or a standalone Check.
 

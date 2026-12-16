@@ -74,7 +74,7 @@ function scenario(withInterview = true, s1Stage: Stage = "interviewing") {
 	return snapshotOf({
 		topics: [a, b, c, d],
 		submissions: [
-			submission(1, s1Stage, "C6 Bank"),
+			submission(1, s1Stage, "Acme Bank"),
 			submission(2, "saved"),
 			submission(3, "saved"),
 			submission(4, "saved"),
@@ -111,7 +111,7 @@ describe("nextSession: the plan's scenario", () => {
 		expect(session.moreDue).toBe(0);
 		expect(session.interview).toMatchObject({
 			submissionId: 1,
-			submission: { companyName: "C6 Bank" },
+			submission: { companyName: "Acme Bank" },
 		});
 		expect(session.topics.map((t) => [t.slug, t.mastery])).toEqual([
 			["topic-c", 0.6],
@@ -121,7 +121,7 @@ describe("nextSession: the plan's scenario", () => {
 		const firstA = session.items[3];
 		expect(firstA?.why.map((c) => c.text)).toEqual([
 			"source: Docs",
-			"C6 Bank SRE interview in 3 days",
+			"Acme Bank SRE interview in 3 days",
 		]);
 	});
 

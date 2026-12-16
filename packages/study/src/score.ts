@@ -1,7 +1,7 @@
 // Score = demand × gap × urgency, 0 to 3 (see "Score" in
 // docs/designs/study-st2.md): how much the applications in play ask for a
-// topic, how little of it Yuri knows, and how close its nearest interview is.
-// ST6 adds what his debriefs say (asked weights, the gap floor) and his CV
+// topic, how little of it the user knows, and how close its nearest interview is.
+// ST6 adds what their debriefs say (asked weights, the gap floor) and their CV
 // (`cvFactor`), all at read time from the snapshot ("4. The debrief" and "6.
 // Questions from the CV" in docs/designs/study-st6.md).
 import { addDays, startOfDay } from "./day.ts";
@@ -154,7 +154,7 @@ export function askedDemand(
 }
 
 /**
- * Whether Yuri studied a topic since a debrief: a review or answer after he
+ * Whether the user studied a topic since a debrief: a review or answer after he
  * recorded it, or on a day after the round.
  */
 export function studiedSince(

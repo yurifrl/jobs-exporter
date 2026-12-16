@@ -196,7 +196,7 @@ async function budgetRefusal(
 	ceiling: number | null,
 	month: { timeZone: string; now: Date },
 ): Promise<{ reason: AdmitRefusal; message: string } | undefined> {
-	// No ceiling set means no monthly limit (Yuri's call, 2026-11-21).
+	// No ceiling set means no monthly limit (the user's call, 2026-11-21).
 	if (ceiling === null) return undefined;
 	const { used } = await usageIn(tx, month.timeZone, month.now);
 	if (used + cap > ceiling) {

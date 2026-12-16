@@ -660,7 +660,7 @@ export function compareRows(
 
 export type SqlVerdict = RowComparison & {
 	kind: "sql";
-	/** A pitfall's hint, when Yuri's rows equal that pitfall's rows. */
+	/** A pitfall's hint, when the user's rows equal that pitfall's rows. */
 	hint: string | null;
 	result: { columns: string[]; rows: Cell[][]; truncated: boolean };
 };
@@ -675,7 +675,7 @@ function canonical(raw: SqlRawResult): Rows {
 }
 
 /**
- * Grades the engine's result of Yuri's query. `pitfalls` are the engine's
+ * Grades the engine's result of the user's query. `pitfalls` are the engine's
  * results of the check's pitfalls, in the check's order (leave them out, or
  * pass only as many as ran, when the answer is right).
  */

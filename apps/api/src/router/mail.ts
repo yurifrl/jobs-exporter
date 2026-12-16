@@ -74,7 +74,7 @@ function wholeWords(words: string): RegExp {
 	return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "u");
 }
 
-/** Who wrote: the page and the CLI are Yuri; chat, MCP and a schedule are AI. */
+/** Who wrote: the page and the CLI are the user; chat, MCP and a schedule are AI. */
 function originOf(startedBy: StartedBy): MailOrigin {
 	return isAttended(startedBy) ? "user" : "ai";
 }
@@ -307,7 +307,7 @@ export function mailRouter({ db, now, settings, run }: MailDeps) {
 				(fields.subject !== undefined && fields.subject !== current.subject) ||
 				(fields.body !== undefined && fields.body !== current.body);
 			if (!changes && current.status === "draft") return toDraft(current);
-			// S40: an AI does not change what Yuri wrote unless it says so.
+			// S40: an AI does not change what the user wrote unless it says so.
 			if (
 				changes &&
 				current.status === "draft" &&
@@ -316,7 +316,7 @@ export function mailRouter({ db, now, settings, run }: MailDeps) {
 				input.overwrite !== true
 			) {
 				throw new ORPCError("CONFLICT", {
-					message: `Draft ${current.id} was written by Yuri and was left as it is; send overwrite: true only when he asked you to change it`,
+					message: `Draft ${current.id} was written by the user and was left as it is; send overwrite: true only when they asked you to change it`,
 					data: { reason: "user_draft" },
 				});
 			}
@@ -343,7 +343,7 @@ export function mailRouter({ db, now, settings, run }: MailDeps) {
 
 		deleteDraft: os.mail.deleteDraft.handler(async ({ input, context }) => {
 			requireMail();
-			// S40: an AI does not delete what Yuri wrote; he deletes it on the page.
+			// S40: an AI does not delete what the user wrote; they delete it on the page.
 			const current = await getDraft(db, input.id, input.draftId);
 			if (
 				current?.origin === "user" &&
@@ -351,7 +351,7 @@ export function mailRouter({ db, now, settings, run }: MailDeps) {
 				originOf(context.startedBy) === "ai"
 			) {
 				throw new ORPCError("CONFLICT", {
-					message: `Draft ${current.id} was written by Yuri and was not deleted; ask him to delete it on the submission's page`,
+					message: `Draft ${current.id} was written by the user and was not deleted; ask them to delete it on the submission's page`,
 					data: { reason: "user_draft" },
 				});
 			}

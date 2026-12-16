@@ -512,7 +512,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 			expect(version?.pending).toBe(0);
 		});
 
-		it("ends up as Yuri leaves it: his add clears a mark, his removal of a pending pick deletes it", async () => {
+		it("ends up as the user leaves it: their add clears a mark, their removal of a pending pick deletes it", async () => {
 			const w = await library();
 			const cv = await cvOf("Main", [w.go.id, w.rust.id]);
 			await picks(
@@ -520,7 +520,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				{ add: [{ item: w.java.id }], remove: [w.rust.id], reason: "r" },
 				"claude",
 			);
-			// Yuri adds what Claude added (kept, mark cleared), and adds back what
+			// The user adds what Claude added (kept, mark cleared), and adds back what
 			// Claude removed.
 			await picks(cv.id, { add: [{ item: w.java.id }, { item: w.rust.id }] });
 			expect(await marks(cv.id)).toEqual([
@@ -530,7 +530,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 			]);
 			expect((await getVersion(state.db, cv.id))?.items[2]?.reason).toBeNull();
 
-			// Yuri removes a pending-added pick, and a pending-removed one.
+			// The user removes a pending-added pick, and a pending-removed one.
 			const other = await cvOf("Other", [w.go.id, w.rust.id]);
 			await picks(
 				other.id,
@@ -615,7 +615,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 					),
 				false,
 			);
-			// Yuri's own changes never do.
+			// The user's own changes never do.
 			await claudeSets(
 				(id) =>
 					picks(id, { add: [{ item: w.java.id }], remove: [w.go.id] }, "user"),
@@ -662,7 +662,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 					[w.a1.slug, "added", "fits"],
 				],
 			);
-			// Marks are left: still waiting for Yuri.
+			// Marks are left: still waiting for the user.
 			expect(accepted?.needsApproval).toBe(true);
 		});
 
@@ -1011,7 +1011,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 			expect(byClaude.createdBy).toBe("claude");
 			const byUser = await createVersion(
 				state.db,
-				{ name: "By Yuri", fromVersionId: clean.id },
+				{ name: "By Alex", fromVersionId: clean.id },
 				NOW,
 				"user",
 			);

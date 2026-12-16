@@ -45,7 +45,7 @@ export async function recordPlugins(
 					settingsFieldsSchema: row.settingsFieldsSchema,
 				},
 			});
-		// A source is off until Yuri turns it on; a row already there stays.
+		// A source is off until the user turns it on; a row already there stays.
 		await db
 			.insert(sources)
 			.values({ name: plugin.source, enabled: false })

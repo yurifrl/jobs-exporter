@@ -501,7 +501,7 @@ export type BudgetUpdateInput = z.input<typeof BudgetUpdateInput>;
 export const PostingClassification = z.object({
 	workplace: z.enum(WORKPLACES),
 	remoteScope: z.enum(REMOTE_SCOPES),
-	/** Whether Yuri, in Brazil, can be hired, by the skill's lenient rule. */
+	/** Whether the user, in Brazil, can be hired, by the skill's lenient rule. */
 	brazil: z.enum(BRAZIL_VERDICTS),
 	brazilReason: z.string(),
 	degree: z.enum(DEGREE_LEVELS),
@@ -858,7 +858,7 @@ export const ClassifierStatus = z.object({
 	jevModels: z.array(
 		z.object({ model: z.string(), postings: z.number().int().nonnegative() }),
 	),
-	/** Per role family: how many fit Yuri (Brazil not ruled out, no strict degree) and their pay. */
+	/** Per role family: how many fit the user (Brazil not ruled out, no strict degree) and their pay. */
 	byRole: z.array(
 		z.object({
 			roleFamily: z.string(),
@@ -1151,7 +1151,7 @@ export type FieldType = (typeof FIELD_TYPES)[number];
 
 /**
  * Where applying through the app stands: `awaiting_approval` is an AI asking
- * Yuri to review, `in_progress` an attempt running (SM4, submitting half).
+ * The user to review, `in_progress` an attempt running (SM4, submitting half).
  */
 export const APPLY_ACTIONS = [
 	"not_started",
@@ -1217,7 +1217,7 @@ export const FieldValue = z.strictObject({
 		.regex(/^[A-Za-z]{3}$/)
 		.optional(),
 	period: z.enum(MONEY_PERIODS).optional(),
-	/** file: the file's name, and where it is on Yuri's machine. */
+	/** file: the file's name, and where it is on the user's machine. */
 	fileName: z.string().optional(),
 	fileLocation: z.string().optional(),
 });
@@ -1247,7 +1247,7 @@ export const FieldInput = z.strictObject({
 	value: FieldValue.nullable().optional(),
 	/** For example "from the CV"; null clears it. */
 	originNote: z.string().nullable().optional(),
-	/** Replace a value Yuri typed. Without it that value is skipped. */
+	/** Replace a value the user typed. Without it that value is skipped. */
 	overwrite: z.boolean().optional(),
 	/**
 	 * Fill the field from the profile entry with this key, instead of `value`
@@ -1289,7 +1289,7 @@ export const StageRow = z.object({
 });
 export type StageRow = z.infer<typeof StageRow>;
 
-/** A value `submissions.setFields` left alone because Yuri typed it. */
+/** A value `submissions.setFields` left alone because the user typed it. */
 export const Skipped = z.object({
 	id: Id,
 	label: z.string(),
@@ -1330,7 +1330,7 @@ export const Submission = z.object({
 	applyAction: z.enum(APPLY_ACTIONS),
 	/**
 	 * SHA-256 of the form link, every field's ID, label, type and value, and the
-	 * attached CV revision: what Yuri reviewed. `submissions.preview` and
+	 * attached CV revision: what the user reviewed. `submissions.preview` and
 	 * `submissions.submit` take it and refuse when the values have changed.
 	 */
 	fingerprint: z.string(),
@@ -1446,7 +1446,7 @@ export type SetFieldsInput = z.input<typeof SetFieldsInput>;
 export const SetFieldsOutput = z.object({
 	/** The submission's whole field list after the call. */
 	fields: z.array(Field),
-	/** The fields whose value was skipped because Yuri typed it. */
+	/** The fields whose value was skipped because the user typed it. */
 	skipped: z.array(Skipped),
 });
 export type SetFieldsOutput = z.infer<typeof SetFieldsOutput>;
@@ -1640,7 +1640,7 @@ export const Person = z.object({
 	linkedinUrl: z.string().nullable(),
 	/** Used to find the mail of a submission. */
 	email: z.string().nullable(),
-	/** The message Yuri may send himself; the app never sends it. */
+	/** The message the user may send themself; the app never sends it. */
 	message: z.string().nullable(),
 	notes: z.string().nullable(),
 	createdAt: Timestamp,
@@ -1730,7 +1730,7 @@ export type PersonRefInput = z.input<typeof PersonRefInput>;
 
 // Profile ----------------------------------------------------------------
 //
-// Yuri's personal data and the answer bank. The field types and origins are
+// The user's personal data and the answer bank. The field types and origins are
 // the ones above. See "Operations" in docs/designs/submission-manager-sm2.md.
 
 /** The most entries one `profile.set` call takes. */
@@ -1784,7 +1784,7 @@ export const ProfileEntryInput = z.strictObject({
 	originNote: z.string().nullable().optional(),
 	/** The submission the entry was saved from; null clears it. */
 	sourceSubmissionId: Id.nullable().optional(),
-	/** Replace an entry Yuri reviewed. Without it that entry is skipped. */
+	/** Replace an entry the user reviewed. Without it that entry is skipped. */
 	overwrite: z.boolean().optional(),
 });
 export type ProfileEntryInput = z.input<typeof ProfileEntryInput>;
@@ -1879,11 +1879,11 @@ const CvRef = z.union([IdInput, CvSlug]).meta({
 	description: "The number, or the readable id such as tech-lead-sre-team",
 });
 
-/** Who wrote a CV item or a CV: Yuri (the page, the CLI), or Claude (chat, MCP, agents). */
+/** Who wrote a CV item or a CV: the user (the page, the CLI), or Claude (chat, MCP, agents). */
 export const CV_AUTHORS = ["user", "claude"] as const;
 export type CvAuthor = (typeof CV_AUTHORS)[number];
 
-/** Claude's change to a pick that Yuri has not settled. */
+/** Claude's change to a pick that the user has not settled. */
 export const CV_PENDING = ["added", "removed"] as const;
 export type CvPending = (typeof CV_PENDING)[number];
 
@@ -1909,7 +1909,7 @@ export const CvItem = z.object({
 	weight: z.number().int().nullable(),
 	position: z.number().int(),
 	note: z.string().nullable(),
-	/** Who last wrote the content; stays claude until Yuri edits it or marks it read. */
+	/** Who last wrote the content; stays claude until the user edits it or marks it read. */
 	contentBy: z.enum(CV_AUTHORS),
 	/** The CVs that pick it. */
 	usedIn: CvUsedIn,
@@ -1950,8 +1950,8 @@ export const CvItemInput = z.strictObject({
 	 */
 	tags: z.array(z.string()).max(10).optional(),
 	/**
-	 * `true` on an existing item: Yuri has read its text, so the content is
-	 * his from now on. Refused for chat, MCP and agents.
+	 * `true` on an existing item: the user has read its text, so the content is
+	 * theirs from now on. Refused for chat, MCP and agents.
 	 */
 	reviewed: z.boolean().optional(),
 });
@@ -2016,7 +2016,7 @@ export const CvVersionItem = z.object({
 	tags: CvTags,
 	/** Who last wrote the content; null in a snapshot. */
 	contentBy: z.enum(CV_AUTHORS).nullable(),
-	/** `added` or `removed`: Claude's change that Yuri has not settled. */
+	/** `added` or `removed`: Claude's change that the user has not settled. */
 	pending: z.enum(CV_PENDING).nullable(),
 	/** Claude's one line on why. */
 	reason: z.string().nullable(),
@@ -2036,7 +2036,7 @@ export const CvVersion = z.object({
 	fromVersionName: z.string().nullable(),
 	createdBy: z.enum(CV_AUTHORS),
 	template: z.enum(CV_TEMPLATES),
-	/** Claude changed the CV and Yuri has not approved it: it can be attached, but not sent (S67). */
+	/** Claude changed the CV and the user has not approved it: it can be attached, but not sent (S67). */
 	needsApproval: z.boolean(),
 	/** How many picks carry a mark. */
 	pending: z.number().int().nonnegative(),
@@ -2411,10 +2411,10 @@ export const MailThreadRead = z.object({
 });
 export type MailThreadRead = z.infer<typeof MailThreadRead>;
 
-/** `sending`: the send ended without a trusted answer; Yuri settles it with `mail.resolveDraft`. */
+/** `sending`: the send ended without a trusted answer; the user settles it with `mail.resolveDraft`. */
 export const DRAFT_STATUSES = ["draft", "sending", "sent"] as const;
 
-/** A message written in the app; it is in Gmail only after Yuri sends it. */
+/** A message written in the app; it is in Gmail only after the user sends it. */
 export const MailDraft = z.object({
 	id: Id,
 	submissionId: Id,
@@ -2448,7 +2448,7 @@ export const MailSetDraftInput = z.object({
 	subject: z.string().optional(),
 	/** Plain text. */
 	body: z.string().optional(),
-	/** An AI changing a draft Yuri wrote must send true. */
+	/** An AI changing a draft the user wrote must send true. */
 	overwrite: z.boolean().optional(),
 });
 export type MailSetDraftInput = z.input<typeof MailSetDraftInput>;
@@ -2470,7 +2470,7 @@ export const MailResolveDraftInput = z.object({
 	/** The submission's ID. */
 	id: IdInput,
 	draftId: IdInput,
-	/** What Yuri found in Gmail: the message went out (`sent`) or it did not (`draft`). */
+	/** What the user found in Gmail: the message went out (`sent`) or it did not (`draft`). */
 	outcome: z.enum(["sent", "draft"]),
 });
 export type MailResolveDraftInput = z.input<typeof MailResolveDraftInput>;
@@ -2748,7 +2748,7 @@ export const AgentChat = z.object({
 	maxTurnMinutes: z.number().int().positive(),
 	parentChatId: Id.nullable(),
 	rootChatId: Id.nullable(),
-	/** 1 for a chat Yuri started. */
+	/** 1 for a chat the user started. */
 	level: z.number().int().positive(),
 	state: z.enum(AGENT_CHAT_STATES),
 	desired: z.enum(AGENT_CHAT_DESIRED),
@@ -2961,7 +2961,7 @@ export type SubmissionAttempt = z.infer<typeof SubmissionAttempt>;
 
 export const ApprovalOutput = z.object({
 	submission: Submission,
-	/** The page's approval screen for this submission: give it to Yuri. */
+	/** The page's approval screen for this submission: give it to the user. */
 	link: z.string(),
 });
 export type ApprovalOutput = z.infer<typeof ApprovalOutput>;
@@ -2969,7 +2969,7 @@ export type ApprovalOutput = z.infer<typeof ApprovalOutput>;
 /** What `submissions.preview` and `submissions.submit` take. */
 export const SubmitInput = z.object({
 	id: IdInput,
-	/** `fingerprint` of the submission as Yuri saw it. */
+	/** `fingerprint` of the submission as the user saw it. */
 	fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
 });
 export type SubmitInput = z.input<typeof SubmitInput>;

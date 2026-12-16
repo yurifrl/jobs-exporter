@@ -16,7 +16,7 @@ const PDF_HINT_KEY = "cover:pdfhint";
  * The cover letter tab (`#submission/<id>/cover`): the editor on the left, the
  * page it prints on the right. Save is explicit; the preview follows the
  * editor after a pause and comes from `coverLetterHtml`, the same function the
- * apply driver prints, so what Yuri reviews is what the employer gets.
+ * apply driver prints, so what the user reviews is what the employer gets.
  */
 export function SubmissionCover({
 	submission,
@@ -61,7 +61,7 @@ export function SubmissionCover({
 	// Leaving the tab with unsaved text asks first: the tabs' own links are not
 	// the only way out (the nav, the back button and a link in the page all
 	// change the hash), so the guard watches the hash, and puts the letter's
-	// address back when Yuri keeps editing.
+	// address back when the user keeps editing.
 	useEffect(() => {
 		if (!unsaved) {
 			return;

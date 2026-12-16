@@ -530,7 +530,7 @@ export async function sendDraft(
 }
 
 /**
- * Settles a draft left `sending`, after Yuri looked in Gmail: `sent` records
+ * Settles a draft left `sending`, after the user looked in Gmail: `sent` records
  * it as sent now (no Gmail ID is known, the thread is not linked), `draft`
  * makes it a draft again. `null` when the draft is missing; `MailStateError`
  * when it is not `sending`.

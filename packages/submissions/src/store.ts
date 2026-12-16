@@ -36,7 +36,7 @@ import {
 type Db = PgDatabase<PostgresJsQueryResultHKT>;
 
 /**
- * A value of the submission changed: what an AI asked Yuri to review (state
+ * A value of the submission changed: what an AI asked the user to review (state
  * `awaiting_approval`, SM4) is not what is there now, so the state is left.
  */
 async function leaveApproval(db: Db, submissionId: number) {
@@ -389,7 +389,7 @@ export async function updateSubmission(
 		.set({ ...set, updatedAt: now })
 		.where(eq(submissions.id, id))
 		.returning();
-	// The link, the CV and the letter are part of what Yuri reviews.
+	// The link, the CV and the letter are part of what the user reviews.
 	if ("formUrl" in set || "cvRevisionId" in set || "coverLetter" in set) {
 		await leaveApproval(db, id);
 	}
@@ -431,13 +431,13 @@ export type SetFieldsInput = {
 	items: readonly FieldItem[];
 	/** Who wrote the values this call changes. */
 	origin: Origin;
-	/** True for the callers `mcp` and `chat`: keep values Yuri typed. */
+	/** True for the callers `mcp` and `chat`: keep values the user typed. */
 	protectUserValues: boolean;
 	now: Date;
 };
 
 const SKIP_REASON =
-	"Yuri typed this value; send overwrite: true on the field to replace it.";
+	"the user typed this value; send overwrite: true on the field to replace it.";
 
 const lower = (text: string) => text.trim().toLowerCase();
 

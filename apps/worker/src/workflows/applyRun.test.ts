@@ -186,7 +186,7 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 		);
 	});
 
-	/** A submission whose name and email are filled, as Yuri would have it. */
+	/** A submission whose name and email are filled, as the user would have it. */
 	async function submission(extra: { phone?: boolean; link?: string } = {}) {
 		const id = await createSubmission(
 			db,

@@ -542,7 +542,7 @@ describe.skipIf(!TEST_DATABASE_URL)("sandbox chats (Postgres)", () => {
 			(await failure(call(on().agents.chats.pause, { id: created.id }, agent)))
 				.data?.reason,
 		).toBe("agent_caller");
-		// The workflow suspends it; a message to a chat Yuri paused waits.
+		// The workflow suspends it; a message to a chat the user paused waits.
 		await markPaused(db, created.id, new Date());
 		signals = [];
 		const queued = await call(

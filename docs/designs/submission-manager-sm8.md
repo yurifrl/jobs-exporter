@@ -38,7 +38,7 @@ For each CV, from its newest revision:
 
 1. An entry that is archived or removed-pending is not picked.
 2. An entry with a pool item whose effective content equals the item's content: pick the item.
-3. An entry with a pool item whose effective content differs: make a new item, a version of that item (`<slug>-v2`, the next free number), with the entry's content and `content_by` taken from who wrote the edit when known, else `yuri`; pick it.
+3. An entry with a pool item whose effective content differs: make a new item, a version of that item (`<slug>-v2`, the next free number), with the entry's content and `content_by` taken from who wrote the edit when known, else `user`; pick it.
 4. An entry with no pool item: make a library item from it (its own slug when free), pick it.
 5. Picks keep the revision's order. Pending marks are not carried: the CV gets `needs_approval` when its newest revision was Claude's or had pending entries.
 6. The section settings and nothing else come from the newest revision.
@@ -51,7 +51,7 @@ A test migrates a database built at 0023 with every case above and checks the pi
 
 **Ids.** As in SM7: lower case, digits, single hyphens, 3 to 32 for generated ones, unique across the library, readable ids accepted wherever an item's id is. A new version's id is the original's root id plus `-v<n>`, the next number not in use (the root is the id with any `-v<n>` ending removed; `version_of` always points at the root item).
 
-**Who wrote it.** The caller decides, as in SM7: the page and the CLI are `yuri`; chat, MCP and agents are `claude`.
+**Who wrote it.** The caller decides, as in SM7: the page and the CLI are `user`; chat, MCP and agents are `claude`.
 
 **Editing an item** (`cv.setItems`): changes it in every CV. By `claude`: allowed to create items and to change `note`, `position`; refused for the content, slug or parent of an existing item, with the message to make a new version instead. An item Claude created keeps `content_by = claude` until the user edits it or marks it read (`reviewed: true`, the user only).
 
@@ -63,7 +63,7 @@ A test migrates a database built at 0023 with every case above and checks the pi
 - `add` picks library items, each after a sibling it names or at its natural place (after the last picked sibling that precedes it in the library's order). Adding a bullet whose parent is not picked also picks the parent. Adding an experience or a project picks it without its bullets, unless `withBullets: "yes"` is on that entry.
 - `remove` unpicks; removing an experience or a project unpicks its bullets with it.
 - `order` reorders the picks named among their siblings.
-- By `yuri` it applies at once. A pick Claude had added and the user removes, or the reverse, simply ends up as the user left it, with the mark cleared.
+- By `user` it applies at once. A pick Claude had added and the user removes, or the reverse, simply ends up as the user left it, with the mark cleared.
 - By `claude`: an added pick is stored with `pending = added`; a removed pick stays, with `pending = removed`; both carry `reason`. Adding back a pending-removed pick, or removing a pending-added one, clears it. Any change by `claude` to a CV (picks, order, template, section settings) sets `needs_approval`. So does a change by `claude` to the title, text, link, period or weight of an item it wrote: every CV that picks the item gets `needs_approval` (S67).
 
 **Review** (`cv.review`, `attendedOnly`, the user only): `{ id, decisions?: [{ item, decision: "accept" | "reject" }], all?: "accept" }`. Accept keeps an added pick and deletes a removed one; reject does the reverse. `all: "accept"` settles every mark. When no mark is left the call clears `needs_approval`; `all: "accept"` clears it even with none (the approval of an order or template change).

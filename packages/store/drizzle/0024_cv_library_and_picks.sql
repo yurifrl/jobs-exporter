@@ -3,7 +3,7 @@
 -- CVs that pick from it. The tables are declared in @exporter/cv.
 --
 -- Before this, each CV had revisions holding its own copy of every text, with
--- Yuri's edits on top. Now an item has one text, and a CV is a list of picks.
+-- The user's edits on top. Now an item has one text, and a CV is a list of picks.
 -- The data moves in four steps:
 --
 -- 1. The new columns and `cv_picks`.
@@ -11,7 +11,7 @@
 --    - an entry that is archived or that Claude proposed to remove is not
 --      picked, and neither is a bullet whose parent is not picked;
 --    - an entry that says what its library item says: pick the item;
---    - an entry that says something else (an edit of Yuri's, or a pool text
+--    - an entry that says something else (an edit of the user's, or a pool text
 --      that changed under it): a new item, `<root>-v<n>`, a version of that
 --      item, with the entry's content; a bullet's new item has the parent the
 --      entry's parent resolved to (not always the original item's parent);
@@ -19,7 +19,7 @@
 --    - an entry with no library item: a new library item from it, with its own
 --      id when that is free; the same entry in two CVs (a fork) is one item;
 --    - the author of every new item is Claude when the newest revision was
---      Claude's, else Yuri;
+--      Claude's, else the user;
 --    - positions are the order among the picks of the same kind and parent;
 --    - the CV needs approval when the newest revision was Claude's or had
 --      entries waiting for review; the marks themselves are not carried;

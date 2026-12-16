@@ -389,7 +389,7 @@ describe.skipIf(!databaseUrl)(
 				expect(skipped).toEqual([
 					{
 						key: "a.x",
-						reason: "reviewed by Yuri; pass overwrite to replace",
+						reason: "reviewed by the user; pass overwrite to replace",
 					},
 				]);
 				expect(entries).toEqual([]);

@@ -58,7 +58,7 @@ const quoted = (values: readonly string[]) =>
 	sql.raw(values.map((value) => `'${value}'`).join(", "));
 
 /**
- * One fact or answer of Yuri's: "Full name", "Notice period", "Why do you
+ * One fact or answer of the user's: "Full name", "Notice period", "Why do you
  * want to work in SRE?". The key puts it in a section (`identity.full_name`).
  */
 export const profileEntries = pgTable(
@@ -84,7 +84,7 @@ export const profileEntries = pgTable(
 		 * migrations.
 		 */
 		sourceSubmissionId: integer("source_submission_id"),
-		/** Null until Yuri reviews it; only reviewed entries fill fields. */
+		/** Null until the user reviews it; only reviewed entries fill fields. */
 		reviewedAt: at("reviewed_at"),
 		createdAt: at("created_at").notNull().defaultNow(),
 		updatedAt: at("updated_at").notNull().defaultNow(),
@@ -170,9 +170,9 @@ export const COMPETENCIES = [
 export type Competency = (typeof COMPETENCIES)[number];
 
 /**
- * A STAR story of Yuri's (ST6): the story bank. Under the reviewed rule of
+ * A STAR story of the user's (ST6): the story bank. Under the reviewed rule of
  * the entries, stricter for AI callers: they write only unreviewed drafts. A
- * draft is never shown as his until he reviews it. `cv_item_id` refers to
+ * draft is never shown as theirs until they review it. `cv_item_id` refers to
  * `cv_items.id` (on delete set null), the key in the store's hand-written
  * migration.
  */
@@ -191,7 +191,7 @@ export const profileStories = pgTable(
 		origin: text("origin").$type<Origin>().notNull(),
 		/** Where an AI draft's words came from; required for `ai`. */
 		originNote: text("origin_note"),
-		/** Null until Yuri reviews it; only reviewed stories are used. */
+		/** Null until the user reviews it; only reviewed stories are used. */
 		reviewedAt: at("reviewed_at"),
 		createdAt: at("created_at").notNull().defaultNow(),
 		updatedAt: at("updated_at").notNull().defaultNow(),
@@ -235,8 +235,8 @@ export const profileStories = pgTable(
 
 /**
  * One row per AI story draft created, so the daily cap counts creations, not
- * the drafts still there: an AI caller deleting its drafts, or Yuri editing
- * one into his, frees nothing that day. Rows from before the day start are
+ * the drafts still there: an AI caller deleting its drafts, or the user editing
+ * one into theirs, frees nothing that day. Rows from before the day start are
  * purged by the next AI draft.
  */
 export const profileStoryDrafts = pgTable(

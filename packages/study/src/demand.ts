@@ -31,7 +31,7 @@ export type DemandInput = {
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /**
- * Whether a topic's CV evidence still holds: the item is Yuri's
+ * Whether a topic's CV evidence still holds: the item is the user's
  * (`contentBy: user`) and the quote is in its current title or text,
  * whitespace collapsed. Checked when written and again at read time.
  */
@@ -123,7 +123,7 @@ export async function setDemand(
 					problem(
 						"cv_item_not_yours",
 						`${at}/cvItemId`,
-						`CV item ${line.slug} was written by Claude and Yuri has not accepted it`,
+						`CV item ${line.slug} was written by Claude and the user has not accepted it`,
 					),
 				);
 			else if (!line.picked)
@@ -131,7 +131,7 @@ export async function setDemand(
 					problem(
 						"cv_item_unused",
 						`${at}/cvItemId`,
-						`no CV picks item ${line.slug}; evidence comes from a CV Yuri uses`,
+						`no CV picks item ${line.slug}; evidence comes from a CV the user uses`,
 					),
 				);
 			else if (!evidenceHolds(entry, line))

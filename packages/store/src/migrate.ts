@@ -23,10 +23,10 @@ const MIGRATIONS_FOLDER = fileURLToPath(new URL("../drizzle", import.meta.url));
  * granted table or view, except `postings.description` and
  * `postings.expired_at` (see `sql.query` in docs/designs/exporter-v1.md), and
  * the seven submission and company tables, the two profile tables, the five
- * CV tables and the two mail tables, which hold Yuri's answers on employers'
- * forms, his contacts, his personal data, his CV and his mail threads and
+ * CV tables and the two mail tables, which hold the user's answers on employers'
+ * forms, their contacts, their personal data, their CV and their mail threads and
  * drafts, the three agent-run tables (what an agent was asked, did and
- * answered), and the nine study tables (what Yuri studies, how he answered
+ * answered), and the nine study tables (what the user studies, how they answered
  * and which applications ask for it), and are listed in `READONLY_EXCLUDED`
  * with every column (docs/designs/submission-manager-sm1.md, -sm2.md,
  * -sm3.md, -sm5.md, -sm6.md and -sm8.md, S25; docs/designs/study-st2.md).
@@ -233,7 +233,7 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"skills_min_weight",
 		"projects_title",
 		"experience_title",
-		// A path on Yuri's disk, where "Export to file" writes the CV.
+		// A path on the user's disk, where "Export to file" writes the CV.
 		"export_path",
 		"created_at",
 		"updated_at",
@@ -474,7 +474,7 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"cover_letter_updated_at",
 	],
 	// The study section (ST2): whole tables, per user like the CV and the
-	// profile; demand and interviews name Yuri's applications.
+	// profile; demand and interviews name the user's applications.
 	study_topics: [
 		"id",
 		"slug",
@@ -602,8 +602,8 @@ export const READONLY_EXCLUDED: Record<string, readonly string[]> = {
 		"resolved_at",
 		"resolution",
 	],
-	// ST6: debriefs, story picks, probes and practice name Yuri's
-	// applications, his CV and his own words; the story bank is profile data.
+	// ST6: debriefs, story picks, probes and practice name the user's
+	// applications, their CV and their own words; the story bank is profile data.
 	study_debriefs: [
 		"id",
 		"submission_id",

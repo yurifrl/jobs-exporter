@@ -12,7 +12,7 @@ import type { SqlVerdict } from "./sql.ts";
 export type Answer =
 	| { kind: "choice"; choice: number }
 	| { kind: "numeric"; text: string }
-	/** Indices into `props.items`, in the order Yuri left them. */
+	/** Indices into `props.items`, in the order the user left them. */
 	| { kind: "order"; order: number[] }
 	/** One statement, run by the engine on the server. */
 	| { kind: "sql"; query: string }

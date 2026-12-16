@@ -174,7 +174,7 @@ function messageOf(error: unknown): string {
 	return capped(error instanceof Error ? error.message : String(error));
 }
 
-/** One trailing semicolon and the space after the query are dropped; the space before it stays, so Postgres's position counts from Yuri's first character. */
+/** One trailing semicolon and the space after the query are dropped; the space before it stays, so Postgres's position counts from the user's first character. */
 function bare(query: string): string {
 	return query.replace(/\s+$/, "").replace(/;$/, "");
 }
@@ -390,7 +390,7 @@ async function evaluate(template: Blob, query: string): Promise<QueryOutcome> {
 				]);
 		if (fetched.error) {
 			const { message, position } = fetched.error;
-			// The query sits after the cursor's prefix; the position is Yuri's.
+			// The query sits after the cursor's prefix; the position is the user's.
 			return {
 				ok: false,
 				code: "query_failed",

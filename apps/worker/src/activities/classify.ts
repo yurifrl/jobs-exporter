@@ -23,7 +23,7 @@ export type ClassifyDeps = {
 };
 
 // Only postings are classified: the `postings` view holds the raw rows an
-// enabled filter links (Yuri, 2026-11-22; D72). Feeds store whole job
+// enabled filter links (the user, 2026-11-22; D72). Feeds store whole job
 // boards, mostly unrelated roles, and Jev costs per request. A posting is
 // classified once a filter with a title links it: one only a source's
 // accept-everything filter matched is not (`matchedByTitledFilter`).

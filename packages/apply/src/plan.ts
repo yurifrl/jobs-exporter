@@ -55,7 +55,7 @@ export type PlanField = {
 /** The submission's cover letter: its text, and the name its PDF takes. */
 export type PlanLetter = { name: string; text: string };
 
-/** What the app can upload besides a file Yuri named. */
+/** What the app can upload besides a file the user named. */
 export type PlanFiles = {
 	/** The attached CV's file name (a PDF made from its HTML); null when none. */
 	cv: { name: string } | null;

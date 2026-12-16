@@ -1,6 +1,6 @@
 // The `agents.chats.*` operations: sandbox chats, each an agent in its own ax
 // sandbox (docs/designs/substrate-agents.md, "Operations"). This file checks
-// a request, writes what Yuri asked for into the chat's rows and signals the
+// a request, writes what the user asked for into the chat's rows and signals the
 // chat's workflow; the worker and the substrate host do the rest. It never
 // runs `ax`.
 //
@@ -552,7 +552,7 @@ export function chatsRouter(
 			refuseOffHere(operation);
 			let chat = await chatNamed(input.id);
 			// A chat paused for being idle comes back for a message (if there
-			// is room); one Yuri paused keeps it queued until he continues it.
+			// is room); one the user paused keeps it queued until they continue it.
 			if (chat.state === "paused" && chat.pauseReason === "idle") {
 				chat = await resume(chat, operation);
 			}

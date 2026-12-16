@@ -43,11 +43,11 @@ export const HEADER_LINES = [
 ] as const;
 export type HeaderLine = (typeof HEADER_LINES)[number];
 
-/** The skill weights Yuri may give, from least to most. */
+/** The skill weights the user may give, from least to most. */
 export const MIN_WEIGHT = 1;
 export const MAX_WEIGHT = 10;
 
-/** Who wrote an item or a CV: Yuri, or an AI caller. */
+/** Who wrote an item or a CV: the user, or an AI caller. */
 export const AUTHORS = ["user", "claude"] as const;
 export type Author = (typeof AUTHORS)[number];
 
@@ -71,7 +71,7 @@ const quoted = (values: readonly string[]) =>
 export const TEMPLATE_NAMES = ["site", "classic"] as const;
 export type TemplateName = (typeof TEMPLATE_NAMES)[number];
 
-/** `added` or `removed`: Claude's change to a CV that Yuri has not settled. */
+/** `added` or `removed`: Claude's change to a CV that the user has not settled. */
 export const PENDING_MARKS = ["added", "removed"] as const;
 export type PendingMark = (typeof PENDING_MARKS)[number];
 
@@ -84,7 +84,7 @@ export const cvItems = pgTable(
 	"cv_items",
 	{
 		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-		/** The readable id, such as `tech-lead-sre-team`; Yuri may rename it. */
+		/** The readable id, such as `tech-lead-sre-team`; the user may rename it. */
 		slug: text("slug").notNull().unique(),
 		kind: text("kind").$type<Kind>().notNull(),
 		parentId: integer("parent_id").references((): AnyPgColumn => cvItems.id, {
@@ -105,8 +105,8 @@ export const cvItems = pgTable(
 		/** 1 to 10, for a skill. */
 		weight: integer("weight"),
 		/**
-		 * Who last wrote the content (title, text, link, period, weight): Yuri,
-		 * or an AI caller. Stays `claude` until Yuri edits it or marks it read.
+		 * Who last wrote the content (title, text, link, period, weight): the user,
+		 * or an AI caller. Stays `claude` until the user edits it or marks it read.
 		 */
 		contentBy: text("content_by").$type<Author>().notNull(),
 		/** Order among the items of the same kind and parent; ties by `id`. */
@@ -156,7 +156,7 @@ export const cvVersions = pgTable(
 		/** The template the CV is rendered in unless a call names another. */
 		template: text("template").$type<TemplateName>().notNull().default("site"),
 		/**
-		 * Claude changed this CV and Yuri has not approved it: it can be
+		 * Claude changed this CV and the user has not approved it: it can be
 		 * attached to a submission, but the submission is not sent until he
 		 * does (S67).
 		 */
@@ -207,7 +207,7 @@ export const cvPicks = pgTable(
 			.notNull()
 			.references(() => cvItems.id, { onDelete: "cascade" }),
 		position: integer("position").notNull(),
-		/** Claude's change that Yuri has not settled; null once settled. */
+		/** Claude's change that the user has not settled; null once settled. */
 		pending: text("pending").$type<PendingMark>(),
 		/** Claude's one line on why, set with the mark. */
 		reason: text("reason"),
@@ -247,8 +247,8 @@ export const cvRevisions = pgTable(
 		frozenAt: at("frozen_at").notNull(),
 		note: text("note"),
 		/**
-		 * The CV waited for Yuri's review (Claude's changes) when the snapshot
-		 * was taken. Such a snapshot is sent only once he reviewed the CV and it
+		 * The CV waited for the user's review (Claude's changes) when the snapshot
+		 * was taken. Such a snapshot is sent only once they reviewed the CV and it
 		 * still renders the same (S67).
 		 */
 		unreviewed: boolean("unreviewed").notNull().default(false),

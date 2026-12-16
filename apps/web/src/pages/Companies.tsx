@@ -14,7 +14,7 @@ import {
 	useLoad,
 } from "../components/ui.tsx";
 
-/** The most companies one request lists; Yuri's own list is far smaller. */
+/** The most companies one request lists; the user's own list is far smaller. */
 const LIMIT = 500;
 
 export function Companies() {

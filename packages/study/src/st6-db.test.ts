@@ -68,7 +68,7 @@ function submissions(): TrackedSubmission[] {
 	): TrackedSubmission => ({
 		id,
 		title: "SRE",
-		companyName: id === 1 ? "C6 Bank" : `Company ${id}`,
+		companyName: id === 1 ? "Acme Bank" : `Company ${id}`,
 		companyId,
 		stage,
 		stageIds: [id * 10],
@@ -453,7 +453,7 @@ describe.skipIf(!databaseUrl)("ST6 (Postgres)", () => {
 			expect(stored.version).toBe(2);
 			expect(stored.why.summary).toEqual({
 				kind: "debrief",
-				text: "asked in your C6 Bank technical round on 1 Dec · blanked",
+				text: "asked in your Acme Bank technical round on 1 Dec · blanked",
 			});
 			// The ref goes stale when the debrief is deleted: no chip.
 			await deleteDebrief(state.db, debrief.id);

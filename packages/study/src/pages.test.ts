@@ -40,7 +40,7 @@ describe.skipIf(!databaseUrl)("pages (Postgres)", () => {
 		{
 			id: 1,
 			title: "SRE",
-			companyName: "C6 Bank",
+			companyName: "Acme Bank",
 			companyId: null,
 			stage: "interviewing",
 			stageIds: [5, 6],
@@ -192,7 +192,7 @@ describe.skipIf(!databaseUrl)("pages (Postgres)", () => {
 		);
 		expect(read.why.summary).toEqual({
 			kind: "interview",
-			text: "C6 Bank · interviewing",
+			text: "Acme Bank · interviewing",
 		});
 	});
 

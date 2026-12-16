@@ -11,7 +11,7 @@ function evidence(over: Partial<Evidence> = {}): Evidence {
 		sources: new Map([[PRIMARY.id, PRIMARY]]),
 		mastery: 0.5,
 		tracked: new Map([
-			[1, submission(1, "interviewing", "C6 Bank")],
+			[1, submission(1, "interviewing", "Acme Bank")],
 			[2, submission(2, "saved")],
 		]),
 		interviews: new Map(),
@@ -60,7 +60,7 @@ describe("chipFor: a chip only when its ref still resolves", () => {
 
 	test("interview: a stage that is not the submission's, or a deleted submission, is no chip", () => {
 		const why = { kind: "interview" as const, ref: "submission:1/stage:10" };
-		expect(chipFor(why, evidence())?.text).toBe("C6 Bank · interviewing");
+		expect(chipFor(why, evidence())?.text).toBe("Acme Bank · interviewing");
 		expect(
 			chipFor({ kind: "interview", ref: "submission:1/stage:99" }, evidence()),
 		).toBeNull();

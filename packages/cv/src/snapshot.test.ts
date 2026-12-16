@@ -98,7 +98,7 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 		// The removed experience and its bullet are left out.
 		expect(titles).not.toContain("Lead - Acme");
 		expect(titles).not.toContain("Cut the build to 6 minutes");
-		// The marks and the approval stay, for Yuri's review.
+		// The marks and the approval stay, for the user's review.
 		expect(await getVersion(state.db, w.cv.id)).toMatchObject({
 			needsApproval: true,
 			pending: 3,
@@ -114,7 +114,7 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 	});
 
 	describe("whether a snapshot may be sent (S67)", () => {
-		/** Claude adds Rust to Yuri's CV and the CV is attached unreviewed. */
+		/** Claude adds Rust to the user's CV and the CV is attached unreviewed. */
 		async function unreviewed() {
 			const w = await world();
 			const [rust] = (await setItems(
@@ -184,7 +184,7 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 				await snapshotSendable(state.db, again?.revisionId as number),
 			).toEqual({ ok: true });
 
-			// A template change of Yuri's after an approval changes it too.
+			// A template change of the user's after an approval changes it too.
 			const next = await unreviewed2(w.cv.id);
 			await reviewVersion(state.db, w.cv.id, { all: "accept" }, LATEST);
 			await updateVersion(
@@ -306,7 +306,7 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 
 	it("is left out of what Claude proposes to remove, and has what it added, as the CV would be", async () => {
 		const w = await world();
-		// Claude's marks must be settled before attaching: settle by Yuri.
+		// Claude's marks must be settled before attaching: settle by the user.
 		await setPicks(state.db, w.cv.id, { remove: [w.go.id] }, LATER, "user");
 		const taken = await snapshotVersion(state.db, w.cv.id, LATER);
 		expect(taken?.version.items.map((i) => i.slug)).not.toContain(w.go.slug);

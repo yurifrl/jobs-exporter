@@ -1,6 +1,6 @@
 # Submission manager, second version (SM2): personal data and the answer bank
 
-Status: design, written 2026-11-22. Builds on `submission-manager-sm1.md` and follows its conventions (tables without JSON, one contract operation per action, origin `yuri` or `ai` from who called). Decisions: S17, S18, S22, S25, S29, S37, S39, S40 in `.agents/plans/SUBMISSION-MANAGER.md`.
+Status: design, written 2026-11-22. Builds on `submission-manager-sm1.md` and follows its conventions (tables without JSON, one contract operation per action, origin `user` or `ai` from who called). Decisions: S17, S18, S22, S25, S29, S37, S39, S40 in `.agents/plans/SUBMISSION-MANAGER.md`.
 
 ## What it adds
 
@@ -36,7 +36,7 @@ Same layout as `packages/submissions`. It imports no other `@exporter/*` package
 | `label` | text, not null | trimmed, not blank; for an answer, the question |
 | `type` | text, not null | one of the nine SM1 field types; never changes |
 | `position` | integer, not null | order inside the section; ties by `id` |
-| `origin` | text, not null | `yuri` or `ai`: who wrote the current value (or created the entry, when it has no value) |
+| `origin` | text, not null | `user` or `ai`: who wrote the current value (or created the entry, when it has no value) |
 | `origin_note` | text, null | where the value came from, for example "typed on the Acme form" |
 | `source_submission_id` | integer, null | the submission it was saved from; plain integer here, foreign key `ON DELETE SET NULL` in the hand-written migration |
 | `reviewed_at` | timestamptz, null | null = not reviewed |
@@ -61,7 +61,7 @@ Both tables go wholly into `READONLY_EXCLUDED` (S25).
 1. Key not found: create. `label` and `type` are required, else the item is skipped with reason `missing label or type`.
 2. Key found and `type` given and different: skipped, `type cannot change`.
 3. Key found, the entry is reviewed, `protectReviewed` is true and the item has no `overwrite: true`: skipped, `reviewed by the user; pass overwrite to replace`. (Changing only `label` or `position` counts as a change too.)
-4. Otherwise apply. `value: null` clears the value; `value` omitted leaves it. `origin` is the caller's. `reviewed_at` becomes `now` when the origin is `yuri`, null when it is `ai`.
+4. Otherwise apply. `value: null` clears the value; `value` omitted leaves it. `origin` is the caller's. `reviewed_at` becomes `now` when the origin is `user`, null when it is `ai`.
 5. A value that does not fit the type is refused for the whole call with `BAD_REQUEST`, as `setFields` does.
 
 The value shape in the API is SM1's flat one (`text`, `choices`, `yesNo`, `date`, `amount`, `currency`, `period`, `fileName`, `fileLocation`), validated by the same rules, except that `choice` and `multi_choice` accept any non-blank text because an entry has no option list.

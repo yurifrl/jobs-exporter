@@ -571,7 +571,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			);
 		});
 
-		test("a value Yuri typed is skipped for mcp, chat and agent, replaced for page, cli and overwrite", async () => {
+		test("a value the user typed is skipped for mcp, chat and agent, replaced for page, cli and overwrite", async () => {
 			const { id } = await addSubmission();
 			const r = router();
 			const typed = await call(
@@ -579,7 +579,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 				{
 					id,
 					fields: [
-						{ label: "Full name", type: "text", value: { text: "Yuri" } },
+						{ label: "Full name", type: "text", value: { text: "Alex" } },
 					],
 				},
 				page,
@@ -603,7 +603,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			]);
 			expect(skipped.fields[0]).toMatchObject({
 				label: "Renamed",
-				value: { text: "Yuri" },
+				value: { text: "Alex" },
 				valueOrigin: "user",
 			});
 
@@ -612,7 +612,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			const viaAgent = await call(r.submissions.setFields, again(), agent);
 			expect(viaAgent.skipped).toHaveLength(1);
 			expect(viaAgent.fields[0]).toMatchObject({
-				value: { text: "Yuri" },
+				value: { text: "Alex" },
 				valueOrigin: "user",
 			});
 
@@ -623,10 +623,10 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 				valueOrigin: "ai",
 			});
 
-			// Back to Yuri's value, then the callers that are not held to the rule.
+			// Back to the user's value, then the callers that are not held to the rule.
 			await call(
 				r.submissions.setFields,
-				{ id, fields: [{ id: fieldId, value: { text: "Yuri" } }] },
+				{ id, fields: [{ id: fieldId, value: { text: "Alex" } }] },
 				page,
 			);
 			const viaCli = await call(r.submissions.setFields, again(), cli);
@@ -634,7 +634,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			expect(viaCli.fields[0]?.value).toEqual({ text: "new" });
 			await call(
 				r.submissions.setFields,
-				{ id, fields: [{ id: fieldId, value: { text: "Yuri" } }] },
+				{ id, fields: [{ id: fieldId, value: { text: "Alex" } }] },
 				page,
 			);
 			const viaPage = await call(r.submissions.setFields, again(), page);
@@ -1368,13 +1368,13 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			).toBe("NOT_FOUND");
 		});
 
-		test("an MCP copy onto a value Yuri typed is skipped; with overwrite it replaces and links", async () => {
+		test("an MCP copy onto a value the user typed is skipped; with overwrite it replaces and links", async () => {
 			const { id } = await addSubmission();
 			await entries([
 				textEntry("identity.full_name", "Full name", "From profile"),
 			]);
 			await fill(id, [
-				{ label: "Name", type: "text", value: { text: "Typed by Yuri" } },
+				{ label: "Name", type: "text", value: { text: "Typed by Alex" } },
 			]);
 			const skippedCopy = await fill(
 				id,
@@ -1383,7 +1383,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			);
 			expect(skippedCopy.skipped).toHaveLength(1);
 			expect(skippedCopy.fields[0]).toMatchObject({
-				value: { text: "Typed by Yuri" },
+				value: { text: "Typed by Alex" },
 				profileKey: null,
 			});
 
@@ -1425,7 +1425,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			});
 		});
 
-		test("a later value from Yuri unlinks the field; deleting the entry leaves the field alone", async () => {
+		test("a later value from the user unlinks the field; deleting the entry leaves the field alone", async () => {
 			const { id } = await addSubmission();
 			const { entries: made } = await entries([
 				textEntry("identity.full_name", "Full name", "Alex"),
@@ -1883,13 +1883,13 @@ Staff SRE, 15 years`,
 			);
 			const saved = await call(
 				r.submissions.setCoverLetter,
-				{ id, text: "  Dear Acme,\n\nYuri  " },
+				{ id, text: "  Dear Acme,\n\nAlex  " },
 				cli,
 			);
-			expect(saved.coverLetter).toBe("Dear Acme,\n\nYuri");
+			expect(saved.coverLetter).toBe("Dear Acme,\n\nAlex");
 			expect(saved.coverLetterUpdatedAt).not.toBeNull();
 			expect((await call(r.submissions.get, { id }, cli)).coverLetter).toBe(
-				"Dear Acme,\n\nYuri",
+				"Dear Acme,\n\nAlex",
 			);
 		});
 

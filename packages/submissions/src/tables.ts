@@ -46,7 +46,7 @@ export type FieldType = (typeof FIELD_TYPES)[number];
 
 /**
  * Where applying through the app stands (S15, S36): `not_started` (SM1), and
- * from SM4's submitting half `awaiting_approval` (an AI asked Yuri to review),
+ * from SM4's submitting half `awaiting_approval` (an AI asked the user to review),
  * `in_progress` (an attempt is running), `submitted` and `failed`.
  */
 export const APPLY_ACTIONS = [
@@ -107,7 +107,7 @@ export const submissions = pgTable(
 		companyId: integer("company_id"),
 		/** Own copy, trimmed. */
 		title: text("title").notNull(),
-		/** Own copy, as written on the posting or by Yuri. */
+		/** Own copy, as written on the posting or by the user. */
 		companyName: text("company_name").notNull(),
 		/** Where the employer's form is. */
 		formUrl: text("form_url"),
@@ -319,7 +319,7 @@ export const submissionAttempts = pgTable(
 		/** Paths under `EVIDENCE_DIR`; null when there is none. */
 		beforePath: text("before_path"),
 		afterPath: text("after_path"),
-		/** `valuesFingerprint` of what Yuri reviewed. */
+		/** `valuesFingerprint` of what the user reviewed. */
 		fingerprint: text("fingerprint").notNull(),
 		workflowId: text("workflow_id").notNull(),
 		startedAt: at("started_at").notNull().defaultNow(),

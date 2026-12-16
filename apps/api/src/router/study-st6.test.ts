@@ -62,11 +62,11 @@ const codes = (e: { data?: { problems?: { code: string }[] } }) =>
 describe("brief extraction", () => {
 	test("absent: no note, no heading, or an empty section", () => {
 		expect(extractBrief(null)).toBeNull();
-		expect(extractBrief("Yuri's own note")).toBeNull();
+		expect(extractBrief("Alex's own note")).toBeNull();
 		expect(extractBrief(`mine\n\n${BRIEF_HEADING}\n\n`)).toBeNull();
 	});
 
-	test("present: the section after Yuri's note, and its questions to ask", () => {
+	test("present: the section after the user's note, and its questions to ask", () => {
 		const note = [
 			"Call Ana on Monday.",
 			"",
@@ -102,7 +102,7 @@ describe("brief extraction", () => {
 		const note = [
 			BRIEF_HEADING,
 			"The role: old brief.",
-			"== Yuri's notes ==",
+			"== Alex's notes ==",
 			"keep this",
 			BRIEF_HEADING,
 			"The role: new brief.",
@@ -150,17 +150,17 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		const r = router();
 		const company = await call(
 			r.companies.create,
-			{ name: "C6 Bank", description: "A digital bank in São Paulo." },
+			{ name: "Acme Bank", description: "A digital bank." },
 			page,
 		);
 		const s1 = await createSubmission(
 			db,
-			{ title: "SRE", companyName: "C6 Bank", setBy: "user" },
+			{ title: "SRE", companyName: "Acme Bank", setBy: "user" },
 			saved,
 		);
 		const s2 = await createSubmission(
 			db,
-			{ title: "Platform Engineer", companyName: "C6 Bank", setBy: "user" },
+			{ title: "Platform Engineer", companyName: "Acme Bank", setBy: "user" },
 			saved,
 		);
 		for (const id of [s1, s2])
@@ -351,7 +351,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		const r = router();
 		const s1 = await createSubmission(
 			db,
-			{ title: "SRE", companyName: "C6 Bank", setBy: "user" },
+			{ title: "SRE", companyName: "Acme Bank", setBy: "user" },
 			saved,
 		);
 		const s2 = await createSubmission(
@@ -444,7 +444,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		const r = router();
 		const s1 = await createSubmission(
 			db,
-			{ title: "SRE", companyName: "C6 Bank", setBy: "user" },
+			{ title: "SRE", companyName: "Acme Bank", setBy: "user" },
 			clock,
 		);
 		const debrief = (text: string) =>
@@ -472,11 +472,11 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		expect(second.stage).toBeNull();
 	});
 
-	test("Yuri's debriefs are his: debrief, updateDebrief, deleteDebrief and reviewStory are refused from MCP and chat, listDebriefs is open, and MCP does not list them", async () => {
+	test("the user's debriefs are theirs: debrief, updateDebrief, deleteDebrief and reviewStory are refused from MCP and chat, listDebriefs is open, and MCP does not list them", async () => {
 		const r = router();
 		const s1 = await createSubmission(
 			db,
-			{ title: "SRE", companyName: "C6 Bank", setBy: "user" },
+			{ title: "SRE", companyName: "Acme Bank", setBy: "user" },
 			clock,
 		);
 		const input = {
@@ -601,7 +601,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		expect(retag.question.taggedBy).toBe("page");
 	});
 
-	test("an unreviewed story is not shown as Yuri's: not pickable, not in a mock, not in the war room, until he reviews it", async () => {
+	test("an unreviewed story is not shown as the user's: not pickable, not in a mock, not in the war room, until they review it", async () => {
 		const { r, company, s1 } = await seedCompany();
 		await call(
 			r.study.setInterview,
@@ -619,7 +619,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		const draft = (
 			await call(
 				r.profile.setStory,
-				{ ...story, originNote: "Yuri's words in the chat on 3 Dec" },
+				{ ...story, originNote: "Alex's words in the chat on 3 Dec" },
 				mcp,
 			)
 		).story;
@@ -680,7 +680,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		expect(
 			room2.applications.find((a) => a.submissionId === s1)?.interview?.stories,
 		).toMatchObject([{ id: draft.id }]);
-		// Yuri's story: an AI caller may neither edit nor delete it.
+		// The user's story: an AI caller may neither edit nor delete it.
 		const edit = await failure(
 			call(
 				r.profile.setStory,

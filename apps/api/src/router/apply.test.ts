@@ -247,7 +247,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submitting operations (Postgres)", () => {
 			expect(await stateOf(id)).toBe("not_started");
 		});
 
-		test("is refused for a LinkedIn link, telling Yuri to apply by hand, and changes nothing", async () => {
+		test("is refused for a LinkedIn link, telling the user to apply by hand, and changes nothing", async () => {
 			for (const link of [
 				"https://www.linkedin.com/jobs/view/123",
 				"https://lnkd.in/abc",
@@ -342,7 +342,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submitting operations (Postgres)", () => {
 	});
 
 	describe("a CV Claude changed (S67: approval gates sending, not attaching)", () => {
-		/** Yuri's CV picks Go; Claude writes Rust, adds it and attaches the CV. */
+		/** The user's CV picks Go; Claude writes Rust, adds it and attaches the CV. */
 		async function attachedClaudeCv() {
 			const r = router();
 			const [go] = (
@@ -378,7 +378,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submitting operations (Postgres)", () => {
 			return { id, cv, rust, attached };
 		}
 
-		test("attaches it with Claude's picks in, and refuses sending until Yuri reviews it", async () => {
+		test("attaches it with Claude's picks in, and refuses sending until the user reviews it", async () => {
 			const { id, cv, attached } = await attachedClaudeCv();
 			expect(attached.cvText).toContain("Rust");
 			expect(attached.canSubmit.allowed).toBe(false);
@@ -470,7 +470,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submitting operations (Postgres)", () => {
 			expect(shown).toEqual({ allowed: true, reason: null });
 		});
 
-		test("a CV Yuri attached is sent as attached, whatever he does to it later (S60)", async () => {
+		test("a CV the user attached is sent as attached, whatever they do to it later (S60)", async () => {
 			const r = router();
 			const [go, rust] = (
 				await call(

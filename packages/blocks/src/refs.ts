@@ -14,7 +14,7 @@ export const MASTERY_REF = new RegExp(`^topic:(${SLUG})/mastery$`);
 export const INTERVIEW_REF = new RegExp(
 	`^submission:(${ROW_ID})/stage:(${ROW_ID})$`,
 );
-/** A question Yuri was asked in an interview, tagged with the topic (ST6). */
+/** A question the user was asked in an interview, tagged with the topic (ST6). */
 export const DEBRIEF_REF = new RegExp(`^debrief:(${ROW_ID})/topic:(${SLUG})$`);
 
 export type WhyRef =

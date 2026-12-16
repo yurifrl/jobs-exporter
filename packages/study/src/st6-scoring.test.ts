@@ -59,7 +59,7 @@ describe("the design's acceptance scenario", () => {
 		return snapshotOf({
 			topics: [d, b, a],
 			submissions: [
-				submission(1, "interviewing", "C6 Bank", 7),
+				submission(1, "interviewing", "Acme Bank", 7),
 				submission(2, "saved", "Acme", 8),
 				submission(3, "interviewing", "Globex", 9),
 			],
@@ -132,8 +132,8 @@ describe("the design's acceptance scenario", () => {
 describe("SAME_COMPANY_WEIGHT", () => {
 	const x = topicOf("topic-x");
 	const base = [
-		submission(4, "applied", "C6 Bank", 7),
-		submission(5, "rejected", "C6 Bank", 7),
+		submission(4, "applied", "Acme Bank", 7),
+		submission(5, "rejected", "Acme Bank", 7),
 		submission(6, "applied", "Acme", 8),
 	];
 
@@ -145,14 +145,14 @@ describe("SAME_COMPANY_WEIGHT", () => {
 	test("3 for S1 and 1.5 for its company's other open submission only (rule: same company, open, once)", () => {
 		const snapshot = snapshotOf({
 			topics: [x],
-			submissions: [submission(1, "interviewing", "C6 Bank", 7), ...base],
+			submissions: [submission(1, "interviewing", "Acme Bank", 7), ...base],
 			debriefs: [debrief(1, [[x.row.id, "shaky"]])],
 		});
 		expect(askedDemand(snapshot, x)).toBe(4.5);
 		// Two debriefs of S1 tagging X still add S4 once.
 		const twice = snapshotOf({
 			topics: [x],
-			submissions: [submission(1, "interviewing", "C6 Bank", 7), ...base],
+			submissions: [submission(1, "interviewing", "Acme Bank", 7), ...base],
 			debriefs: [
 				debrief(1, [[x.row.id, "shaky"]]),
 				debrief(1, [[x.row.id, "blanked"]], { heldOn: "2026-11-28" }),
@@ -163,7 +163,7 @@ describe("SAME_COMPANY_WEIGHT", () => {
 		const y = topicOf("topic-y", { demand: [1] });
 		const scored = snapshotOf({
 			topics: [x, y],
-			submissions: [submission(1, "interviewing", "C6 Bank", 7), ...base],
+			submissions: [submission(1, "interviewing", "Acme Bank", 7), ...base],
 			debriefs: [debrief(1, [[x.row.id, "shaky"]])],
 		});
 		expect(scoreOf(scored, "topic-x")?.demand).toBe(1);
@@ -173,7 +173,7 @@ describe("SAME_COMPANY_WEIGHT", () => {
 	test("a closed S1 adds nothing (rule: only while open)", () => {
 		const snapshot = snapshotOf({
 			topics: [x],
-			submissions: [submission(1, "rejected", "C6 Bank", 7), ...base],
+			submissions: [submission(1, "rejected", "Acme Bank", 7), ...base],
 			debriefs: [debrief(1, [[x.row.id, "blanked"]])],
 		});
 		expect(askedDemand(snapshot, x)).toBe(0);
@@ -183,8 +183,8 @@ describe("SAME_COMPANY_WEIGHT", () => {
 		const snapshot = snapshotOf({
 			topics: [x],
 			submissions: [
-				submission(1, "interviewing", "C6 Bank", null),
-				submission(2, "applied", "C6 Bank", null),
+				submission(1, "interviewing", "Acme Bank", null),
+				submission(2, "applied", "Acme Bank", null),
 			],
 			debriefs: [debrief(1, [[x.row.id, "blanked"]])],
 		});
@@ -284,7 +284,7 @@ describe("cvFactor", () => {
 		return { cv: cvFactorOf(snapshot, t), gap: gapOf(snapshot, t), t };
 	};
 
-	test("0.8 while an entry holds: Yuri's item, the quote in its text or title, whitespace collapsed (rule: evidenceHolds)", () => {
+	test("0.8 while an entry holds: the user's item, the quote in its text or title, whitespace collapsed (rule: evidenceHolds)", () => {
 		expect(factor("Cut  costs\nby").cv).toBe(0.8);
 		expect(factor("Platform lead").cv).toBe(0.8);
 		expect(factor("Cut costs by 37%").gap).toBeCloseTo(0.4, 12);
@@ -347,7 +347,7 @@ describe("the debrief chip", () => {
 		cited: new Set([PRIMARY.id]),
 		sources: new Map([[PRIMARY.id, PRIMARY]]),
 		mastery: 0.5,
-		tracked: new Map([[1, submission(1, "interviewing", "C6 Bank", 7)]]),
+		tracked: new Map([[1, submission(1, "interviewing", "Acme Bank", 7)]]),
 		interviews: new Map(),
 		debriefs,
 		activeCount: 4,
@@ -363,14 +363,14 @@ describe("the debrief chip", () => {
 			),
 		).toEqual({
 			kind: "debrief",
-			text: "asked in your C6 Bank technical round on 1 Dec · blanked",
+			text: "asked in your Acme Bank technical round on 1 Dec · blanked",
 		});
 		expect(
 			chipFor(
 				{ kind: "debrief", ref: `debrief:${d.id}/topic:sql-indexes` },
 				evidence(new Map([[d.id, d]])),
 			)?.text,
-		).toBe("asked in your C6 Bank technical round on 1 Dec · nailed");
+		).toBe("asked in your Acme Bank technical round on 1 Dec · nailed");
 	});
 
 	test("null when the debrief is not in evidence or has no question of that topic (rule: resolves)", () => {
@@ -452,7 +452,7 @@ describe("debriefDue", () => {
 		const snapshot = snapshotOf({
 			topics: [],
 			submissions: [
-				submission(1, "interviewing", "C6 Bank"),
+				submission(1, "interviewing", "Acme Bank"),
 				submission(2, "interviewing", "Acme"),
 				submission(3, "rejected", "Globex"),
 				submission(4, "interviewing", "Initech"),
@@ -483,7 +483,7 @@ describe("debriefDue", () => {
 			{
 				submissionId: 1,
 				title: "SRE",
-				companyName: "C6 Bank",
+				companyName: "Acme Bank",
 				kind: "technical",
 				at: daysFromNow(-1),
 			},

@@ -18,7 +18,7 @@ import type { Author } from "./tables.ts";
 import { databaseUrl, useDatabase } from "./testdb.ts";
 import { createVersion, duplicateLibraryItem, setPicks } from "./versions.ts";
 
-// Most pool writes in these tests are Yuri's: the author goes last, "user" when not given.
+// Most pool writes in these tests are the user's: the author goes last, "user" when not given.
 const setItems = (
 	db: Parameters<typeof setItemsBy>[0],
 	inputs: Parameters<typeof setItemsBy>[1],
@@ -414,7 +414,7 @@ describe.skipIf(!databaseUrl)(
 				expect(same?.updatedAt).toEqual(changed?.updatedAt);
 			});
 
-			it("is refused what an item of Yuri's says, and any id or parent, with a word on duplicating", async () => {
+			it("is refused what an item of the user's says, and any id or parent, with a word on duplicating", async () => {
 				const [a, b] = await put([experience("A - X"), experience("B - Y")]);
 				const [bullet] = await put([
 					{ kind: "bullet", parentId: a?.id, text: "x" },
@@ -447,7 +447,7 @@ describe.skipIf(!databaseUrl)(
 				await expect(claude([input0(skill?.id)])).resolves.toBeDefined();
 			});
 
-			it("may change the content of an item it wrote itself, until Yuri edits or reads it, but never its id or parent", async () => {
+			it("may change the content of an item it wrote itself, until the user edits or reads it, but never its id or parent", async () => {
 				const [a, b] = await put([experience("A - X"), experience("B - Y")]);
 				const [mine] = await claude([
 					{ kind: "bullet", parentId: a?.id, text: "Claude's words" },
@@ -463,7 +463,7 @@ describe.skipIf(!databaseUrl)(
 				await expect(
 					claude([{ id: mine?.id, parentId: b?.id }]),
 				).rejects.toThrow(CvInputError);
-				// Yuri marks it as read: it is his now.
+				// The user marks it as read: it is theirs now.
 				await put([{ id: mine?.id, reviewed: true }]);
 				await expect(claude([{ id: mine?.id, text: "Again" }])).rejects.toThrow(
 					/cv\.duplicateItem/,
@@ -479,12 +479,12 @@ describe.skipIf(!databaseUrl)(
 				const [skill] = await put([{ kind: "skill", title: "Go", weight: 9 }]);
 				await expect(
 					claude([{ id: skill?.id, reviewed: true }]),
-				).rejects.toThrow(/only Yuri/);
+				).rejects.toThrow(/only the user/);
 			});
 		});
 
 		describe("who wrote the content", () => {
-			it("is whoever creates the item; Yuri's edit or a mark as read makes it his; a rename, a note or a position leave it", async () => {
+			it("is whoever creates the item; the user's edit or a mark as read makes it theirs; a rename, a note or a position leave it", async () => {
 				const [made] = await setItems(
 					state.db,
 					[{ kind: "summary", text: "Claude's words" }],
@@ -506,7 +506,7 @@ describe.skipIf(!databaseUrl)(
 					NOW,
 					"claude",
 				);
-				const [edited] = await put([{ id: again?.id, text: "Yuri fixed it" }]);
+				const [edited] = await put([{ id: again?.id, text: "Alex fixed it" }]);
 				expect(edited?.contentBy).toBe("user");
 			});
 		});

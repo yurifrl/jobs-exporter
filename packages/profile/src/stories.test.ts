@@ -48,7 +48,7 @@ const story = (over: Partial<StoryInput> = {}): StoryInput => ({
 	action: "I cached the layers.",
 	result: "It took ten minutes.",
 	competencies: ["ownership"],
-	originNote: "From Yuri's words in a chat",
+	originNote: "From Alex's words in a chat",
 	...over,
 });
 
@@ -103,7 +103,7 @@ describe.skipIf(!databaseUrl)(
 			setStory(db, story({ title: `Draft ${i}` }), opts("ai", o));
 
 		describe("creating", () => {
-			it("Yuri's story is his, reviewed now, note optional", async () => {
+			it("the user's story is theirs, reviewed now, note optional", async () => {
 				const row = await setStory(
 					db,
 					story({ originNote: null }),
@@ -118,7 +118,7 @@ describe.skipIf(!databaseUrl)(
 				const row = await setStory(db, story(), opts("ai"));
 				expect(row.origin).toBe("ai");
 				expect(row.reviewedAt).toBeNull();
-				expect(row.originNote).toBe("From Yuri's words in a chat");
+				expect(row.originNote).toBe("From Alex's words in a chat");
 			});
 
 			it("an AI draft without a note is refused", async () => {
@@ -165,7 +165,7 @@ describe.skipIf(!databaseUrl)(
 				expect(codes(r)).toEqual(["draft_cap"]);
 			});
 
-			it("Yuri editing a draft does not give an AI caller another that day", async () => {
+			it("the user editing a draft does not give an AI caller another that day", async () => {
 				const drafts = [];
 				for (let i = 0; i < 5; i++) drafts.push(await aiDraft(i));
 				for (const d of drafts)
@@ -211,7 +211,7 @@ describe.skipIf(!databaseUrl)(
 				expect(r.problems[0]?.message).toContain("waiting");
 			});
 
-			it("with 20 waiting Yuri is never capped", async () => {
+			it("with 20 waiting the user is never capped", async () => {
 				for (let d = 4; d >= 1; d--) {
 					const now = new Date(NOW.getTime() - d * DAY);
 					const dayStart = new Date(DAY_START.getTime() - d * DAY);
@@ -225,7 +225,7 @@ describe.skipIf(!databaseUrl)(
 		});
 
 		describe("who may edit and delete", () => {
-			it("an AI caller cannot edit or delete Yuri's story", async () => {
+			it("an AI caller cannot edit or delete the user's story", async () => {
 				const mine = await setStory(db, story(), opts("user"));
 				const edit = await refusal(
 					setStory(db, story({ id: mine.id, title: "X" }), opts("ai")),
@@ -264,7 +264,7 @@ describe.skipIf(!databaseUrl)(
 				expect(await listStories(db)).toHaveLength(0);
 			});
 
-			it("Yuri editing an AI draft makes it his and reviewed", async () => {
+			it("the user editing an AI draft makes it theirs and reviewed", async () => {
 				const draft = await aiDraft();
 				const edited = await setStory(
 					db,

@@ -125,7 +125,7 @@ export function createApplyActivities(deps: ApplyDeps) {
 			if (stored.formUrl === null) {
 				return { ok: false, reason: "The submission has no form link." };
 			}
-			// The values are what Yuri reviewed, or nothing is sent.
+			// The values are what the user reviewed, or nothing is sent.
 			if (valuesFingerprint(stored) !== attempt.fingerprint) {
 				return {
 					ok: false,
@@ -193,7 +193,7 @@ export function createApplyActivities(deps: ApplyDeps) {
 			if ("error" in loaded) throw new Error(loaded.error);
 			const { attempt, stored } = loaded;
 			if (driver === null) throw new Error("SUBMIT_DRIVER is off");
-			// The plan was made from the values Yuri approved. A save between the
+			// The plan was made from the values the user approved. A save between the
 			// two activities, the letter's included, must not go out under it.
 			if (valuesFingerprint(stored) !== attempt.fingerprint) {
 				return {
@@ -219,7 +219,7 @@ export function createApplyActivities(deps: ApplyDeps) {
 				cvHtml = renderHtml(toCv(snapshot), snapshot.template);
 			}
 
-			// Its text is the letter Yuri reviewed: it travels in the plan, so a
+			// Its text is the letter the user reviewed: it travels in the plan, so a
 			// later save cannot change what is printed.
 			let coverLetterHtml: string | null = null;
 			for (const step of plan.steps) {

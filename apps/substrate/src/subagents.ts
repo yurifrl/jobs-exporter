@@ -252,7 +252,7 @@ export function createSubagentTools(deps: SubagentDeps): AgentToolHandler {
 			}
 			if (message?.state === "stopped") {
 				return refuse(
-					`agent ${chatId}'s turn was stopped${message.error ? `: ${message.error}` : " by Yuri"}`,
+					`agent ${chatId}'s turn was stopped${message.error ? `: ${message.error}` : " by the user"}`,
 				);
 			}
 			if (
@@ -437,8 +437,8 @@ export function createSubagentTools(deps: SubagentDeps): AgentToolHandler {
 		if (text === "") return refuse("agents_send: the message is empty");
 		let message = await messageOfRequest(db, to.id, requestId);
 		if (message === null) {
-			// A chat paused for being idle comes back for a message; one Yuri
-			// paused keeps it queued until he continues it.
+			// A chat paused for being idle comes back for a message; one the user
+			// paused keeps it queued until they continue it.
 			if (to.state === "paused" && to.pauseReason === "idle") {
 				const resumed = await resumeChatIfRoom(
 					db,

@@ -23,7 +23,7 @@ The CV tab built in SM3 is a long form: a table of pool items and a table of ver
 
 The user agreed to S49 to S52 on 2026-11-23. The others are the author's.
 
-- **A revision belongs to one author (S48).** Today an edit changes the newest revision in place, and only "Update from pool" and an edit of a frozen revision make a new one. SM7 adds one rule: when the other author starts to edit, the app first copies the newest revision into a new one. The authors are `yuri` and `claude` (any AI caller: chat, MCP, agent). So Claude's proposal stays as its own revision, and the user's review of it is the next one. No "save" button is needed.
+- **A revision belongs to one author (S48).** Today an edit changes the newest revision in place, and only "Update from pool" and an edit of a frozen revision make a new one. SM7 adds one rule: when the other author starts to edit, the app first copies the newest revision into a new one. The authors are `user` and `claude` (any AI caller: chat, MCP, agent). So Claude's proposal stays as its own revision, and the user's review of it is the next one. No "save" button is needed.
 - **Claude's changes are applied and marked pending (S49).** The version shows Claude's text at once, so the user reviews the CV as it would be sent. A pending entry does not store its old text: it remembers the revision it was changed from (its "review base"), and the text before the change is read from there. Rejecting copies it back. The base is kept per entry, so a change Claude makes after the user reviewed or edited an entry is compared with the user's text, not with an older one.
 - **An AI cannot accept or reject (S49).** `cv.review` is `attendedOnly`, like submit and send: the page and the CLI only.
 - **A version with pending changes cannot be attached to a submission (S49).** (Superseded by S67: approval now gates sending, not attaching; see `submission-manager-sm8.md`.) `submissions.attachCv` refuses and says how many changes wait. "Accept all" is one click. It also refuses when Claude wrote the newest revision, even with nothing marked (a version Claude made by picking entries or importing a file has no marks): the user approves it on the page first, which makes their revision.
@@ -43,12 +43,12 @@ One migration in `packages/store` (the next free number; 0021 today). All column
 | Table | Column | Meaning |
 | --- | --- | --- |
 | `cv_items` | `slug` text, not null, unique | The readable id. Lower case letters, digits and single hyphens, 3 to 60 characters. |
-| | `content_by` text, not null | `yuri` or `claude`: who last wrote the entry's content. |
+| | `content_by` text, not null | `user` or `claude`: who last wrote the entry's content. |
 | `cv_versions` | `from_version_id` | The version this one was copied from. Set to null when that version is deleted. |
 | | `from_revision_id` | The revision that was copied. Set to null with its version. |
-| | `created_by` text, not null | `yuri` or `claude`. |
+| | `created_by` text, not null | `user` or `claude`. |
 | | `brief` text | What the posting asks for and the gaps, written by the agent. |
-| `cv_revisions` | `author` text, not null | `yuri` or `claude`. |
+| `cv_revisions` | `author` text, not null | `user` or `claude`. |
 | | `review_base_revision_id` | For a revision Claude made by copying one: the revision copied. May point into another version. |
 | `cv_revision_items` | `entry_key` integer, not null | The same number in every copy of this entry. |
 | | `slug` text | The id of an entry that has no pool item. An entry with a pool item shows the pool's id. Unique inside a revision. |
@@ -57,7 +57,7 @@ One migration in `packages/store` (the next free number; 0021 today). All column
 | | `reason` text | Claude's one line on why, set with the change. |
 | | `removed` boolean, not null, default false | Claude proposes to remove this entry. Only with `review = 'pending'`. |
 
-Backfill for the rows that exist: `slug` is `<kind>-<id>`; `created_by` and `author` are `yuri`; `entry_key` is the row's own id for the oldest revision of a version, and in later revisions the key of the row with the same `item_id` in the revision before (the row's own id when there is none).
+Backfill for the rows that exist: `slug` is `<kind>-<id>`; `created_by` and `author` are `user`; `entry_key` is the row's own id for the oldest revision of a version, and in later revisions the key of the row with the same `item_id` in the revision before (the row's own id when there is none).
 
 A new entry's key comes from a sequence. A copy (a new revision, a new version made from another, a restore) keeps the key.
 
@@ -69,7 +69,7 @@ A removed entry is left out of every output: `toCv`, the HTML and text renders, 
 
 ### Who is the author
 
-The caller decides it. A request from the page or the CLI is `yuri`. A request from chat, MCP or an agent (`AI_CALLERS` in the contract) is `claude`. The API already knows the caller (S40).
+The caller decides it. A request from the page or the CLI is `user`. A request from chat, MCP or an agent (`AI_CALLERS` in the contract) is `claude`. The API already knows the caller (S40).
 
 ### Editing a version
 

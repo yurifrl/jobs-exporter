@@ -343,7 +343,7 @@ export function story(
 	};
 }
 
-/** A CV line (ST6): Yuri's, picked. */
+/** A CV line (ST6): the user's, picked. */
 export function cvLine(id: number, options: Partial<CvLine> = {}): CvLine {
 	return {
 		id,

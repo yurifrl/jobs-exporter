@@ -188,7 +188,7 @@ describe("the SQL engine", () => {
 	);
 
 	it(
-		"counts the position from Yuri's first character, leading blank lines included",
+		"counts the position from the user's first character, leading blank lines included",
 		async () => {
 			const query = "\n\n  select servce from incidents";
 			const run = await one(query);

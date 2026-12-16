@@ -675,7 +675,7 @@ function Player({
 /**
  * "12 minutes, 14 items, 2 topics moved.", each topic's mastery before and
  * after, how many cards are still due, and the cards graded Again that come
- * back if Yuri stays.
+ * back if the user stays.
  */
 function EndScreen({
 	state,

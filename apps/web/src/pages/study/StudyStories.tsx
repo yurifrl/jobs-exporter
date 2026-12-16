@@ -1,8 +1,8 @@
-// The story bank (`#study/stories`, ST6 section 5): Yuri's STAR stories with
+// The story bank (`#study/stories`, ST6 section 5): the user's STAR stories with
 // a competency filter, the editor, and Claude's drafts in their own section,
 // "Drafts from Claude · not yours until you review them". A draft is never
-// listed with his stories, never practised and never used until reviewed;
-// editing one makes it his.
+// listed with their stories, never practised and never used until reviewed;
+// editing one makes it theirs.
 
 import {
 	COMPETENCIES,

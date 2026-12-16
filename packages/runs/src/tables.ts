@@ -113,7 +113,7 @@ export type JsonSchema = Record<string, unknown>;
 
 /**
  * One row per source of a loaded plugin (`linkedin`, `greenhouse`). A source
- * is off until Yuri turns it on: a disabled source is never fetched, never
+ * is off until the user turns it on: a disabled source is never fetched, never
  * scheduled and not linked to filters. The worker adds a row, off, for each
  * source it loads (`recordPlugins`).
  */

@@ -180,7 +180,7 @@ export function shortDay(day: string): string {
 }
 
 /**
- * A debrief chip's text, written by the app: "asked in your C6 Bank
+ * A debrief chip's text, written by the app: "asked in your Acme Bank
  * technical round on 4 Dec · blanked" (the worst outcome of the topic's
  * questions in that debrief).
  */
