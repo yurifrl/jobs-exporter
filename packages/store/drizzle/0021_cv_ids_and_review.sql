@@ -6,10 +6,10 @@
 -- `cv_items.slug` is the readable id. Each existing item gets `<kind>-<id>`
 -- (`skill-12`); Claude and Yuri name them afterwards.
 --
--- `cv_items.content_by` says who last wrote an item's content; `yuri` for
+-- `cv_items.content_by` says who last wrote an item's content; `user` for
 -- every existing item.
 --
--- `cv_versions.created_by` and `cv_revisions.author` are `yuri` for every
+-- `cv_versions.created_by` and `cv_revisions.author` are `user` for every
 -- existing row; the default only fills them and is dropped again.
 --
 -- `cv_revision_items.entry_key` matches one entry across revisions. It is an
@@ -32,12 +32,12 @@ ALTER TABLE "cv_revision_items" ADD COLUMN "slug" text;--> statement-breakpoint
 ALTER TABLE "cv_revision_items" ADD COLUMN "review" text;--> statement-breakpoint
 ALTER TABLE "cv_revision_items" ADD COLUMN "reason" text;--> statement-breakpoint
 ALTER TABLE "cv_revision_items" ADD COLUMN "removed" boolean DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE "cv_revisions" ADD COLUMN "author" text DEFAULT 'yuri' NOT NULL;--> statement-breakpoint
+ALTER TABLE "cv_revisions" ADD COLUMN "author" text DEFAULT 'user' NOT NULL;--> statement-breakpoint
 ALTER TABLE "cv_revisions" ALTER COLUMN "author" DROP DEFAULT;--> statement-breakpoint
 ALTER TABLE "cv_revisions" ADD COLUMN "review_base_revision_id" integer;--> statement-breakpoint
 ALTER TABLE "cv_versions" ADD COLUMN "from_version_id" integer;--> statement-breakpoint
 ALTER TABLE "cv_versions" ADD COLUMN "from_revision_id" integer;--> statement-breakpoint
-ALTER TABLE "cv_versions" ADD COLUMN "created_by" text DEFAULT 'yuri' NOT NULL;--> statement-breakpoint
+ALTER TABLE "cv_versions" ADD COLUMN "created_by" text DEFAULT 'user' NOT NULL;--> statement-breakpoint
 ALTER TABLE "cv_versions" ALTER COLUMN "created_by" DROP DEFAULT;--> statement-breakpoint
 ALTER TABLE "cv_versions" ADD COLUMN "brief" text;--> statement-breakpoint
 DO $$
@@ -71,11 +71,11 @@ ALTER TABLE "cv_items" ADD CONSTRAINT "cv_items_slug_check" CHECK ("cv_items"."s
 ALTER TABLE "cv_revision_items" ADD CONSTRAINT "cv_revision_items_slug_check" CHECK ("cv_revision_items"."slug" is null or ("cv_revision_items"."slug" ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length("cv_revision_items"."slug") between 3 and 60));--> statement-breakpoint
 ALTER TABLE "cv_revision_items" ADD CONSTRAINT "cv_revision_items_review_check" CHECK ("cv_revision_items"."review" = 'pending');--> statement-breakpoint
 ALTER TABLE "cv_revision_items" ADD CONSTRAINT "cv_revision_items_removed_check" CHECK (not "cv_revision_items"."removed" or "cv_revision_items"."review" is not null);--> statement-breakpoint
-ALTER TABLE "cv_revisions" ADD CONSTRAINT "cv_revisions_author_check" CHECK ("cv_revisions"."author" in ('yuri', 'claude'));--> statement-breakpoint
-ALTER TABLE "cv_versions" ADD CONSTRAINT "cv_versions_created_by_check" CHECK ("cv_versions"."created_by" in ('yuri', 'claude'));--> statement-breakpoint
+ALTER TABLE "cv_revisions" ADD CONSTRAINT "cv_revisions_author_check" CHECK ("cv_revisions"."author" in ('user', 'claude'));--> statement-breakpoint
+ALTER TABLE "cv_versions" ADD CONSTRAINT "cv_versions_created_by_check" CHECK ("cv_versions"."created_by" in ('user', 'claude'));--> statement-breakpoint
 ALTER TABLE "cv_revision_items" ADD COLUMN "review_base_revision_id" integer;--> statement-breakpoint
 ALTER TABLE "cv_revision_items" ADD CONSTRAINT "cv_revision_items_review_base_revision_id_cv_revisions_id_fk" FOREIGN KEY ("review_base_revision_id") REFERENCES "public"."cv_revisions"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "cv_revision_items" ADD CONSTRAINT "cv_revision_items_review_base_check" CHECK ("cv_revision_items"."review_base_revision_id" is null or "cv_revision_items"."review" is not null);--> statement-breakpoint
-ALTER TABLE "cv_items" ADD COLUMN "content_by" text DEFAULT 'yuri' NOT NULL;--> statement-breakpoint
+ALTER TABLE "cv_items" ADD COLUMN "content_by" text DEFAULT 'user' NOT NULL;--> statement-breakpoint
 ALTER TABLE "cv_items" ALTER COLUMN "content_by" DROP DEFAULT;--> statement-breakpoint
-ALTER TABLE "cv_items" ADD CONSTRAINT "cv_items_content_by_check" CHECK ("cv_items"."content_by" in ('yuri', 'claude'));
+ALTER TABLE "cv_items" ADD CONSTRAINT "cv_items_content_by_check" CHECK ("cv_items"."content_by" in ('user', 'claude'));

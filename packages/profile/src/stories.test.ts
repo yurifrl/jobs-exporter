@@ -31,7 +31,7 @@ const DAY_START = new Date("2026-12-04T03:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
 
 const opts = (
-	origin: "yuri" | "ai",
+	origin: "user" | "ai",
 	over: Partial<StoryOptions> = {},
 ): StoryOptions => ({
 	origin,
@@ -107,9 +107,9 @@ describe.skipIf(!databaseUrl)(
 				const row = await setStory(
 					db,
 					story({ originNote: null }),
-					opts("yuri"),
+					opts("user"),
 				);
-				expect(row.origin).toBe("yuri");
+				expect(row.origin).toBe("user");
 				expect(row.reviewedAt).toEqual(NOW);
 				expect(row.originNote).toBeNull();
 			});
@@ -169,7 +169,7 @@ describe.skipIf(!databaseUrl)(
 				const drafts = [];
 				for (let i = 0; i < 5; i++) drafts.push(await aiDraft(i));
 				for (const d of drafts)
-					await setStory(db, story({ id: d.id }), opts("yuri"));
+					await setStory(db, story({ id: d.id }), opts("user"));
 				const r = await refusal(aiDraft(5));
 				expect(codes(r)).toEqual(["draft_cap"]);
 			});
@@ -183,7 +183,7 @@ describe.skipIf(!databaseUrl)(
 				}
 				const [oldest] = await listStories(db, { reviewed: false });
 				if (!oldest) throw new Error("no draft");
-				await deleteStory(db, oldest.id, { origin: "yuri" });
+				await deleteStory(db, oldest.id, { origin: "user" });
 				expect((await aiDraft(99)).origin).toBe("ai");
 			});
 
@@ -219,14 +219,14 @@ describe.skipIf(!databaseUrl)(
 						await aiDraft(d * 5 + i, { now, dayStart });
 				}
 				for (let i = 0; i < 8; i++)
-					await setStory(db, story({ title: `Mine ${i}` }), opts("yuri"));
+					await setStory(db, story({ title: `Mine ${i}` }), opts("user"));
 				expect(await listStories(db)).toHaveLength(28);
 			});
 		});
 
 		describe("who may edit and delete", () => {
 			it("an AI caller cannot edit or delete Yuri's story", async () => {
-				const mine = await setStory(db, story(), opts("yuri"));
+				const mine = await setStory(db, story(), opts("user"));
 				const edit = await refusal(
 					setStory(db, story({ id: mine.id, title: "X" }), opts("ai")),
 				);
@@ -269,17 +269,17 @@ describe.skipIf(!databaseUrl)(
 				const edited = await setStory(
 					db,
 					story({ id: draft.id, title: "Mine now" }),
-					opts("yuri"),
+					opts("user"),
 				);
-				expect(edited.origin).toBe("yuri");
+				expect(edited.origin).toBe("user");
 				expect(edited.reviewedAt).toEqual(NOW);
 				expect(edited.id).toBe(draft.id);
 			});
 
 			it("unknown ids: setStory refuses, deleteStory returns false", async () => {
-				const r = await refusal(setStory(db, story({ id: 999 }), opts("yuri")));
+				const r = await refusal(setStory(db, story({ id: 999 }), opts("user")));
 				expect(codes(r)).toEqual(["story_unknown"]);
-				expect(await deleteStory(db, 999, { origin: "yuri" })).toBe(false);
+				expect(await deleteStory(db, 999, { origin: "user" })).toBe(false);
 				expect(await deleteStory(db, 999, { origin: "ai" })).toBe(false);
 			});
 		});
@@ -290,7 +290,7 @@ describe.skipIf(!databaseUrl)(
 					setStory(
 						db,
 						story({ competencies: ["ownership", "delivery", "ownership"] }),
-						opts("yuri"),
+						opts("user"),
 					),
 				);
 				expect(r.problems).toEqual([
@@ -303,10 +303,10 @@ describe.skipIf(!databaseUrl)(
 
 			it("refuses a CV item that does not exist, accepts one that does", async () => {
 				const r = await refusal(
-					setStory(db, story({ cvItemId: 8 }), opts("yuri")),
+					setStory(db, story({ cvItemId: 8 }), opts("user")),
 				);
 				expect(codes(r)).toEqual(["cv_item_unknown"]);
-				const ok = await setStory(db, story({ cvItemId: 7 }), opts("yuri"));
+				const ok = await setStory(db, story({ cvItemId: 7 }), opts("user"));
 				expect(ok.cvItemId).toBe(7);
 			});
 
@@ -339,7 +339,7 @@ describe.skipIf(!databaseUrl)(
 				const reviewedAlready = await setStory(
 					db,
 					story({ title: "Old" }),
-					opts("yuri", { now: early }),
+					opts("user", { now: early }),
 				);
 				const draft = await aiDraft();
 				const rows = await reviewStories(
@@ -366,7 +366,7 @@ describe.skipIf(!databaseUrl)(
 
 		describe("listStories", () => {
 			it("filters by reviewed and by ids", async () => {
-				const mine = await setStory(db, story({ title: "Mine" }), opts("yuri"));
+				const mine = await setStory(db, story({ title: "Mine" }), opts("user"));
 				const draft = await aiDraft();
 				expect((await listStories(db)).map((s) => s.id)).toEqual([
 					mine.id,
@@ -397,7 +397,7 @@ describe.skipIf(!databaseUrl)(
 					action: "a",
 					result: "r",
 					competencies: ["ownership"],
-					origin: "yuri",
+					origin: "user",
 					...over,
 				});
 			const code = async (p: Promise<unknown>) => {

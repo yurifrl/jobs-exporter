@@ -1,22 +1,21 @@
 # Submission Manager
 
-* **Author:** Yuri
 * **Date:** 2026-11-22
 
 ## Overview
 
-The submission manager is a feature of the exporter app for one user. It turns a job Yuri wants into a **submission**: one record per job application that holds the fields the employer's form asks for, with values filled from his own stored data. Around it sit a company record with its people, CV versions, a history of stages, and later the email threads. The aim is the way a sales team works a pipeline: apply faster, and arrive at each interview prepared.
+The submission manager is a feature of the exporter app for one user. It turns a job the user wants into a **submission**: one record per job application that holds the fields the employer's form asks for, with values filled from their own stored data. Around it sit a company record with its people, CV versions, a history of stages, and later the email threads. The aim is the way a sales team works a pipeline: apply faster, and arrive at each interview prepared.
 
-What Yuri said must ship first: a submission page and a company page, with MCP tools good enough that his own Claude Code session creates the submission, adapts the CV and fills the fields. He opens the page and copies and pastes into the employer's form. Later versions read the form and submit it after his click, then add agent jobs.
+What the user said must ship first: a submission page and a company page, with MCP tools good enough that their own Claude Code session creates the submission, adapts the CV and fills the fields. They open the page and copies and pastes into the employer's form. Later versions read the form and submit it after their click, then add agent jobs.
 
 Words used here:
 
 - **Submission**: one job application and everything recorded about it.
 - **Posting / job**: what the app already stores from job search. A job groups postings that are the same role.
 - **Application system**: the software an employer's form runs on (Greenhouse, Lever, Ashby, Workday, LinkedIn Easy Apply). The plan calls this a "provider"; the code already uses "provider" for who fetches postings (Bright Data, Apify), so the two need different names.
-- **Personal data store**: Yuri's own answers (the plan calls it the "profile"; "profile" also means a company profile and a LinkedIn profile, so this brief avoids it).
-- **Answer bank**: answers given on earlier forms, kept with where they came from, reused only after Yuri reviewed them.
-- **Substrate ("ax")**: Yuri's Kubernetes service that runs an agent as an isolated task.
+- **Personal data store**: The user's own answers (the plan calls it the "profile"; "profile" also means a company profile and a LinkedIn profile, so this brief avoids it).
+- **Answer bank**: answers given on earlier forms, kept with where they came from, reused only after the user reviewed them.
+- **Substrate ("ax")**: The user's Kubernetes service that runs an agent as an isolated task.
 
 The decisions already agreed are S1 to S20 in `.agents/plans/SUBMISSION-MANAGER.md`.
 
@@ -26,7 +25,7 @@ Seven independent reviewers read the plan and the code on 2026-11-22. Their find
 
 ### 1. The human click is not enforced by the code (raised by 5 of 7)
 
-The rule "nothing is submitted without Yuri's click" has no technical backing today.
+The rule "nothing is submitted without the user's click" has no technical backing today.
 
 - The API marks some operations `attendedOnly` and refuses them from MCP and chat (`apps/api/src/router/base.ts:50`).
 - The caller says who it is in a request header, and a call with no header counts as `cli`, which counts as a person (`apps/api/src/startedBy.ts:15-18`, `packages/runs/src/attended.ts:9`).
@@ -65,7 +64,7 @@ So every submit is a browser action, and "find the fields" has one API shortcut.
 
 Useful existing code: `merge.ts` already reads the application system and job ID out of a URL (`atsJobOf`, `ATS_SYSTEMS`). `applyUrl` on a posting is not reliable: it is empty on every stored LinkedIn record and on several feeds, and is the posting's own URL on Greenhouse, Lever and Ashby.
 
-### 5. Four places hold "an answer about Yuri", under two opposite rules
+### 5. Four places hold "an answer about the user", under two opposite rules
 
 - YAML defaults plus database overrides (D8, D9).
 - A proposed per-application override (D10), which is the same thing as a submission's field value (S2).
@@ -78,7 +77,7 @@ A related gap: S17 says each form field links to the personal-data field it is f
 
 ### 6. The first version is too big and not yet buildable (raised by 3 of 7)
 
-Yuri asked for a submission page, a company page and good MCP tools. The proposed SM1 also carries the full typed personal data store (12 base types, money with variants, five proposed types, layered overrides), the CV pool with versions, YAML and rendering, the answer bank and stage rows.
+The user asked for a submission page, a company page and good MCP tools. The proposed SM1 also carries the full typed personal data store (12 base types, money with variants, five proposed types, layered overrides), the CV pool with versions, YAML and rendering, the answer bank and stage rows.
 
 Open points that would otherwise be decided by whoever writes the code:
 
@@ -117,7 +116,7 @@ Open points that would otherwise be decided by whoever writes the code:
 
 ### Ideas from other tools (research of 2026-11-22)
 
-Agreed by Yuri and already in the plan: two state fields, stage history as rows, typed fields, an answer bank with review, CV versions with outcomes, evidence after a submit. Also seen and not yet discussed: a check before drafting that stops when a visa, pay or degree answer would get an automatic rejection (career-ops); "your move / waiting on them" per submission and a funnel from source to outcome (job-application-tracker); follow-up counters with a daily digest (Hust).
+Agreed by the user and already in the plan: two state fields, stage history as rows, typed fields, an answer bank with review, CV versions with outcomes, evidence after a submit. Also seen and not yet discussed: a check before drafting that stops when a visa, pay or degree answer would get an automatic rejection (career-ops); "your move / waiting on them" per submission and a funnel from source to outcome (job-application-tracker); follow-up counters with a daily digest (Hust).
 
 ### Ideal Final Result
 
@@ -133,11 +132,11 @@ The smallest system that gives the value: a submission with typed fields and a r
   * Stage history with dates, to feed conversion and time-in-stage views.
   * Later: reading a form's fields, submitting after a click, email threads and drafts, calendar, agent jobs.
 * **Out-of-Scope Non-Goals:**
-  * Submitting or sending anything without Yuri's confirmation.
-  * Solving captchas by a paid service, or creating accounts on employer sites without Yuri.
+  * Submitting or sending anything without the user's confirmation.
+  * Solving captchas by a paid service, or creating accounts on employer sites without the user.
   * Opening LinkedIn for search or scraping, or more than one LinkedIn apply page at a time.
   * Sending messages to people; a person record only stores a draft.
-  * Feature parity with Hust (*proposed non-goal; Yuri has not ruled on it*).
+  * Feature parity with Hust (*proposed non-goal; the user has not ruled on it*).
   * More than one user.
 
 ## Alternatives Weighed
@@ -157,7 +156,7 @@ The smallest system that gives the value: a submission with typed fields and a r
 
 ## Key Decisions & Staging for Next Steps
 
-All of these were decided by Yuri on 2026-11-22. They are S1 to S32 in `.agents/plans/SUBMISSION-MANAGER.md`; the ones that shape the design are below.
+All of these were decided on 2026-11-22. They are S1 to S32 in `.agents/plans/SUBMISSION-MANAGER.md`; the ones that shape the design are below.
 
 ### The entity
 
@@ -186,8 +185,8 @@ All of these were decided by Yuri on 2026-11-22. They are S1 to S32 in `.agents/
 
 ### Rules
 
-- **Approving a submit:** the submit operation exists for the web page only and is hidden from MCP and chat. The AI calls "request approval" and hands Yuri the link. The approval is tied to the values he saw and is void if any field changes. Accepted risk: a local program could call the API directly.
-- **LinkedIn:** an agent may open a submission's apply page to read its fields only, one page at a time. Yuri applies himself.
+- **Approving a submit:** the submit operation exists for the web page only and is hidden from MCP and chat. The AI calls "request approval" and hands the user the link. The approval is tied to the values they saw and is void if any field changes. Accepted risk: a local program could call the API directly.
+- **LinkedIn:** an agent may open a submission's apply page to read its fields only, one page at a time. The user applies themself.
 
 ### Still open for the first version (design-level, for the design document)
 
@@ -199,7 +198,7 @@ All of these were decided by Yuri on 2026-11-22. They are S1 to S32 in `.agents/
 
 ### Still open for later versions
 
-Each is Yuri's to make before its version starts.
+Each is the user's to make before its version starts.
 
 - **SM2:** how a form field is matched to a stored answer (by hand, by rules, by a model); which answers are never reused without review (pay, diversity, legal attestations).
 - **SM3:** hand-port the site's CV template, or run the same Liquid template with a JavaScript Liquid engine.

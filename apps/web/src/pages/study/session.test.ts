@@ -184,7 +184,7 @@ describe("the stored session", () => {
 				result: "R",
 				competencies: ["ownership" as const],
 				cvItemId: null,
-				origin: "yuri" as const,
+				origin: "user" as const,
 				originNote: null,
 				reviewed: true,
 				reviewedAt: NOW.toISOString(),

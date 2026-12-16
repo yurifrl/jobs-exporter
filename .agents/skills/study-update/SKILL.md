@@ -1,11 +1,11 @@
 ---
 name: study-update
-description: Use when Yuri asks for a "study update", to "update my study pages", "refresh the study section", or runs /study-update. Reads his job applications in the exporter app, works out which topics the roles ask for, finds primary sources, and writes checked study pages, flash cards, exercises, FOSDEM clips and playlists, InfoQ readings, incident drills and diagrams through the exporter MCP tools (study_*, pages_read, postings_findByUrl). Started by hand only; never on a schedule by itself.
+description: Use when the user asks for a "study update", to "update my study pages", "refresh the study section", or runs /study-update. Reads their job applications in the exporter app, works out which topics the roles ask for, finds primary sources, and writes checked study pages, flash cards, exercises, FOSDEM clips and playlists, InfoQ readings, incident drills and diagrams through the exporter MCP tools (study_*, pages_read, postings_findByUrl). Started by hand only; never on a schedule by itself.
 ---
 
 # Study update
 
-One run turns what the roles in Yuri's tracker ask for into study material in the app's Study tab. The app checks every write (the gates in `docs/designs/study-st2.md`, and for drills, diagrams and datasets `docs/designs/study-st4.md`); this skill decides what to write, finds the sources and keeps the facts true. The plan is `.agents/plans/2026-12-02_study-section.md` (Part 2, L2 to L28).
+One run turns what the roles in the user's tracker ask for into study material in the app's Study tab. The app checks every write (the gates in `docs/designs/study-st2.md`, and for drills, diagrams and datasets `docs/designs/study-st4.md`); this skill decides what to write, finds the sources and keeps the facts true. The plan is `.agents/plans/2026-12-02_study-section.md` (Part 2, L2 to L28).
 
 Read these beside this file when the step needs them:
 
@@ -30,7 +30,7 @@ Read these beside this file when the step needs them:
 ## Before you start
 
 - The exporter MCP server must answer (`ping`, or any read). If it does not, stop and say so.
-- `pages_read` needs Firecrawl Local. Its error's reason is the `[reason: ...]` prefix of the error text (a second text block holds the error data as JSON, with `problems` for a refusal), and it says what failed: `firecrawl_not_configured` or `firecrawl_failed` (Firecrawl is off or down): tell Yuri to run `task firecrawl` (and set `FIRECRAWL_URL`) and stop, since a run without sources writes nothing. `page_status` (that page answered 403, 404, ...) or `page_refused` (LinkedIn, a private address): skip that page and go on.
+- `pages_read` needs Firecrawl Local. Its error's reason is the `[reason: ...]` prefix of the error text (a second text block holds the error data as JSON, with `problems` for a refusal), and it says what failed: `firecrawl_not_configured` or `firecrawl_failed` (Firecrawl is off or down): tell the user to run `task firecrawl` (and set `FIRECRAWL_URL`) and stop, since a run without sources writes nothing. `page_status` (that page answered 403, 404, ...) or `page_refused` (LinkedIn, a private address): skip that page and go on.
 - `study_transcript` reads a FOSDEM talk's subtitles and needs no setup. If it fails with `transcript_failed`, write no clip from that talk and say so once in the report; do not retry. `no_subtitles` means no clip from that talk. `transcript_refused` means the address is not a FOSDEM video file of 2025 or later, or the window's `from` is not before its `to`. `transcript_busy` means the app has fetched 30 distinct talks in the last hour: use talks already read, or stop and say so in the report; do not retry in a loop.
 - Daily caps per AI caller (all of chat, MCP and agents together, per calendar day; **the app refuses more**): **3 new pages and 20 new cards**. A second run on the same day starts with what is left. Plan within them; a `page_cap` or `card_cap` refusal means stop writing and report.
 
@@ -43,7 +43,7 @@ Keep a run log as you go (topics, what was sent, what was dropped and why, what 
 - `submissions_list` (all), then `submissions_get` for each one that is not `rejected` or `withdrawn`: title, company, stage, `postingId`, `formUrl`.
 - `study_progress`, `study_listFlags` (open), `study_listTopics`, `study_listSources`.
 - `calendar_upcoming` and, per active submission, `mail_listThreads` (it takes the submission's `id`): only when they answer. When they say the calendar or mail is off, go on without them and note "calendar off" or "mail off" for the report (L18).
-- `study_listDebriefs` (Yuri's debriefs, each question with its outcome and topic), the interview rows with `kind` and `covers` (from `study_listTopics` and `study_home`), `profile_listStories`, and `study_listProbes { stale: "yes" }`.
+- `study_listDebriefs` (The user's debriefs, each question with its outcome and topic), the interview rows with `kind` and `covers` (from `study_listTopics` and `study_home`), `profile_listStories`, and `study_listProbes { stale: "yes" }`.
 
 ### 2. Find the demand
 
@@ -52,7 +52,7 @@ For each active submission:
 1. **Linked posting** (`postingId` set): `postings_get` and read the description.
 2. **No posting, a form address that is not LinkedIn:** `postings_findByUrl` with the `formUrl`. One match whose `matchedBy` is `ats` (or one `url` match of the same company and title): link it with `submissions_update` `{ id, postingId }`, then `postings_get`. It may show `matchesFilter: false`; that is expected (the C6 Bank roles are stored but match no filter). Skip a match that is `expired`. Several plausible matches: link none, list them in the report.
 3. **No posting found**, or a LinkedIn-only address: list it in the report as "no posting, not counted". Do not read its form page instead.
-   A submission with a LinkedIn-only form address but a `postingId` already set is not skipped: its stored posting is read with `postings_get`, which contacts nobody, and it counts like any other (Yuri, 2026-12-03). The LinkedIn address itself is never opened. A LinkedIn-only submission with no `postingId` stays "no posting, not counted".
+   A submission with a LinkedIn-only form address but a `postingId` already set is not skipped: its stored posting is read with `postings_get`, which contacts nobody, and it counts like any other (The user, 2026-12-03). The LinkedIn address itself is never opened. A LinkedIn-only submission with no `postingId` stays "no posting, not counted".
 
 Read each description into topics and quotes as `demand.md` says, reusing existing slugs from `study_listTopics` and the list in `demand.md`. Then one `study_setDemand` call with every topic touched: `{ topics: [{ slug, title, demand: [{ submissionId, quote }] }] }`. `setDemand` **replaces** a listed topic's demand, so send the full list of submissions for each topic you list, old ones included (read them from `study_listTopics` first).
 
@@ -60,8 +60,8 @@ A recruiter's mail that says what an interview covers outranks the posting: add 
 
 **Debriefs, CV evidence, kind and covers** (`interview.md`):
 
-- A question Yuri was asked in a debrief outranks a posting as demand evidence. Tag untagged debrief questions with `study_tagQuestion`: existing slugs first (`study_suggestTopics` helps); create a topic with `study_setDemand` only when none fits, with the question as the quote.
-- Record CV evidence in `study_setDemand` `cv: [{ cvItemId, quote }]`, quotes (at least 15 characters and 3 words) copied exactly from `cv_listItems` text of items with `contentBy: yuri` that a CV version picks.
+- A question the user was asked in a debrief outranks a posting as demand evidence. Tag untagged debrief questions with `study_tagQuestion`: existing slugs first (`study_suggestTopics` helps); create a topic with `study_setDemand` only when none fits, with the question as the quote.
+- Record CV evidence in `study_setDemand` `cv: [{ cvItemId, quote }]`, quotes (at least 15 characters and 3 words) copied exactly from `cv_listItems` text of items with `contentBy: user` that a CV version picks.
 - Set `kind` and `covers` on an interview only from a calendar event or a recruiter's mail, and quote it in the report.
 
 **Interview dates:** `study_setInterview` `{ submissionId, at, stageId? }` only from a calendar event or a recruiter's mail that gives the date and time. Never from a stage name, a guess or "next week". No evidence, no date.
@@ -151,11 +151,11 @@ For each open flag from `study_listFlags`:
 
 ### 9. Probes (`interview.md`)
 
-For each active submission's attached CV (or the default version), write probes for its picked bullets that have none: most recent experience first, at most 15 a day. Points list what a strong answer contains, never facts about Yuri. A fresh agent checks each probe before `study_addProbes`. Rewrite stale probes from `study_listProbes { stale: "yes" }`: add the new one, then `study_retireProbe`.
+For each active submission's attached CV (or the default version), write probes for its picked bullets that have none: most recent experience first, at most 15 a day. Points list what a strong answer contains, never facts about the user. A fresh agent checks each probe before `study_addProbes`. Rewrite stale probes from `study_listProbes { stale: "yes" }`: add the new one, then `study_retireProbe`.
 
 ### 10. Stories (`interview.md`)
 
-For each interview within 14 days, `study_pickStories` from reviewed stories only, chosen by `covers`, the round kind and the posting's language about values, and explained in the report. Draft a story with `profile_setStory` only from Yuri's own words in this conversation or a debrief note, with `originNote` naming where; at most 5 a day.
+For each interview within 14 days, `study_pickStories` from reviewed stories only, chosen by `covers`, the round kind and the posting's language about values, and explained in the report. Draft a story with `profile_setStory` only from the user's own words in this conversation or a debrief note, with `originNote` naming where; at most 5 a day.
 
 **Limits for this part:** never invent a story, a question asked, an outcome, a round kind or a date; never call `study.debrief`, `study.updateDebrief`, `study.deleteDebrief` or `profile.reviewStory`; never treat an anecdotal report as a question asked.
 
@@ -168,9 +168,9 @@ Send it to the Plannotator Inbox when the tool is there (`send_message`, one thr
 - What was dropped and why: refusals (code), fact-check failures (the item and the agent's answer), self-test failures, caps reached.
 - Submissions with no posting ("no posting, not counted") and postings linked this run.
 - Interview dates set, with their evidence; kinds and covers set, with the mail or event words.
-- Debriefs read, questions tagged, CV evidence recorded, probes written and dropped, stories picked (why), and story drafts waiting for Yuri's review.
+- Debriefs read, questions tagged, CV evidence recorded, probes written and dropped, stories picked (why), and story drafts waiting for the user's review.
 - What was off: calendar, mail, Firecrawl, `study_transcript`, and anything that failed.
 - The link to open: `http://127.0.0.1:4400/#study`.
   The home and the Library are computed from the pages, so the report can also link the new entries: `http://127.0.0.1:4400/#study/library?new=1`.
 
-A choice only Yuri can make (two postings that could be the one, a topic to drop) goes in a `:::question` block in the same Inbox message.
+A choice only the user can make (two postings that could be the one, a topic to drop) goes in a `:::question` block in the same Inbox message.

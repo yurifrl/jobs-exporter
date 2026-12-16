@@ -579,7 +579,7 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 						postingId,
 						title: "Engineer",
 						companyName: "Acme",
-						setBy: "yuri",
+						setBy: "user",
 					},
 					NOW,
 				);
@@ -589,7 +589,7 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 				submissionId: second,
 				stage: "rejected",
 				enteredAt: NOW,
-				setBy: "yuri",
+				setBy: "user",
 			});
 			// A submission with no posting protects nothing.
 			await submit(null);
@@ -637,7 +637,7 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 					postingId: held,
 					title: "Engineer",
 					companyName: "Acme",
-					setBy: "yuri",
+					setBy: "user",
 				},
 				NOW,
 			);
@@ -688,7 +688,7 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 		const handEntered = (formUrl: string) =>
 			createSubmission(
 				db,
-				{ title: "Platform", companyName: "C6 Bank", formUrl, setBy: "yuri" },
+				{ title: "Platform", companyName: "C6 Bank", formUrl, setBy: "user" },
 				NOW,
 			);
 

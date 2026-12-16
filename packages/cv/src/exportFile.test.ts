@@ -251,13 +251,13 @@ describe.skipIf(!databaseUrl)("export to file against Postgres", () => {
 			state.db,
 			[{ kind: "header", title: "role", text: "Platform Engineer" }],
 			NOW,
-			"yuri",
+			"user",
 		);
 		return createVersion(
 			state.db,
 			{ name, itemIds: role ? [role.id] : [] },
 			NOW,
-			"yuri",
+			"user",
 		);
 	}
 
@@ -302,7 +302,7 @@ describe.skipIf(!databaseUrl)("export to file against Postgres", () => {
 			state.db,
 			{ name: "For a job", fromVersionId: site.id },
 			NOW,
-			"yuri",
+			"user",
 		);
 		expect(fork.exportPath).toBeNull();
 		expect((await getVersion(state.db, site.id))?.exportPath).toBe(

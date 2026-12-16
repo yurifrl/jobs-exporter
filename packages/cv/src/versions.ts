@@ -783,7 +783,7 @@ export async function updateVersion(
 		) {
 			set.submissionId = changes.submissionId;
 		}
-		let needsYuri = false;
+		let needsUser = false;
 		if (
 			changes.template !== undefined &&
 			changes.template !== version.template
@@ -794,7 +794,7 @@ export async function updateVersion(
 				);
 			}
 			set.template = changes.template;
-			needsYuri = true;
+			needsUser = true;
 		}
 		for (const field of SECTION_FIELDS) {
 			const value = changes[field];
@@ -816,7 +816,7 @@ export async function updateVersion(
 			const next = typeof value === "string" ? value.trim() : value;
 			if (next !== version[field]) {
 				Object.assign(set, { [field]: next });
-				needsYuri = true;
+				needsUser = true;
 			}
 		}
 		if (Object.keys(set).length > 0) {
@@ -824,7 +824,7 @@ export async function updateVersion(
 				.update(cvVersions)
 				.set({
 					...set,
-					...(needsYuri && author === "claude" ? { needsApproval: true } : {}),
+					...(needsUser && author === "claude" ? { needsApproval: true } : {}),
 					updatedAt: now,
 				})
 				.where(eq(cvVersions.id, versionId));

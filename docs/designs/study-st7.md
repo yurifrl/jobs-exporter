@@ -18,7 +18,7 @@ ST7 keeps every rule ST2 and ST4 settled:
 ## Problems with the plan
 
 1. **L15 scores with "the app's model" and "needs `ANTHROPIC_API_KEY`", and that key is not configured.** The chat has only run against a mock model. If the model did the scoring, ST7 could not meet its own "done when" today.
-   - **Smallest change (proposed amendment L38):** the learner ticks the rubric himself. This baseline always works.
+   - **Smallest change (proposed amendment L38):** the learner ticks the rubric themself. This baseline always works.
    - Model grading is optional. When a model is configured and the owner switches it on, the model proposes ticks, and the learner's ticks stay final.
    - "Scored against the rubric" is met by the baseline.
 2. **"No network request" fails by default with transformers.js.**
@@ -28,7 +28,7 @@ ST7 keeps every rule ST2 and ST4 settled:
 3. **The phone needs a secure page.** These all exist only in a secure context: `getUserMedia`, Cache Storage, `navigator.storage`/OPFS and WebGPU.
    - `http://127.0.0.1` or `localhost` on the Mac is secure.
    - A phone opening the Mac's Vite server or the API at a tailnet IP over plain http is not.
-   - The deploy plan (K5) serves the page at `https://exporter.syscd.tech`, tailnet only, with `syscd-tls`, and `ALLOWED_HOSTS` exists on main. That address is secure.
+   - A deployed instance serves the page over HTTPS at a private address such as `https://exporter.example.com`, and `ALLOWED_HOSTS` exists on main. That address is secure.
    - Until it is deployed, the phone needs `tailscale serve --https` in front of the local API.
    - The block must say this plainly and offer typing (section 5).
 4. **Multi-threaded WASM needs cross-origin isolation, and isolation would break FOSDEM video.**
@@ -153,7 +153,7 @@ A page with a record button, the worker, both engines and the model files served
 | 6 | Speed, iPhone | base.en (WebGPU) or tiny.en at most 45 s for 90 s in Safari 26. The result sets which model the phone defaults to |
 | 7 | iPhone stability | Three transcriptions in a row with no tab reload; memory stays below the point where Safari reloads the tab |
 | 8 | Prompt | The `decoder_input_ids` prompt raises the term hits and does not appear in the output; otherwise the prompt is dropped |
-| 9 | Phone access | The microphone works at `https://exporter.syscd.tech` (or `tailscale serve`); over plain http the page shows the secure-context message |
+| 9 | Phone access | The microphone works at `https://exporter.example.com` (or `tailscale serve`); over plain http the page shows the secure-context message |
 | 10 | Storage | Cached files survive a reload and a browser restart; `navigator.storage.persist()` result recorded; deleting frees the space (`storage.estimate()`) |
 | 11 | Bundle | The main bundle grows by less than 30 KB gzipped (transformers.js lives only in the worker chunk); record the worker chunk's size |
 | 12 | Video still plays | FOSDEM clips play with the headers the spike needs (none expected) |
@@ -164,7 +164,7 @@ If check 1, 2 or 3 fails, L15 goes back to the owner. If checks 5 and 6 fail for
 
 | Option | Needs | Recommendation |
 |---|---|---|
-| (a) Self-grading: the learner ticks the points he covered, seeing the rubric and his transcript | Nothing | **Built first; always available; the ticks are final** |
+| (a) Self-grading: the learner ticks the points they covered, seeing the rubric and their transcript | Nothing | **Built first; always available; the ticks are final** |
 | (b) Model grading: the model reads the transcript and the rubric and returns, per point, covered, partly or missed with the quoted phrase, plus one line of advice | `ANTHROPIC_API_KEY`, `CHAT_MODEL`; tokens per answer | Built behind a setting (slice 3) |
 | (c) Both: the model proposes and the learner confirms | As (b) | **What (b) is when switched on:** the proposal pre-ticks the points, and the learner changes any of them before saving |
 
@@ -183,8 +183,8 @@ If check 1, 2 or 3 fails, L15 goes back to the owner. If checks 5 and 6 fail for
   - a covered or partly point with a quote that is not found becomes `partly` with `quote: null` and `unquoted: true`;
   - a failed shape is retried once, then refused as `model_failed`.
 - **Limits (proposed):** transcript 1 to 8,000 characters; at most 60 calls a day, counted in the API process (one user; the count restarts with the API); requests about 1.5k tokens in and 300 out.
-- **Who may call it:** `attendedOnly: true`, so it is hidden from MCP, chat and agents. An AI caller must not grade the owner's answer on his behalf, and it spends tokens. The skill's self-test does not need it.
-- **What is stored:** nothing by `gradeAloud` itself. If the learner saves after a proposal, `study.answer` carries `model: { points, advice, modelName }`, which is stored in the attempt's `answer`, so the record shows what the model said and what he decided.
+- **Who may call it:** `attendedOnly: true`, so it is hidden from MCP, chat and agents. An AI caller must not grade the owner's answer on their behalf, and it spends tokens. The skill's self-test does not need it.
+- **What is stored:** nothing by `gradeAloud` itself. If the learner saves after a proposal, `study.answer` carries `model: { points, advice, modelName }`, which is stored in the attempt's `answer`, so the record shows what the model said and what they decided.
 - **The setting:** `study.home` returns `aloud: { modelGrading: "off" | "unconfigured" }`. Here `unconfigured` means `readChatConfig` fails, read as `chatStatus` reads it. The block shows "Let the model suggest ticks" only when the key is configured. The switch is stored in `localStorage` (`study.aloud.modelGrading`), **off by default** (owner question 2).
 
 ### What `study_attempts` records
@@ -199,8 +199,8 @@ If check 1, 2 or 3 fails, L15 goes back to the owner. If checks 5 and 6 fail for
 | `duration_ms` | from the block's start to save, at most 1,800,000 (existing check) |
 
 - **Transcripts: stored (proposed, owner question 3).**
-  - It is the owner's own data, in his own database, on his own machine or cluster.
-  - Keeping it lets the topic page show "your last answer" and lets him see progress.
+  - It is the owner's own data, in their own database, on their own machine or cluster.
+  - Keeping it lets the topic page show "your last answer" and lets them see progress.
   - `study_attempts` is already hidden from the read-only SQL role (`READONLY_EXCLUDED`).
   - `study.getPage` returns the transcript only to the page and the CLI; for AI callers it is left out (handler-side, as recording is). No operation hands it to an agent.
   - `study.resetProgress` deletes it with the attempts.
@@ -323,7 +323,7 @@ The answer area has a fixed layout from the first paint. The recorder row is 64 
 
 | Case | Text |
 |---|---|
-| Not a secure context (`!isSecureContext` or no `navigator.mediaDevices`) | "The microphone works only on a secure address. Open https://exporter.syscd.tech on this device, or type your answer." |
+| Not a secure context (`!isSecureContext` or no `navigator.mediaDevices`) | "The microphone works only on a secure address. Open https://exporter.example.com on this device, or type your answer." |
 | `NotAllowedError` | "The microphone was blocked. Allow it in the site settings (on iPhone: aA, then Website Settings, then Microphone), or type your answer." |
 | `NotFoundError` | "No microphone found." |
 | `NotReadableError` | "The microphone is in use by another app." |
@@ -437,7 +437,7 @@ The answer area has a fixed layout from the first paint. The recorder row is 64 
 1. A typed answer on the topic page, ticked and scored: the rubric revealed in place with no element moved (the scripted position check).
 2. A 12-minute session holding an Aloud item: the dock with the record button in thumb reach at 390; Skip works.
 3. **A real spoken answer** by the owner on the Mac (Chrome and Safari): download the model, record about 90 s, check the transcript appears, correct a term, tick, and see the score. The Network tab shows nothing between Stop and the transcript.
-4. **The same on the iPhone** in Safari at `https://exporter.syscd.tech` (or `tailscale serve`): permission prompt, recording, the countdown, transcription time noted, the score.
+4. **The same on the iPhone** in Safari at `https://exporter.example.com` (or `tailscale serve`): permission prompt, recording, the countdown, transcription time noted, the score.
 5. Over plain http on the phone: the secure-context message and typing work.
 6. Microphone refused: the message and typing.
 7. Delete the model: the status goes back to "Download (77 MB)".
@@ -449,7 +449,7 @@ The answer area has a fixed layout from the first paint. The recorder row is 64 
 2. **Who scores your spoken answers?** Recommended: you tick the rubric yourself, always. Once the Anthropic key is set, you can switch on "let the model suggest ticks": it reads your transcript (never the audio) and proposes, and you confirm. Off by default.
 3. **Keep your transcripts?** Recommended: yes, in your own database, shown only to you on the topic page ("your last answer"), never to the chat or agents, and deleted by "Reset progress". The audio is never kept.
 4. **If your phone turns out too slow to write out an answer, may the audio go to your own server (your Mac or your cluster, never an outside service) to be transcribed there?** Recommended: not now. Decide after the spike measures the iPhone; the smaller model and typing cover it meanwhile.
-5. **On the phone, will you open the app at https://exporter.syscd.tech?** The microphone works only on a secure address. Recommended: yes, once deployed; until then, `tailscale serve` gives the Mac's app a secure tailnet address.
+5. **On the phone, will you open the app at https://exporter.example.com?** The microphone works only on a secure address. Recommended: yes, once deployed; until then, `tailscale serve` gives the Mac's app a secure tailnet address.
 
 ## Not in ST7
 

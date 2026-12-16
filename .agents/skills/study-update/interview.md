@@ -1,14 +1,14 @@
 # Interviews, debriefs, stories and CV probes (ST6)
 
-This file is for the parts of a run that deal with interviews: Yuri's debriefs, his story bank and the questions his CV invites. The design is `docs/designs/study-st6.md` (sections 4, 5, 6 and 10). Everything is in English.
+This file is for the parts of a run that deal with interviews: the user's debriefs, their story bank and the questions their CV invites. The design is `docs/designs/study-st6.md` (sections 4, 5, 6 and 10). Everything is in English.
 
-Debriefs, interview rows and stories are Yuri's own data. You read them, tag, pick and draft within the rules below, and you never write them as if they were his.
+Debriefs, interview rows and stories are the user's own data. You read them, tag, pick and draft within the rules below, and you never write them as if they were theirs.
 
 ## Reading debriefs and interview rows
 
 - `study_listDebriefs` (no filter, or `{ submissionId }`): each debrief has the round `kind`, the day held, a note, and its questions with `outcome` (nailed, shaky, blanked) and the topic slug, `null` when untagged.
 - `study_listTopics` and `study_home` show each interview row with `at`, `kind` and `covers`.
-- A question Yuri was asked in a real round is the strongest demand evidence there is. It outranks the posting, as a recruiter's mail does.
+- A question the user was asked in a real round is the strongest demand evidence there is. It outranks the posting, as a recruiter's mail does.
 - Never treat a report from an outside site (Glassdoor, Reddit, Blind, a question list) as a question asked. Reported interview questions from outside sites are not collected at all: do not search for them and do not store them.
 
 ## Tagging untagged questions
@@ -16,15 +16,15 @@ Debriefs, interview rows and stories are Yuri's own data. You read them, tag, pi
 For each question whose topic is `null`:
 
 1. Call `study_suggestTopics { text }` with the question's text. It is a word match, not AI; it can miss.
-2. Prefer an existing slug from `study_listTopics` and `demand.md`. Tag it with `study_tagQuestion { questionId, topic }`. The app refuses a question that already has a tag (`already_tagged`): leave it alone. A tag never changes the text or the outcome. A question's ID stays the same when Yuri edits the debrief (questions are updated in place by position; only questions he removes from the end go), and your tag stays yours while he keeps its topic.
-3. Only when no existing topic fits, create one with `study_setDemand`: a new slug and title, and the question's own text as the quote for that debrief's submission. The question is Yuri's own report, so it is a true quote. Then tag the question with the new slug.
+2. Prefer an existing slug from `study_listTopics` and `demand.md`. Tag it with `study_tagQuestion { questionId, topic }`. The app refuses a question that already has a tag (`already_tagged`): leave it alone. A tag never changes the text or the outcome. A question's ID stays the same when the user edits the debrief (questions are updated in place by position; only questions they remove from the end go), and your tag stays yours while they keep its topic.
+3. Only when no existing topic fits, create one with `study_setDemand`: a new slug and title, and the question's own text as the quote for that debrief's submission. The question is the user's own report, so it is a true quote. Then tag the question with the new slug.
 4. A question that is not about a study topic (small talk, "why this company") stays untagged. Do not force it.
 
 ## CV evidence for a topic
 
 A claim on the CV lowers the topic's gap a little, and is what an interviewer will dig into.
 
-1. Read the items with `cv_listItems`. Use only items with `contentBy: yuri` that a CV version picks; the app refuses an item no CV picks (`cv_item_unused`). An item Claude wrote is not his claim.
+1. Read the items with `cv_listItems`. Use only items with `contentBy: user` that a CV version picks; the app refuses an item no CV picks (`cv_item_unused`). An item Claude wrote is not their claim.
 2. For a topic you are touching, add `cv: [{ cvItemId, quote }]` (up to 10) to its entry in `study_setDemand`. The quote is copied exactly from that item's current text, after whitespace is collapsed, and is a phrase: at least 15 characters and 3 words. Check each quote against the text before sending.
 3. `cv` is replaced whole, like `demand`: send every entry the topic should keep.
 4. No item shows the topic: send no `cv`. Never stretch an item to fit.
@@ -39,18 +39,18 @@ A claim on the CV lowers the topic's gap a little, and is what an interviewer wi
 
 ## The probes step
 
-A probe is a question an interviewer may ask about one line of Yuri's CV, with a list of what a strong answer contains. The CV is not a source of technical fact, so a probe is not a card.
+A probe is a question an interviewer may ask about one line of the user's CV, with a list of what a strong answer contains. The CV is not a source of technical fact, so a probe is not a card.
 
 1. Pick the CV versions: the one attached to each active submission, or the default version when none is attached. `cv_getVersion` gives the picked items.
-2. For each picked bullet (and experience, project, highlight or summary) that has `contentBy: yuri` and no live probe in `study_listProbes`, write one to three probes. Most recent experience first. At most 15 probes in a day, all callers together; the app refuses more (`probe_cap`).
+2. For each picked bullet (and experience, project, highlight or summary) that has `contentBy: user` and no live probe in `study_listProbes`, write one to three probes. Most recent experience first. At most 15 probes in a day, all callers together; the app refuses more (`probe_cap`).
 3. Write each probe by the rules below, then run the fresh-agent check, then send them with `study_addProbes { probes: [{ cvItemId, question, points }] }` (up to 15, all or nothing). On `probes_refused`, read every problem, fix them, send again; at most two resends.
 4. **Stale probes:** `study_listProbes { stale: "yes" }` lists probes whose CV line changed. For each one, write a new probe for the line as it is now (same rules, same check), add it, then `study_retireProbe { id }` the old one. Never retire a probe without adding its replacement unless the line is gone or no longer fits a probe.
 
 ### Writing rule
 
-- The question asks about his claim, the way an interviewer would: "You cut costs by 37%. How did you measure that?"
+- The question asks about their claim, the way an interviewer would: "You cut costs by 37%. How did you measure that?"
 - Two to five points. Each says what a strong answer contains: a step to describe, a number to give, a trade-off to name, a limit to admit.
-- A point never states a fact about Yuri: no number, tool, date or result that is not already in the CV line. Only he can answer the question.
+- A point never states a fact about the user: no number, tool, date or result that is not already in the CV line. Only they can answer the question.
 - A technical sub-question ("how does a canary analysis decide to roll back?") is a fact with a primary source. It is a card or a check on the topic's page (`writing.md`), never a probe.
 
 Good probe (CV line: "Cut the monthly cloud bill by 37% by rightsizing node pools"):
@@ -60,18 +60,18 @@ Good probe (CV line: "Cut the monthly cloud bill by 37% by rightsizing node pool
 
 Bad probe (same line):
 
-- Point: "The cost was $40k a month." This states a fact about Yuri that is not on the CV line, so the point could be wrong, and he would be practising against it.
+- Point: "The cost was $40k a month." This states a fact about the user that is not on the CV line, so the point could be wrong, and they would be practising against it.
 - Question: "How does the Kubernetes cluster autoscaler pick which node to remove?" This is a technical fact. It belongs on a card.
 
 ### Fresh-agent check
 
-Before sending, spawn one fresh subagent. Give it each probe and the CV line it is about, and nothing else: no topic, no reasons. Ask it for each probe: "Does any point state a fact about Yuri rather than what a good answer covers? Is any question really a technical fact?" A yes to either: rewrite the probe, or drop it. Log why.
+Before sending, spawn one fresh subagent. Give it each probe and the CV line it is about, and nothing else: no topic, no reasons. Ask it for each probe: "Does any point state a fact about the user rather than what a good answer covers? Is any question really a technical fact?" A yes to either: rewrite the probe, or drop it. Log why.
 
 ## The stories step
 
 For each interview within 14 days (`at` from `study_home` or `study_listTopics`):
 
-1. `profile_listStories { reviewed: "yes" }`. Only reviewed stories are Yuri's. A draft (`reviewed: false`) is never picked: the app refuses it (`story_unreviewed`).
+1. `profile_listStories { reviewed: "yes" }`. Only reviewed stories are the user's. A draft (`reviewed: false`) is never picked: the app refuses it (`story_unreviewed`).
 2. Choose up to 3 and call `study_pickStories { submissionId, storyIds }`. Choose by:
    - the interview's `covers`, when set;
    - the round kind (a behavioural round wants ownership, conflict, failure; a hiring-manager round wants leadership and delivery; a technical round wants few stories);
@@ -81,14 +81,14 @@ For each interview within 14 days (`at` from `study_home` or `study_listTopics`)
 
 ## Drafting stories
 
-Only as a draft, only from Yuri's own words.
+Only as a draft, only from the user's own words.
 
-- The source is what he said in this conversation, or a debrief note he wrote. Nothing else: not the CV, not a posting, not your guess of what he might have done.
-- `profile_setStory` writes it as a draft (`origin: ai`, not reviewed). Fill `originNote` with where the words came from ("Yuri, this chat, 4 Dec: the on-call story" or "debrief 12 note"). The app refuses a draft without it.
+- The source is what they said in this conversation, or a debrief note they wrote. Nothing else: not the CV, not a posting, not your guess of what they might have done.
+- `profile_setStory` writes it as a draft (`origin: ai`, not reviewed). Fill `originNote` with where the words came from ("The user, this chat, 4 Dec: the on-call story" or "debrief 12 note"). The app refuses a draft without it.
 - At most 5 drafts created a day (deleting one does not give it back), and 20 waiting in all (`draft_cap`).
-- You may edit or delete only your own unreviewed drafts (`story_not_draft` for anything else). Never overwrite Yuri's story.
-- Keep his wording. Split it into situation, task, action and result without adding a detail he did not give. A part he did not give stays short and honest; if a part is missing, ask him instead of drafting.
-- Tell Yuri the drafts are waiting for his review. He reviews them on the page.
+- You may edit or delete only your own unreviewed drafts (`story_not_draft` for anything else). Never overwrite the user's story.
+- Keep their wording. Split it into situation, task, action and result without adding a detail they did not give. A part they did not give stays short and honest; if a part is missing, ask them instead of drafting.
+- Tell the user the drafts are waiting for their review. They review them on the page.
 
 ## Limits
 
@@ -106,4 +106,4 @@ Only as a draft, only from Yuri's own words.
 - Interview kinds and covers set, each with the mail or event words and where they came from.
 - Probes written and dropped (the dropped one, and the fresh agent's answer), stale probes rewritten.
 - Stories picked, one line each on why.
-- Drafts waiting for Yuri's review (title and `originNote`).
+- Drafts waiting for the user's review (title and `originNote`).

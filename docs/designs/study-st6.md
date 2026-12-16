@@ -1,6 +1,6 @@
 # Study section, phase ST6: the company war room, the story bank, questions from your CV, and the debrief
 
-Status: design, written 2026-12-03 from the approved plan `.agents/plans/2026-12-02_study-section.md` (L1 to L37, the ST6 row of "Phases", the two ST6 items of "Still to decide", and the ideas list), the mock `.agents/plans/study-mocks/company.html`, and the ST2, ST3 and ST4 designs with their "Built differently" sections. Nothing is built. Anything that is not a plan decision is marked **proposed**. ST6 keeps every rule the earlier phases settled:
+Status: design, written 2026-12-03 from the approved plan `.agents/plans/2026-12-02_study-section.md` (L1 to L37, the ST6 row of "Phases", the two ST6 items of "Still to decide", and the ideas list), the company mock (not kept in the repository), and the ST2, ST3 and ST4 designs with their "Built differently" sections. Nothing is built. Anything that is not a plan decision is marked **proposed**. ST6 keeps every rule the earlier phases settled:
 
 - the locked catalog;
 - a `why` that resolves, with chip text written by the app (L22);
@@ -14,24 +14,24 @@ Acceptance is ST6's row in "Phases":
 
 - with a seeded submission at stage interviewing, its company page shows its real stages and nothing labelled as sample;
 - a debrief's questions raise those topics' scores;
-- an unreviewed story is not shown as Yuri's.
+- an unreviewed story is not shown as the user's.
 
 ## 1. What exists on main to build on
 
-Checked on `main` at `d7fff5b` and against the live app through MCP on 2026-12-03. **`AGENTS.md` is out of date here.** It says SM2 (profile) and SM3 (CV) are built only on the `submission-manager` branch. In fact both are merged: `18f6c06` (SM2), `53fd5bf` (SM3), then SM7, SM8 and cv-export, with migrations 0014 to 0029 applied. The real database holds profile entries and the CV library. So nothing in ST6 has to wait for an unmerged package.
+Checked on `main` at `d7fff5b` and against the live app through MCP on 2026-12-03. **`AGENTS.md` is out of date here.** It says SM2 (profile) and SM3 (CV) are built only on the `submission-manager` branch. In fact both are merged: `18f6c06` (SM2), `53fd5bf` (SM3), then SM7, SM8 and cv-export, with migrations 0014 to 0029 applied. The app's database holds profile entries and the CV library. So nothing in ST6 has to wait for an unmerged package.
 
 | Area | On main | Real data today | Operations ST6 can use |
 |---|---|---|---|
-| Companies and people (`packages/companies`) | yes (SM1) | **1 record, `c6` (id 2)**. **None of the 14 submissions has `companyId` set** | `companies.get/list/create/update`, `addPerson/updatePerson/deletePerson`; `listPeople`, `companyNameKey` |
-| Submissions and stages (`packages/submissions`) | yes | 14 submissions, all at `saved`. 7 are named "C6 Bank"; 2 of those have no `postingId` (ids 8 and 11) | `submissions.get/list` (filter `companyId`), `update` (takes `companyId`, `postingId`, `note`), `addStage` (**date not after today**), `deleteStage` |
+| Companies and people (`packages/companies`) | yes (SM1) | **1 record, `acme` (id 2)**. **None of the 14 submissions has `companyId` set** | `companies.get/list/create/update`, `addPerson/updatePerson/deletePerson`; `listPeople`, `companyNameKey` |
+| Submissions and stages (`packages/submissions`) | yes | 14 submissions, all at `saved`. 7 are named "Acme Bank"; 2 of those have no `postingId` (ids 8 and 11) | `submissions.get/list` (filter `companyId`), `update` (takes `companyId`, `postingId`, `note`), `addStage` (**date not after today**), `deleteStage` |
 | Profile (`packages/profile`) | yes (SM2) | 45 entries, reviewed and not | `profile.list/get/set/delete`, `profile.review` (`attendedOnly`). AI callers write `origin: ai`, unreviewed, and cannot overwrite a reviewed entry without `overwrite` (`protectReviewed`) |
-| CV (`packages/cv`) | yes (SM3, SM7, SM8) | 7 experiences (one is the parking item `declined-drafts`), 76 bullets (many are rewordings through `versionOf`), several versions including one named for C6 Bank | `cv.listItems` (with `usedIn`, `contentBy`, tags), `cv.getVersion`, snapshots of what was sent (`submissions.cvRevisionId`) |
+| CV (`packages/cv`) | yes (SM3, SM7, SM8) | 7 experiences (one is the parking item `declined-drafts`), 76 bullets (many are rewordings through `versionOf`), several versions including one named for Acme Bank | `cv.listItems` (with `usedIn`, `contentBy`, tags), `cv.getVersion`, snapshots of what was sent (`submissions.cvRevisionId`) |
 | `company-brief` agent (`agents/company-brief.yaml`) | yes (SM6) | never run on real data; agents are off unless `AGENTS_ENABLED` | writes the section `== Company brief (agent) ==` into `submissions.note`, with "Questions to expect" and "Questions to ask them" |
 | Study (`packages/study`) | yes, ST2 to ST4 (migration 0032 is the latest) | no interview row (calendar and mail off) | `study.setInterview` (one row per submission: `at`, `stageId`), `setDemand`, `nextSession(minutes)`, `home` (readiness), `progress`, scoring (`score.ts`), the `Tracker` port |
 | Study web | `#study`, `#study/topic/<slug>`, `#study/session`, `#study/drill/...` | | `apps/web/src/pages/study/*`, `study.css` (`st-` prefix) |
 | Company and submission pages | `#companies`, `#company/<id>` (`Company.tsx`, which lists the company's submissions), `#submission/<id>` (`SubmissionDetail.tsx`: Stages panel, `CompanyPicker`) | | |
 
-So ST6 can build on everything it needs. It can do all of the work, but the war room has nothing to show until the C6 Bank submissions are linked to a company record (Problem 1).
+So ST6 can build on everything it needs. It can do all of the work, but the war room has nothing to show until the Acme Bank submissions are linked to a company record (Problem 1).
 
 ## 2. The company page (war room)
 
@@ -41,7 +41,7 @@ So ST6 can build on everything it needs. It can do all of the work, but the war 
 
 | Section | Shows | Source | Empty state (today's data) |
 |---|---|---|---|
-| Header | Company name, description; "N applications: <titles>" | `companies`, `submissions` where `company_id = id` | "No application is linked to this company yet." It then lists the unlinked submissions whose `companyNameKey(companyName)` equals the company's `name_key`, with a "Link" button each (the page calls `submissions.update { id, companyId }`), and the hint "or link one from its submission page". For `c6` that list is empty: see Problem 1 |
+| Header | Company name, description; "N applications: <titles>" | `companies`, `submissions` where `company_id = id` | "No application is linked to this company yet." It then lists the unlinked submissions whose `companyNameKey(companyName)` equals the company's `name_key`, with a "Link" button each (the page calls `submissions.update { id, companyId }`), and the hint "or link one from its submission page". For `acme` that list is empty: see Problem 1 |
 | Where you are (per application; a selector when there are several, defaulting to the one with the nearest interview, then the most advanced stage) | The real stage rows (stage, date, outcome, note, person); then each debrief (round kind, date, counts of nailed / shaky / blanked); then the upcoming interview (date, kind of round, "what they said it covers"). **No predicted future stages** | `submission_stages`, `study_debriefs`, `study_interviews` | Only "Saved · 24 Nov". Then "No interview scheduled", with a small form (date and time, kind, covers) that calls `study.setInterview` |
 | Asked in your interviews (in place of the mock's "Reported questions", section 3) | Each debrief question with round, date, outcome and topic chip | `study_debrief_questions` | "Nothing recorded yet. After an interview, record what they asked." with the debrief button |
 | Shared across these roles | Topics ranked by how many of the company's open applications list them in their demand, "k / n", with the dots and each role's quote (opens on click). A topic tagged in a debrief here shows "asked" | `study_topics.demand` restricted to the company's submissions; debrief tags | "No topic recorded for these roles yet. The study update reads their postings." It also names the applications with no posting (ids 8 and 11 today) |
@@ -59,15 +59,15 @@ Kind of round: L21 says it goes on `study_interviews`.
 
 ## 3. Reported interview questions
 
-**Recommendation: leave them out of ST6 (proposed).** The mock's own rows are placeholders ("None of these are known C6 Bank questions").
+**Recommendation: leave them out of ST6 (proposed).** The mock's own rows are placeholders ("None of these are known Acme Bank questions").
 
-- **L4 allows anecdotal reports only to choose topics, always labelled unverified.** A per-company list of "questions they ask", even with a flag on it, reads as a fact about the company. A wrong one would send Yuri to study the wrong thing the night before.
-- **There is nothing to read under the rules.** Glassdoor and Blind block automated reading, so L4 says leave them alone. Reddit now blocks most automated reading too. GitHub question lists are generic and not about a company. LinkedIn is never opened. For C6 Bank, the honest number of readable sources is close to zero.
+- **L4 allows anecdotal reports only to choose topics, always labelled unverified.** A per-company list of "questions they ask", even with a flag on it, reads as a fact about the company. A wrong one would send the user to study the wrong thing the night before.
+- **There is nothing to read under the rules.** Glassdoor and Blind block automated reading, so L4 says leave them alone. Reddit now blocks most automated reading too. GitHub question lists are generic and not about a company. LinkedIn is never opened. For Acme Bank, the honest number of readable sources is close to zero.
 - **The skill may already use anecdotal reports to choose topics.** It registers them as tier `anecdotal` in `study_sources`, and `putSources` forces the tier for known hosts. It does not need a new table.
 
-What replaces the mock's section: **"Asked in your interviews"**, from Yuri's own debriefs (section 4). They are his own first-hand reports, so they are not unverified.
+What replaces the mock's section: **"Asked in your interviews"**, from the user's own debriefs (section 4). They are their own first-hand reports, so they are not unverified.
 
-If Yuri still wants reported questions later, the smallest version is `study_reported_questions (company_id, source_id → study_sources tier anecdotal, text ≤ 300, reported_on date, created_by)`. The skill would write it only with a quote it checked by script against the saved `pages_read` text. The page would show each row under "Reported online · unverified", with the source link and date, never mixed with debrief questions, and never as a reason (`why`) for anything. Open question 2.
+If the user still wants reported questions later, the smallest version is `study_reported_questions (company_id, source_id → study_sources tier anecdotal, text ≤ 300, reported_on date, created_by)`. The skill would write it only with a quote it checked by script against the saved `pages_read` text. The page would show each row under "Reported online · unverified", with the source link and date, never mixed with debrief questions, and never as a reason (`why`) for anything. Open question 2.
 
 ## 4. The debrief
 
@@ -84,7 +84,7 @@ All of them open `#study/debrief/<submissionId>`.
 - Round: the kind (prefilled from the interview row) and the date it was held (prefilled with the interview date, or today; **not after today**).
 - Questions: one textarea, one question per line, which the page splits into rows; or "Add question" rows. Each row has:
   - its text;
-  - a topic: the app's suggestion (`study.suggestTopics`) is preselected, and Yuri can change it, pick another or leave it untagged;
+  - a topic: the app's suggestion (`study.suggestTopics`) is preselected, and the user can change it, pick another or leave it untagged;
   - how it went: nailed, shaky or blanked (three large toggles; no default, so each must be set).
 - A note (optional, up to 2,000 characters): "anything else".
 - A checkbox, on by default when the current stage comes before the one the round implies: "Also mark the application as interviewing on <date>". A recruiter screen implies `screening`; every other kind implies `interviewing`. Open question 3.
@@ -119,24 +119,24 @@ All of them open `#study/debrief/<submissionId>`.
 | tagged_by | text | `StartedBy` of whoever set the tag |
 | outcome | text not null | check in (`nailed`, `shaky`, `blanked`) |
 
-**Who may write:** it is Yuri's own data.
+**Who may write:** it is the user's own data.
 
 - `study.debrief`, `study.updateDebrief` and `study.deleteDebrief` are `attendedOnly`.
 - `study.listDebriefs` is open to MCP, chat and agents.
-- One exception (proposed): `study.tagQuestion { questionId, topic }` is open to AI callers, **only for an untagged question** (otherwise `already_tagged`). It never changes the text or the outcome. A tag is a classification, not Yuri's words. This lets the skill tag what the suggester missed.
+- One exception (proposed): `study.tagQuestion { questionId, topic }` is open to AI callers, **only for an untagged question** (otherwise `already_tagged`). It never changes the text or the outcome. A tag is a classification, not the user's words. This lets the skill tag what the suggester missed.
 
 **What a debrief changes mechanically (proposed; all in `score.ts` and `session.ts`, read from the snapshot, nothing stored apart from the debrief):**
 
 1. **Demand.** A topic tagged in a debrief of submission S counts as demand from S even if `setDemand` never listed S. Its raw demand gains `ASKED_WEIGHT = 3` for S while S is open. It also gains `SAME_COMPANY_WEIGHT = 1.5` for each other open submission of the same company: those are "this company's remaining rounds" and its other roles. "Similar roles" at other companies get nothing extra: the app has no honest measure of similarity, and their own postings already carry their demand.
-2. **Gap.** A topic marked blanked (or shaky) in a debrief, and **not studied since** (`lastStudiedAt < held_on`), has gap at least 0.8 (shaky: 0.5): `gap = max(floor, (1 − mastery) × cvFactor)`. Once Yuri studies it, the normal gap applies. Mastery itself stays computed from cards and checks only (L26).
-3. **A new evidence kind for `why`:** kind `debrief`, ref `debrief:<id>/topic:<slug>`. The regex is `^debrief:([1-9][0-9]{0,9})/topic:(<slug>)$` in `packages/blocks/src/refs.ts`. `ref_topic_mismatch` applies. It resolves when the debrief exists and has a question tagged with that topic; otherwise the codes are the existing `ref_unresolved` and `ref_topic_mismatch`. Chip text, written by the app: "asked in your C6 Bank technical round on 4 Dec · blanked". A session item of a topic tagged in a debrief of a scoped or interview submission gets this chip too (as the interview chip works today).
+2. **Gap.** A topic marked blanked (or shaky) in a debrief, and **not studied since** (`lastStudiedAt < held_on`), has gap at least 0.8 (shaky: 0.5): `gap = max(floor, (1 − mastery) × cvFactor)`. Once the user studies it, the normal gap applies. Mastery itself stays computed from cards and checks only (L26).
+3. **A new evidence kind for `why`:** kind `debrief`, ref `debrief:<id>/topic:<slug>`. The regex is `^debrief:([1-9][0-9]{0,9})/topic:(<slug>)$` in `packages/blocks/src/refs.ts`. `ref_topic_mismatch` applies. It resolves when the debrief exists and has a question tagged with that topic; otherwise the codes are the existing `ref_unresolved` and `ref_topic_mismatch`. Chip text, written by the app: "asked in your Acme Bank technical round on 4 Dec · blanked". A session item of a topic tagged in a debrief of a scoped or interview submission gets this chip too (as the interview chip works today).
 4. **Order.** In a session for the interview's submission or company, debrief topics come first: blanked, then shaky, then the others by mastery ascending.
 5. **The skill** reads `study.listDebriefs { submissionId?, companyId? }`. A debrief outranks a posting as demand evidence, as a recruiter's mail does today.
 6. **The interview row.** Saving a debrief whose date is on or after the date of the submission's interview row, when that row's `at` is in the past, deletes the row. The round is over; the "next round?" prompt sets a new one.
 
 ## 5. The story bank
 
-**Where it lives (proposed): `packages/profile`, in its own table**, as the plan proposes. Profile is merged and already holds Yuri's own data under a reviewed flag, and other agents (cover letter, answer writer) can read it there. A STAR story does not fit `profile_entries`: an entry's value is one form-field value, with no four parts, competencies or CV link. So `profile_stories` sits beside it with the same rules.
+**Where it lives (proposed): `packages/profile`, in its own table**, as the plan proposes. Profile is merged and already holds the user's own data under a reviewed flag, and other agents (cover letter, answer writer) can read it there. A STAR story does not fit `profile_entries`: an entry's value is one form-field value, with no four parts, competencies or CV link. So `profile_stories` sits beside it with the same rules.
 
 `profile_stories`
 
@@ -152,7 +152,7 @@ All of them open `#study/debrief/<submissionId>`.
 | cv_item_id | integer | foreign key in 0034 to `cv_items.id`, on delete set null |
 | origin | text not null | `yuri` or `ai` (profile's `ORIGINS`) |
 | origin_note | text | required for `ai`: where the words came from, 1 to 300 |
-| reviewed_at | timestamptz | null until Yuri reviews it |
+| reviewed_at | timestamptz | null until the user reviews it |
 | created_at, updated_at | | |
 
 **Competencies (proposed, fixed):** `ownership`, `leadership`, `conflict`, `failure`, `ambiguity`, `influence`, `delivery`, `mentoring`, `prioritization`, `customer-focus`. They cover the common behavioural rubrics. "Technical depth" is left out on purpose: technical rounds are practised with checks and drills.
@@ -161,15 +161,15 @@ All of them open `#study/debrief/<submissionId>`.
 
 | Caller | Create | Edit | Delete | Review |
 |---|---|---|---|---|
-| Page, CLI | yes; written as `origin: yuri`, reviewed at once (as `profile.set` does for Yuri) | any story; the result is his and reviewed | any | `profile.reviewStory` (`attendedOnly`) |
+| Page, CLI | yes; written as `origin: yuri`, reviewed at once (as `profile.set` does for the user) | any story; the result is their and reviewed | any | `profile.reviewStory` (`attendedOnly`) |
 | AI callers | **a draft only**: `origin: ai`, `reviewed_at` null, `origin_note` required; at most **5 drafts a day** and **20 unreviewed drafts in all** (`draft_cap`) | only its own unreviewed drafts (`story_not_draft` for anything else; **no `overwrite`**, stricter than profile entries) | only unreviewed AI drafts (`story_not_draft`) | never |
 
-**Never shown as his until reviewed:**
+**Never shown as their until reviewed:**
 
 - `profile.listStories` returns `reviewed: boolean`.
 - The story bank page lists unreviewed AI drafts in a separate section, "Drafts from Claude · not yours until you review them", with the `origin_note`.
 - Picks (`study.pickStories`, refused with `story_unreviewed`), sessions, the mock, the war room and the night-before sheet use **reviewed stories only**.
-- When Yuri edits a draft, it becomes his and reviewed.
+- When the user edits a draft, it becomes their and reviewed.
 
 **The `stories` "block" (proposed, Problem 4):** this is **not a page-catalog block in ST6**. Study pages are one per topic, and a behavioural round does not belong to a topic. The plan's "the agent picks, it never writes them" becomes:
 
@@ -186,10 +186,10 @@ All of them open `#study/debrief/<submissionId>`.
 
 **Practice:** a story is a session item, "Tell it in two minutes":
 
-- a 2:00 timer that counts down and does not stop him;
+- a 2:00 timer that counts down and does not stop them;
 - then the four STAR parts appear as a checklist;
-- Yuri ticks what he said, then grades the telling nailed, shaky or blanked;
-- the grade is suggested from the ticks (4 ticked: nailed; 2 or 3: shaky; fewer: blanked) and he can change it.
+- The user ticks what they said, then grades the telling nailed, shaky or blanked;
+- the grade is suggested from the ticks (4 ticked: nailed; 2 or 3: shaky; fewer: blanked) and they can change it.
 
 The spoken, model-scored version is ST7. It is recorded in `study_practice` (section 8). An AI caller's practice is answered and not recorded.
 
@@ -199,9 +199,9 @@ The spoken, model-scored version is ST7. It is recorded in `study_practice` (sec
 
 **Decision (proposed): a new kind, a probe. Not cards and not a page block.**
 
-- A card needs a primary source, and his CV is not a source of technical fact. A probe asks about **his own claim**, and only he can answer it.
+- A card needs a primary source, and their CV is not a source of technical fact. A probe asks about **their own claim**, and only they can answer it.
 - Probes are tied to CV items, not topics, so they live in their own table, outside pages.
-- A probe's checklist lists **what a strong answer contains**, never facts about Yuri. Good: "Say how you measured 37%: before and after, over what period". Bad: "The cost was $40k a month". This is a writing rule for the skill, checked by its fresh-agent step. The app cannot check it.
+- A probe's checklist lists **what a strong answer contains**, never facts about the user. Good: "Say how you measured 37%: before and after, over what period". Bad: "The cost was $40k a month". This is a writing rule for the skill, checked by its fresh-agent step. The app cannot check it.
 - A technical sub-question ("how does a canary analysis decide to roll back?") is a fact with a primary source. It goes on a card or check of a topic, not into a probe.
 
 `study_probes`
@@ -223,7 +223,7 @@ The spoken, model-scored version is ST7. It is recorded in `study_practice` (sec
 |---|---|
 | `cv_item_unknown` | no such item |
 | `cv_item_kind` | not a `bullet`, `experience`, `project`, `highlight` or `summary` |
-| `cv_item_not_yours` | `contentBy` is `claude`: not his claim until he accepts it |
+| `cv_item_not_yours` | `contentBy` is `claude`: not their claim until they accept it |
 | `cv_item_unused` | no CV version picks it, so it is a parked rewording or a declined draft |
 | `probe_item_full` | the item would have more than 5 live probes |
 | `duplicate_probe` | same question (lower case, spaces collapsed) as a live probe of that item, or twice in the batch |
@@ -231,11 +231,11 @@ The spoken, model-scored version is ST7. It is recorded in `study_practice` (sec
 
 **Stale:** when the item's current title and text differ from `item_text`, the probe is shown as "the CV line changed since this was written", left out of sessions, and listed by `study.listProbes { stale: "yes" }` for the skill to rewrite (add a new probe, then `study.retireProbe`).
 
-**Practice:** a session item, "Answer as you would in the interview". It shows the CV line and the question, then "Show what a strong answer covers" (the points as a checklist). Yuri ticks them and grades nailed, shaky or blanked, recorded in `study_practice`.
+**Practice:** a session item, "Answer as you would in the interview". It shows the CV line and the question, then "Show what a strong answer covers" (the points as a checklist). The user ticks them and grades nailed, shaky or blanked, recorded in `study_practice`.
 
 **The CV in the gap term** (the plan's "no evidence in the CV"; proposed). The skill records, per topic, the CV items that show it, through `study.setDemand`: `topics[].cv?: { cvItemId, quote }[]` (0 to 10, replaced whole, stored in `study_topics.cv_evidence jsonb`).
 
-- Gate: the item exists and is his (`contentBy: yuri`), and the quote is an exact substring of its current text after whitespace is collapsed (`cv_quote_mismatch`).
+- Gate: the item exists and is their (`contentBy: yuri`), and the quote is an exact substring of its current text after whitespace is collapsed (`cv_quote_mismatch`).
 - At read time it counts only while that still holds.
 - `cvFactor = 0.8` when at least one entry resolves, otherwise 1, in `gap = (1 − mastery) × cvFactor`, before the debrief floor of section 4.
 - The topic lists show "on your CV" with the item's title. It is a small weight on purpose: a claim on the CV is also exactly what the interviewer will dig into, and probes cover that.
@@ -266,8 +266,8 @@ The spoken, model-scored version is ST7. It is recorded in `study_practice` (sec
 
 - the round (company, title, kind, date and time, "covers");
 - the 3 weakest topics for this interview, each with its page's `Summary` lines (real, sourced content);
-- the 3 stories (picks, else the fallback), with their STAR parts condensed to one line each, in his own words;
-- the CV lines with probes he blanked or was shaky on;
+- the 3 stories (picks, else the fallback), with their STAR parts condensed to one line each, in their own words;
+- the CV lines with probes they blanked or was shaky on;
 - debrief questions from earlier rounds;
 - "Questions to ask them", copied from the brief's section of that name and labelled as the agent's, or left out when there is no brief.
 
@@ -295,7 +295,7 @@ They are renumbered at merge if ST5 takes 33 first. The rehearsal is as in ST2: 
 | started_by | text not null | `page` or `cli` only |
 | practiced_at | timestamptz not null | |
 
-**MT3:** MT3 has not landed, so these tables are born without an owner column, like every study table. MT3's list gains them; `study_interview_stories (interview_id, story_id)` stays unique per interview.
+**Multi-user:** these tables are born without an owner column, like every study table; a later multi-user version would add one to them; `study_interview_stories (interview_id, story_id)` stays unique per interview.
 
 **Read-only role:** `READONLY_EXCLUDED` in `packages/store/src/migrate.ts` gains every column of the six new tables, and `study_interviews.kind`, `study_interviews.covers` and `study_topics.cv_evidence`. `migrate.test.ts` lists them and the 0034 keys.
 
@@ -382,13 +382,13 @@ Outside `study/`:
 - **Step 1:** `study_listDebriefs`, interview rows with `kind` and `covers` (from `study_listTopics` and `study_home`), `profile_listStories`, `study_listProbes { stale: "yes" }`. This replaces "There is no debrief operation yet (ST6)".
 - **Step 2:**
   - debrief questions outrank postings;
-  - tag untagged debrief questions with `study_tagQuestion` (existing slugs first; create a topic with `setDemand` only when one is needed, with the question as the quote, since it is Yuri's own report);
+  - tag untagged debrief questions with `study_tagQuestion` (existing slugs first; create a topic with `setDemand` only when one is needed, with the question as the quote, since it is the user's own report);
   - record CV evidence in `setDemand` `cv`, with quotes copied from `cv_listItems` text;
   - set `kind` and `covers` only from a calendar event or a recruiter's mail, quoting it in the report.
-- **A new step (probes):** for each active submission's attached CV (or the default version), write probes for its picked bullets that have none. Most recent experience first, at most 15 a day. Follow the rules in section 6. The fresh agent gets each probe and the CV line, and is asked "Does any point state a fact about Yuri rather than what a good answer covers? Is any question really a technical fact?" A yes means it is rewritten or dropped. Stale probes are rewritten.
+- **A new step (probes):** for each active submission's attached CV (or the default version), write probes for its picked bullets that have none. Most recent experience first, at most 15 a day. Follow the rules in section 6. The fresh agent gets each probe and the CV line, and is asked "Does any point state a fact about the user rather than what a good answer covers? Is any question really a technical fact?" A yes means it is rewritten or dropped. Stale probes are rewritten.
 - **A new step (stories):** for each interview within 14 days, `study_pickStories` from **reviewed** stories, chosen by `covers`, the round kind and the posting's language about values, and explained in the report.
 - **Limits:**
-  - never write a story's content except as a draft (`profile_setStory`), and only from Yuri's own words in this conversation or a debrief note, with `originNote` naming where (at most 5 a day; the app refuses more);
+  - never write a story's content except as a draft (`profile_setStory`), and only from the user's own words in this conversation or a debrief note, with `originNote` naming where (at most 5 a day; the app refuses more);
   - never invent a story, a question asked, an outcome, a round kind or a date;
   - never call `study.debrief`, `updateDebrief`, `deleteDebrief` or `profile.reviewStory` (MCP does not offer them);
   - never treat an anecdotal report as a question asked.
@@ -420,8 +420,8 @@ Tests:
 Files: `packages/profile/src/tables.ts`, `stories.ts` (+ tests), `index.ts`; `packages/study/src/probes.ts`, `practice.ts`; the `pickStories` and CV-evidence gates; the router ports; the contract.
 
 Tests:
-- **an unreviewed story is not shown as Yuri's.** An MCP `profile.setStory` creates `origin: ai`, `reviewed: false`; `pickStories` refuses it with `story_unreviewed`; `nextSession` with `preset: "mock", round: "behavioural"` leaves it out; `study.company` lists no unreviewed story; after `profile.reviewStory` from the page it is picked;
-- `story_not_draft` when AI edits or deletes Yuri's story; `draft_cap`;
+- **an unreviewed story is not shown as the user's.** An MCP `profile.setStory` creates `origin: ai`, `reviewed: false`; `pickStories` refuses it with `story_unreviewed`; `nextSession` with `preset: "mock", round: "behavioural"` leaves it out; `study.company` lists no unreviewed story; after `profile.reviewStory` from the page it is picked;
+- `story_not_draft` when AI edits or deletes the user's story; `draft_cap`;
 - every probe code, including `cv_item_unused` for a `versionOf` rewording no version picks;
 - staleness after `cv.setItems` changes the text;
 - `cv_quote_mismatch`; `cvFactor`;
@@ -460,7 +460,7 @@ Tests:
 
 ## 12. Problems with the plan
 
-1. **Applications are not linked to companies.** All 14 submissions have `companyId` null. The only company record is `c6`, whose name key does not match "C6 Bank". The war room, keyed by company, would be empty for the seven C6 Bank roles. **Smallest fix:** rename the record to "C6 Bank" (`companies.update`) and link the seven with "Link" on the empty war room (open question 1). Linking new submissions automatically by name key on `submissions.create` is a later change.
+1. **Applications are not linked to companies.** All 14 submissions have `companyId` null. The only company record is `acme`, whose name key does not match "Acme Bank". The war room, keyed by company, would be empty for the seven Acme Bank roles. **Smallest fix:** rename the record to "Acme Bank" (`companies.update`) and link the seven with "Link" on the empty war room (open question 1). Linking new submissions automatically by name key on `submissions.create` is a later change.
 2. **`AGENTS.md` says SM2 and SM3 are unmerged; they are merged and migrated.** Slice 1 corrects the status line, so later designs do not plan around a missing package.
 3. **"One page per topic or per company" (plan, `study_pages`) is not needed.** The war room is computed from data (section 2), so ST2's note "ST6 relaxes `topic_id` unique" is dropped. A company page written by an agent would be a second place for content without evidence.
 4. **The `stories` block is not a page block in ST6.** Stories are picked per interview (`study_interview_stories`) and drawn by the app. A behavioural round has no topic page to hold a block. The catalog row in the plan should read "stories picked for an interview (`study.pickStories`)".
@@ -471,10 +471,10 @@ Tests:
 9. **The CV gap term has no mapping from topic to CV.** The skill records it as evidence with a quote that the app checks against the item's current text (section 6). It is not inferred by the app.
 10. **`Tracker` has no company**, so scoping needs `companyId` in `TrackedSubmission` and `ofCompany` (section 8).
 
-## Open questions for Yuri
+## Open questions for the user
 
-1. **The C6 Bank war room needs the seven applications linked to one company record.** Should the record `c6` be renamed "C6 Bank" and all seven linked? Recommended: yes. One rename and seven clicks on the war room, and later applications link from their page.
-2. **Questions other people say C6 Bank asked (Glassdoor and the like):** show them at all? Recommended: no, not in ST6. Those sites block automated reading, and a rumoured question shown the night before can send you the wrong way. The war room shows what you were actually asked, from your debriefs.
+1. **The Acme Bank war room needs the seven applications linked to one company record.** Should the record `acme` be renamed "Acme Bank" and all seven linked? Recommended: yes. One rename and seven clicks on the war room, and later applications link from their page.
+2. **Questions other people say Acme Bank asked (Glassdoor and the like):** show them at all? Recommended: no, not in ST6. Those sites block automated reading, and a rumoured question shown the night before can send you the wrong way. The war room shows what you were actually asked, from your debriefs.
 3. **After a debrief, should the application also move to "interviewing" on that day?** Recommended: yes, a checkbox ticked by default, so the stage history keeps up without a second step.
 4. **May Claude draft a story for you to review**, from your CV lines or a debrief note, marked as a draft and never used until you review it? Recommended: yes, at most 5 drafts a day. Only you can write or approve the final words.
 5. **The night-before sheet (one printable page per interview: weak topics, three stories, questions to ask them):** in this phase? Recommended: yes, as the last part, dropped if the rest runs long. It reuses the war room's data.
@@ -488,17 +488,17 @@ Built in the `study-st6` worktree: interviews with `kind` and `covers`, debriefs
 3. **The asked weight** (section 4, point 1): a debrief's tag counts its submission in the topic's demand (its stage weight, and in `inPlay`) and adds `ASKED_WEIGHT` 3 while it is open; each other open submission of the same company adds `SAME_COMPANY_WEIGHT` 1.5 once, however many debriefs there are. A closed submission adds nothing. A submission with no company record has no company to share.
 4. **"Studied since" a debrief** (the gap floor) is a review or answer at or after the earlier of the moment the debrief was recorded and the start of the day after the round. The design's `lastStudiedAt < held_on` compares an instant with a day; studying the morning before the round must not lift the floor, and studying right after recording it must.
 5. **CV evidence holds** when the quote (whitespace collapsed) is in the item's title or its text: an experience's role is in its title. It is checked at write time (`cv_item_unknown`, `cv_item_not_yours`, `cv_quote_mismatch`) and again at read time. `setDemand` with `cv` left out keeps what is stored.
-6. **"Picked by a version"** (`cv_item_unused`) counts a pick that is not marked `added` (Claude's proposal Yuri has not settled).
+6. **"Picked by a version"** (`cv_item_unused`) counts a pick that is not marked `added` (Claude's proposal the user has not settled).
 7. **`advanceStage`** (narrowed by the review fixes, point 3 of the last section) adds the implied stage (screening for a recruiter screen, interviewing for any other round) only when the current stage comes before it; otherwise nothing is added and `stage` is null. The row is added by `Tracker.addStage` inside the debrief's transaction (a savepoint of `addStage`'s own transaction), so the submission row is locked first, then the study rows. A row dated before the submission's newest row does not become its current stage (the tracker orders by date).
 8. **Mock mixes:** a mock takes the stories and probes the practice schedule offers first, then the others (a mock with everything practised recently would otherwise be empty); ordinary sessions take only those the schedule offers. The first step of a technical or system design mock takes at most two checks per weak topic, so the drill and the probes still fit in 20 minutes. A story or probe item's `why` is the session interview's chip.
 9. **Ordinary sessions** with an interview within 7 days set the time of one story or probe per 12 minutes aside first and play them last. Stories for a behavioural, hiring manager or recruiter screen round; probes for any other kind and when the kind is unknown.
 10. **A scoped session** (`companyId` or `submissionId`) takes only its topics and its topics' due cards, debrief topics first (blanked, shaky, then the rest by mastery). A company with no application gives an empty session (and an empty preview), never the unscoped one; an unknown `submissionId` is NOT_FOUND. `study.nextSession`'s `minutes` lost its contract default: the router gives 12, or 20 for a mock.
 11. **Refusals:** one new code, `point_unknown` (a practice tick that is not a point), under the new reason `practice_refused`; `already_retired` also covers a probe, and `duplicate_item` a story picked twice. The other reasons are the design's (`debrief_refused`, `question_refused`, `probes_refused`, `interview_refused`, `demand_refused`) and `story_refused` for the story bank. `StoryRefusal` in `packages/profile` uses codes of `PAGE_REFUSALS`, and the refusal test now scans `packages/profile/src/stories.ts` too.
-12. **The story bank:** reviewing a draft keeps its `origin: ai` (where the words came from) and makes it usable; Yuri editing a draft makes it `origin: yuri` and reviewed. An AI caller's edit of its own draft keeps the earlier `originNote` when none is sent. The day cap counts AI drafts created since the local day started (later reviewed or not; counted from a log since the review fixes, point 1 of the last section); the "20 waiting" cap counts unreviewed AI drafts. A missing story on delete is NOT_FOUND. The story bank's operations take the app's time zone (`profileRouter` gained `timeZone`).
+12. **The story bank:** reviewing a draft keeps its `origin: ai` (where the words came from) and makes it usable; the user editing a draft makes it `origin: yuri` and reviewed. An AI caller's edit of its own draft keeps the earlier `originNote` when none is sent. The day cap counts AI drafts created since the local day started (later reviewed or not; counted from a log since the review fixes, point 1 of the last section); the "20 waiting" cap counts unreviewed AI drafts. A missing story on delete is NOT_FOUND. The story bank's operations take the app's time zone (`profileRouter` gained `timeZone`).
 13. **`StoryBank` returns whole stories** (origin, note, review and dates too), because a session's story item carries the same `StoryView` as `profile.listStories`. A snapshot loads only `reviewed()`, so a draft can never reach a session, a mock, the war room or the sheet.
 14. **`study.company` returns more than section 2's table**, all from data: per application `postingId`, `weakTopics` (its 3 weakest topics with their pages' Summary lines) and `brief.questionsToAsk`, and `shakyProbes`, for the night-before sheet; `focus`, `totalApplications` and `noPosting` (the applications with no stored posting) for the empty states. Whether agents are on is read from `agents.list` (`enabled`), not repeated here. The brief is the last `== Company brief (agent) ==` section of the note, up to the next `== ` heading; "Questions to ask them" runs to the next of the agent's section labels.
 15. **Smaller additions to existing outputs:** `TopicView.cvEvidence`; `TopicSummary.asked` (the worst outcome in any debrief) and `cvFactor`; `Preview.stories` and `probes`; `StudyHome.debriefDue`; `StudySession.scope`, `preset` and `round`; `InterviewView.kind` and `covers`. `setInterview`'s `kind` and `covers` left out keep what is stored; null clears them. A question tagged when the debrief is saved has `tagged_by` the page or the CLI.
-16. **The debrief chip** of a round of kind `other` reads "asked in your C6 Bank round on 4 Dec · blanked" (no kind word).
+16. **The debrief chip** of a round of kind `other` reads "asked in your Acme Bank round on 4 Dec · blanked" (no kind word).
 17. **Superseded by slice 4** (the next section): the session player plays story and probe items and the debrief chip has its own style. Kept for history: **The web (only so it type-checks, builds and passes):** the session player leaves story and probe items out (`playable` in `session.ts`, as ST4 did before its screens), and the debrief chip takes the interview chip's style until slice 4 gives it one.
 
 ## Built differently (slice 4 and the sheet, the web; 2026-12-04)
@@ -515,7 +515,7 @@ Built in the `study-st6` worktree: interviews with `kind` and `covers`, debriefs
 
 Fixes from the review of the `study-st6` branch, each with its test:
 
-1. **The AI's 5-drafts-a-day cap counts creations**, not the drafts still there: `profile_story_drafts` (one row per AI draft created, purged by the next AI draft once older than the day start) is added to 0034 in place, since 0034 and 0035 are not applied anywhere real, and is hidden from the read-only role (the grant-level test now covers `profile_stories` and `profile_story_drafts`). An AI caller deleting its drafts, or Yuri editing one into his, frees nothing that day. The 20-waiting cap still counts unreviewed drafts, so deleting frees it (the day cap still holds). The probe cap already counted every probe an AI caller added that day, retired or not; a test confirms it.
+1. **The AI's 5-drafts-a-day cap counts creations**, not the drafts still there: `profile_story_drafts` (one row per AI draft created, purged by the next AI draft once older than the day start) is added to 0034 in place, since 0034 and 0035 are not applied anywhere real, and is hidden from the read-only role (the grant-level test now covers `profile_stories` and `profile_story_drafts`). An AI caller deleting its drafts, or the user editing one into their, frees nothing that day. The 20-waiting cap still counts unreviewed drafts, so deleting frees it (the day cap still holds). The probe cap already counted every probe an AI caller added that day, retired or not; a test confirms it.
 2. **The story editor is keyed by the story it edits** (`new` or its ID): switching resets the form and Save uses the ID it was opened with.
 3. **`advanceStage` adds nothing when any stage row, current or backdated, is at or past the implied stage** (`needsStage` over `TrackedSubmission.stages`, the stage of every row). On the debrief form the checkbox is unticked, disabled and explained ("the application already has a later stage") when the round's date would place the row before the application's newest stage row (a past day is dated 12:00 UTC by the tracker).
 4. **CV evidence quotes at least 15 characters and 3 words** (the contract), from an item a CV version picks (`cv_item_unused` under `demand_refused`, checked at write time only).

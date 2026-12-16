@@ -1163,7 +1163,7 @@ export const APPLY_ACTIONS = [
 export type ApplyAction = (typeof APPLY_ACTIONS)[number];
 
 /** Who wrote a value, or set a stage. */
-export const ORIGINS = ["yuri", "ai"] as const;
+export const ORIGINS = ["user", "ai"] as const;
 export type Origin = (typeof ORIGINS)[number];
 
 export const MONEY_PERIODS = ["hour", "month", "year"] as const;
@@ -1880,7 +1880,7 @@ const CvRef = z.union([IdInput, CvSlug]).meta({
 });
 
 /** Who wrote a CV item or a CV: Yuri (the page, the CLI), or Claude (chat, MCP, agents). */
-export const CV_AUTHORS = ["yuri", "claude"] as const;
+export const CV_AUTHORS = ["user", "claude"] as const;
 export type CvAuthor = (typeof CV_AUTHORS)[number];
 
 /** Claude's change to a pick that Yuri has not settled. */

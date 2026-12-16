@@ -3,7 +3,7 @@
 Recorded provider payloads: the raw records a job-data provider returned for one capped call, exactly as received. They are real job postings.
 
 * **Not committed.** This folder is git-ignored except for this file. Do not add a fixture to git, and do not copy one into a test, a document or a chat.
-* **Recorded only when Yuri asks.** Each recording is a billed provider call. Building or changing the tool is not a request to record. `scripts/record-fixture.ts` refuses to run without a terminal and waits for a typed confirmation. That is friction, not a barrier: a program such as `script` or `expect` can fake a terminal and type the word. The real limit is the cap, which the script holds to at most 50 records per call.
+* **Recorded only when you ask.** Each recording is a billed provider call. Building or changing the tool is not a request to record. `scripts/record-fixture.ts` refuses to run without a terminal and waits for a typed confirmation. That is friction, not a barrier: a program such as `script` or `expect` can fake a terminal and type the word. The real limit is the cap, which the script holds to at most 50 records per call.
 
 ## Recording one
 

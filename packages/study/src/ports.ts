@@ -13,7 +13,7 @@ export type BankStory = {
 	competencies: string[];
 	cvItemId: number | null;
 	/** `ai` for a draft Claude wrote. */
-	origin: "yuri" | "ai";
+	origin: "user" | "ai";
 	originNote: string | null;
 	/** False for an AI draft Yuri has not reviewed: never used as his. */
 	reviewed: boolean;
@@ -41,7 +41,7 @@ export type CvLine = {
 	title: string | null;
 	text: string | null;
 	/** `claude` until Yuri writes or accepts it: not his claim before. */
-	contentBy: "yuri" | "claude";
+	contentBy: "user" | "claude";
 	/** Whether any CV picks it (a settled pick, not one Claude proposed). */
 	picked: boolean;
 };

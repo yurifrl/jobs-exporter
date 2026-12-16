@@ -90,7 +90,7 @@ export function toStoryRow(row: StoredStory): StoryView {
 
 /** Who wrote an entry: everyone but the page and the CLI is AI (an agent too). */
 function originOf(startedBy: StartedBy): Origin {
-	return startedBy === "page" || startedBy === "cli" ? "yuri" : "ai";
+	return startedBy === "page" || startedBy === "cli" ? "user" : "ai";
 }
 
 function notFound(what: string, id: number): ORPCError<"NOT_FOUND", unknown> {

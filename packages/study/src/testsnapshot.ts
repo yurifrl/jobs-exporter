@@ -334,7 +334,7 @@ export function story(
 		result: "R",
 		competencies,
 		cvItemId: null,
-		origin: "yuri",
+		origin: "user",
 		originNote: null,
 		reviewed: true,
 		reviewedAt: NOW,
@@ -353,7 +353,7 @@ export function cvLine(id: number, options: Partial<CvLine> = {}): CvLine {
 		position: id,
 		title: null,
 		text: `Cut costs by ${id}%`,
-		contentBy: "yuri",
+		contentBy: "user",
 		picked: true,
 		...options,
 	};

@@ -232,7 +232,7 @@ describe.skipIf(!TEST_DATABASE_URL)("companies operations (Postgres)", () => {
 						companyId: company.id,
 						title: `Role ${i}`,
 						companyName: "Acme",
-						setBy: "yuri",
+						setBy: "user",
 					},
 					new Date(clock.getTime() + i * 1000),
 				);

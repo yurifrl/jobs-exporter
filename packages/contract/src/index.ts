@@ -644,7 +644,7 @@ export const contract = {
 				method: "POST",
 				path: "/submissions/{id}/fields",
 				summary:
-					"Add or update up to 100 form fields in one call, found by id or by label: label, type, required, position, hint, options, value (an object with the parts the type uses), originNote, overwrite. Never removes a field; a value Yuri typed is skipped unless overwrite is true",
+					"Add or update up to 100 form fields in one call, found by id or by label: label, type, required, position, hint, options, value (an object with the parts the type uses), originNote, overwrite. Never removes a field; a value the user typed is skipped unless overwrite is true",
 			})
 			.input(SetFieldsInput)
 			.output(SetFieldsOutput),
@@ -697,7 +697,7 @@ export const contract = {
 				method: "POST",
 				path: "/submissions/{id}/cv",
 				summary:
-					"Attach a CV to a submission, or detach it with versionId null: a snapshot of the CV (a copy of its texts, which later edits do not change) is stored and its plain text is written to the submission's cvText. A CV that needs Yuri's approval (Claude changed it) can be attached: the snapshot is the CV as it renders now, picks an AI added in and picks it removed out; the submission cannot be sent until Yuri reviews the CV, and attached again if his review changed it. Detaching leaves the text",
+					"Attach a CV to a submission, or detach it with versionId null: a snapshot of the CV (a copy of its texts, which later edits do not change) is stored and its plain text is written to the submission's cvText. A CV that needs the user's approval (Claude changed it) can be attached: the snapshot is the CV as it renders now, picks an AI added in and picks it removed out; the submission cannot be sent until the user reviews the CV, and attached again if their review changed it. Detaching leaves the text",
 			})
 			.input(AttachCvInput)
 			.output(Submission),
@@ -706,7 +706,7 @@ export const contract = {
 				method: "POST",
 				path: "/submissions/{id}/cover-letter",
 				summary:
-					"Write the cover letter of a submission (1 to 20000 characters): the one text sent with the application, which fills a field that asks for a cover letter. Editing the letter after Yuri was asked to approve the submission takes it out of awaiting approval. Send the letter to Yuri to review; it goes out only through the page",
+					"Write the cover letter of a submission (1 to 20000 characters): the one text sent with the application, which fills a field that asks for a cover letter. Editing the letter after the user was asked to approve the submission takes it out of awaiting approval. Send the letter to the user to review; it goes out only through the page",
 			})
 			.input(SetCoverLetterInput)
 			.output(Submission),
@@ -742,7 +742,7 @@ export const contract = {
 				method: "POST",
 				path: "/submissions/{id}/approval",
 				summary:
-					"Ask Yuri to review a submission and send it through the app: sets its state to awaiting approval and returns the link of the page's approval screen. Give him the link; you cannot submit, preview or see screenshots yourself. Refused when the form link is on LinkedIn (he applies by hand), when there is no form link, when sending through the app is turned off (SUBMIT_DRIVER; use the copy-and-paste page), when the attached CV was attached before Yuri reviewed it and still waits for his review (he reviews it on its CV page), was deleted, or no longer renders what was attached (attach it again), and when the submission is submitted or being submitted. A later change to any value takes it back out of awaiting approval",
+					"Ask the user to review a submission and send it through the app: sets its state to awaiting approval and returns the link of the page's approval screen. Give them the link; you cannot submit, preview or see screenshots yourself. Refused when the form link is on LinkedIn (they apply by hand), when there is no form link, when sending through the app is turned off (SUBMIT_DRIVER; use the copy-and-paste page), when the attached CV was attached before the user reviewed it and still waits for their review (they review it on its CV page), was deleted, or no longer renders what was attached (attach it again), and when the submission is submitted or being submitted. A later change to any value takes it back out of awaiting approval",
 			})
 			.input(ById)
 			.output(ApprovalOutput),
@@ -763,7 +763,7 @@ export const contract = {
 				method: "POST",
 				path: "/submissions/{id}/submit",
 				summary:
-					"Fill the employer's form in a browser and press its submit button, keeping evidence (the final address, the page text and two screenshots). Started by Yuri's click on the page; cannot be undone. Needs the fingerprint of the values as reviewed",
+					"Fill the employer's form in a browser and press its submit button, keeping evidence (the final address, the page text and two screenshots). Started by the user's click on the page; cannot be undone. Needs the fingerprint of the values as reviewed",
 			})
 			.input(SubmitInput)
 			.output(SubmissionAttempt),
@@ -772,7 +772,7 @@ export const contract = {
 				method: "GET",
 				path: "/submissions/{id}/attempts",
 				summary:
-					"List the previews and submits of a submission, the newest first: outcome, reason, final address and page text (the screenshots are for Yuri only)",
+					"List the previews and submits of a submission, the newest first: outcome, reason, final address and page text (the screenshots are for the user only)",
 			})
 			.input(ById)
 			.output(AttemptsOutput),
@@ -791,7 +791,7 @@ export const contract = {
 				method: "POST",
 				path: "/submissions/{id}/form/read",
 				summary:
-					"Read the application form behind a submission's form link (or a url you give) and list the fields it asks for, each marked with whether the submission already has it (POST because it calls out). Greenhouse links are read through Greenhouse's public API, other pages through Firecrawl Local, LinkedIn links never (link only: Yuri opens the page himself). Nothing is saved: add the fields with submissions.setFields. One page per call",
+					"Read the application form behind a submission's form link (or a url you give) and list the fields it asks for, each marked with whether the submission already has it (POST because it calls out). Greenhouse links are read through Greenhouse's public API, other pages through Firecrawl Local, LinkedIn links never (link only: the user opens the page themself). Nothing is saved: add the fields with submissions.setFields. One page per call",
 			})
 			.input(FormReadInput)
 			.output(FormReadOutput),
@@ -849,7 +849,7 @@ export const contract = {
 				method: "POST",
 				path: "/companies/{id}/people",
 				summary:
-					"Add a person to a company: name, optional role, LinkedIn link, message (a draft Yuri sends himself) and notes",
+					"Add a person to a company: name, optional role, LinkedIn link, message (a draft the user sends themself) and notes",
 			})
 			.input(PersonCreateInput)
 			.output(Person),
@@ -872,15 +872,15 @@ export const contract = {
 			.output(NoOutput),
 	},
 
-	// Yuri's personal data and the answer bank. The delete is open to MCP and
-	// the chat as the others are (S39); reviewing is Yuri's alone.
+	// The user's personal data and the answer bank. The delete is open to MCP and
+	// the chat as the others are (S39); reviewing is the user's alone.
 	profile: {
 		list: read
 			.route({
 				method: "GET",
 				path: "/profile/entries",
 				summary:
-					"List Yuri's profile entries (personal data and saved answers) by section and position, optionally one section or only the reviewed (reviewed=yes) or not reviewed (reviewed=no); read this before filling a form",
+					"List the user's profile entries (personal data and saved answers) by section and position, optionally one section or only the reviewed (reviewed=yes) or not reviewed (reviewed=no); read this before filling a form",
 			})
 			.input(ProfileListInput)
 			.output(ProfileListOutput),
@@ -897,7 +897,7 @@ export const contract = {
 				method: "POST",
 				path: "/profile/entries",
 				summary:
-					"Add or update up to 200 profile entries in one call, found by key (section.name): label, type, position, value (an object with the parts the type uses), originNote, sourceSubmissionId, overwrite. Never removes an entry. An entry written through MCP or the chat stays not reviewed until Yuri reviews it on the Profile page, and a reviewed entry is skipped unless overwrite is true (which makes it not reviewed again)",
+					"Add or update up to 200 profile entries in one call, found by key (section.name): label, type, position, value (an object with the parts the type uses), originNote, sourceSubmissionId, overwrite. Never removes an entry. An entry written through MCP or the chat stays not reviewed until the user reviews it on the Profile page, and a reviewed entry is skipped unless overwrite is true (which makes it not reviewed again)",
 			})
 			.input(ProfileSetInput)
 			.output(ProfileSetOutput),
@@ -917,7 +917,7 @@ export const contract = {
 				method: "POST",
 				path: "/profile/review",
 				summary:
-					"Mark profile entries as reviewed by Yuri, so they fill form fields",
+					"Mark profile entries as reviewed by the user, so they fill form fields",
 			})
 			.input(ProfileReviewInput)
 			.output(ProfileReviewOutput),
@@ -939,14 +939,14 @@ export const contract = {
 			})
 			.input(ProfileYaml)
 			.output(ProfileSetOutput),
-		// The story bank (ST6): Yuri's STAR stories. An AI caller writes only
-		// unreviewed drafts; reviewing is Yuri's alone.
+		// The story bank (ST6): the user's STAR stories. An AI caller writes only
+		// unreviewed drafts; reviewing is the user's alone.
 		listStories: read
 			.route({
 				method: "GET",
 				path: "/profile/stories",
 				summary:
-					"List the story bank: Yuri's STAR stories (title, situation, task, action, result, competencies, CV item), each with reviewed and origin; reviewed=yes only his reviewed stories, reviewed=no only drafts waiting for his review. A draft is not his until he reviews it: never present it as his",
+					"List the story bank: the user's STAR stories (title, situation, task, action, result, competencies, CV item), each with reviewed and origin; reviewed=yes only their reviewed stories, reviewed=no only drafts waiting for their review. A draft is not theirs until they review it: never present it as their",
 			})
 			.input(ProfileListStoriesInput)
 			.output(ProfileStoriesOutput),
@@ -955,7 +955,7 @@ export const contract = {
 				method: "POST",
 				path: "/profile/stories",
 				summary:
-					"Write a STAR story (id left out creates one; given, replaces it whole). From the page or the CLI it is Yuri's and reviewed. From MCP, chat or an agent it is an unreviewed draft that needs originNote (where the words came from: Yuri's own words in the conversation or a debrief note; never invent a story); at most 5 drafts a day and 20 waiting in all (draft_cap), and only an unreviewed AI draft can be replaced (story_not_draft). Refusals list every problem",
+					"Write a STAR story (id left out creates one; given, replaces it whole). From the page or the CLI it is the user's and reviewed. From MCP, chat or an agent it is an unreviewed draft that needs originNote (where the words came from: the user's own words in the conversation or a debrief note; never invent a story); at most 5 drafts a day and 20 waiting in all (draft_cap), and only an unreviewed AI draft can be replaced (story_not_draft). Refusals list every problem",
 			})
 			.input(ProfileSetStoryInput)
 			.output(ProfileStoryOutput),
@@ -968,14 +968,14 @@ export const contract = {
 			})
 			.input(ById)
 			.output(NoOutput),
-		// A person decides a story is his: not a chat or MCP tool.
+		// A person decides a story is theirs: not a chat or MCP tool.
 		reviewStory: write
 			.meta({ effect: "write", attendedOnly: true })
 			.route({
 				method: "POST",
 				path: "/profile/stories/review",
 				summary:
-					"Mark stories as reviewed by Yuri, so sessions, picks and the war room use them; page and CLI only",
+					"Mark stories as reviewed by the user, so sessions, picks and the war room use them; page and CLI only",
 			})
 			.input(ProfileReviewStoryInput)
 			.output(ProfileStoriesOutput),
@@ -1008,7 +1008,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/items",
 				summary:
-					"Add or change up to 200 library items: an item with id (its number or readable id) is changed in every CV that picks it, one without is created (kind required; a bullet needs parentId, an experience or project). slug names a new item or renames one: lower case letters, digits and single hyphens, 3 to 60 characters, with a letter. An AI may create items, change note and position, and change the text, title, link, period and weight of an item it wrote itself (contentBy claude; every CV that picks it then needs Yuri's approval again), but never those of Yuri's, nor any item's id or parent: to reword one of Yuri's, duplicate it with cv.duplicateItem, change the copy here, pick the copy and unpick the original. tags replaces an item's tags (up to 10 short labels; either caller may set them, on an existing item too). reviewed: true (Yuri marking text as read) is for a person only",
+					"Add or change up to 200 library items: an item with id (its number or readable id) is changed in every CV that picks it, one without is created (kind required; a bullet needs parentId, an experience or project). slug names a new item or renames one: lower case letters, digits and single hyphens, 3 to 60 characters, with a letter. An AI may create items, change note and position, and change the text, title, link, period and weight of an item it wrote itself (contentBy claude; every CV that picks it then needs the user's approval again), but never those of the user's, nor any item's id or parent: to reword one of the user's, duplicate it with cv.duplicateItem, change the copy here, pick the copy and unpick the original. tags replaces an item's tags (up to 10 short labels; either caller may set them, on an existing item too). reviewed: true (The user marking text as read) is for a person only",
 			})
 			.input(CvSetItemsInput)
 			.output(CvItemsOutput),
@@ -1017,7 +1017,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/items/{id}/duplicate",
 				summary:
-					"Duplicate an item: an exact copy (kind, parent, every field, note and tags; contentBy is the caller) with the id of the original plus -v2 (-v3 when that is taken, and so on), placed directly above the original in the library. An experience or a project is copied without its bullets. With inVersionId, when that CV picks the original the copy is picked directly above it (the original stays picked; by an AI the new pick is marked added, with reason, for Yuri to approve); a CV that does not pick the original is left as it is. To reword one of Yuri's items as an AI: duplicate it, change the copy with cv.setItems, pick the copy and unpick the original with cv.setPicks",
+					"Duplicate an item: an exact copy (kind, parent, every field, note and tags; contentBy is the caller) with the id of the original plus -v2 (-v3 when that is taken, and so on), placed directly above the original in the library. An experience or a project is copied without its bullets. With inVersionId, when that CV picks the original the copy is picked directly above it (the original stays picked; by an AI the new pick is marked added, with reason, for the user to approve); a CV that does not pick the original is left as it is. To reword one of the user's items as an AI: duplicate it, change the copy with cv.setItems, pick the copy and unpick the original with cv.setPicks",
 			})
 			.input(CvDuplicateItemInput)
 			.output(CvDuplicateItemOutput),
@@ -1035,7 +1035,7 @@ export const contract = {
 				method: "GET",
 				path: "/cv/versions",
 				summary:
-					"List the CVs with the CV each was forked from, who made it, its template, the linked submission, whether it needs Yuri's approval (needsApproval), how many picks carry a mark (pending), how many items it picks (itemCount) and when it was last sent (sentAt)",
+					"List the CVs with the CV each was forked from, who made it, its template, the linked submission, whether it needs the user's approval (needsApproval), how many picks carry a mark (pending), how many items it picks (itemCount) and when it was last sent (sentAt)",
 			})
 			.input(NoInput)
 			.output(CvVersionsOutput),
@@ -1053,7 +1053,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/versions",
 				summary:
-					"Make a CV: a fork of another (fromVersionId: the same picks, template and section settings), or one that picks library items (itemIds, in order, numbers or readable ids; the bullets of a picked experience or project come too unless withBullets is no), or an empty one. To tailor a CV for a submission, fork a CV with fromVersionId and submissionId, change its picks with cv.setPicks, write the brief and tell Yuri to approve it on the page. A CV an AI makes needs Yuri's approval before a submission it is attached to can be sent",
+					"Make a CV: a fork of another (fromVersionId: the same picks, template and section settings), or one that picks library items (itemIds, in order, numbers or readable ids; the bullets of a picked experience or project come too unless withBullets is no), or an empty one. To tailor a CV for a submission, fork a CV with fromVersionId and submissionId, change its picks with cv.setPicks, write the brief and tell the user to approve it on the page. A CV an AI makes needs the user's approval before a submission it is attached to can be sent",
 			})
 			.input(CvCreateVersionInput)
 			.output(CvVersion),
@@ -1062,7 +1062,7 @@ export const contract = {
 				method: "PATCH",
 				path: "/cv/versions/{id}",
 				summary:
-					"Rename a CV, link it to a submission (null clears), set its brief (what the posting asks for and the gaps; null clears), or change its template (site or classic), its section titles or the minimum skill weight. An AI's change of the template or the section settings needs Yuri's approval",
+					"Rename a CV, link it to a submission (null clears), set its brief (what the posting asks for and the gaps; null clears), or change its template (site or classic), its section titles or the minimum skill weight. An AI's change of the template or the section settings needs the user's approval",
 			})
 			.input(CvUpdateVersionInput)
 			.output(CvVersion),
@@ -1080,7 +1080,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/versions/{id}/picks",
 				summary:
-					"Change which library items a CV picks: remove (items to unpick; an experience or project takes its bullets), add ({item, after?, withBullets?}: after names a sibling, left out the item goes to its natural place; adding a bullet also picks its parent; an experience or project comes without its bullets unless withBullets is yes) and order (picks to put in this order among their siblings), applied in that order. By Yuri it applies at once. By an AI an added pick is marked added and a removed one stays marked removed, each with your reason (one line naming what the posting asks for), and the CV needs Yuri's approval before a submission it is attached to can be sent; adding back a pick you removed, or removing one you added, clears the mark",
+					"Change which library items a CV picks: remove (items to unpick; an experience or project takes its bullets), add ({item, after?, withBullets?}: after names a sibling, left out the item goes to its natural place; adding a bullet also picks its parent; an experience or project comes without its bullets unless withBullets is yes) and order (picks to put in this order among their siblings), applied in that order. By the user it applies at once. By an AI an added pick is marked added and a removed one stays marked removed, each with your reason (one line naming what the posting asks for), and the CV needs the user's approval before a submission it is attached to can be sent; adding back a pick you removed, or removing one you added, clears the mark",
 			})
 			.input(CvSetPicksInput)
 			.output(CvVersion),
@@ -1118,7 +1118,7 @@ export const contract = {
 				method: "POST",
 				path: "/cv/yaml",
 				summary:
-					"Import YAML text in the one CV format (the site's cv.yml, which also accepts summaries, highlights, and a note on a project, an experience or a bullet written as text and note). Every piece is found in the library (by its id, else by its content) or created there. target newVersion (the default, needs name) makes a new CV that picks them all in the file's order; target version (with versionId) picks into that CV what it lacks, skips a piece whose id exists in the library with other text (reported in conflicts) and unpicks nothing; target library only adds to the library. An AI's picks wait for Yuri's approval and an AI never changes an existing item's text. A file that does not parse refuses the whole import. The answer counts what happened",
+					"Import YAML text in the one CV format (the site's cv.yml, which also accepts summaries, highlights, and a note on a project, an experience or a bullet written as text and note). Every piece is found in the library (by its id, else by its content) or created there. target newVersion (the default, needs name) makes a new CV that picks them all in the file's order; target version (with versionId) picks into that CV what it lacks, skips a piece whose id exists in the library with other text (reported in conflicts) and unpicks nothing; target library only adds to the library. An AI's picks wait for the user's approval and an AI never changes an existing item's text. A file that does not parse refuses the whole import. The answer counts what happened",
 			})
 			.input(CvImportInput)
 			.output(CvImportOutput),
@@ -1127,7 +1127,7 @@ export const contract = {
 				method: "GET",
 				path: "/cv/html",
 				summary:
-					"Render a CV (id; or a snapshot of it with snapshot, or by snapshotId) as one static HTML page, in the template asked for (site or classic) or the CV's own. Picks an AI added are in and picks it removed are out, as if Yuri had approved them",
+					"Render a CV (id; or a snapshot of it with snapshot, or by snapshotId) as one static HTML page, in the template asked for (site or classic) or the CV's own. Picks an AI added are in and picks it removed are out, as if the user had approved them",
 			})
 			.input(CvHtmlInput)
 			.output(CvText),
@@ -1144,7 +1144,7 @@ export const contract = {
 
 	// Gmail through gws (SM5). An AI cannot send, search the mailbox or link a
 	// thread: `mail.send`, `mail.search` and `mail.link` are attended only (S43).
-	// An AI reads only the threads Yuri linked.
+	// An AI reads only the threads the user linked.
 	mail: {
 		search: read
 			.meta({ effect: "read", attendedOnly: true })
@@ -1198,7 +1198,7 @@ export const contract = {
 				method: "POST",
 				path: "/submissions/{id}/drafts",
 				summary:
-					"Write or change a draft message for a submission: to and cc (bare addresses), subject, plain-text body, and threadId (a linked thread's ID) to reply in it. Without draftId it makes a new draft. The draft stays in the app; Yuri reviews and sends it on the submission's page, you cannot send. A draft Yuri wrote is changed only with overwrite true",
+					"Write or change a draft message for a submission: to and cc (bare addresses), subject, plain-text body, and threadId (a linked thread's ID) to reply in it. Without draftId it makes a new draft. The draft stays in the app; the user reviews and sends it on the submission's page, you cannot send. A draft the user wrote is changed only with overwrite true",
 			})
 			.input(MailSetDraftInput)
 			.output(MailDraft),
@@ -1216,22 +1216,22 @@ export const contract = {
 				method: "DELETE",
 				path: "/submissions/{id}/drafts/{draftId}",
 				summary:
-					"Delete a draft that was not sent; cannot be undone. A sent draft stays as the record, and a draft Yuri wrote is refused to an AI caller",
+					"Delete a draft that was not sent; cannot be undone. A sent draft stays as the record, and a draft the user wrote is refused to an AI caller",
 			})
 			.input(MailDraftRefInput)
 			.output(NoOutput),
-		// Yuri's click on the page: not a chat or MCP tool.
+		// The user's click on the page: not a chat or MCP tool.
 		send: write
 			.meta({ effect: "write", attendedOnly: true })
 			.route({
 				method: "POST",
 				path: "/submissions/{id}/drafts/{draftId}/send",
 				summary:
-					"Send a draft from Yuri's Gmail, in its thread when it has one, and record it as sent; page and CLI only",
+					"Send a draft from the user's Gmail, in its thread when it has one, and record it as sent; page and CLI only",
 			})
 			.input(MailDraftRefInput)
 			.output(MailDraft),
-		// Yuri's check in Gmail after a send that ended without an answer.
+		// The user's check in Gmail after a send that ended without an answer.
 		resolveDraft: write
 			.meta({ effect: "write", attendedOnly: true })
 			.route({
@@ -1283,7 +1283,7 @@ export const contract = {
 				method: "POST",
 				path: "/agents/{name}/runs",
 				summary:
-					"Start an agent run with its inputs (a list of name and value, as text). It runs on the worker in the background; this returns the run at once, in status running. Tell Yuri to watch it on the Agents tab of the page (#agents). Refused when running agents is turned off",
+					"Start an agent run with its inputs (a list of name and value, as text). It runs on the worker in the background; this returns the run at once, in status running. Tell the user to watch it on the Agents tab of the page (#agents). Refused when running agents is turned off",
 			})
 			.input(AgentRunInput)
 			.output(AgentRun),
@@ -1323,7 +1323,7 @@ export const contract = {
 					method: "POST",
 					path: "/agents/chats",
 					summary:
-						"Start a sandbox chat: an agent in its own ax sandbox (AGENTS_RUNTIME=substrate), with a first message. Without agent it is a blank chat with only a harness (page and CLI only). Returns the chat at once, in state starting; tell Yuri to watch it at #agents/<id>",
+						"Start a sandbox chat: an agent in its own ax sandbox (AGENTS_RUNTIME=substrate), with a first message. Without agent it is a blank chat with only a harness (page and CLI only). Returns the chat at once, in state starting; tell the user to watch it at #agents/<id>",
 				})
 				.input(AgentChatCreateInput)
 				.output(AgentChat),
@@ -1489,18 +1489,18 @@ export const contract = {
 				method: "GET",
 				path: "/study/companies/{companyId}",
 				summary:
-					"The company war room: the company, its linked applications (at most 50) with their real stage rows, interview (kind, covers, picked stories), debriefs, readiness and the company-brief note section; the topics the open roles share, every question asked in Yuri's debriefs, reviewed stories for the next round, what a 12-minute session scoped to the company holds, and the people. Only what the data holds: no predicted stage, nothing filled in when missing. With no linked application, candidates lists the unlinked ones with the same company name",
+					"The company war room: the company, its linked applications (at most 50) with their real stage rows, interview (kind, covers, picked stories), debriefs, readiness and the company-brief note section; the topics the open roles share, every question asked in the user's debriefs, reviewed stories for the next round, what a 12-minute session scoped to the company holds, and the people. Only what the data holds: no predicted stage, nothing filled in when missing. With no linked application, candidates lists the unlinked ones with the same company name",
 			})
 			.input(StudyCompanyInput)
 			.output(StudyCompany),
-		// Yuri's own report of an interview: page and CLI only.
+		// The user's own report of an interview: page and CLI only.
 		debrief: write
 			.meta({ effect: "write", attendedOnly: true })
 			.route({
 				method: "POST",
 				path: "/study/debriefs",
 				summary:
-					"Record what Yuri was asked in an interview round (kind, the day held, not after today) and how each question went (nailed, shaky, blanked), each optionally tagged with a topic; advanceStage also moves the application to the stage the round implies, dated that day. Page and CLI only",
+					"Record what the user was asked in an interview round (kind, the day held, not after today) and how each question went (nailed, shaky, blanked), each optionally tagged with a topic; advanceStage also moves the application to the stage the round implies, dated that day. Page and CLI only",
 			})
 			.input(StudyDebriefInput)
 			.output(StudyDebriefOutput),
@@ -1528,7 +1528,7 @@ export const contract = {
 				method: "GET",
 				path: "/study/debriefs",
 				summary:
-					"List Yuri's debriefs (newest round first), of one submission or of a company's applications, or all: kind, the day held, the note and each question with its outcome and topic slug (null when untagged). A question asked in an interview outranks a posting as demand evidence",
+					"List the user's debriefs (newest round first), of one submission or of a company's applications, or all: kind, the day held, the note and each question with its outcome and topic slug (null when untagged). A question asked in an interview outranks a posting as demand evidence",
 			})
 			.input(StudyListDebriefsInput)
 			.output(StudyListDebriefsOutput),
@@ -1564,7 +1564,7 @@ export const contract = {
 				method: "POST",
 				path: "/study/probes",
 				summary:
-					"Add up to 15 probes, all or nothing: a question an interviewer may ask about one of Yuri's own CV lines (a bullet, experience, project, highlight or summary that a CV picks and that Yuri wrote or accepted), with 2 to 5 points a strong answer covers (what to say, never facts about Yuri). At most 5 live probes per item, no repeated question; AI callers may add 15 a day in all",
+					"Add up to 15 probes, all or nothing: a question an interviewer may ask about one of the user's own CV lines (a bullet, experience, project, highlight or summary that a CV picks and that the user wrote or accepted), with 2 to 5 points a strong answer covers (what to say, never facts about the user). At most 5 live probes per item, no repeated question; AI callers may add 15 a day in all",
 			})
 			.input(StudyAddProbesInput)
 			.output(StudyProbesOutput),
@@ -1591,7 +1591,7 @@ export const contract = {
 				method: "POST",
 				path: "/study/practice",
 				summary:
-					"Record a practice of a reviewed story or a live probe: the points said (covered: a story's STAR parts 0 to 3, a probe's points) and Yuri's own grade (nailed, shaky, blanked). Only the page and the CLI record it: MCP, chat and agents are answered with recorded false",
+					"Record a practice of a reviewed story or a live probe: the points said (covered: a story's STAR parts 0 to 3, a probe's points) and the user's own grade (nailed, shaky, blanked). Only the page and the CLI record it: MCP, chat and agents are answered with recorded false",
 			})
 			.input(StudyPracticeInput)
 			.output(StudyPracticeOutput),
@@ -1710,7 +1710,7 @@ export const contract = {
 				method: "POST",
 				path: "/study/topics/{topic}/page/blocks/{block}/answers",
 				summary:
-					"Answer a check (choice, numeric, order, or an exercise: sql with a query, manifest with YAML, shell with the answer text and the lines typed), mark a clip watched or skipped, or send a drill run (choices: the option picked at each step, start to end; the verdict scores it against the rubric); the verdict comes from the block's own checker, against the page version given (or the current one). A sql query runs on the check's dataset in the server's sandboxed SQL engine; when it is wrong, the check's pitfalls run too and a matching one gives a hint. An answer the check cannot grade is refused as bad_answer and not recorded (a query that fails or times out: query_failed, query_timeout; YAML that does not parse: yaml_invalid). TOO_MANY_REQUESTS engine_busy when the SQL engine's queue is full or the caller's budget is used up (60 queries a minute for Yuri; 30 for AI callers together, who also hold at most half the queue); SERVICE_UNAVAILABLE engine_unavailable when the server runs no SQL engine, or (with retry: true, nothing recorded) when the engine did not start within 30 s; try again then. An AI caller's answer (chat, MCP, an agent) gets its verdict but is not recorded (recorded is false): it never counts toward mastery, evidence or the score",
+					"Answer a check (choice, numeric, order, or an exercise: sql with a query, manifest with YAML, shell with the answer text and the lines typed), mark a clip watched or skipped, or send a drill run (choices: the option picked at each step, start to end; the verdict scores it against the rubric); the verdict comes from the block's own checker, against the page version given (or the current one). A sql query runs on the check's dataset in the server's sandboxed SQL engine; when it is wrong, the check's pitfalls run too and a matching one gives a hint. An answer the check cannot grade is refused as bad_answer and not recorded (a query that fails or times out: query_failed, query_timeout; YAML that does not parse: yaml_invalid). TOO_MANY_REQUESTS engine_busy when the SQL engine's queue is full or the caller's budget is used up (60 queries a minute for the user; 30 for AI callers together, who also hold at most half the queue); SERVICE_UNAVAILABLE engine_unavailable when the server runs no SQL engine, or (with retry: true, nothing recorded) when the engine did not start within 30 s; try again then. An AI caller's answer (chat, MCP, an agent) gets its verdict but is not recorded (recorded is false): it never counts toward mastery, evidence or the score",
 			})
 			.input(StudyAnswerInput)
 			.output(StudyAnswerOutput),
@@ -1719,7 +1719,7 @@ export const contract = {
 				method: "POST",
 				path: "/study/run",
 				summary:
-					"Run a query on a sql check's dataset and see its own rows (at most 50 of up to 1,000), not compared with the expected result and not recorded: as often as you like, within the engine's budget (60 queries a minute for Yuri; 30 for AI callers together). One SELECT, WITH … SELECT, VALUES or TABLE, read only, in a fresh in-memory Postgres holding only the dataset; stopped after 4 s. A query that fails comes back as error (query_failed with Postgres's message and position, or query_timeout), not as a refusal. BAD_REQUEST wrong_kind for a block that is not a sql check; TOO_MANY_REQUESTS engine_busy; SERVICE_UNAVAILABLE engine_unavailable (with retry: true when the engine did not start within 30 s; the 4 s starts once it has)",
+					"Run a query on a sql check's dataset and see its own rows (at most 50 of up to 1,000), not compared with the expected result and not recorded: as often as you like, within the engine's budget (60 queries a minute for the user; 30 for AI callers together). One SELECT, WITH … SELECT, VALUES or TABLE, read only, in a fresh in-memory Postgres holding only the dataset; stopped after 4 s. A query that fails comes back as error (query_failed with Postgres's message and position, or query_timeout), not as a refusal. BAD_REQUEST wrong_kind for a block that is not a sql check; TOO_MANY_REQUESTS engine_busy; SERVICE_UNAVAILABLE engine_unavailable (with retry: true when the engine did not start within 30 s; the 4 s starts once it has)",
 			})
 			.input(StudyRunExerciseInput)
 			.output(StudyRunExerciseOutput),

@@ -109,7 +109,7 @@ describe.skipIf(!databaseUrl)(
 				{
 					title: "Engineer",
 					companyName: "Acme",
-					setBy: "yuri",
+					setBy: "user",
 					...overrides,
 				},
 				now,
@@ -125,7 +125,7 @@ describe.skipIf(!databaseUrl)(
 				submissionId: id,
 				items,
 				origin: "ai",
-				protectYuriValues: false,
+				protectUserValues: false,
 				now: NOW,
 				...extra,
 			});
@@ -532,7 +532,7 @@ describe.skipIf(!databaseUrl)(
 				expect(before).toMatchObject({ valueOrigin: "ai", updatedAt: NOW });
 
 				await put(id, [{ label: "A", value: { text: "x" } }], {
-					origin: "yuri",
+					origin: "user",
 					now: LATER,
 				});
 				const same = (await fieldsOf(id))[0];
@@ -556,12 +556,12 @@ describe.skipIf(!databaseUrl)(
 				});
 
 				await put(id, [{ label: "A", value: { text: "y" } }], {
-					origin: "yuri",
+					origin: "user",
 					now: LATER,
 				});
 				expect((await fieldsOf(id))[0]).toMatchObject({
 					value: { text: "y" },
-					valueOrigin: "yuri",
+					valueOrigin: "user",
 					originNote: null,
 					updatedAt: LATER,
 				});
@@ -608,7 +608,7 @@ describe.skipIf(!databaseUrl)(
 					id,
 					[{ label: "Full name", type: "text", value: { text: "Yuri" } }],
 					{
-						origin: "yuri",
+						origin: "user",
 					},
 				);
 				const fieldId = (await fieldsOf(id))[0]?.id as number;
@@ -623,7 +623,7 @@ describe.skipIf(!databaseUrl)(
 							originNote: "ignored",
 						},
 					],
-					{ protectYuriValues: true, now: LATER },
+					{ protectUserValues: true, now: LATER },
 				);
 				expect(result?.skipped).toEqual([
 					{ id: fieldId, label: "New", reason: expect.any(String) },
@@ -631,7 +631,7 @@ describe.skipIf(!databaseUrl)(
 				expect(result?.fields[0]).toMatchObject({
 					label: "New",
 					value: { text: "Yuri" },
-					valueOrigin: "yuri",
+					valueOrigin: "user",
 					originNote: null,
 				});
 			});
@@ -642,13 +642,13 @@ describe.skipIf(!databaseUrl)(
 					id,
 					[{ label: "A", type: "yes_no", value: { yesNo: true } }],
 					{
-						origin: "yuri",
+						origin: "user",
 					},
 				);
 				const result = await put(
 					id,
 					[{ label: "A", value: { text: "not a yes or no" } }],
-					{ protectYuriValues: true },
+					{ protectUserValues: true },
 				);
 				expect(result?.skipped).toHaveLength(1);
 			});
@@ -656,10 +656,10 @@ describe.skipIf(!databaseUrl)(
 			it("skips a null value too", async () => {
 				const id = await make();
 				await put(id, [{ label: "A", type: "text", value: { text: "x" } }], {
-					origin: "yuri",
+					origin: "user",
 				});
 				const result = await put(id, [{ label: "A", value: null }], {
-					protectYuriValues: true,
+					protectUserValues: true,
 				});
 				expect(result?.skipped).toHaveLength(1);
 				expect(result?.fields[0]?.value).toEqual({ text: "x" });
@@ -667,13 +667,13 @@ describe.skipIf(!databaseUrl)(
 
 			it("replaces a value Yuri typed with overwrite, or for an unprotected caller", async () => {
 				const id = await make();
-				await put(id, [{ label: "A", type: "text", value: { text: "yuri" } }], {
-					origin: "yuri",
+				await put(id, [{ label: "A", type: "text", value: { text: "user" } }], {
+					origin: "user",
 				});
 				const forced = await put(
 					id,
 					[{ label: "A", value: { text: "forced" }, overwrite: true }],
-					{ protectYuriValues: true },
+					{ protectUserValues: true },
 				);
 				expect(forced?.skipped).toEqual([]);
 				expect(forced?.fields[0]).toMatchObject({
@@ -681,11 +681,11 @@ describe.skipIf(!databaseUrl)(
 					valueOrigin: "ai",
 				});
 
-				await put(id, [{ label: "A", value: { text: "yuri again" } }], {
-					origin: "yuri",
+				await put(id, [{ label: "A", value: { text: "user again" } }], {
+					origin: "user",
 				});
 				const open = await put(id, [{ label: "A", value: { text: "open" } }], {
-					protectYuriValues: false,
+					protectUserValues: false,
 				});
 				expect(open?.fields[0]?.value).toEqual({ text: "open" });
 			});
@@ -694,7 +694,7 @@ describe.skipIf(!databaseUrl)(
 				const id = await make();
 				await put(id, [{ label: "A", type: "text", value: { text: "one" } }]);
 				const result = await put(id, [{ label: "A", value: { text: "two" } }], {
-					protectYuriValues: true,
+					protectUserValues: true,
 				});
 				expect(result?.skipped).toEqual([]);
 				expect(result?.fields[0]?.value).toEqual({ text: "two" });
@@ -812,7 +812,7 @@ describe.skipIf(!databaseUrl)(
 					await put(
 						id,
 						[{ label: "A", type: "text", value: { text: "mine" } }],
-						{ origin: "yuri" },
+						{ origin: "user" },
 					);
 					const result = await put(
 						id,
@@ -823,7 +823,7 @@ describe.skipIf(!databaseUrl)(
 								profileKey: "identity.full_name",
 							},
 						],
-						{ protectYuriValues: true },
+						{ protectUserValues: true },
 					);
 					expect(result?.skipped).toHaveLength(1);
 					expect(result?.fields[0]).toMatchObject({
@@ -869,7 +869,7 @@ describe.skipIf(!databaseUrl)(
 		});
 
 		describe("addStage and deleteStage", () => {
-			const base = { setBy: "yuri", timeZone: ZONE } as const;
+			const base = { setBy: "user", timeZone: ZONE } as const;
 
 			it("enters the stage at the clock and it becomes the current stage", async () => {
 				const id = await make();
@@ -1056,14 +1056,14 @@ describe.skipIf(!databaseUrl)(
 				await addStage(db, {
 					submissionId: first,
 					stage: "applied",
-					setBy: "yuri",
+					setBy: "user",
 					now: new Date("2026-11-05T10:00:00Z"),
 					timeZone: ZONE,
 				});
 				await addStage(db, {
 					submissionId: third,
 					stage: "applied",
-					setBy: "yuri",
+					setBy: "user",
 					now: new Date("2026-11-04T10:00:00Z"),
 					timeZone: ZONE,
 				});
@@ -1154,7 +1154,7 @@ describe.skipIf(!databaseUrl)(
 					submissionId: id,
 					stage: "interviewing",
 					personId: 3,
-					setBy: "yuri",
+					setBy: "user",
 					now: NOW,
 					timeZone: ZONE,
 				});
@@ -1162,7 +1162,7 @@ describe.skipIf(!databaseUrl)(
 					submissionId: id,
 					stage: "offer",
 					personId: 4,
-					setBy: "yuri",
+					setBy: "user",
 					now: NOW,
 					timeZone: ZONE,
 				});

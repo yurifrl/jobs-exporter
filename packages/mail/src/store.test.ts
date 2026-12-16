@@ -50,7 +50,7 @@ describe.skipIf(!databaseUrl)("linked threads (Postgres)", () => {
 		});
 		const again = await linkThread(
 			state.db,
-			thread({ linkedBy: "yuri", subject: "other" }),
+			thread({ linkedBy: "user", subject: "other" }),
 			LATER,
 		);
 		expect(again.created).toBe(false);
@@ -144,7 +144,7 @@ describe.skipIf(!databaseUrl)("drafts (Postgres)", () => {
 		});
 		const empty = await createDraft(
 			state.db,
-			{ submissionId: 1, origin: "yuri" },
+			{ submissionId: 1, origin: "user" },
 			NOW,
 		);
 		expect(empty).toMatchObject({ to: [], cc: [], subject: "", body: "" });
@@ -159,14 +159,14 @@ describe.skipIf(!databaseUrl)("drafts (Postgres)", () => {
 		await expect(
 			createDraft(
 				state.db,
-				{ submissionId: 1, to: ["Sam <sam@acme.test>"], origin: "yuri" },
+				{ submissionId: 1, to: ["Sam <sam@acme.test>"], origin: "user" },
 				NOW,
 			),
 		).rejects.toThrow(MailInputError);
 		await expect(
 			createDraft(
 				state.db,
-				{ submissionId: 1, cc: ["nope"], origin: "yuri" },
+				{ submissionId: 1, cc: ["nope"], origin: "user" },
 				NOW,
 			),
 		).rejects.toThrow('cc: "nope" is not an email address');
@@ -178,7 +178,7 @@ describe.skipIf(!databaseUrl)("drafts (Postgres)", () => {
 		await expect(
 			createDraft(
 				state.db,
-				{ submissionId: 1, threadId: other.id, origin: "yuri" },
+				{ submissionId: 1, threadId: other.id, origin: "user" },
 				NOW,
 			),
 		).rejects.toThrow(MailThreadError);
@@ -193,7 +193,7 @@ describe.skipIf(!databaseUrl)("drafts (Postgres)", () => {
 				to: ["sam@acme.test"],
 				subject: "A",
 				body: "B",
-				origin: "yuri",
+				origin: "user",
 			},
 			NOW,
 		);
@@ -201,7 +201,7 @@ describe.skipIf(!databaseUrl)("drafts (Postgres)", () => {
 			state.db,
 			1,
 			draft.id,
-			{ subject: "A", origin: "yuri" },
+			{ subject: "A", origin: "user" },
 			LATER,
 		);
 		expect(same?.updatedAt).toEqual(NOW);
@@ -242,7 +242,7 @@ describe.skipIf(!databaseUrl)("drafts (Postgres)", () => {
 		const { thread: linked } = await linkThread(state.db, thread(), NOW);
 		const draft = await createDraft(
 			state.db,
-			{ submissionId: 1, threadId: linked.id, body: "text", origin: "yuri" },
+			{ submissionId: 1, threadId: linked.id, body: "text", origin: "user" },
 			NOW,
 		);
 		await unlinkThread(state.db, 1, linked.id);
@@ -255,7 +255,7 @@ describe.skipIf(!databaseUrl)("drafts (Postgres)", () => {
 	it("deletes a draft; missing gives false", async () => {
 		const draft = await createDraft(
 			state.db,
-			{ submissionId: 1, origin: "yuri" },
+			{ submissionId: 1, origin: "user" },
 			NOW,
 		);
 		expect(await deleteDraft(state.db, 2, draft.id)).toBe(false);
@@ -296,7 +296,7 @@ describe.skipIf(!databaseUrl)("sending a draft (Postgres)", () => {
 		const calls: unknown[] = [];
 		const sent = await sendDraft(
 			state.db,
-			{ submissionId: 1, draftId: draft.id, sentBy: "yuri", send: ok(calls) },
+			{ submissionId: 1, draftId: draft.id, sentBy: "user", send: ok(calls) },
 			LATER,
 		);
 		expect(calls).toEqual([
@@ -320,7 +320,7 @@ describe.skipIf(!databaseUrl)("sending a draft (Postgres)", () => {
 			gmailThreadId: "t9",
 			subject: "Thanks",
 			participants: ["sam@acme.test", "kim@acme.test"],
-			linkedBy: "yuri",
+			linkedBy: "user",
 			lastMessageAt: LATER,
 		});
 		expect(sent?.threadId).toBe(linked?.id);
@@ -332,7 +332,7 @@ describe.skipIf(!databaseUrl)("sending a draft (Postgres)", () => {
 		const calls: unknown[] = [];
 		const sent = await sendDraft(
 			state.db,
-			{ submissionId: 1, draftId: draft.id, sentBy: "yuri", send: ok(calls) },
+			{ submissionId: 1, draftId: draft.id, sentBy: "user", send: ok(calls) },
 			LATER,
 		);
 		expect(calls[0]).toMatchObject({ gmailThreadId: "t1" });
@@ -348,7 +348,7 @@ describe.skipIf(!databaseUrl)("sending a draft (Postgres)", () => {
 				{
 					submissionId: 1,
 					draftId: draft.id,
-					sentBy: "yuri",
+					sentBy: "user",
 					send: async () => {
 						throw new GwsError("Insufficient Permission", 1);
 					},
@@ -373,7 +373,7 @@ describe.skipIf(!databaseUrl)("sending a draft (Postgres)", () => {
 			{
 				submissionId: 1,
 				draftId: draft.id,
-				sentBy: "yuri",
+				sentBy: "user",
 				send: async () => {
 					seen.push((await getDraft(state.db, 1, draft.id))?.status ?? "none");
 					second = await sendDraft(
@@ -381,7 +381,7 @@ describe.skipIf(!databaseUrl)("sending a draft (Postgres)", () => {
 						{
 							submissionId: 1,
 							draftId: draft.id,
-							sentBy: "yuri",
+							sentBy: "user",
 							send: async () => {
 								throw new Error("sent twice");
 							},
@@ -407,7 +407,7 @@ describe.skipIf(!databaseUrl)("sending a draft (Postgres)", () => {
 				{
 					submissionId: 1,
 					draftId: draft.id,
-					sentBy: "yuri",
+					sentBy: "user",
 					send: async () => {
 						throw new GwsError("Insufficient Permission", 1, false);
 					},
@@ -426,7 +426,7 @@ describe.skipIf(!databaseUrl)("sending a draft (Postgres)", () => {
 				{
 					submissionId: 1,
 					draftId: draft.id,
-					sentBy: "yuri",
+					sentBy: "user",
 					send: async () => {
 						throw new GwsError(
 							"gws did not answer within 30000 ms",
@@ -460,7 +460,7 @@ describe.skipIf(!databaseUrl)("sending a draft (Postgres)", () => {
 					{
 						submissionId: 1,
 						draftId: draft.id,
-						sentBy: "yuri",
+						sentBy: "user",
 						send: ok(calls),
 					},
 					LATER,
@@ -510,7 +510,7 @@ describe.skipIf(!databaseUrl)("sending a draft (Postgres)", () => {
 		await expect(
 			sendDraft(
 				state.db,
-				{ submissionId: 1, draftId: draft.id, sentBy: "yuri", send: ok(calls) },
+				{ submissionId: 1, draftId: draft.id, sentBy: "user", send: ok(calls) },
 				LATER,
 			),
 		).rejects.toThrow("no recipient");
@@ -522,13 +522,13 @@ describe.skipIf(!databaseUrl)("sending a draft (Postgres)", () => {
 		const calls: unknown[] = [];
 		await sendDraft(
 			state.db,
-			{ submissionId: 1, draftId: draft.id, sentBy: "yuri", send: ok(calls) },
+			{ submissionId: 1, draftId: draft.id, sentBy: "user", send: ok(calls) },
 			LATER,
 		);
 		await expect(
 			sendDraft(
 				state.db,
-				{ submissionId: 1, draftId: draft.id, sentBy: "yuri", send: ok(calls) },
+				{ submissionId: 1, draftId: draft.id, sentBy: "user", send: ok(calls) },
 				LATER,
 			),
 		).rejects.toThrow(MailStateError);
@@ -550,7 +550,7 @@ describe.skipIf(!databaseUrl)("sending a draft (Postgres)", () => {
 				{
 					submissionId: 1,
 					draftId: draft.id,
-					sentBy: "yuri",
+					sentBy: "user",
 					send: async (message) => {
 						calls.push(message);
 						await new Promise((resolve) => setTimeout(resolve, 100));
@@ -573,14 +573,14 @@ describe.skipIf(!databaseUrl)("sending a draft (Postgres)", () => {
 		expect(
 			await sendDraft(
 				state.db,
-				{ submissionId: 1, draftId: 999, sentBy: "yuri", send },
+				{ submissionId: 1, draftId: 999, sentBy: "user", send },
 				LATER,
 			),
 		).toBeNull();
 		expect(
 			await sendDraft(
 				state.db,
-				{ submissionId: 2, draftId: draft.id, sentBy: "yuri", send },
+				{ submissionId: 2, draftId: draft.id, sentBy: "user", send },
 				LATER,
 			),
 		).toBeNull();

@@ -803,7 +803,7 @@ export const exampleSqlDataset: SqlDataset = {
 /** A simulated cluster for the shell mock: one pod of `checkout` is OOMKilled. */
 export const exampleShellDataset: ShellDataset = {
 	host: "bastion",
-	user: "yuri",
+	user: "user",
 	cwd: "~",
 	commands: [
 		{

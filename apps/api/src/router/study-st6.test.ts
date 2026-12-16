@@ -155,12 +155,12 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		);
 		const s1 = await createSubmission(
 			db,
-			{ title: "SRE", companyName: "C6 Bank", setBy: "yuri" },
+			{ title: "SRE", companyName: "C6 Bank", setBy: "user" },
 			saved,
 		);
 		const s2 = await createSubmission(
 			db,
-			{ title: "Platform Engineer", companyName: "C6 Bank", setBy: "yuri" },
+			{ title: "Platform Engineer", companyName: "C6 Bank", setBy: "user" },
 			saved,
 		);
 		for (const id of [s1, s2])
@@ -170,7 +170,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 			stage: "interviewing",
 			date: "2026-12-02",
 			note: "first call with Ana",
-			setBy: "yuri",
+			setBy: "user",
 			now: clock,
 			timeZone: TZ,
 		});
@@ -311,12 +311,12 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		const company = await call(r.companies.create, { name: "Acme Inc" }, page);
 		const same = await createSubmission(
 			db,
-			{ title: "SRE", companyName: "ACME", setBy: "yuri" },
+			{ title: "SRE", companyName: "ACME", setBy: "user" },
 			clock,
 		);
 		await createSubmission(
 			db,
-			{ title: "SRE", companyName: "Other Co", setBy: "yuri" },
+			{ title: "SRE", companyName: "Other Co", setBy: "user" },
 			clock,
 		);
 		const view = await call(r.study.company, { companyId: company.id }, page);
@@ -351,23 +351,23 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		const r = router();
 		const s1 = await createSubmission(
 			db,
-			{ title: "SRE", companyName: "C6 Bank", setBy: "yuri" },
+			{ title: "SRE", companyName: "C6 Bank", setBy: "user" },
 			saved,
 		);
 		const s2 = await createSubmission(
 			db,
-			{ title: "Platform", companyName: "Acme", setBy: "yuri" },
+			{ title: "Platform", companyName: "Acme", setBy: "user" },
 			saved,
 		);
 		const s3 = await createSubmission(
 			db,
-			{ title: "SRE", companyName: "Globex", setBy: "yuri" },
+			{ title: "SRE", companyName: "Globex", setBy: "user" },
 			saved,
 		);
 		await addStage(db, {
 			submissionId: s3,
 			stage: "interviewing",
-			setBy: "yuri",
+			setBy: "user",
 			now: clock,
 			timeZone: TZ,
 		});
@@ -444,7 +444,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		const r = router();
 		const s1 = await createSubmission(
 			db,
-			{ title: "SRE", companyName: "C6 Bank", setBy: "yuri" },
+			{ title: "SRE", companyName: "C6 Bank", setBy: "user" },
 			clock,
 		);
 		const debrief = (text: string) =>
@@ -476,7 +476,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 		const r = router();
 		const s1 = await createSubmission(
 			db,
-			{ title: "SRE", companyName: "C6 Bank", setBy: "yuri" },
+			{ title: "SRE", companyName: "C6 Bank", setBy: "user" },
 			clock,
 		);
 		const input = {

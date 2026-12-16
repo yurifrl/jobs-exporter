@@ -172,7 +172,7 @@ No code in the packages or the worker may reach the network except through `pack
 
 ## Recording a fixture
 
-`bun scripts/record-fixture.ts`. Instructions are in `fixtures/README.md`; run it only when Yuri asks.
+`bun scripts/record-fixture.ts`. Instructions are in `fixtures/README.md`; run it only when the user asks.
 
 * `--cap` 1 to 50, required, no default. `--max-age-days` 1 to 30. Both are checked again where the request is built.
 * It refuses to run without a terminal and waits for the typed word `record`. That is friction, not a barrier; the cap is the real limit.
@@ -200,6 +200,6 @@ Secrets come from 1Password: the tracked `.env.op` holds `op://` references only
 
 * One file, `compose.yaml`; no `docker/` folder (D59). Services: `postgres`, `temporal`, `migrate` (one-shot, `restart: on-failure:3`), `api`, `worker`.
 * `postgres:18` with `POSTGRES_DB=exporter` and no init script. `migrate` creates the role `exporter_readonly`, takes CONNECT on `exporter` from PUBLIC and gives it to the role, with read-only transactions by default. Unlike the old init script, it does not revoke CONNECT on the server's other databases.
-* `temporal` is Temporal's dev server, `temporalio/temporal:1.5.1` (`temporal server start-dev --db-filename /data/temporal.db --namespace default`), as in Yuri's other projects. SQLite lives in the bind mount `.tmp/temporal` (git-ignored; the image runs as uid 1000, so a root-owned named volume would not do); `task up` creates it. Its UI is on 8233 and its write actions are not disabled: the dev server has no switch for it. The health check runs `temporal operator cluster health` inside the container.
+* `temporal` is Temporal's dev server, `temporalio/temporal:1.5.1` (`temporal server start-dev --db-filename /data/temporal.db --namespace default`). SQLite lives in the bind mount `.tmp/temporal` (git-ignored; the image runs as uid 1000, so a root-owned named volume would not do); `task up` creates it. Its UI is on 8233 and its write actions are not disabled: the dev server has no switch for it. The health check runs `temporal operator cluster health` inside the container.
 * Scripts: `db:up` (`docker compose up -d --wait postgres && bun run migrate`), `db:down`, `db:wipe` (removes the container and the volume `exporter-postgres-data`), `up`, `down`. Every published port binds to 127.0.0.1.
 * **The full `docker compose up` has not run end to end.** This machine's `docker` is the "mocker" wrapper over Apple's container tool, which does not resolve service names, does not expand `${VAR:?}` inside values, and ignores `depends_on` conditions. Outside containers, a local Temporal dev server, the worker on Node and the API on Bun answered `ping` over HTTP, the CLI and MCP (2026-11-21).

@@ -155,7 +155,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			expect(byId.get(rust.id)?.usedIn).toEqual([]);
 			expect(byId.get(go.id)).toMatchObject({
 				slug: "skill-go",
-				contentBy: "yuri",
+				contentBy: "user",
 			});
 
 			const rest = await call(
@@ -223,7 +223,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				slug: "skill-go-v2",
 				title: "Go",
 				weight: 9,
-				contentBy: "yuri",
+				contentBy: "user",
 			});
 			expect(
 				(await call(router().cv.getVersion, { id: cv.id }, cli)).items.length,
@@ -267,7 +267,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				needsApproval: false,
 				pending: 0,
 				snapshot: null,
-				createdBy: "yuri",
+				createdBy: "user",
 			});
 			expect(base.items.map((i) => i.slug)).toEqual(["skill-go", "rust"]);
 
@@ -337,7 +337,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				id: fork.id,
 				fromVersionId: base.id,
 				fromVersionName: "General",
-				createdBy: "yuri",
+				createdBy: "user",
 				submissionId: null,
 				template: "classic",
 				needsApproval: false,
@@ -356,7 +356,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 					{ id: fork.id, name: "Tailored 2" },
 				],
 				pending: null,
-				contentBy: "yuri",
+				contentBy: "user",
 			});
 
 			await call(router().cv.deleteVersion, { id: fork.id }, cli);
@@ -439,8 +439,8 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 		test("the page and the CLI are Yuri; chat, MCP and agents are Claude", async () => {
 			const { go, rust } = await seed();
 			for (const [startedBy, author] of [
-				["page", "yuri"],
-				["cli", "yuri"],
+				["page", "user"],
+				["cli", "user"],
 				["chat", "claude"],
 				["mcp", "claude"],
 				["agent", "claude"],
@@ -484,7 +484,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 				{ items: [{ id: "zig", reviewed: true }] },
 				cli,
 			);
-			expect(read.items[0]?.contentBy).toBe("yuri");
+			expect(read.items[0]?.contentBy).toBe("user");
 		});
 
 		test("Claude's picks are marked with a reason, and Yuri settles them with cv.review", async () => {
@@ -792,7 +792,7 @@ describe.skipIf(!TEST_DATABASE_URL)("CV operations (Postgres)", () => {
 			);
 			expect(byClaude.items[0]).toMatchObject({
 				tags: ["lang"],
-				contentBy: "yuri",
+				contentBy: "user",
 			});
 			const bad = await failure(
 				call(r.cv.setItems, { items: [{ id: go.id, tags: ["no_good"] }] }, cli),

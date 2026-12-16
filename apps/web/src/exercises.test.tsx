@@ -619,7 +619,7 @@ describe("a shell exercise", () => {
 		const d = await draw(noAnswer, noRun);
 		const ex = d.block("oom-pod");
 		const log = ex.querySelector('[role="log"]') as HTMLElement;
-		expect(log.textContent).toContain("yuri@bastion:~$ kubectl get ns");
+		expect(log.textContent).toContain("user@bastion:~$ kubectl get ns");
 		expect(log.textContent).toContain("checkout   Active   41d");
 		const input = ex.querySelector(".st-shell-input input") as HTMLInputElement;
 		await d.type(input, "kubectl get pods -n checkout");

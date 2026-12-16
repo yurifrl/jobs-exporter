@@ -10,7 +10,7 @@ Checked against the code and correct as written: the read-only role refuses unli
 
 1. **`setFields` has no stated atomicity, concurrency rule or idempotency** (282, 306, 326).
    - Nothing in the feature range says the 100-item call is one transaction. No router code except `apps/api/src/router/sql.ts:113` uses one today, so it will not happen by habit.
-   - The page's one-value save and an AI's whole-list call both go through it, and the last write wins. An AI that re-sends the list with IDs overwrites a value Yuri just corrected and flips `value_origin` to `ai`.
+   - The page's one-value save and an AI's whole-list call both go through it, and the last write wins. An AI that re-sends the list with IDs overwrites a value the user just corrected and flips `value_origin` to `ai`.
    - Items without an `id` append, so a call retried after a timeout duplicates every field.
    - `position` has no unique constraint, and "append" needs max plus one under concurrency.
    - Change: one transaction per call; a precondition on the field's `updated_at`, or refuse to overwrite a `yuri` value without an explicit flag; a stable key (label within the submission, or a client key).
@@ -26,7 +26,7 @@ Checked against the code and correct as written: the read-only role refuses unli
    - With deletes open to MCP and chat (S39, not relitigated), one injected call does permanent damage, and the cascades widen it.
    - `apps/api/src/mcp.ts:95` sets only `readOnlyHint`, so an MCP client has nothing to prompt on.
    - Without reversing S39: set `destructiveHint: true` on the delete operations so Claude Code's own permission prompt can apply; keep a soft delete or a dump before deleting; log deletes with their arguments. Say plainly that the prompt lines are not a control.
-6. **Origin tracking** (297). `startedByFromHeaders` (`apps/api/src/startedBy.ts:15-17`) trusts a header, so any HTTP caller that sends `page` is recorded as Yuri, not only the CLI. The origin mark cannot serve as an audit. Say so.
+6. **Origin tracking** (297). `startedByFromHeaders` (`apps/api/src/startedBy.ts:15-17`) trusts a header, so any HTTP caller that sends `page` is recorded as the user, not only the CLI. The origin mark cannot serve as an audit. Say so.
 7. **Links** (232, 245, 306, 312). `form_url`, `linkedin_url` and `link` values are free text rendered as links. An AI or a posting can store a `javascript:` address. Restrict to `http` and `https` on write and on render.
 
 ### Nit

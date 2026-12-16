@@ -1823,7 +1823,7 @@
       "checkConstraints": {
         "mail_drafts_origin_check": {
           "name": "mail_drafts_origin_check",
-          "value": "\"mail_drafts\".\"origin\" in ('yuri', 'ai')"
+          "value": "\"mail_drafts\".\"origin\" in ('user', 'ai')"
         },
         "mail_drafts_status_check": {
           "name": "mail_drafts_status_check",
@@ -1927,7 +1927,7 @@
       "checkConstraints": {
         "submission_threads_linked_by_check": {
           "name": "submission_threads_linked_by_check",
-          "value": "\"submission_threads\".\"linked_by\" in ('yuri', 'ai')"
+          "value": "\"submission_threads\".\"linked_by\" in ('user', 'ai')"
         }
       },
       "isRLSEnabled": false
@@ -2409,7 +2409,7 @@
         },
         "profile_entries_origin_check": {
           "name": "profile_entries_origin_check",
-          "value": "\"profile_entries\".\"origin\" in ('yuri', 'ai')"
+          "value": "\"profile_entries\".\"origin\" in ('user', 'ai')"
         }
       },
       "isRLSEnabled": false
@@ -3304,7 +3304,7 @@
         },
         "submission_fields_value_origin_check": {
           "name": "submission_fields_value_origin_check",
-          "value": "\"submission_fields\".\"value_origin\" is null or \"submission_fields\".\"value_origin\" in ('yuri', 'ai')"
+          "value": "\"submission_fields\".\"value_origin\" is null or \"submission_fields\".\"value_origin\" in ('user', 'ai')"
         }
       },
       "isRLSEnabled": false
@@ -3422,7 +3422,7 @@
         },
         "submission_stages_set_by_check": {
           "name": "submission_stages_set_by_check",
-          "value": "\"submission_stages\".\"set_by\" in ('yuri', 'ai')"
+          "value": "\"submission_stages\".\"set_by\" in ('user', 'ai')"
         }
       },
       "isRLSEnabled": false

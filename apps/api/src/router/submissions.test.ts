@@ -249,7 +249,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			expect(created.stages).toHaveLength(1);
 			expect(created.stages[0]).toMatchObject({
 				stage: "saved",
-				setBy: "yuri",
+				setBy: "user",
 			});
 		});
 
@@ -559,7 +559,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 				page,
 			);
 			expect(viaPage.fields.find((f) => f.label === "B")?.valueOrigin).toBe(
-				"yuri",
+				"user",
 			);
 			const viaSchedule = await call(
 				r.submissions.setFields,
@@ -604,7 +604,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			expect(skipped.fields[0]).toMatchObject({
 				label: "Renamed",
 				value: { text: "Yuri" },
-				valueOrigin: "yuri",
+				valueOrigin: "user",
 			});
 
 			const viaChat = await call(r.submissions.setFields, again(), chat);
@@ -613,7 +613,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			expect(viaAgent.skipped).toHaveLength(1);
 			expect(viaAgent.fields[0]).toMatchObject({
 				value: { text: "Yuri" },
-				valueOrigin: "yuri",
+				valueOrigin: "user",
 			});
 
 			const replaced = await call(r.submissions.setFields, again(true), mcp);
@@ -1087,7 +1087,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 			expect(skipped).toEqual([]);
 			expect(fields[0]).toMatchObject({
 				value: { text: "Alex Example" },
-				valueOrigin: "yuri",
+				valueOrigin: "user",
 				profileKey: "identity.full_name",
 				originNote: "profile: identity.full_name",
 			});

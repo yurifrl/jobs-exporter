@@ -33,7 +33,7 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 	const state = useDatabase();
 
 	const mk = async (items: ItemInput[]) =>
-		(await setItems(state.db, items, NOW, "yuri")) as LibraryItem[];
+		(await setItems(state.db, items, NOW, "user")) as LibraryItem[];
 
 	async function world() {
 		const [name, summary, go, job, project] = (await mk([
@@ -53,14 +53,14 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 				itemIds: [name.id, summary.id, go.id, job.id, project.id],
 			},
 			NOW,
-			"yuri",
+			"user",
 		);
 		await setPicks(
 			state.db,
 			cv.id,
 			{ add: [{ item: (bullet as LibraryItem).id }] },
 			NOW,
-			"yuri",
+			"user",
 		);
 		return {
 			name,
@@ -138,7 +138,7 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 			const w = await world();
 			const taken = await snapshotVersion(state.db, w.cv.id, LATER);
 			const id = taken?.revisionId as number;
-			await setPicks(state.db, w.cv.id, { remove: [w.go.id] }, LATEST, "yuri");
+			await setPicks(state.db, w.cv.id, { remove: [w.go.id] }, LATEST, "user");
 			expect(await snapshotSendable(state.db, id)).toEqual({ ok: true });
 			await setPicks(
 				state.db,
@@ -160,7 +160,7 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 				w.cv.id,
 				{ name: "Renamed", brief: "Wants Rust", submissionId: 7 },
 				LATEST,
-				"yuri",
+				"user",
 			);
 			expect(await snapshotSendable(state.db, id)).toEqual({ ok: true });
 		});
@@ -192,7 +192,7 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 				w.cv.id,
 				{ template: "classic" },
 				LATEST,
-				"yuri",
+				"user",
 			);
 			expect(await snapshotSendable(state.db, next)).toMatchObject({
 				reason: "changed",
@@ -251,7 +251,7 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 			w.cv.id,
 			{ template: "classic", skillsTitle: "Tech", skillsMinWeight: 4 },
 			LATER,
-			"yuri",
+			"user",
 		);
 		const first = await snapshotVersion(
 			state.db,
@@ -307,7 +307,7 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 	it("is left out of what Claude proposes to remove, and has what it added, as the CV would be", async () => {
 		const w = await world();
 		// Claude's marks must be settled before attaching: settle by Yuri.
-		await setPicks(state.db, w.cv.id, { remove: [w.go.id] }, LATER, "yuri");
+		await setPicks(state.db, w.cv.id, { remove: [w.go.id] }, LATER, "user");
 		const taken = await snapshotVersion(state.db, w.cv.id, LATER);
 		expect(taken?.version.items.map((i) => i.slug)).not.toContain(w.go.slug);
 		const snapshot = await getSnapshotById(
@@ -339,7 +339,7 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 				{ id: w.bullet.id, text: "Changed bullet" },
 			],
 			LATEST,
-			"yuri",
+			"user",
 		);
 		const edited = await getVersion(state.db, w.cv.id);
 		expect(renderHtml(toCv(edited as NonNullable<typeof edited>))).not.toBe(
@@ -353,7 +353,7 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 			w.cv.id,
 			{ remove: [w.go.id, w.job.id] },
 			LATEST,
-			"yuri",
+			"user",
 		);
 		expect(await deleteItem(state.db, w.go.id)).toBe(true);
 		expect(await deleteItem(state.db, w.job.id)).toBe(true);
@@ -386,7 +386,7 @@ describe.skipIf(!databaseUrl)("snapshots of a CV against Postgres", () => {
 	it("is shown in the shape of a CV by CV and number", async () => {
 		const w = await world();
 		await snapshotVersion(state.db, w.cv.id, LATER, "first");
-		await setPicks(state.db, w.cv.id, { remove: [w.go.id] }, LATEST, "yuri");
+		await setPicks(state.db, w.cv.id, { remove: [w.go.id] }, LATEST, "user");
 		await snapshotVersion(state.db, w.cv.id, LATEST);
 
 		const one = await getSnapshot(state.db, w.cv.id, 1);

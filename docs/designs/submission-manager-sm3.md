@@ -5,11 +5,11 @@ Status: design, written 2026-11-22. Builds on SM1 and SM2 and follows their conv
 ## What it adds
 
 1. **The pool**: one big list of CV items in the database (header lines, summaries, skills, experiences and their bullets, projects and their bullets, highlights).
-2. **Named versions**: a CV made by picking pool items. It holds copies, Yuri's edits as overrides, and items that exist only in that version.
+2. **Named versions**: a CV made by picking pool items. It holds copies, the user's edits as overrides, and items that exist only in that version.
 3. **Update**: pulls the pool's current text under a version's overrides and saves the result as a new revision. Earlier revisions are kept.
 4. **Frozen snapshot**: attaching a version to a submission freezes the revision that was attached.
 5. **YAML** import and export in the shape of the site's `_data/cv.yml`, and import of `_data/cv_archive.yml` into the pool.
-6. **Rendering** to one static HTML page that looks like `yurifrl.dev/cv`, and to plain text.
+6. **Rendering** to one static HTML page that looks like the owner's published CV page, and to plain text.
 
 ## Choices made by the design's author
 
@@ -18,9 +18,9 @@ Status: design, written 2026-11-22. Builds on SM1 and SM2 and follows their conv
 - **Edits change the newest revision in place**, unless it is frozen; then the edit first copies it into a new revision (copy on write). Only Update and that copy create revisions.
 - **Update is named `cv.refreshVersion`** in the API, because `cv.updateVersion` renames a version.
 - **A template is one TypeScript file** exporting `render(cv): string`, in `packages/cv/src/templates/`. The first is `site.ts`, ported by hand from the Jekyll page `pages/resume/index.html` and `_sass/_cv.scss` of the site repository. The Jekyll template is not run.
-- **No protection of Yuri's edits against an AI** inside the CV (unlike S40): a version is cheap to copy, revisions keep history, and a frozen revision cannot change.
+- **No protection of the user's edits against an AI** inside the CV (unlike S40): a version is cheap to copy, revisions keep history, and a frozen revision cannot change.
 - **PDF** stays the browser's print, as on the site.
-- Test fixtures use an invented CV in the same shape. Yuri's real files are imported by hand after the build, not committed.
+- Test fixtures use an invented CV in the same shape. The user's real files are imported by hand after the build, not committed.
 
 ## Package `packages/cv` (`@exporter/cv`)
 
@@ -120,7 +120,7 @@ Group `cv`, plus one on `submissions`.
 
 ## MCP and chat instructions
 
-Add: to tailor a CV for a submission, copy a version with `cv_createVersion` (`fromVersionId`, `submissionId`), edit the copy with `cv_setVersionItems`, and tell Yuri to review it on the page; do not edit the pool unless he asks; attach with `submissions_attachCv` only when he says the version is ready.
+Add: to tailor a CV for a submission, copy a version with `cv_createVersion` (`fromVersionId`, `submissionId`), edit the copy with `cv_setVersionItems`, and tell the user to review it on the page; do not edit the pool unless they ask; attach with `submissions_attachCv` only when they say the version is ready.
 
 ## Migrations
 

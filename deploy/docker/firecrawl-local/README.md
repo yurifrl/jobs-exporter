@@ -39,7 +39,7 @@ It reads pages: a plain fetch, or headless Chromium for pages that need JavaScri
 
 ## LinkedIn
 
-Do not open LinkedIn with it. AGENTS.md: LinkedIn is reached only through Bright Data or Apify. The one exception is reading the apply page of a submission Yuri started, one page at a time, never filled or submitted.
+Do not open LinkedIn with it. AGENTS.md: LinkedIn is reached only through Bright Data or Apify. The one exception is reading the apply page of a submission the user started, one page at a time, never filled or submitted.
 
 Firecrawl follows redirects by itself, so a link that is not LinkedIn's can end on LinkedIn. Three layers stop that:
 

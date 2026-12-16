@@ -7,7 +7,7 @@
 - **One page per topic.** The `Page` has `topic` (the slug) and `title` ("Kubernetes networking"). Blocks are listed in order in `children`; a block's key is its ID and must stay the same across versions (answers and flags point at it). Good keys say what the block is: `summary`, `cards`, `service-types`, `p99-from-histogram`, `kube-proxy-clip`, `sources`. Keys of playlist items, stops and checks, and of a reading's checks, are unique in the block and stay the same across versions.
 - **A good order:** Summary, Deck, checks (easy to hard), hands-on exercises, Clip or Playlist, Reading, Sources.
 - **`why` is evidence, not prose.** Pick the kind that is true: `demand` (`topic:<slug>/demand`) when submissions ask for it; `source` (`source:<id>`) when the block teaches what that source says; `weakness` (`topic:<slug>/mastery`) only when `study_progress` shows mastery known and below 70%; `interview` (`submission:<id>/stage:<id>`) only for a real interview stage. The app writes the chip text; never write numbers yourself.
-- **Use Yuri's words** where he has them (his CV and notes say "EKS", "Argo CD", "SLO burn"); otherwise the source's words.
+- **Use the user's words** where they have them (their CV and notes say "EKS", "Argo CD", "SLO burn"); otherwise the source's words.
 - **Never pad.** Five sharp cards beat twelve vague ones. A topic with no good primary source gets no page this run.
 
 ## Summary
@@ -59,7 +59,7 @@ Bad: options "Labels", "Selectors", "Labels and selectors" (overlapping, more th
 
 ### `numeric`
 
-`answer: { value, tolerance, unit? }`. Tolerance is absolute and at most 10% of the value (0.01 when the value is 0). The unit is fixed by the check; Yuri types only the number. Use it for a real computation, not a memorized constant.
+`answer: { value, tolerance, unit? }`. Tolerance is absolute and at most 10% of the value (0.01 when the value is 0). The unit is fixed by the check; the user types only the number. Use it for a real computation, not a memorized constant.
 
 Good: "An SLO is 99.9% availability over 30 days. How many minutes of downtime does the error budget allow?" `{ "value": 43.2, "tolerance": 0.5, "unit": "min" }`, explain: "0.1% of 30 × 24 × 60 = 43,200 minutes is 43.2 minutes."
 
@@ -110,11 +110,11 @@ When the page is saved the app runs the solution and every pitfall on the datase
 - An expected value is read by the type of the column the query returns: in a `timestamp`, `timestamptz` or `jsonb` column a string is read as that type (`"2026-11-02 10:04:00+00"` equals `2026-11-02T10:04:00Z`), in a `text` column it is compared as written.
 - `tolerance` pairs each returned row with a different expected row (rows within the tolerance of two expected rows cannot both take one); under `ordered`, row i is compared with expected row i. Keep it as small as the rounding needs.
 - Pitfalls are the mistakes the dataset is built to expose. Each `hint` names the mechanism in one line ("WHERE runs before GROUP BY: without it every row is counted"), never the fixed query.
-- Yuri's query must be one `SELECT`, `WITH ... SELECT`, `VALUES` or `TABLE`; it runs read-only, as a role that can only read the dataset, stopped after 4 s.
+- The user's query must be one `SELECT`, `WITH ... SELECT`, `VALUES` or `TABLE`; it runs read-only, as a role that can only read the dataset, stopped after 4 s.
 
 ### `manifest`
 
-`starter` (the broken YAML Yuri edits), `solution` (the fixed YAML) and 2 to 8 `assertions` (`key`, `label`, `target: { kind, name? }`, `test`). The ops: `shape`, `exists`, `absent`, `equals`, `oneOf`, `quantity`, `count`, `labelsMatch`, `portResolves`, `refResolves`; paths look like `spec.template.spec.containers[name=api].readinessProbe.httpGet.port` or `metadata.labels["app.kubernetes.io/name"]`. The app checks that the solution passes every assertion (`reference_fails`, naming the ones that fail) and that the starter does not (`manifest_starter_passes`). YAML is read as YAML 1.1, as kubectl reads it: `on`, `no`, `yes` and `off` are booleans.
+`starter` (the broken YAML the user edits), `solution` (the fixed YAML) and 2 to 8 `assertions` (`key`, `label`, `target: { kind, name? }`, `test`). The ops: `shape`, `exists`, `absent`, `equals`, `oneOf`, `quantity`, `count`, `labelsMatch`, `portResolves`, `refResolves`; paths look like `spec.template.spec.containers[name=api].readinessProbe.httpGet.port` or `metadata.labels["app.kubernetes.io/name"]`. The app checks that the solution passes every assertion (`reference_fails`, naming the ones that fail) and that the starter does not (`manifest_starter_passes`). YAML is read as YAML 1.1, as kubectl reads it: `on`, `no`, `yes` and `off` are booleans.
 
 - **A real bug from the Kubernetes docs:** a selector against the template labels, a probe port against `containerPort`, a Service `targetPort` name, a missing memory limit, `volumeMounts` against `volumes`, `maxUnavailable` against `replicas`. Pages: Labels and Selectors; Configure Liveness, Readiness and Startup Probes; Service; Resource Management for Pods and Containers.
 - The starter fails exactly the assertion that teaches. The other assertions guard against "fixes" that delete the thing (an `exists` on the probe, a `shape`).
@@ -175,7 +175,7 @@ A short quote from an InfoQ talk, with 1 to 3 questions about it. It is read, no
 
 ## Drill (`Drill` block, and its dataset with `study_putDataset`)
 
-An incident scenario Yuri plays through: an alert fires, panels show the data, and at each step he picks a move. The app scores his run against a rubric. `study_catalog` prints a full example drill and its dataset; copy their shape.
+An incident scenario the user plays through: an alert fires, panels show the data, and at each step they pick a move. The app scores their run against a rubric. `study_catalog` prints a full example drill and its dataset; copy their shape.
 
 **Where a scenario comes from.**
 
@@ -210,11 +210,11 @@ An incident scenario Yuri plays through: an alert fires, panels show the data, a
 - 3 to 5 rules taken from the source's own principles: mitigate before you diagnose; declare and communicate; check recent changes; roll back when you can; confirm recovery against the SLI before closing.
 - Each rule `needs` the tags (1 to 3) of the moves that show it, and options earn tags with `hits`. A rule is met when every tag it needs was hit on the run.
 - A `bad` move must cost a rule, and the good moves must earn every rule (`drill_grade_mismatch` otherwise). At least one run must score full and at least one less.
-- `yes` and `no` say what Yuri did, in one sentence each.
+- `yes` and `no` say what the user did, in one sentence each.
 
-**Cards.** At most 5 in `cards`: facts the drill teaches, from the primary source, added with `study_addCards` first, of the page's topic. A card only the drill lists reaches Yuri's reviews after he finishes the drill once. Good: "At a 14.4x burn rate, what share of a 30-day budget goes in one hour?"
+**Cards.** At most 5 in `cards`: facts the drill teaches, from the primary source, added with `study_addCards` first, of the page's topic. A card only the drill lists reaches the user's reviews after they finish the drill once. Good: "At a 14.4x burn rate, what share of a 30-day budget goes in one hour?"
 
-- List in a drill's `cards` only cards that are in no `Deck` on the page: cards made for this drill. A card that is also in a Deck counts as a deck card: it is offered as a new card whether or not Yuri has finished the drill, so listing it in the drill holds nothing back, and the debrief only says "already in your deck".
+- List in a drill's `cards` only cards that are in no `Deck` on the page: cards made for this drill. A card that is also in a Deck counts as a deck card: it is offered as a new card whether or not the user has finished the drill, so listing it in the drill holds nothing back, and the debrief only says "already in your deck".
 
 **Sources.** A drill names one `source`, the one its scenario follows. Its rubric rules may also rest on other primary sources listed on the page (a principle from another SRE chapter, say); say which in the rule's text ("Roll back first (SRE Workbook, ch. 9)").
 
@@ -240,10 +240,10 @@ An incident scenario Yuri plays through: an alert fires, panels show the data, a
 
 ## Probes (`study_addProbes`, `interview.md`)
 
-A probe asks about one line of Yuri's CV. Its points list what a strong answer contains, never facts about Yuri. A technical sub-question is a card or a check, not a probe.
+A probe asks about one line of the user's CV. Its points list what a strong answer contains, never facts about the user. A technical sub-question is a card or a check, not a probe.
 
 - Good point: "Say how you measured 37%: before and after, over what period".
-- Bad point: "The cost was $40k a month." (a fact about Yuri that the CV line does not state)
+- Bad point: "The cost was $40k a month." (a fact about the user that the CV line does not state)
 
 ## Sources block
 

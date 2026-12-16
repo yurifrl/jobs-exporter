@@ -123,7 +123,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions.readForm (Postgres)", () => {
 				title: "Platform engineer",
 				companyName: "Acme",
 				formUrl,
-				setBy: "yuri",
+				setBy: "user",
 			},
 			clock,
 		);

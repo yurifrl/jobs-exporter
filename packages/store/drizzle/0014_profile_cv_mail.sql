@@ -76,7 +76,7 @@ CREATE TABLE "mail_drafts" (
 	"sent_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "mail_drafts_origin_check" CHECK ("mail_drafts"."origin" in ('yuri', 'ai')),
+	CONSTRAINT "mail_drafts_origin_check" CHECK ("mail_drafts"."origin" in ('user', 'ai')),
 	CONSTRAINT "mail_drafts_status_check" CHECK ("mail_drafts"."status" in ('draft', 'sent')),
 	CONSTRAINT "mail_drafts_sent_check" CHECK (("mail_drafts"."status" = 'sent') = ("mail_drafts"."gmail_message_id" is not null and "mail_drafts"."sent_at" is not null))
 );
@@ -92,7 +92,7 @@ CREATE TABLE "submission_threads" (
 	"linked_by" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "submission_threads_submission_id_gmail_thread_id_unique" UNIQUE("submission_id","gmail_thread_id"),
-	CONSTRAINT "submission_threads_linked_by_check" CHECK ("submission_threads"."linked_by" in ('yuri', 'ai'))
+	CONSTRAINT "submission_threads_linked_by_check" CHECK ("submission_threads"."linked_by" in ('user', 'ai'))
 );
 --> statement-breakpoint
 CREATE TABLE "profile_entries" (
@@ -110,7 +110,7 @@ CREATE TABLE "profile_entries" (
 	CONSTRAINT "profile_entries_key_unique" UNIQUE("key"),
 	CONSTRAINT "profile_entries_key_check" CHECK ("profile_entries"."key" ~ '^[a-z0-9_]+([.][a-z0-9_]+)+$'),
 	CONSTRAINT "profile_entries_type_check" CHECK ("profile_entries"."type" in ('text', 'long_text', 'choice', 'multi_choice', 'yes_no', 'date', 'link', 'file', 'money')),
-	CONSTRAINT "profile_entries_origin_check" CHECK ("profile_entries"."origin" in ('yuri', 'ai'))
+	CONSTRAINT "profile_entries_origin_check" CHECK ("profile_entries"."origin" in ('user', 'ai'))
 );
 --> statement-breakpoint
 CREATE TABLE "profile_entry_values" (

@@ -1,6 +1,6 @@
 # Study section, ST4 addendum: video from FOSDEM, InfoQ as reading
 
-Status: design addendum, written 2026-12-03. It revises the video and playlist parts of `docs/designs/study-st4.md` after Yuri's decisions L29 and L30 (plan `.agents/plans/2026-12-02_study-section.md`, "Amendments from the first run and the video investigation"). Built on the `study-st4` branch, server and web (slices A to E; see "Built differently"); not merged. It builds on the `study-st4` branch as it stands: drills, diagrams and datasets are built, migration `0032_study_st4.sql` exists, and playlists are not built ("Built differently" 1 to 3). Anything that is not a plan decision is marked **proposed**. New amendments are numbered **L33 to L37**, after the plan's L32. They are all proposed.
+Status: design addendum, written 2026-12-03. It revises the video and playlist parts of `docs/designs/study-st4.md` after the user's decisions L29 and L30 (plan `.agents/plans/2026-12-02_study-section.md`, "Amendments from the first run and the video investigation"). Built on the `study-st4` branch, server and web (slices A to E; see "Built differently"); not merged. It builds on the `study-st4` branch as it stands: drills, diagrams and datasets are built, migration `0032_study_st4.sql` exists, and playlists are not built ("Built differently" 1 to 3). Anything that is not a plan decision is marked **proposed**. New amendments are numbered **L33 to L37**, after the plan's L32. They are all proposed.
 
 What it replaces in `study-st4.md`:
 
@@ -46,7 +46,7 @@ YouTube leaves the catalog. A clip is a span of one FOSDEM talk from 2025 or lat
 /** The room segment of a FOSDEM video address, "ud2120" (to verify, V1). */
 export const fosdemRoom = z.string().min(2).max(24).regex(/^[a-z0-9]+$/);
 export const clipBody = {
-  title: line(120),        // what the span shows, Yuri-facing
+  title: line(120),        // what the span shows, the user-facing
   source: id,              // a study source whose url is a FOSDEM talk page (2025 or later)
   room: fosdemRoom,        // copied from study.transcript's answer, never guessed
   speakers: line(160),     // as the talk page names them: "Israel Blancas, Jose Gomez-Selles"
@@ -118,7 +118,7 @@ Nothing can be written for YouTube (L29), so keeping it is dead code:
 | `apps/web/src/study.test.tsx` | "a clip is a youtube-nocookie embed…" replaced by the `<video>` tests (section 7) |
 | `scripts/study-seed.ts` | the seeded video source and clip become FOSDEM ones |
 
-The real database has no clip and no YouTube source in use (3 pages, 19 cards, no clip), so the shape changes with no data migration. A stored page that held an old-shape clip would read as broken (ST2 "Built differently" 17), not crash.
+The deployed database had no clip and no YouTube source in use (3 pages, 19 cards, no clip), so the shape changes with no data migration. A stored page that held an old-shape clip would read as broken (ST2 "Built differently" 17), not crash.
 
 ### Does the app check that the media exist when a page is saved?
 
@@ -127,7 +127,7 @@ The real database has no clip and no YouTube source in use (3 pages, 19 cards, n
 - `putPage` and `patchPage` run in one transaction behind an advisory lock (ST2 "Built differently" 6). A network call there holds the lock for seconds and makes a deterministic gate depend on a third party's uptime.
 - The gates are tested with literal data. A HEAD would need a fake network in every page test.
 - `study.transcript`, which the skill must call anyway to cut the span, fetches `<slug>.vtt` under the given room. A wrong room or slug is a 404 there. On a cache miss it also sends one HEAD each to `.av1.webm` and `.mp4` and returns `media: { webm, mp4 }`. The skill copies `room` from that answer (section 2) and writes no clip when both media are false.
-- If a file disappears later, the player shows its error state (section 4) and Yuri can flag the block. No silent break.
+- If a file disappears later, the player shows its error state (section 4) and the user can flag the block. No silent break.
 
 ## 2. The transcript route (L34, proposed)
 
@@ -177,7 +177,7 @@ Where it lives (no new package, no new import edge):
 The new `AGENTS.md` rule line, replacing "YouTube subtitles for study clips (L12)":
 
 ```
-- **FOSDEM subtitles for study clips (L29).** The app may fetch a FOSDEM talk's WebVTT subtitle file from `video.fosdem.org` (GET, `.vtt` only) and check that its video files exist (HEAD on `.av1.webm` and `.mp4`, never a download), through the operation `study.transcript` only (`fosdemFetch` in `packages/sources/src/http.ts`), one talk at a time, to cut a clip from its subtitles; the browser plays FOSDEM's files itself and every player shows FOSDEM's attribution (CC BY 2.0 BE). YouTube is not fetched in any way, and its bot check is never worked around. (Agreed by Yuri on 2026-12-03, L29; replaces the YouTube rule of L12.)
+- **FOSDEM subtitles for study clips (L29).** The app may fetch a FOSDEM talk's WebVTT subtitle file from `video.fosdem.org` (GET, `.vtt` only) and check that its video files exist (HEAD on `.av1.webm` and `.mp4`, never a download), through the operation `study.transcript` only (`fosdemFetch` in `packages/sources/src/http.ts`), one talk at a time, to cut a clip from its subtitles; the browser plays FOSDEM's files itself and every player shows FOSDEM's attribution (CC BY 2.0 BE). YouTube is not fetched in any way, and its bot check is never worked around. (Agreed by the user on 2026-12-03, L29; replaces the YouTube rule of L12.)
 ```
 
 ## 3. Finding talks (skill, proposed)
@@ -283,7 +283,7 @@ It uses the surface colour from `study.css`. It hides on the first `play` event 
 **Subtitles in the player.** Recommended: **always served from our API, never from FOSDEM's `.vtt` directly.**
 
 - The page calls `study.transcript { url: video.vtt, from: start − 5, to: end + 5 }`, writes the cues back as WebVTT, and sets a `blob:` URL as the `<track>` `src`. A `blob:` URL is same-origin, so the track works whatever V4 shows about CORS, and the media need no `crossorigin`.
-- The track loads only when Yuri turns subtitles on (`CC` in the frame's corner; the choice is kept in `localStorage`). Default off (question 2), with the label "English (machine-made)".
+- The track loads only when the user turns subtitles on (`CC` in the frame's corner; the choice is kept in `localStorage`). Default off (question 2), with the label "English (machine-made)".
 - If a cross-origin track turns out to be needed later, the check is that the `.vtt` response carries `Access-Control-Allow-Origin` and the `<video>` sets `crossorigin="anonymous"`. That also needs CORS on the media files, which is why this design avoids it.
 - If the call fails, the CC button is hidden. Playback is unaffected.
 
@@ -522,7 +522,7 @@ Every slice ends with `bun run typecheck`, `bun run lint` and `bun run test` pas
 | L36 | **Playlists play FOSDEM files in a plain `<video>`.** Every mode needs subtitles. Caps: 360 s per item, `stops` up to 900 s with a stop at least every 360 s, 2,700 s per playlist. Subtitles come through our API |
 | L37 | **A reading** quotes 200 to 1,200 characters, has 1 to 3 comprehension checks, and is limited to at most 2 per source per page, 2,000 characters per source per page, 3,000 across pages, and 3 per page. Its checks do not count toward mastery |
 
-## 8. Open questions for Yuri
+## 8. Open questions for the user
 
 1. **Topics FOSDEM does not cover.** FOSDEM has little Kubernetes, AWS or GCP material. When no FOSDEM talk fits a topic, should its page simply have no video, with an InfoQ reading where one exists? Recommended: yes. Adding another video host means a new outside fetch and its own rule, and is better decided once the pages show where the gaps really are.
 2. **Subtitles on or off by default.** FOSDEM's subtitles are machine-made and get technical words wrong. Recommended: off by default, with one tap to turn them on, and the choice remembered.

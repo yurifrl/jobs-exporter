@@ -59,7 +59,7 @@ CREATE TABLE "submission_fields" (
 	"origin_note" text,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "submission_fields_type_check" CHECK ("submission_fields"."type" in ('text', 'long_text', 'choice', 'multi_choice', 'yes_no', 'date', 'link', 'file', 'money')),
-	CONSTRAINT "submission_fields_value_origin_check" CHECK ("submission_fields"."value_origin" is null or "submission_fields"."value_origin" in ('yuri', 'ai'))
+	CONSTRAINT "submission_fields_value_origin_check" CHECK ("submission_fields"."value_origin" is null or "submission_fields"."value_origin" in ('user', 'ai'))
 );
 --> statement-breakpoint
 CREATE TABLE "submission_stages" (
@@ -72,7 +72,7 @@ CREATE TABLE "submission_stages" (
 	"person_id" integer,
 	"set_by" text NOT NULL,
 	CONSTRAINT "submission_stages_stage_check" CHECK ("submission_stages"."stage" in ('saved', 'applied', 'screening', 'interviewing', 'offer', 'rejected', 'withdrawn')),
-	CONSTRAINT "submission_stages_set_by_check" CHECK ("submission_stages"."set_by" in ('yuri', 'ai'))
+	CONSTRAINT "submission_stages_set_by_check" CHECK ("submission_stages"."set_by" in ('user', 'ai'))
 );
 --> statement-breakpoint
 CREATE TABLE "submissions" (

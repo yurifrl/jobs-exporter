@@ -300,7 +300,7 @@ async function addAppliedStage(db: Db, submissionId: number, now: Date) {
 		stage: "applied",
 		enteredAt: now,
 		note: "submitted by the app",
-		setBy: "yuri",
+		setBy: "user",
 	});
 }
 

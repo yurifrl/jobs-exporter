@@ -4,7 +4,7 @@ Status: design, written 2026-11-22. The submitting half of SM4; the reading half
 
 ## What it adds
 
-After Yuri reviews a submission's values and clicks Submit on the app's page, the app opens the employer's form in a browser, fills it, presses the form's submit button, and keeps evidence of what happened. Nothing else can start it: not MCP, not chat, not an agent.
+After the user reviews a submission's values and clicks Submit on the app's page, the app opens the employer's form in a browser, fills it, presses the form's submit button, and keeps evidence of what happened. Nothing else can start it: not MCP, not chat, not an agent.
 
 Firecrawl Local cannot click or type, so the step is done by a **browser driver** chosen by a setting (S45):
 
@@ -18,7 +18,7 @@ Firecrawl Local cannot click or type, so the step is done by a **browser driver*
 - **One driver contract, one file per driver** (S6), in `packages/apply`.
 - **The fill plan is computed before the browser opens**, from the submission's fields and the form's controls, by the same label rules the `html` reader uses. The driver only executes a plan; it decides nothing.
 - **Nothing is submitted unless every required control of the form is matched and filled.** Otherwise the run fails before the click, with the list of what was missing.
-- **A login page or a captcha fails the run** with that reason and a screenshot. Yuri applies by hand. Nobody takes over the browser.
+- **A login page or a captcha fails the run** with that reason and a screenshot. The user applies by hand. Nobody takes over the browser.
 - **LinkedIn is never opened** by any driver, and any redirect to it stops the run.
 - **Only public pages are opened.** The form link can be written by an AI caller, so no driver opens an address that is not a public name: an IP address, `localhost` in any spelling, a name with no dot (`api`, `postgres`, `temporal`: services of the compose network) or a `.local` or `.internal` name. The plan refuses such a page and a form that posts to one; `requestApproval`, `preview` and `submit` refuse the link; both drivers refuse it before connecting and stop when the page ends on one after a redirect (the Firecrawl driver reads `metadata.url`; the Playwright driver aborts navigation to one and checks `page.url()`). A redirect hop that the browser has already requested cannot be taken back: Playwright's resolver rule stops LinkedIn's names by itself, but there is no such rule for private addresses, so that hop is detected after the request. `PlaywrightConfig.allowPrivateAddresses` is for the tests that serve a form from this machine.
 - **A preview** fills the form and stops before the click. It is page-only too.
@@ -92,7 +92,7 @@ type BrowserDriver = {
 | `submissions.listAttempts` | `GET /submissions/{id}/attempts` | read | `{id}` | `{attempts: SubmissionAttempt[]}` |
 | `submissions.attemptImage` | `GET /submissions/{id}/attempts/{attemptId}/image` | read, `attendedOnly` | `{id, attemptId, which: "before" \| "after"}` | `{mime, base64}` |
 
-`requestApproval` is open to AI callers: it is how an AI hands the decision to Yuri (S27). It is refused when the link is on LinkedIn (the answer says to apply by hand, S23), when the submission has no form link, and when `SUBMIT_DRIVER` is `off` (the answer gives the copy-and-paste page link instead).
+`requestApproval` is open to AI callers: it is how an AI hands the decision to the user (S27). It is refused when the link is on LinkedIn (the answer says to apply by hand, S23), when the submission has no form link, and when `SUBMIT_DRIVER` is `off` (the answer gives the copy-and-paste page link instead).
 
 `preview` and `submit` refuse: a wrong fingerprint; `SUBMIT_DRIVER` off; a LinkedIn link; a submission already `submitted`; an attempt already running. They write the attempt row and start the workflow `applyRun`, which: builds the plan (activity, through the driver), fails early on `unmatchedRequired` or a missing file, runs the driver once (activity, no retry, 3-minute timeout), writes the evidence files and the row, and sets the state and the stage.
 
@@ -110,7 +110,7 @@ type BrowserDriver = {
 
 ## Rules text
 
-`AGENTS.md`: the browser rule becomes "Reading a page goes through Firecrawl Local. Filling and submitting a form goes through the submission manager's submit step only (a Playwright container or Firecrawl, set by `SUBMIT_DRIVER`), started by Yuri's click on the page. No agent drives a browser any other way." The chat and MCP prompts: you cannot submit; when Yuri wants to apply through the app, call `submissions_requestApproval` and give him the link.
+`AGENTS.md`: the browser rule becomes "Reading a page goes through Firecrawl Local. Filling and submitting a form goes through the submission manager's submit step only (a Playwright container or Firecrawl, set by `SUBMIT_DRIVER`), started by the user's click on the page. No agent drives a browser any other way." The chat and MCP prompts: you cannot submit; when the user wants to apply through the app, call `submissions_requestApproval` and give them the link.
 
 ## Phases
 

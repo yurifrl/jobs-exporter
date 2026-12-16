@@ -301,7 +301,7 @@ export async function setEntries(
 
 		const skipped: SkippedEntry[] = [];
 		const ids: number[] = [];
-		const writer = { origin, reviewedAt: origin === "yuri" ? now : null };
+		const writer = { origin, reviewedAt: origin === "user" ? now : null };
 
 		for (const item of items) {
 			const target = byKey.get(item.key);

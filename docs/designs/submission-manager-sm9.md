@@ -1,12 +1,12 @@
 # Submission manager, ninth version (SM9): the cover letter
 
-Status: design, written 2026-11-26, agreed by Yuri the same day from four questions (one text per submission; injected into the form both as text and as a PDF file; part of the approval fingerprint; downloaded as PDF and text). Decisions S62 to S65 in `.agents/plans/SUBMISSION-MANAGER.md`. Not built (checked 2026-11-30: no migration 0027, no `coverLetter` in any package or worktree). Amended 2026-11-30 from Yuri's request (S66, agreed the same day): the letter is a tab of the submission, and it counts as a field the way the CV does, so `field-filler` routes a cover-letter field to the `cover-letter` agent instead of `answer-writer`. Build steps and checks: `.agents/plans/2026-11-30_cover-letter-sm9.md`.
+Status: design, written 2026-11-26, agreed the same day from four questions (one text per submission; injected into the form both as text and as a PDF file; part of the approval fingerprint; downloaded as PDF and text). Decisions S62 to S65 in `.agents/plans/SUBMISSION-MANAGER.md`. Not built (checked 2026-11-30: no migration 0027, no `coverLetter` in any package or worktree). Amended 2026-11-30 from the user's request (S66, agreed the same day): the letter is a tab of the submission, and it counts as a field the way the CV does, so `field-filler` routes a cover-letter field to the `cover-letter` agent instead of `answer-writer`. Build steps and checks: `.agents/plans/2026-11-30_cover-letter-sm9.md`.
 
 ## Why
 
 A submission can carry a CV but not a letter. Every application asks for one, some as a file, most as a text box. Today that text lives in the agent's head and dies with the run: there is nowhere to write it, read it back, edit it, attach it, or send it.
 
-The letter is the CV's sibling, not a second CV system: one text per submission (S62), no library, no versions, no forks. The CV is a library with revisions because Yuri reuses texts across applications; a letter is written for one job.
+The letter is the CV's sibling, not a second CV system: one text per submission (S62), no library, no versions, no forks. The CV is a library with revisions because the user reuses texts across applications; a letter is written for one job.
 
 ## Why not the CV's shape
 
@@ -32,7 +32,7 @@ No new package: the letter is a submission's own column, and `packages/submissio
 ## The letter as a value
 
 - `Submission` (contract) gains `coverLetter: string | null` and `coverLetterUpdatedAt: string | null` (ISO). `submissions.get` and every other operation that returns a submission carry both, so the agent reads the letter it is about to change.
-- `valuesFingerprint` (packages/submissions/src/apply.ts) covers the letter: the canonical object gains `coverLetter`. Editing the letter after approval was asked for drops the approval (`updateSubmission` calls `leaveApproval` when `coverLetter` is in the changes, as it does for `formUrl` and `cvRevisionId`), and the driver refuses an attempt whose fingerprint no longer matches — so what Yuri approved is exactly what is sent (S63).
+- `valuesFingerprint` (packages/submissions/src/apply.ts) covers the letter: the canonical object gains `coverLetter`. Editing the letter after approval was asked for drops the approval (`updateSubmission` calls `leaveApproval` when `coverLetter` is in the changes, as it does for `formUrl` and `cvRevisionId`), and the driver refuses an attempt whose fingerprint no longer matches — so what the user approved is exactly what is sent (S63).
 - `renderText` (packages/submissions/src/text.ts) appends the letter under a `COVER LETTER` heading after `CV`, so `submissions.text` — the MCP tool an agent reads the submission with — includes it.
 
 ## Operations (`submissions` namespace)
@@ -56,7 +56,7 @@ No new package: the letter is a submission's own column, and `packages/submissio
 - The preview is an iframe of `coverLetterHtml` for the text in the editor, debounced 400 ms, so what is printed is what is stored by the same function.
 - Toolbar: Save, Copy, Download text (`.txt`), Download PDF (the browser's print of the same HTML at A4 — the CV's download does the same), Delete (asks first).
 - The CV line in the submission header gains a "Cover letter: written / not written" line linking to the tab, and the Apply panel shows a line for it: "Cover letter — written / not written", linking to the editor.
-- The approval screen shows the letter read-only, below the fields and above the button: Yuri approves the letter text together with the values (S63).
+- The approval screen shows the letter read-only, below the fields and above the button: the user approves the letter text together with the values (S63).
 
 ## The letter as a field (S66)
 
@@ -64,8 +64,8 @@ The CV counts as a field: a file field labelled résumé is filled from the atta
 
 - One label test, `isCoverLetterLabel(label)` (`cover letter`, `carta de apresentação`/`carta de motivação`, `lettre de motivation`, `anschreiben`, `motivation letter`, each as a whole word), exported from `packages/contract` so the plan, the text render and the page use the same one; a label that also says url or link is a link to the letter, not the letter. `packages/apply` gains the `contract` dependency for it (proposed; today it has none).
 - A field matching it with no value of its own shows, on the submission page and in the copy-and-paste view, "from the cover letter" with a link to the tab, and the letter's text (or "not written"). `submissions.text` renders that field's value as `(the cover letter, below)` and the letter under `COVER LETTER`.
-- `field-filler` step 4 changes: a field matching the label is not sent to `answer-writer`; the agent calls `agent_cover-letter` once when the submission has no letter, and leaves the field empty so the letter fills it at submit. If the submission has a letter already, it does nothing (Yuri's text wins). Its report lists the field as "Filled: from the cover letter".
-- A cover-letter field Yuri typed into keeps his text: the letter is used only for empty fields (S64 stands).
+- `field-filler` step 4 changes: a field matching the label is not sent to `answer-writer`; the agent calls `agent_cover-letter` once when the submission has no letter, and leaves the field empty so the letter fills it at submit. If the submission has a letter already, it does nothing (the user's text wins). Its report lists the field as "Filled: from the cover letter".
+- A cover-letter field the user typed into keeps their text: the letter is used only for empty fields (S64 stands).
 
 ## Sending it
 
@@ -74,7 +74,7 @@ The CV counts as a field: a file field labelled résumé is filled from the atta
 - Text and long-text fields get the letter as text (`fill`).
 - File fields get the letter as a PDF: `PlanFile` gains `{ kind: "letter", name, text }` and `PlanFiles` gains `coverLetter: { name, text } | null`. The letter's text travels inside the plan, so the worker renders `coverLetterHtml` from the text the plan was made with and the driver prints it, the way `{ kind: "cv" }` works today.
 - The label test: `cover letter`, `carta de apresentação`/`carta de motivação`, `lettre de motivation`, `anschreiben`, case- and space-insensitive.
-- A field with its own value is never overwritten: Yuri's edit wins, and the driver's fingerprint covers it.
+- A field with its own value is never overwritten: the user's edit wins, and the driver's fingerprint covers it.
 - A letter file is never uploaded when the submission has no letter: the field stays unfilled and the plan says why, exactly as an empty file field does today.
 - A question that offers both ways ("attach or paste", a file input and a box under one label) gets the letter in the box, and the file input is left; the plan says so in a note, which the attempt's reason carries. The text half is a textarea or a plain text input, never a URL or a date control.
 - `DriverDeps` gains `coverLetterHtml: string | null`; the apply activity renders it from the letter in the plan, and the run re-checks the approval fingerprint before the driver: a save between the plan and the run, the letter's included, stops the attempt with a named reason and sends nothing.

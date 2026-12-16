@@ -115,7 +115,7 @@ BEGIN
 	FOR v IN SELECT id FROM cv_versions ORDER BY id LOOP
 		SELECT * INTO r FROM cv_revisions WHERE version_id = v.id ORDER BY number DESC LIMIT 1;
 		IF NOT FOUND THEN CONTINUE; END IF;
-		author := CASE WHEN r.author = 'claude' THEN 'claude' ELSE 'yuri' END;
+		author := CASE WHEN r.author = 'claude' THEN 'claude' ELSE 'user' END;
 
 		-- Parents first, then bullets, each in revision order.
 		FOR e IN

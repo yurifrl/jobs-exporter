@@ -18,12 +18,12 @@ import type { Author } from "./tables.ts";
 import { databaseUrl, useDatabase } from "./testdb.ts";
 import { createVersion, duplicateLibraryItem, setPicks } from "./versions.ts";
 
-// Most pool writes in these tests are Yuri's: the author goes last, "yuri" when not given.
+// Most pool writes in these tests are Yuri's: the author goes last, "user" when not given.
 const setItems = (
 	db: Parameters<typeof setItemsBy>[0],
 	inputs: Parameters<typeof setItemsBy>[1],
 	now: Date,
-	author: Author = "yuri",
+	author: Author = "user",
 ) => setItemsBy(db, inputs, now, author);
 
 const NOW = new Date("2026-11-22T10:00:00Z");
@@ -301,13 +301,13 @@ describe.skipIf(!databaseUrl)(
 				state.db,
 				{ name: "Zed", itemIds: [go?.id as number, rust?.id as number] },
 				NOW,
-				"yuri",
+				"user",
 			);
 			const alpha = await createVersion(
 				state.db,
 				{ name: "Alpha", itemIds: [go?.id as number] },
 				NOW,
-				"yuri",
+				"user",
 			);
 			const listed = await listItems(state.db);
 			const byTitle = (title: string) => listed.find((i) => i.title === title);
@@ -347,20 +347,20 @@ describe.skipIf(!databaseUrl)(
 				state.db,
 				{ name: "Main", itemIds: [skill?.id as number] },
 				NOW,
-				"yuri",
+				"user",
 			);
 			await setPicks(
 				state.db,
 				cv.id,
 				{ add: [{ item: bullet?.id as number }] },
 				NOW,
-				"yuri",
+				"user",
 			);
 			const other = await createVersion(
 				state.db,
 				{ name: "Other", itemIds: [skill?.id as number] },
 				NOW,
-				"yuri",
+				"user",
 			);
 			await expect(deleteItem(state.db, skill?.id as number)).rejects.toThrow(
 				/"Main", "Other"/,
@@ -377,14 +377,14 @@ describe.skipIf(!databaseUrl)(
 				cv.id,
 				{ remove: [exp?.id as number, skill?.id as number] },
 				NOW,
-				"yuri",
+				"user",
 			);
 			await setPicks(
 				state.db,
 				other.id,
 				{ remove: [skill?.id as number] },
 				NOW,
-				"yuri",
+				"user",
 			);
 			expect(await deleteItem(state.db, skill?.id as number)).toBe(true);
 			expect(await deleteItem(state.db, exp?.id as number)).toBe(true);
@@ -406,7 +406,7 @@ describe.skipIf(!databaseUrl)(
 				expect(changed).toMatchObject({
 					note: "why",
 					position: 4,
-					contentBy: "yuri",
+					contentBy: "user",
 				});
 				const [same] = await claude([
 					{ id: skill?.id, title: "Go", weight: 9, slug: skill?.slug },
@@ -498,7 +498,7 @@ describe.skipIf(!databaseUrl)(
 				]);
 				expect(renamed?.contentBy).toBe("claude");
 				const [read] = await put([{ id, reviewed: true }]);
-				expect(read?.contentBy).toBe("yuri");
+				expect(read?.contentBy).toBe("user");
 
 				const [again] = await setItems(
 					state.db,
@@ -507,7 +507,7 @@ describe.skipIf(!databaseUrl)(
 					"claude",
 				);
 				const [edited] = await put([{ id: again?.id, text: "Yuri fixed it" }]);
-				expect(edited?.contentBy).toBe("yuri");
+				expect(edited?.contentBy).toBe("user");
 			});
 		});
 
@@ -586,7 +586,7 @@ describe.skipIf(!databaseUrl)(
 				);
 				const after = await tagsOf(item?.id as number);
 				expect(after?.tags).toEqual(["backend"]);
-				expect(after?.contentBy).toBe("yuri");
+				expect(after?.contentBy).toBe("user");
 				await expect(
 					setItems(
 						state.db,
@@ -609,7 +609,7 @@ describe.skipIf(!databaseUrl)(
 					state.db,
 					{ id: skill?.id as number },
 					NOW,
-					"yuri",
+					"user",
 				);
 				expect(item.tags).toEqual(["backend", "v2"]);
 				// The copy's tags are its own: changing them leaves the original.

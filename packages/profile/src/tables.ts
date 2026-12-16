@@ -36,7 +36,7 @@ export const FIELD_TYPES = [
 export type FieldType = (typeof FIELD_TYPES)[number];
 
 /** Who wrote an entry's value. */
-export const ORIGINS = ["yuri", "ai"] as const;
+export const ORIGINS = ["user", "ai"] as const;
 export type Origin = (typeof ORIGINS)[number];
 
 export const MONEY_PERIODS = ["hour", "month", "year"] as const;
@@ -228,7 +228,7 @@ export const profileStories = pgTable(
 		),
 		check(
 			"profile_stories_origin_note_check",
-			sql`char_length(${t.originNote}) between 1 and 300 and (${t.origin} = 'yuri' or ${t.originNote} is not null)`,
+			sql`char_length(${t.originNote}) between 1 and 300 and (${t.origin} = 'user' or ${t.originNote} is not null)`,
 		),
 	],
 );

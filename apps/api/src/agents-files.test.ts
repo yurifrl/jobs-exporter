@@ -57,7 +57,7 @@ describe("the agent files in agents/", () => {
 		}
 	});
 
-	test("none can submit, send, attach a CV, delete or edit what Yuri owns outside its job", () => {
+	test("none can submit, send, attach a CV, delete or edit what the user owns outside its job", () => {
 		const forbidden = [
 			"mail.send",
 			"submissions.preview",
@@ -197,13 +197,13 @@ describe("the agent files in agents/", () => {
 		expect(text).toMatch(/brief/i);
 		expect(text).toMatch(/lower case with hyphens/i);
 		expect(text).toMatch(/cannot accept or reject/i);
-		// It picks, and rewords copies it makes; it never edits Yuri's items.
+		// It picks, and rewords copies it makes; it never edits the user's items.
 		expect(tailor?.tools).toContain("cv.setPicks");
 		expect(tailor?.tools).toContain("cv.duplicateItem");
 		expect(tailor?.tools).toContain("cv.setItems");
 		expect(tailor?.tools).not.toContain("cv.deleteItem");
 		expect(text).toMatch(/inVersionId set to this CV/);
-		expect(text).toMatch(/never edit Yuri's item/i);
+		expect(text).toMatch(/never edit the user's item/i);
 		expect(text).toMatch(/cv_setItems on the copy/);
 		expect(text).toMatch(/Never attach the CV/);
 		expect(text).not.toMatch(/archiv|override|revision/i);
@@ -221,7 +221,7 @@ describe("the agent files in agents/", () => {
 		expect(flat("form-reader")).toContain("Never pass a value");
 	});
 
-	test("cover-letter writes the one letter with setCoverLetter, after the posting and Yuri's data", () => {
+	test("cover-letter writes the one letter with setCoverLetter, after the posting and the user's data", () => {
 		const letter = byName.get("cover-letter");
 		expect(letter?.tools).toEqual([
 			"submissions.get",
@@ -246,6 +246,6 @@ describe("the agent files in agents/", () => {
 		expect(text).toMatch(/Four paragraphs at most/);
 		expect(text).toMatch(/never leave a placeholder/i);
 		expect(text).toMatch(/never invent a fact/i);
-		expect(text).toMatch(/his text wins/);
+		expect(text).toMatch(/their text wins/);
 	});
 });

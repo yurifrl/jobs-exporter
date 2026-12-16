@@ -432,7 +432,7 @@ export type SetFieldsInput = {
 	/** Who wrote the values this call changes. */
 	origin: Origin;
 	/** True for the callers `mcp` and `chat`: keep values Yuri typed. */
-	protectYuriValues: boolean;
+	protectUserValues: boolean;
 	now: Date;
 };
 
@@ -687,8 +687,8 @@ export async function setFields(
 
 			const label = set.label ?? target.label;
 			const skip =
-				input.protectYuriValues &&
-				target.valueOrigin === "yuri" &&
+				input.protectUserValues &&
+				target.valueOrigin === "user" &&
 				hasValue &&
 				item.overwrite !== true;
 			if (skip) {

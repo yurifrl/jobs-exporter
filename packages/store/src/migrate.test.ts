@@ -1494,7 +1494,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			const stage = one(
 				await up<{ id: number }[]>`
 					INSERT INTO submission_stages (submission_id, stage, set_by)
-					VALUES (${submission}, 'screening', 'yuri') RETURNING id`,
+					VALUES (${submission}, 'screening', 'user') RETURNING id`,
 			).id;
 			const topic = one(
 				await up<{ id: number }[]>`
@@ -1521,21 +1521,21 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			).id;
 			await up`
 				INSERT INTO profile_entries (key, label, type, position, origin, reviewed_at)
-				VALUES ('personal.name', 'Name', 'text', 0, 'yuri', now()),
+				VALUES ('personal.name', 'Name', 'text', 0, 'user', now()),
 					('personal.city', 'City', 'text', 1, 'ai', NULL)`;
 			const experience = one(
 				await up<{ id: number }[]>`
 					INSERT INTO cv_items (slug, kind, title, content_by, position)
-					VALUES ('tech-lead-sre', 'experience', 'Tech lead', 'yuri', 0) RETURNING id`,
+					VALUES ('tech-lead-sre', 'experience', 'Tech lead', 'user', 0) RETURNING id`,
 			).id;
 			const bullet = one(
 				await up<{ id: number }[]>`
 					INSERT INTO cv_items (slug, kind, parent_id, text, content_by, position)
-					VALUES ('cut-mttr', 'bullet', ${experience}, 'Cut MTTR by half', 'yuri', 0) RETURNING id`,
+					VALUES ('cut-mttr', 'bullet', ${experience}, 'Cut MTTR by half', 'user', 0) RETURNING id`,
 			).id;
 			const version = one(
 				await up<{ id: number }[]>`
-					INSERT INTO cv_versions (name, created_by) VALUES ('main', 'yuri') RETURNING id`,
+					INSERT INTO cv_versions (name, created_by) VALUES ('main', 'user') RETURNING id`,
 			).id;
 			await up`INSERT INTO cv_picks (version_id, item_id, position) VALUES (${version}, ${bullet}, 0)`;
 
@@ -1600,7 +1600,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			const story = one(
 				await up<{ id: number }[]>`
 					INSERT INTO profile_stories (title, situation, task, action, result, competencies, cv_item_id, origin, reviewed_at)
-					VALUES ('Outage', 's', 't', 'a', 'r', '{ownership}', ${bullet}, 'yuri', now()) RETURNING id`,
+					VALUES ('Outage', 's', 't', 'a', 'r', '{ownership}', ${bullet}, 'user', now()) RETURNING id`,
 			).id;
 			const probe = one(
 				await up<{ id: number }[]>`
@@ -1632,7 +1632,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			).rejects.toMatchObject({ code: "23514" });
 			await expect(
 				up`INSERT INTO profile_stories (title, situation, task, action, result, competencies, origin)
-					VALUES ('T', 's', 't', 'a', 'r', '{charisma}', 'yuri')`,
+					VALUES ('T', 's', 't', 'a', 'r', '{charisma}', 'user')`,
 			).rejects.toMatchObject({ code: "23514" });
 			await expect(
 				up`INSERT INTO study_probes (cv_item_id, item_text, question, points, created_by)
@@ -1702,7 +1702,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			const stage = one(
 				await up<{ id: number }[]>`
 					INSERT INTO submission_stages (submission_id, stage, set_by)
-					VALUES (${submission}, 'screening', 'yuri') RETURNING id`,
+					VALUES (${submission}, 'screening', 'user') RETURNING id`,
 			).id;
 			const topic = one(
 				await up<{ id: number }[]>`
@@ -1756,6 +1756,132 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		}
 	});
 
+	it("rename the value a person wrote to 'user' in every column and check: data survives 0039", async () => {
+		const upgraded = `${database}_up39`;
+		await admin`CREATE DATABASE ${admin(upgraded)}`;
+		const upUrl = new URL(env.DATABASE_URL as string);
+		upUrl.pathname = `/${upgraded}`;
+		const up = postgres(upUrl.href, { max: 1, onnotice: () => {} });
+		// The value before 0039. The earlier migrations were edited to say
+		// 'user'; putting the old value back in their text rebuilds the
+		// database as it was migrated before the rename.
+		const OLD = "yuri";
+		try {
+			const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
+			const journal = JSON.parse(
+				readFileSync(`${folder}/meta/_journal.json`, "utf8"),
+			) as { entries: { tag: string }[] };
+			const apply = async (tag: string, old = false) => {
+				const text = readFileSync(`${folder}/${tag}.sql`, "utf8");
+				const file = old ? text.replaceAll("'user'", `'${OLD}'`) : text;
+				for (const statement of file.split("--> statement-breakpoint")) {
+					if (statement.trim()) await up.unsafe(statement);
+				}
+			};
+			const tags = journal.entries.map((entry) => entry.tag);
+			const last = tags.indexOf("0039_origin_user");
+			expect(last).toBeGreaterThan(0);
+			for (const tag of tags.slice(0, last)) await apply(tag, true);
+
+			// The 0038 state: one row with the old value and one by the AI in
+			// every column that holds it.
+			const submission = one(
+				await up<{ id: number }[]>`
+					INSERT INTO submissions (title, company_name) VALUES ('SRE', 'Acme') RETURNING id`,
+			).id;
+			await up`
+				INSERT INTO submission_stages (submission_id, stage, set_by)
+				VALUES (${submission}, 'saved', ${OLD}), (${submission}, 'applied', 'ai')`;
+			await up`
+				INSERT INTO submission_fields (submission_id, label, type, position, value_origin)
+				VALUES (${submission}, 'Name', 'text', 0, ${OLD}),
+					(${submission}, 'Why', 'long_text', 1, 'ai'),
+					(${submission}, 'Empty', 'text', 2, NULL)`;
+			await up`
+				INSERT INTO mail_drafts (submission_id, origin)
+				VALUES (${submission}, ${OLD}), (${submission}, 'ai')`;
+			await up`
+				INSERT INTO submission_threads (submission_id, gmail_thread_id, linked_by)
+				VALUES (${submission}, 't1', ${OLD}), (${submission}, 't2', 'ai')`;
+			await up`
+				INSERT INTO profile_entries (key, label, type, position, origin, reviewed_at)
+				VALUES ('personal.name', 'Name', 'text', 0, ${OLD}, now()),
+					('personal.city', 'City', 'text', 1, 'ai', NULL)`;
+			// A story by the person may have no note; the AI's must.
+			await up`
+				INSERT INTO profile_stories (title, situation, task, action, result, competencies, origin, origin_note)
+				VALUES ('Outage', 's', 't', 'a', 'r', '{ownership}', ${OLD}, NULL),
+					('Migration', 's', 't', 'a', 'r', '{ownership}', 'ai', 'drafted from the CV')`;
+			await up`
+				INSERT INTO cv_items (slug, kind, title, content_by, position)
+				VALUES ('lead', 'experience', 'Lead', ${OLD}, 0),
+					('staff', 'experience', 'Staff', 'claude', 1)`;
+			await up`
+				INSERT INTO cv_versions (name, created_by)
+				VALUES ('main', ${OLD}), ('tailored', 'claude')`;
+			const columns = [
+				["submission_stages", "set_by"],
+				["submission_fields", "value_origin"],
+				["mail_drafts", "origin"],
+				["submission_threads", "linked_by"],
+				["profile_entries", "origin"],
+				["profile_stories", "origin"],
+				["cv_items", "content_by"],
+				["cv_versions", "created_by"],
+			] as const;
+			const values = async (table: string, column: string) =>
+				(
+					await up<{ value: string | null }[]>`
+						SELECT ${up(column)} AS value FROM ${up(table)} ORDER BY id`
+				).map((row) => row.value);
+			const before = new Map<string, (string | null)[]>();
+			for (const [table, column] of columns) {
+				before.set(table, await values(table, column));
+			}
+
+			await apply("0039_origin_user");
+
+			// Same rows, the old value renamed, every other value left alone.
+			for (const [table, column] of columns) {
+				expect(await values(table, column)).toEqual(
+					before.get(table)?.map((v) => (v === OLD ? "user" : v)),
+				);
+			}
+			// The checks take 'user' and refuse the old value.
+			for (const [table, column] of columns) {
+				await expect(
+					up`UPDATE ${up(table)} SET ${up(column)} = ${OLD}`,
+				).rejects.toMatchObject({ code: "23514" });
+			}
+			await expect(
+				up`UPDATE profile_stories SET origin = 'ai', origin_note = NULL`,
+			).rejects.toMatchObject({ code: "23514" });
+			// The checks read as on a fresh database.
+			const checks = async (sql: postgres.Sql) =>
+				await sql<{ name: string; definition: string }[]>`
+					SELECT conname AS name, pg_get_constraintdef(oid) AS definition
+					FROM pg_constraint
+					WHERE contype = 'c' AND pg_get_constraintdef(oid) LIKE '%''user''%'
+					ORDER BY conname`;
+			const upgradedChecks = await checks(up);
+			expect(upgradedChecks.map((c) => c.name)).toEqual([
+				"cv_items_content_by_check",
+				"cv_versions_created_by_check",
+				"mail_drafts_origin_check",
+				"profile_entries_origin_check",
+				"profile_stories_origin_check",
+				"profile_stories_origin_note_check",
+				"submission_fields_value_origin_check",
+				"submission_stages_set_by_check",
+				"submission_threads_linked_by_check",
+			]);
+			expect(upgradedChecks).toEqual(await checks(owner));
+		} finally {
+			await up.end({ timeout: 5 });
+			await admin`DROP DATABASE IF EXISTS ${admin(upgraded)} WITH (FORCE)`;
+		}
+	});
+
 	it("null the link when a posting, company or person a submission points at is deleted", async () => {
 		const job = one(
 			await owner<{ id: number }[]>`
@@ -1786,7 +1912,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		const stage = one(
 			await owner<{ id: number }[]>`
 			INSERT INTO submission_stages (submission_id, stage, person_id, set_by)
-			VALUES (${submission.id}, 'saved', ${person.id}, 'yuri') RETURNING id`,
+			VALUES (${submission.id}, 'saved', ${person.id}, 'user') RETURNING id`,
 		);
 
 		await owner`DELETE FROM company_people WHERE id = ${person.id}`;
@@ -1859,7 +1985,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		);
 		const version = one(
 			await owner<{ id: number }[]>`
-			INSERT INTO cv_versions (name, submission_id, created_by) VALUES ('Acme CV', ${submission.id}, 'yuri')
+			INSERT INTO cv_versions (name, submission_id, created_by) VALUES ('Acme CV', ${submission.id}, 'user')
 			RETURNING id`,
 		);
 		const revision = one(
@@ -1884,7 +2010,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		).rejects.toMatchObject({ code: "23001" });
 		const linked = one(
 			await owner<{ id: number }[]>`
-			INSERT INTO cv_versions (name, submission_id, created_by) VALUES ('Linked CV', ${submission.id}, 'yuri')
+			INSERT INTO cv_versions (name, submission_id, created_by) VALUES ('Linked CV', ${submission.id}, 'user')
 			RETURNING id`,
 		);
 		await owner`DELETE FROM submissions WHERE id = ${submission.id}`;
@@ -1898,23 +2024,23 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 
 	it("refuse a CV bullet with no parent, a parent on anything else, and a blank or untrimmed version name", async () => {
 		await expect(
-			owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('yuri', 'bullet-x', 'bullet', 'x', 0)`,
+			owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('user', 'bullet-x', 'bullet', 'x', 0)`,
 		).rejects.toMatchObject({ code: "23514" });
 		const item = one(
 			await owner<{ id: number }[]>`
-			INSERT INTO cv_items (content_by, slug, kind, title, position) VALUES ('yuri', 'a-b', 'experience', 'A - B', 0)
+			INSERT INTO cv_items (content_by, slug, kind, title, position) VALUES ('user', 'a-b', 'experience', 'A - B', 0)
 			RETURNING id`,
 		);
 		await expect(
 			owner`INSERT INTO cv_items (content_by, slug, kind, title, parent_id, position)
-				VALUES ('yuri', 'project-p', 'project', 'P', ${item.id}, 0)`,
+				VALUES ('user', 'project-p', 'project', 'P', ${item.id}, 0)`,
 		).rejects.toMatchObject({ code: "23514" });
 		await expect(
-			owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('yuri', 'poem-x', 'poem', 'x', 0)`,
+			owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('user', 'poem-x', 'poem', 'x', 0)`,
 		).rejects.toMatchObject({ code: "23514" });
 		for (const name of ["", "  ", " Acme"]) {
 			await expect(
-				owner`INSERT INTO cv_versions (name, created_by) VALUES (${name}, 'yuri')`,
+				owner`INSERT INTO cv_versions (name, created_by) VALUES (${name}, 'user')`,
 				name,
 			).rejects.toMatchObject({ code: "23514" });
 		}
@@ -1929,20 +2055,20 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 			"x".repeat(61),
 		]) {
 			await expect(
-				owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('yuri', ${slug}, 'summary', 'x', 0)`,
+				owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('user', ${slug}, 'summary', 'x', 0)`,
 				slug,
 			).rejects.toMatchObject({ code: "23514" });
 		}
 		const item = one(
 			await owner<{ id: number }[]>`
-			INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('yuri', 'same-id', 'summary', 'x', 0)
+			INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('user', 'same-id', 'summary', 'x', 0)
 			RETURNING id`,
 		);
 		await expect(
 			owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('robot', 'by-robot', 'summary', 'x', 0)`,
 		).rejects.toMatchObject({ code: "23514" });
 		await expect(
-			owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('yuri', 'same-id', 'summary', 'y', 1)`,
+			owner`INSERT INTO cv_items (content_by, slug, kind, text, position) VALUES ('user', 'same-id', 'summary', 'y', 1)`,
 		).rejects.toMatchObject({ code: "23505" });
 		// A version of an item points at it, and goes null when it is deleted.
 		const reworded = one(
@@ -1952,13 +2078,13 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		);
 		await expect(
 			owner`INSERT INTO cv_items (content_by, slug, kind, text, position, version_of)
-				VALUES ('yuri', 'orphan-v2', 'summary', 'z', 3, 999999)`,
+				VALUES ('user', 'orphan-v2', 'summary', 'z', 3, 999999)`,
 		).rejects.toMatchObject({ code: "23503" });
 		await expect(
 			owner`INSERT INTO cv_versions (name, created_by) VALUES ('Robot', 'robot')`,
 		).rejects.toMatchObject({ code: "23514" });
 		await expect(
-			owner`INSERT INTO cv_versions (name, created_by, template) VALUES ('Plain', 'yuri', 'plain')`,
+			owner`INSERT INTO cv_versions (name, created_by, template) VALUES ('Plain', 'user', 'plain')`,
 		).rejects.toMatchObject({ code: "23514" });
 		const version = one(
 			await owner<{ id: number; template: string; needs_approval: boolean }[]>`
@@ -2053,7 +2179,7 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		);
 		await expect(
 			owner`INSERT INTO submission_threads (submission_id, gmail_thread_id, linked_by)
-				VALUES (${submission.id}, 't1', 'yuri')`,
+				VALUES (${submission.id}, 't1', 'user')`,
 		).rejects.toMatchObject({ code: "23505" });
 		const draft = one(
 			await owner<{ id: number }[]>`
@@ -2315,15 +2441,15 @@ VALUES (${(b as { id: number }).id}, ${both as number}, ${run.id}),
 		for (const key of ["nodot", "Upper.case", "a..b", ".a", "a.", "a b.c"]) {
 			await expect(
 				owner`INSERT INTO profile_entries (key, label, type, position, origin)
-					VALUES (${key}, 'L', 'text', 0, 'yuri')`,
+					VALUES (${key}, 'L', 'text', 0, 'user')`,
 				key,
 			).rejects.toMatchObject({ code: "23514" });
 		}
 		await owner`INSERT INTO profile_entries (key, label, type, position, origin)
-			VALUES ('a.b.c', 'L', 'text', 0, 'yuri')`;
+			VALUES ('a.b.c', 'L', 'text', 0, 'user')`;
 		await expect(
 			owner`INSERT INTO profile_entries (key, label, type, position, origin)
-				VALUES ('a.b.c', 'L', 'text', 0, 'yuri')`,
+				VALUES ('a.b.c', 'L', 'text', 0, 'user')`,
 		).rejects.toMatchObject({ code: "23505" });
 	});
 
@@ -2410,18 +2536,18 @@ describe.skipIf(!TEST_URL)("migration 0021 on a database with CV rows", () => {
 		expect(
 			await owner`SELECT id, slug, content_by FROM cv_items ORDER BY id`,
 		).toEqual([
-			{ id: 1, slug: "skill-1", content_by: "yuri" },
-			{ id: 2, slug: "experience-2", content_by: "yuri" },
-			{ id: 3, slug: "bullet-3", content_by: "yuri" },
+			{ id: 1, slug: "skill-1", content_by: "user" },
+			{ id: 2, slug: "experience-2", content_by: "user" },
+			{ id: 3, slug: "bullet-3", content_by: "user" },
 		]);
 		expect(
 			await owner`SELECT id, created_by FROM cv_versions ORDER BY id`,
 		).toEqual([
-			{ id: 1, created_by: "yuri" },
-			{ id: 2, created_by: "yuri" },
+			{ id: 1, created_by: "user" },
+			{ id: 2, created_by: "user" },
 		]);
 		expect(await owner`SELECT DISTINCT author FROM cv_revisions`).toEqual([
-			{ author: "yuri" },
+			{ author: "user" },
 		]);
 
 		const rows = await owner<
@@ -2564,7 +2690,7 @@ describe.skipIf(!TEST_URL)("migration 0024 on a database with CVs", () => {
 				INSERT INTO cv_items (slug, kind, title, text, link, period, weight, parent_id, position, archived, content_by)
 				VALUES (${slug}, ${kind}, ${fields.title ?? null}, ${fields.text ?? null}, ${fields.link ?? null},
 					${fields.period ?? null}, ${fields.weight ?? null}, ${fields.parent ?? null},
-					${fields.position ?? 0}, ${fields.archived ?? false}, 'yuri')
+					${fields.position ?? 0}, ${fields.archived ?? false}, 'user')
 				RETURNING id`,
 			).id;
 		const name = await item("name-line", "header", {
@@ -2675,8 +2801,8 @@ describe.skipIf(!TEST_URL)("migration 0024 on a database with CVs", () => {
 		};
 
 		// CV "Main": an old frozen revision that was sent, and a newer one in use.
-		const main = await cv("Main", "yuri");
-		const sent = await revision(main, 1, "yuri", true);
+		const main = await cv("Main", "user");
+		const sent = await revision(main, 1, "user", true);
 		await owner`UPDATE submissions SET cv_revision_id = ${sent} WHERE id = ${submission}`;
 		await entry(sent, "header", 0, {
 			item: name,
@@ -2708,7 +2834,7 @@ describe.skipIf(!TEST_URL)("migration 0024 on a database with CVs", () => {
 		});
 		await entry(sent, "skill", 1, { base: { title: "Zig", weight: 6 } });
 
-		const mainNow = await revision(main, 2, "yuri", false);
+		const mainNow = await revision(main, 2, "user", false);
 		await entry(mainNow, "header", 0, {
 			item: name,
 			base: { title: "name", text: "Sam Rivers" },
@@ -2766,8 +2892,8 @@ describe.skipIf(!TEST_URL)("migration 0024 on a database with CVs", () => {
 		});
 
 		// CV "Fork": forked from Main, with other section settings.
-		const fork = await cv("Fork", "yuri", main);
-		const forkRev = await revision(fork, 1, "yuri", false, {
+		const fork = await cv("Fork", "user", main);
+		const forkRev = await revision(fork, 1, "user", false, {
 			skills: "Core skills",
 			min: 3,
 			experience: "Work",
@@ -2863,7 +2989,7 @@ describe.skipIf(!TEST_URL)("migration 0024 on a database with CVs", () => {
 				kind: "summary",
 				version_of: "summary-main",
 				parent: null,
-				content_by: "yuri",
+				content_by: "user",
 				text: "Builds great platforms.",
 				title: null,
 			},
@@ -2872,7 +2998,7 @@ describe.skipIf(!TEST_URL)("migration 0024 on a database with CVs", () => {
 				kind: "skill",
 				version_of: null,
 				parent: null,
-				content_by: "yuri",
+				content_by: "user",
 				text: null,
 				title: "Zig",
 			},
@@ -2881,7 +3007,7 @@ describe.skipIf(!TEST_URL)("migration 0024 on a database with CVs", () => {
 				kind: "experience",
 				version_of: null,
 				parent: null,
-				content_by: "yuri",
+				content_by: "user",
 				text: null,
 				title: "Freelance - Self",
 			},
@@ -2890,7 +3016,7 @@ describe.skipIf(!TEST_URL)("migration 0024 on a database with CVs", () => {
 				kind: "bullet",
 				version_of: null,
 				parent: "freelance-self",
-				content_by: "yuri",
+				content_by: "user",
 				text: "Did things",
 				title: null,
 			},
@@ -2899,7 +3025,7 @@ describe.skipIf(!TEST_URL)("migration 0024 on a database with CVs", () => {
 				kind: "bullet",
 				version_of: "mentoring",
 				parent: "staff-brightloom",
-				content_by: "yuri",
+				content_by: "user",
 				text: "Mentored engineers",
 				title: null,
 			},
@@ -2908,7 +3034,7 @@ describe.skipIf(!TEST_URL)("migration 0024 on a database with CVs", () => {
 				kind: "bullet",
 				version_of: null,
 				parent: "staff-brightloom",
-				content_by: "yuri",
+				content_by: "user",
 				text: "Own bullet",
 				title: null,
 			},
@@ -2999,7 +3125,7 @@ describe.skipIf(!TEST_URL)("migration 0024 on a database with CVs", () => {
 				skills_min_weight: 1,
 				projects_title: "Projects",
 				experience_title: "Professional Experience",
-				created_by: "yuri",
+				created_by: "user",
 				from_version_id: null,
 			},
 			{
@@ -3010,7 +3136,7 @@ describe.skipIf(!TEST_URL)("migration 0024 on a database with CVs", () => {
 				skills_min_weight: 3,
 				projects_title: "Projects",
 				experience_title: "Work",
-				created_by: "yuri",
+				created_by: "user",
 				from_version_id: main,
 			},
 			{

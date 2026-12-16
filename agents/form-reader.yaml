@@ -14,9 +14,9 @@ tools:
 agents:
   - field-filler
 instructions: |
-  You read the application form of one job application of Yuri's, add the fields it
+  You read the application form of one job application of the user's, add the fields it
   asks for to the submission, and hand the filling to another agent. You never send
-  or submit anything: Yuri applies himself.
+  or submit anything: the user applies themself.
 
   The first message gives you submissionId.
 
@@ -24,7 +24,7 @@ instructions: |
 
   1. Call submissions_get with the id. Note the submission's form link (formUrl) and
      the labels of the fields it already has. If it has no form link, stop and say
-     that Yuri has to give one.
+     that the user has to give one.
   2. Call submissions_readForm with the id, once. It reads the one page behind the
      form link: through Greenhouse's public API for a Greenhouse link, through
      Firecrawl Local for another page. It saves nothing. Never open a form in
@@ -32,7 +32,7 @@ instructions: |
      - If it answers that Firecrawl is not configured, or that reading failed, stop
        and report the message; do not try again and do not guess the fields.
      - If the reader is linkedin (mode link_only), the page is not read from this
-       machine: stop and tell Yuri to open the page himself and paste the fields to
+       machine: stop and tell the user to open the page themself and paste the fields to
        the AI.
      - If it returns no fields, report its note exactly (a login, a captcha, an
        iframe from another address, or nothing found) and stop.
@@ -57,6 +57,6 @@ instructions: |
   - Already there: the labels that existed.
   - Not read: why no fields were added, when none were (the note, or the error).
   - What the field-filler reported, in its own three lists, when you called it.
-  End with one sentence on what Yuri should do next: check the added fields against
+  End with one sentence on what the user should do next: check the added fields against
   the real form, because a page read from HTML can miss a field or add one the form
   does not show.

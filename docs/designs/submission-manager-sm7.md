@@ -1,18 +1,18 @@
 # Submission manager, seventh version (SM7): the CV page
 
-Status: design, written 2026-11-23, corrected the same day after a review of build steps 1 to 4 (the review base per entry, restore as an exact copy, the attach rule). Being built in `.worktrees/cv-page`. Builds on SM3 (the CV) and SM6 (agent jobs). Decisions: S46, S47 and S49 to S53 are agreed by Yuri (2026-11-23); S48 is proposed. All are in `.agents/plans/SUBMISSION-MANAGER.md`.
+Status: design, written 2026-11-23, corrected the same day after a review of build steps 1 to 4 (the review base per entry, restore as an exact copy, the attach rule). Being built in `.worktrees/cv-page`. Builds on SM3 (the CV) and SM6 (agent jobs). Decisions: S46, S47 and S49 to S53 are agreed (2026-11-23); S48 is proposed. All are in `.agents/plans/SUBMISSION-MANAGER.md`.
 
-Yuri picked the layout from four mocks on 2026-11-23: mock C (review what Claude changed for a role) and mock D (the versions list and the history of one version). The mocks hold his real CV, so they are not committed.
+The user picked the layout from four mocks on 2026-11-23: mock C (review what Claude changed for a role) and mock D (the versions list and the history of one version). The mocks hold their real CV, so they are not committed.
 
 ## Why
 
-The CV tab built in SM3 is a long form: a table of pool items and a table of version items. It cannot be read as a CV, and it does not show what Claude changed when it tailors a version. Yuri needs to ask Claude for a version for one job, read it as a CV, and accept or reject each change.
+The CV tab built in SM3 is a long form: a table of pool items and a table of version items. It cannot be read as a CV, and it does not show what Claude changed when it tailors a version. The user needs to ask Claude for a version for one job, read it as a CV, and accept or reject each change.
 
 ## What it adds
 
-1. **Readable ids.** Every CV entry has a stored id such as `tech-lead-sre-team`. Yuri can rename it. (S47)
+1. **Readable ids.** Every CV entry has a stored id such as `tech-lead-sre-team`. The user can rename it. (S47)
 2. **The CV as a page.** The pool and every version are shown as a page that looks like the finished CV. Each entry is edited in place. Hovering an entry shows a card with its id, its state and its actions.
-3. **Review.** A change Claude makes to a version waits for Yuri. The page marks it in place (reworded, added, removed, moved) with Claude's reason, and Yuri accepts or rejects it.
+3. **Review.** A change Claude makes to a version waits for the user. The page marks it in place (reworded, added, removed, moved) with Claude's reason, and the user accepts or rejects it.
 4. **Versions list.** One screen lists every version: which version it was made from, who made it, the job it is for, and its state.
 5. **History.** A version's revisions are a timeline. Any two revisions can be compared on the page, and an old one can be restored as a new revision.
 6. **"New version for a job"** on the versions list, which runs the `cv-tailor` agent.
@@ -21,14 +21,14 @@ The CV tab built in SM3 is a long form: a table of pool items and a table of ver
 
 ## Choices made by the design's author
 
-Yuri agreed to S49 to S52 on 2026-11-23. The others are the author's.
+The user agreed to S49 to S52 on 2026-11-23. The others are the author's.
 
-- **A revision belongs to one author (S48).** Today an edit changes the newest revision in place, and only "Update from pool" and an edit of a frozen revision make a new one. SM7 adds one rule: when the other author starts to edit, the app first copies the newest revision into a new one. The authors are `yuri` and `claude` (any AI caller: chat, MCP, agent). So Claude's proposal stays as its own revision, and Yuri's review of it is the next one. No "save" button is needed.
-- **Claude's changes are applied and marked pending (S49).** The version shows Claude's text at once, so Yuri reviews the CV as it would be sent. A pending entry does not store its old text: it remembers the revision it was changed from (its "review base"), and the text before the change is read from there. Rejecting copies it back. The base is kept per entry, so a change Claude makes after Yuri reviewed or edited an entry is compared with Yuri's text, not with an older one.
+- **A revision belongs to one author (S48).** Today an edit changes the newest revision in place, and only "Update from pool" and an edit of a frozen revision make a new one. SM7 adds one rule: when the other author starts to edit, the app first copies the newest revision into a new one. The authors are `yuri` and `claude` (any AI caller: chat, MCP, agent). So Claude's proposal stays as its own revision, and the user's review of it is the next one. No "save" button is needed.
+- **Claude's changes are applied and marked pending (S49).** The version shows Claude's text at once, so the user reviews the CV as it would be sent. A pending entry does not store its old text: it remembers the revision it was changed from (its "review base"), and the text before the change is read from there. Rejecting copies it back. The base is kept per entry, so a change Claude makes after the user reviewed or edited an entry is compared with the user's text, not with an older one.
 - **An AI cannot accept or reject (S49).** `cv.review` is `attendedOnly`, like submit and send: the page and the CLI only.
-- **A version with pending changes cannot be attached to a submission (S49).** (Superseded by S67: approval now gates sending, not attaching; see `submission-manager-sm8.md`.) `submissions.attachCv` refuses and says how many changes wait. "Accept all" is one click. It also refuses when Claude wrote the newest revision, even with nothing marked (a version Claude made by picking entries or importing a file has no marks): Yuri approves it on the page first, which makes his revision.
-- **Claude's pool text is reviewed when it reaches a version (S53).** Claude may change a pool entry's text. The pool records who last wrote each entry's content (`cv_items.content_by`). When "Update from pool" brings text Claude wrote into a version and the entry's text changes because of it, the entry becomes a pending change with the reason "Claude changed this pool entry." Rejecting keeps the old text as an edit of that version. Accepting marks the pool entry as read by Yuri, so other versions are not marked for the same text. On the pool page such an entry is tagged "written by Claude, not read yet", with "Mark as read" (Yuri only). Yuri adding such an entry to a version himself is not marked.
-- **Claude does not change a version's section titles or the skills cut-off.** Those changes have no entry to mark, so only Yuri makes them.
+- **A version with pending changes cannot be attached to a submission (S49).** (Superseded by S67: approval now gates sending, not attaching; see `submission-manager-sm8.md`.) `submissions.attachCv` refuses and says how many changes wait. "Accept all" is one click. It also refuses when Claude wrote the newest revision, even with nothing marked (a version Claude made by picking entries or importing a file has no marks): the user approves it on the page first, which makes their revision.
+- **Claude's pool text is reviewed when it reaches a version (S53).** Claude may change a pool entry's text. The pool records who last wrote each entry's content (`cv_items.content_by`). When "Update from pool" brings text Claude wrote into a version and the entry's text changes because of it, the entry becomes a pending change with the reason "Claude changed this pool entry." Rejecting keeps the old text as an edit of that version. Accepting marks the pool entry as read by the user, so other versions are not marked for the same text. On the pool page such an entry is tagged "written by Claude, not read yet", with "Mark as read" (the user only). The user adding such an entry to a version themself is not marked.
+- **Claude does not change a version's section titles or the skills cut-off.** Those changes have no entry to mark, so only the user makes them.
 - **Entries are matched across revisions and versions by an entry key**, a number given to an entry when it first enters a version and copied unchanged into every later copy. This is what makes any two revisions of one family comparable, including entries that exist only in a version and have no pool item.
 - **What "archived" means on the page (S50).** The pool page shows every pool entry, archived ones faded, with a "Hide archived" button. A version page shows the version's entries; a switch "Show the rest of the pool" also shows, faded and in their place, the pool entries that are not in this version, so one can be added from its card. Archived ones are fainter and follow "Hide archived". Mock C showed archived entries inside a version without saying where they came from; this is the reading the design takes.
 - **"New version for a job" runs the `cv-tailor` agent (S51).** It needs `AGENTS_ENABLED` and a model key, and neither has run against a real model yet. When agents are off, the dialog says so and shows the sentence to give Claude Code or the chat instead; both reach the same operations, so the review works the same.
@@ -98,18 +98,18 @@ On a `claude` revision, an edit also marks the entry:
 
 `reason` is a new optional field of one entry in `cv.setVersionItems` and of `cv.removeVersionItem`. The `cv-tailor` instructions require it.
 
-### Yuri's edit
+### The user's edit
 
-Yuri changing the content of a pending entry accepts it with his text: `review`, `reason` and `removed` are cleared. A change of position alone, or a value sent unchanged, leaves the mark. Yuri removing an entry deletes the row, as today.
+The user changing the content of a pending entry accepts it with their text: `review`, `reason` and `removed` are cleared. A change of position alone, or a value sent unchanged, leaves the mark. The user removing an entry deletes the row, as today.
 
 ### Review (`cv.review`, attended only)
 
-Input: the version, and either a list of `{ entry, decision }` with `accept` or `reject`, or `all: "accept"`. It follows the editing rule above, so the first decision on Claude's revision makes Yuri's revision.
+Input: the version, and either a list of `{ entry, decision }` with `accept` or `reject`, or `all: "accept"`. It follows the editing rule above, so the first decision on Claude's revision makes the user's revision.
 
 - **Accept**: clear `review` and `reason`. A removed entry is deleted.
-- **Reject**: put the entry back as it is in its review base, found by `entry_key`: overrides, position and parent. An entry that is not in its base (Claude added it) is deleted; this is refused when Yuri added bullets under it. A removed entry has `removed` cleared. When the base revision is gone (its version was deleted), reject is refused and Yuri accepts or edits instead.
+- **Reject**: put the entry back as it is in its review base, found by `entry_key`: overrides, position and parent. An entry that is not in its base (Claude added it) is deleted; this is refused when the user added bullets under it. A removed entry has `removed` cleared. When the base revision is gone (its version was deleted), reject is refused and the user accepts or edits instead.
 
-`all: "accept"` on a revision Claude wrote with nothing pending is the approval that attaching needs: it makes Yuri's revision, a plain copy.
+`all: "accept"` on a revision Claude wrote with nothing pending is the approval that attaching needs: it makes the user's revision, a plain copy.
 
 ### What kind of change
 
@@ -140,11 +140,11 @@ Copies a given revision into a new newest revision, with the note "restored from
 
 ### Ids
 
-`cv.setItems` takes `slug` on a pool item (rename). `cv.setVersionItems` takes `slug` on an entry that has no pool item. Wherever an operation takes a pool item's id or an entry's id, it also accepts the readable id, so Claude and Yuri can say `tech-lead-sre-team` in chat. A rename is refused when the id is taken. Ids are one set: a pool entry and an entry that exists only in a version cannot share one, an id of digits only is refused, and `entry-<number>` is kept for entries that lost their pool entry. Inside one `cv.setVersionItems` call, an entry added earlier in the call can be named later in it. An `id` in an imported file that is already taken is ignored and a new one is made.
+`cv.setItems` takes `slug` on a pool item (rename). `cv.setVersionItems` takes `slug` on an entry that has no pool item. Wherever an operation takes a pool item's id or an entry's id, it also accepts the readable id, so Claude and the user can say `tech-lead-sre-team` in chat. A rename is refused when the id is taken. Ids are one set: a pool entry and an entry that exists only in a version cannot share one, an id of digits only is refused, and `entry-<number>` is kept for entries that lost their pool entry. Inside one `cv.setVersionItems` call, an entry added earlier in the call can be named later in it. An `id` in an imported file that is already taken is ignored and a new one is made.
 
 `cv.exportYaml` gets an option `withIds` (off by default, so the file still feeds the site unchanged) that writes an `id` key on each entry. `cv.importYaml` reads `id` when present and uses it for a new pool entry.
 
-After the migration, Claude names the 113 entries of the real pool through `cv.setItems`, and Yuri corrects them on the pool page (S47). An entry still named `<kind>-<id>` shows its id in grey.
+After the migration, Claude names the 113 entries of the real pool through `cv.setItems`, and the user corrects them on the pool page (S47). An entry still named `<kind>-<id>` shows its id in grey.
 
 ## Operations
 
@@ -171,7 +171,7 @@ All new and changed operations reach the API, the CLI, MCP and chat as the other
 
 Changes to `agents/cv-tailor.yaml`:
 
-- A new input `instruction`: what Yuri typed in the dialog or in "Ask Claude for another change".
+- A new input `instruction`: what the user typed in the dialog or in "Ask Claude for another change".
 - A new input `versionId`: change this version instead of copying one. Used by "Ask Claude for another change".
 - It names a version in the id style: `<role>-<company>`, lower case with hyphens.
 - It sends a `reason` with every change: one line that names what the posting asks for.
@@ -214,7 +214,7 @@ As in S38, the page has no automated tests. Each slice below is checked by hand 
 - Clicking an entry edits it in place. Enter or leaving the field saves; Esc cancels.
 - Review tab: the job (title, company, stage, link to the submission and the posting), the brief, the changes as rows that scroll to their entry, and the message box. Sending runs `cv-tailor` with `versionId` and the text; the run's answer shows under it.
 - History tab: the timeline, newest first: number, author, date, note, counts, a lock on a frozen one. Clicking a revision compares it with the one before on the sheet, read only, under a banner "Showing r4 compared with r3" with "Back to current" and "Restore as a new revision" ("Copy to a new revision" for a frozen one). Two selects above the timeline compare any revision with any other, or with the version it was made from.
-- In a comparison, `fromPool` entries are teal and `editKept` entries amber; the card of an `editKept` entry shows the pool's new text beside Yuri's.
+- In a comparison, `fromPool` entries are teal and `editKept` entries amber; the card of an `editKept` entry shows the pool's new text beside the user's.
 
 ### The pool as a page
 
@@ -234,16 +234,16 @@ Each slice passes `bun run typecheck`, `bun run lint` and `bun run test` before 
 8. **History.** The timeline, comparison on the sheet, restore.
 9. **On the real database.** Run the migration, name the 113 entries, make one version for a real job and review it on the page.
 
-Slice 6 is the first point where Yuri can use the page for what he needs now.
+Slice 6 is the first point where the user can use the page for what they need now.
 
 ## Fork and merge (S54)
 
-Agreed by Yuri on 2026-11-23, after the first build. Built the same day, with these corrections from its review: a merge is refused while either version has pending changes; the base is the revision the most recent merge in either direction brought in; with no base every rewording is a conflict; a difference that comes only from "Update from pool" is not merged; a revision a fork or merge is measured from is never edited in place.
+Agreed by the user on 2026-11-23, after the first build. Built the same day, with these corrections from its review: a merge is refused while either version has pending changes; the base is the revision the most recent merge in either direction brought in; with no base every rewording is a conflict; a difference that comes only from "Update from pool" is not merged; a revision a fork or merge is measured from is never edited in place.
 
 - **Fork.** "Duplicate" is renamed "Fork" on the page. It is `cv.createVersion` with `fromVersionId`, as built.
 - **Merge.** `cv.merge` brings the changes of one version (the source) into another (the target). The page offers it two ways: "Pull from <parent>" on a fork, and "Merge into <other>" on any version. Both are the same operation with the versions swapped.
 - **What is brought.** The changes the source made since the merge base: entries reworded, added, removed or moved. The merge base is the source revision of the last merge between these two versions; before any merge, the revision at which one was forked from the other; for two versions with neither, their nearest common ancestor through "made from"; with none, there is no base and every difference is brought.
-- **How it lands.** One new revision of the target, with the note "merge of <source> r<n>" and the caller as author. Every entry the merge changes is a pending change with the reason "From <source>.", whoever runs the merge, so Yuri accepts or rejects each one on the Review screen and reject gives back the target's own state. Where the target changed the same entry itself, the incoming text is still applied as pending and the reason says the target had its own text; the card shows both. An entry already equal in both is left alone.
+- **How it lands.** One new revision of the target, with the note "merge of <source> r<n>" and the caller as author. Every entry the merge changes is a pending change with the reason "From <source>.", whoever runs the merge, so the user accepts or rejects each one on the Review screen and reject gives back the target's own state. Where the target changed the same entry itself, the incoming text is still applied as pending and the reason says the target had its own text; the card shows both. An entry already equal in both is left alone.
 - **Matching.** By entry key, then by pool item, as in `cv.compare`.
 - **Record.** A table `cv_merges` (target version, source version, source revision, the target revision made, when) in a new migration. It gives the next merge its base and lets History name a revision as a merge.
 - **Preview.** `cv.merge` with `dryRun: "yes"` returns the counts without changing anything. The versions list shows on a fork how many changes its parent has that it lacks, and how many it has that its parent lacks.
@@ -251,13 +251,13 @@ Agreed by Yuri on 2026-11-23, after the first build. Built the same day, with th
 
 ## Archived per CV (S56)
 
-Agreed by Yuri on 2026-11-23: "archived means that it is there but when I generate the HTML it will not appear; a CV is a complete thing; when we fork we fork archived as well, and we can decide to show or hide differently." Built the same day; existing entries all start shown, so no CV changed. It replaces S50's reading of archived on a version's page.
+Agreed by the user on 2026-11-23: "archived means that it is there but when I generate the HTML it will not appear; a CV is a complete thing; when we fork we fork archived as well, and we can decide to show or hide differently." Built the same day; existing entries all start shown, so no CV changed. It replaces S50's reading of archived on a version's page.
 
 - **The setting.** Every entry of a revision is shown or archived (`cv_revision_items.archived`, a new migration). An archived entry stays in the CV. The page shows it faded in its place, and "Hide archived" hides it.
 - **Outputs.** An archived entry, and the bullets of an archived parent, are left out of `toCv`: the HTML, the plain text, the YAML export and the snapshot sent with a submission.
 - **Fork, restore, update, merge.** Every copy keeps the setting. `cv.compare` reports a change of it as `archived` or `shown`, and a merge carries it like any other change.
-- **Changing it.** The card says "Archive in this CV" or "Show in this CV" (`archived` on an entry of `cv.setVersionItems`). Yuri's change applies at once. Claude's is a pending change with a reason, since it changes what is sent; reject puts the setting back.
-- **The base CV is complete.** A version gets the action "Bring in the rest of the pool": every pool entry it lacks is added as archived, so what the CV generates does not change. (The question to Yuri said entries archived in the pool come in archived; the build archives every entry brought in, because an entry that was left out must not start appearing in the CV.) This replaces the "Show the rest of the pool" switch.
+- **Changing it.** The card says "Archive in this CV" or "Show in this CV" (`archived` on an entry of `cv.setVersionItems`). The user's change applies at once. Claude's is a pending change with a reason, since it changes what is sent; reject puts the setting back.
+- **The base CV is complete.** A version gets the action "Bring in the rest of the pool": every pool entry it lacks is added as archived, so what the CV generates does not change. (The question to the user said entries archived in the pool come in archived; the build archives every entry brought in, because an entry that was left out must not start appearing in the CV.) This replaces the "Show the rest of the pool" switch.
 - **The pool's own flag.** `cv_items.archived` stays as the starting state of an entry added to a CV one at a time, and is called "archived by default" on the pool page.
 - **Import.** "Add new pool entries as archived" also adds them archived to the version, when the import goes into a version.
 - **`cv-tailor`.** To leave an entry out for a job it archives it in the version instead of removing it, and it may show an archived entry that fits the job. Removing stays possible.

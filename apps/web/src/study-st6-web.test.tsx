@@ -121,7 +121,7 @@ function story(id: number, title: string, reviewed: boolean): StoryView {
 		result: `${title}: result`,
 		competencies: ["ownership"],
 		cvItemId: null,
-		origin: reviewed ? "yuri" : "ai",
+		origin: reviewed ? "user" : "ai",
 		originNote: reviewed ? null : "From a note",
 		reviewed,
 		reviewedAt: reviewed ? NOW : null,

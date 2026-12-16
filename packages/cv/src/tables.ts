@@ -48,7 +48,7 @@ export const MIN_WEIGHT = 1;
 export const MAX_WEIGHT = 10;
 
 /** Who wrote an item or a CV: Yuri, or an AI caller. */
-export const AUTHORS = ["yuri", "claude"] as const;
+export const AUTHORS = ["user", "claude"] as const;
 export type Author = (typeof AUTHORS)[number];
 
 /**

@@ -4,7 +4,7 @@ Target: `docs/designs/submission-manager-sm1.md`, read alone by a reviewer with 
 
 ## Feature range (lines 1-471)
 
-The exporter app already stores job postings. SM1 adds "submissions" (one job application: job, the employer-form fields with typed values, CV text, stage history) and "companies" (what a company does, plus people there with a LinkedIn link and a draft message). The app reads no employer forms and submits nothing. Yuri's Claude Code session reads the form with its own browser tool and writes the fields into the app through MCP. Yuri opens a "paste page", copies each value into the employer's form, submits there himself, and clicks "Mark as applied". Every operation is one contract entry, so it works as HTTP route, MCP tool, chat tool and CLI command. Values live in typed rows, not JSON. The AI's free SQL tool is blocked from the new tables. Why: nothing records applications today.
+The exporter app already stores job postings. SM1 adds "submissions" (one job application: job, the employer-form fields with typed values, CV text, stage history) and "companies" (what a company does, plus people there with a LinkedIn link and a draft message). The app reads no employer forms and submits nothing. The user's Claude Code session reads the form with its own browser tool and writes the fields into the app through MCP. The user opens a "paste page", copies each value into the employer's form, submits there themself, and clicks "Mark as applied". Every operation is one contract entry, so it works as HTTP route, MCP tool, chat tool and CLI command. Values live in typed rows, not JSON. The AI's free SQL tool is blocked from the new tables. Why: nothing records applications today.
 
 ## Detailed range (lines 472-711)
 
@@ -40,4 +40,4 @@ The paraphrase matches the author's intent. No part of the design was misread.
 19. File 31 pulls in an unexplained package, `packages/classify`, and a build fix outside the scope (640).
 20. "oRPC", `@orpc/ai-sdk`, "mock model" and "ListLimit" are undefined (65, 625, 279, 585).
 21. A stored choice value is the option's label, so renaming an option orphans stored values (156, 252, 518).
-22. "Yuri" is never introduced as the single user and the author (11-15).
+22. "the user" is never introduced as the single user and the author (11-15).

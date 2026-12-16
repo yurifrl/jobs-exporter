@@ -128,15 +128,15 @@ describe.skipIf(!TEST_DATABASE_URL)("submitting operations (Postgres)", () => {
 				title: "Platform engineer",
 				companyName: "Acme",
 				formUrl,
-				setBy: "yuri",
+				setBy: "user",
 			},
 			clock,
 		);
 		await setFields(db, {
 			submissionId: id,
 			items: [{ label: "Name", type: "text", value: { text: "Ada" } }],
-			origin: "yuri",
-			protectYuriValues: false,
+			origin: "user",
+			protectUserValues: false,
 			now: clock,
 		});
 		return id;
@@ -621,7 +621,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submitting operations (Postgres)", () => {
 				submissionId: id,
 				items: [{ label: "Name", value: { text: "Someone else" } }],
 				origin: "ai",
-				protectYuriValues: false,
+				protectUserValues: false,
 				now: clock,
 			});
 			for (const operation of ["preview", "submit"] as const) {

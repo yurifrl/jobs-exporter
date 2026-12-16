@@ -1,10 +1,10 @@
 # Study section, phase ST2: the study core
 
-Status: design, written 2026-12-02 from the approved plan `.agents/plans/2026-12-02_study-section.md` (decisions L1 to L20) and the mocks in `.agents/plans/study-mocks/`. Not built. It builds on ST1, which is merged into main at `57ccabf`: `packages/blocks`, `apps/web/src/Blocks.tsx` and `apps/api/src/ui.ts`. (The status paragraph in `AGENTS.md` still says ST1 is in a worktree; slice 1 corrects it.) Anything that is not a plan decision is marked **proposed**. Acceptance is ST2's row in "Phases". Where the plan cannot be built as written, "Problems with the plan" gives the smallest change.
+Status: design, written 2026-12-02 from the approved plan `.agents/plans/2026-12-02_study-section.md` (decisions L1 to L20) and the study mocks (not kept in the repository). Not built. It builds on ST1, which is merged into main at `57ccabf`: `packages/blocks`, `apps/web/src/Blocks.tsx` and `apps/api/src/ui.ts`. (The status paragraph in `AGENTS.md` still says ST1 is in a worktree; slice 1 corrects it.) Anything that is not a plan decision is marked **proposed**. Acceptance is ST2's row in "Phases". Where the plan cannot be built as written, "Problems with the plan" gives the smallest change.
 
 ## Problems with the plan
 
-1. **The tracker has no interview date.** `submissions.addStage` refuses a date after today (`AddStageInput.date`, "not after today"), and the calendar stays off until MT7. So "the nearest interview" and "a seeded interview three days away" have no data behind them. **Smallest change (proposed):** add one more study table, `study_interviews` (one upcoming interview per submission, optionally tied to a stage row), and one operation, `study.setInterview`. In ST3 the skill can copy dates into it from `calendar.upcoming` when the calendar is on. ST6's "kind of round" can go on the same row later.
+1. **The tracker has no interview date.** `submissions.addStage` refuses a date after today (`AddStageInput.date`, "not after today"), and the calendar stays off until a later multi-user version. So "the nearest interview" and "a seeded interview three days away" have no data behind them. **Smallest change (proposed):** add one more study table, `study_interviews` (one upcoming interview per submission, optionally tied to a stage row), and one operation, `study.setInterview`. In ST3 the skill can copy dates into it from `calendar.upcoming` when the calendar is on. ST6's "kind of round" can go on the same row later.
 2. **The card cap cannot live in `study.putPage`.** This design creates cards with `study.addCards` (see "Deck and cards"), so the cap of 20 new cards per run is enforced there. The cap of 3 new pages stays in `putPage`. The API has no notion of a "run", so a run becomes **a calendar day per AI caller** (see "Caps"). The rule list changes from "a run adds more than its cap of new cards" to "`study.addCards` refuses when an AI caller's cards for the day would pass 20".
 3. **The `sources` block has no `topic` or `why`.** The plan says every block carries both, but the citations block has no evidence of its own; in the mock its `ref` is `"page"`, which is not in the grammar. **Proposed:** `Sources` is the one block without them.
 4. **No `why.label` from the agent.** The mock's `why` objects carry a `label` such as "in 9 of 11 postings". An agent-written number is exactly the evidence the gates exist to stop. **Proposed:** `why` is `{ kind, ref }`, and the app writes the chip text from the data the reference resolves to.
@@ -91,7 +91,7 @@ Rule layer in `blocks`: the topic named in a demand or weakness ref must equal t
 | kind | Fields | Rules |
 |---|---|---|
 | `choice` | `options`: 2–6 strings of 1–300 chars; `correct`: whole number 0–5 | Options differ after trim and lower-case (`duplicate_options`). Exactly one correct answer (proposed; no "select all"). `correct` outside the options fails L10 (`reference_fails`) |
-| `numeric` | `answer: { value: finite number, tolerance: number ≥ 0, unit?: 1–24 chars }` | Tolerance is absolute. When `value ≠ 0`, tolerance ≤ 10% of `|value|`; when `value = 0`, tolerance ≤ 0.01 (`tolerance_too_wide`, proposed). The unit is fixed by the exercise: Yuri types only the number |
+| `numeric` | `answer: { value: finite number, tolerance: number ≥ 0, unit?: 1–24 chars }` | Tolerance is absolute. When `value ≠ 0`, tolerance ≤ 10% of `|value|`; when `value = 0`, tolerance ≤ 0.01 (`tolerance_too_wide`, proposed). The unit is fixed by the exercise: the user types only the number |
 | `order` | `items`: 3–8 strings of 1–200 chars, **written in the correct order** (proposed; no separate `correct` array) | Items differ (`duplicate_items`). The page shows them shuffled by `shuffledOrder` |
 
 If json-render's `Components<typeof pageCatalog>` typing or `catalog.validate` cannot take a union as a component's props, the implementer splits `Check` into `CheckChoice`, `CheckNumeric` and `CheckOrder` with the same fields. That is the only fallback allowed, and it must be checked in the first commit of slice 1.
@@ -122,7 +122,7 @@ Every message starts with its code, as ST1's walk messages do (`missing_child: .
 export type Answer =
   | { kind: "choice"; choice: number }
   | { kind: "numeric"; text: string }
-  | { kind: "order"; order: number[] };      // indices into props.items, in the order Yuri left them
+  | { kind: "order"; order: number[] };      // indices into props.items, in the order the user left them
 export type Verdict =
   | { kind: "choice"; correct: boolean; chosen: number; right: number }
   | { kind: "numeric"; correct: boolean; value: number; expected: number; tolerance: number }
@@ -185,7 +185,7 @@ The result then goes through `checkPage` and the study gates in full.
 
 Migration numbers: the latest on main is `0029_cv_export_path.sql`, so ST2 takes **`0030_study.sql`** (generated by `drizzle-kit generate`) and **`0031_study_keys.sql`** (hand-written with `--custom`, like `0017_agents_keys.sql`), journal idx 30 and 31. **They are renumbered at merge** if another branch takes those numbers first. `packages/store/drizzle.config.ts` gains `"../study/src/tables.ts"`.
 
-There is no owner column. MT3 has not landed: no `user_id` or owner column exists on main. MT3 will add `user_id` to all nine tables, and these unique keys become per user: `study_topics(slug)`, `study_sources(url)` and `study_interviews(submission_id)`. The others are scoped through their topic or page.
+There is no owner column. A later multi-user version would add `user_id` to all nine tables, and these unique keys become per user: `study_topics(slug)`, `study_sources(url)` and `study_interviews(submission_id)`. The others are scoped through their topic or page.
 
 All times are `timestamptz`. `StartedBy` is a text column with a check over `STARTED_BY`.
 
@@ -523,7 +523,7 @@ A `Chip` is `{ kind, text }`, with text written by the app (Problem 4):
 
 - demand: "in 7 of 11 of your postings";
 - weakness: "your mastery 45%";
-- interview: "C6 Bank SRE interview in 3 days", or "C6 Bank · interviewing" when no date is set;
+- interview: "Acme Bank SRE interview in 3 days", or "Acme Bank · interviewing" when no date is set;
 - source: "source: <title>".
 
 ### Progress through a reload (proposed)
@@ -676,10 +676,10 @@ Every card and check has a "Flag" ghost button that opens a small note field and
 ### Clip
 
 - An `iframe` with `src` `https://www.youtube-nocookie.com/embed/<videoId>?start=<start>&end=<end>&rel=0&playsinline=1`.
-- No `autoplay` parameter, so Yuri presses play.
+- No `autoplay` parameter, so the user presses play.
 - Attributes: `loading="lazy"`, `title` set to the clip title, `allow="encrypted-media; picture-in-picture; fullscreen"`, and `referrerPolicy="strict-origin-when-cross-origin"`. YouTube embeds fail without a referrer, so it must not be `no-referrer`.
 - The span "4:10, from 12:32 to 16:42", the source title and the takeaway are shown under it.
-- **"I watched it"** records `study.answer({ kind: "clip", watched: true })`, Yuri's word, since ST2 does not load the IFrame API. **Skip** records `watched: false`. Only `watched: true` keeps the clip out of later sessions.
+- **"I watched it"** records `study.answer({ kind: "clip", watched: true })`, the user's word, since ST2 does not load the IFrame API. **Skip** records `watched: false`. Only `watched: true` keeps the clip out of later sessions.
 - The topic page plays the clip and records nothing.
 
 ### Home screen
@@ -807,14 +807,14 @@ The plan's by-hand browser checks are listed in slice 3.
 - **Do not run `task dev`, `task up` or `task db:up` with the real `.env` on the branch:** they apply migrations.
 - Migrating is new tables only, with no data change. It is reversed by dropping the nine tables and the two journal rows.
 - Steps, as SM9 did on 2026-11-30:
-  1. `pg_dump` the real database to `~/exporter-dumps/`.
+  1. `pg_dump` the real database to a safe location.
   2. Restore the dump into a copy and run `bun run migrate` against the copy.
   3. Check the copy: the tables exist, the read-only role cannot read them (`READONLY_EXCLUDED`), and the existing data and `migrate.test.ts`-style checks are intact.
   4. Smoke `study.home` and `study.catalog` against the copy.
   5. Only then migrate the real database.
-- **It needs Yuri's go-ahead.** Because the next `task dev` on main applies pending migrations, **merging ST2 into main is itself the go-ahead**. Merge right before the rehearsed migration, and renumber 0030 and 0031 at that moment if needed.
+- **It needs the user's go-ahead.** Because the next `task dev` on main applies pending migrations, **merging ST2 into main is itself the go-ahead**. Merge right before the rehearsed migration, and renumber 0030 and 0031 at that moment if needed.
 
-## 10. Open questions for Yuri
+## 10. Open questions for the user
 
 1. **When many cards are due, should a session still make room for the interview topic?** Recommended: yes. Due cards take at most 60% of the time when there is other material; the rest stay due and the end screen says how many.
 2. **Where do you enter an interview date in ST2?** Recommended: through the agent or the Tools tab (`study.setInterview`) for now, with a date field on the submission page in ST6, when debriefs land there too.
@@ -855,7 +855,7 @@ Slices 1 and 2 were built on the `study-st2` branch. Where the build left the de
 The review fixes (after slice 3) changed these:
 
 15. **Grades are idempotent per `(session_id, card_id, pass)`.** `study_reviews.pass` is 0 for a card's first showing in a session and 1 for its re-show after Again; the page sends `session` and `pass` with every grade. A retry repeats the pass and records nothing new; the re-show is a new pass and is recorded. Before, the unique key `(session_id, card_id)` swallowed the re-show, and the page sent it without a session. `study.grade` also returns `next`, the due date of each grade for the card as graded, which the player shows under the re-shown card. Migration 0030 was regenerated in place (nothing had applied it).
-16. **AI callers' grades and answers are not recorded.** `study.grade` and `study.answer` stay open to MCP, chat and agents, but only the page and the CLI (`ATTENDED`, mirrored from `@exporter/runs`) write reviews and attempts. An AI caller gets the verdict (or the card and its `next` previews) with `recorded: false`, `review: null` or `attemptId: null`; the card does not move. So mastery, `weakness` refs, the score, cards introduced today, the 14-day minutes and FSRS state stand only on Yuri's own study, and an agent cannot make the evidence it then cites.
+16. **AI callers' grades and answers are not recorded.** `study.grade` and `study.answer` stay open to MCP, chat and agents, but only the page and the CLI (`ATTENDED`, mirrored from `@exporter/runs`) write reviews and attempts. An AI caller gets the verdict (or the card and its `next` previews) with `recorded: false`, `review: null` or `attemptId: null`; the card does not move. So mastery, `weakness` refs, the score, cards introduced today, the 14-day minutes and FSRS state stand only on the user's own study, and an agent cannot make the evidence it then cites.
 17. **A stored page that no longer passes `checkPage` is read, not trusted.** Every write gates the JSON round trip of the document (the copy the jsonb column holds), and a patch path never names `__proto__`, `constructor` or `prototype` (nor is a block key `constructor` or `prototype`). A page that still fails later (an older rule, a hand edit) reads as no blocks: it adds nothing to a session, `study.listTopics` and `study.home` flag it in `pageProblems`, and `study.getPage` returns its document with `problems` (and no cards, chips or attempts) instead of a 500.
 18. **A stored page cannot silently stop passing.** `source_in_use` also refuses a tier change that a stored page's check (needs primary) or clip (needs not anecdotal) would fail; `retireCard`'s server-made page version runs the gates too and is refused as `retire_breaks_page` when it would add a problem (a 41st source), while problems the page already had do not block it.
 19. **Closed applications and stale refs make no chips.** An interview of a submission at `rejected` or `withdrawn` orders no session, adds no urgency, makes no chip and no home countdown. A chip whose ref no longer resolves is left out (`StudyPage.why` has no entry for that block; a session item has no chip for it): never "in 0 of 11 postings", never a weakness at 70% or more.

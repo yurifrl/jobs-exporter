@@ -1,8 +1,7 @@
-// The first template: the CV page of the site `yurifrl.dev/cv`, ported by
-// hand from the Jekyll page `pages/resume/index.html` and `_sass/_cv.scss` of
-// the site repository, with the base styles it depends on. One HTML document
-// with the stylesheet inlined, no outside file, every value escaped. The
-// Jekyll template is not run.
+// The first template: a CV page in the style of a personal site, ported by
+// hand from a Jekyll page and its stylesheet, with the base styles it depends
+// on. One HTML document with the stylesheet inlined, no outside file, every
+// value escaped. The Jekyll template is not run.
 
 import { type Cv, showPeriod, splitTitle } from "../cv.ts";
 

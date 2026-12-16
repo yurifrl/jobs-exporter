@@ -102,13 +102,13 @@ describe.skipIf(!TEST_DATABASE_URL)("study operations (Postgres)", () => {
 		const r = router();
 		const submissionId = await createSubmission(
 			db,
-			{ title: "SRE", companyName: "C6 Bank", setBy: "yuri" },
+			{ title: "SRE", companyName: "C6 Bank", setBy: "user" },
 			clock,
 		);
 		const stage = await addStage(db, {
 			submissionId,
 			stage: "interviewing",
-			setBy: "yuri",
+			setBy: "user",
 			now: clock,
 			timeZone: "America/Sao_Paulo",
 		});

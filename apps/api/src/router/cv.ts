@@ -55,7 +55,7 @@ function notFound(
 
 /** An AI caller (chat, MCP, an agent) writes as Claude; the page and the CLI as Yuri. */
 const authorOf = (startedBy: StartedBy): CvAuthor =>
-	AI_CALLERS.includes(startedBy) ? "claude" : "yuri";
+	AI_CALLERS.includes(startedBy) ? "claude" : "user";
 
 function toItem(item: LibraryItem): CvItem {
 	return {

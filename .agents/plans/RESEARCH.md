@@ -9,13 +9,13 @@ Two things came out of this work:
 
 ## The goal behind both
 
-Yuri wants a dataset of roles to analyse: which of the many roles his skills fit are the most available and best paid, and how to tune the CV for them. SRE is the current title but may not be the best target. So the dataset must cover many role families, not one.
+The user wants a dataset of roles to analyse: which of the many roles their skills fit are the most available and best paid, and how to tune the CV for them. A single job title may not be the best target. So the dataset must cover many role families, not one.
 
 ## Hard rules
 
-- No scraping with a browser, and no scraping from Yuri's own IP address. Downloading a published dataset file is fine. Calling Bright Data is fine.
-- LinkedIn: Bright Data by default. Yuri's own browser or the dev browser-agent only when he says so. Never the LinkedIn MCP.
-- Yuri would rather fetch his own data than rely on someone's dataset. He set that aside for the "now" fetcher only.
+- No scraping with a browser, and no scraping from the user's own IP address. Downloading a published dataset file is fine. Calling Bright Data is fine.
+- LinkedIn: Bright Data by default. The user's own browser or the dev browser-agent only when they say so. Never the LinkedIn MCP.
+- The user would rather fetch their own data than rely on someone's dataset. They set that aside for the "now" fetcher only.
 
 ## Sources tested
 
@@ -66,7 +66,7 @@ From the `kalil0321/ats-scrapers` project. Manifest: `https://storage.stapply.ai
 | [d-alleyne/greenhouse-job-scraper](https://github.com/d-alleyne/greenhouse-job-scraper) | Apify actor reading Greenhouse through its API. | MIT | Not inspected. |
 | [jasonku09/grill-with-ui](https://github.com/jasonku09/grill-with-ui) | One Node script and one HTML page, no dependencies, no build. State changed through small patches. | (see repo) | The style for our web page. |
 
-Apify has many Wellfound actors (for example `nice_dev/wellfound-jobs-scraper`, `romy/wellfound-all-in-one-api`) and multi-source actors. None was tested. Yuri plans to open an Apify account.
+Apify has many Wellfound actors (for example `nice_dev/wellfound-jobs-scraper`, `romy/wellfound-all-in-one-api`) and multi-source actors. None was tested. The user plans to open an Apify account.
 
 ## Ideas worth taking, by project
 

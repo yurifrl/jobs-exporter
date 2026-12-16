@@ -153,15 +153,15 @@ describe.skipIf(!databaseUrl)("applying against Postgres", () => {
 				title: "Engineer",
 				companyName: "Acme",
 				formUrl: "https://jobs.example.test/apply",
-				setBy: "yuri",
+				setBy: "user",
 			},
 			NOW,
 		);
 		await setFields(db, {
 			submissionId: id,
 			items: [{ label: "Name", type: "text", value: { text: "Ada" } }],
-			origin: "yuri",
-			protectYuriValues: false,
+			origin: "user",
+			protectUserValues: false,
 			now: NOW,
 		});
 		return id;
@@ -218,8 +218,8 @@ describe.skipIf(!databaseUrl)("applying against Postgres", () => {
 			await setFields(db, {
 				submissionId: id,
 				items: [{ label: "Name", value: { text: "Ada Lovelace" } }],
-				origin: "yuri",
-				protectYuriValues: false,
+				origin: "user",
+				protectUserValues: false,
 				now: LATER,
 			});
 			const result = await createAttempt(db, {
@@ -329,7 +329,7 @@ describe.skipIf(!databaseUrl)("applying against Postgres", () => {
 			expect(stored?.stages.map((s) => s.stage)).toEqual(["saved", "applied"]);
 			expect(stored?.stages[1]).toMatchObject({
 				note: "submitted by the app",
-				setBy: "yuri",
+				setBy: "user",
 				enteredAt: LATER,
 			});
 			// Finished once: a second finish changes nothing.
@@ -350,7 +350,7 @@ describe.skipIf(!databaseUrl)("applying against Postgres", () => {
 				await addStage(db, {
 					submissionId: id,
 					stage,
-					setBy: "yuri",
+					setBy: "user",
 					now: NOW,
 					timeZone: "UTC",
 				});
@@ -460,16 +460,16 @@ describe.skipIf(!databaseUrl)("applying against Postgres", () => {
 					setFields(db, {
 						submissionId: id,
 						items: [{ label: "Name", value: { text: "Ada B" } }],
-						origin: "yuri",
-						protectYuriValues: false,
+						origin: "user",
+						protectUserValues: false,
 						now: LATER,
 					}),
 				() =>
 					setFields(db, {
 						submissionId: id,
 						items: [{ label: "Phone", type: "text" }],
-						origin: "yuri",
-						protectYuriValues: false,
+						origin: "user",
+						protectUserValues: false,
 						now: LATER,
 					}),
 				async () => {

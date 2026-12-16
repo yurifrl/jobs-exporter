@@ -19,7 +19,7 @@ ST5 changes none of the rules ST2 and ST4 settled:
 
 ## Problems with the plan
 
-1. **"`promtool test rules` in a one-shot container" cannot run in the cluster.** The deploy plan runs the API as a pod. It has no Docker socket, and a pod cannot start a container per request. No maintained JS or WASM PromQL evaluator exists (see "Facts"). **Proposed (L39):** run Prometheus's own `promql` engine, compiled to WASM, in a worker thread inside the API. A one-day spike comes first. The fallback is the official `promtool` binary started as a subprocess, which a pod can do. Until either works, PromQL exercises are written as `choice` checks ("pick the right query").
+1. **"`promtool test rules` in a one-shot container" cannot run in the cluster.** A cluster deployment runs the API as a pod. It has no Docker socket, and a pod cannot start a container per request. No maintained JS or WASM PromQL evaluator exists (see "Facts"). **Proposed (L39):** run Prometheus's own `promql` engine, compiled to WASM, in a worker thread inside the API. A one-day spike comes first. The fallback is the official `promtool` binary started as a subprocess, which a pod can do. Until either works, PromQL exercises are written as `choice` checks ("pick the right query").
 2. **L10 is empty for engine-backed kinds if the expected result comes from the reference query.** The reference would then always pass its own checker. **Proposed (L40):** an `sql` or `promql` check states its expected result *and* a reference query. At save time the reference must produce that result: two independent statements by the agent must agree. The check also lists 1 to 3 plausible wrong queries (`pitfalls`), and each must run and must *not* produce the expected result. That proves the dataset can tell a right answer from a wrong one. A "deliberately wrong reference" is then refused as `reference_fails`.
 3. **L11 sends manifest and shell checks to the API only.** Both are pure (parsed YAML; a fixed table). **Proposed (L38):** like choice, numeric and order, they are graded in `packages/blocks`, by the page for instant feedback and by the API for the record. Only `sql` and `promql` are server-only.
 4. **The mock's SQL feedback strikes the expected value in each differing cell.** That gives the answer away row by row. **Proposed:** cell-level "expected" values appear only for rows paired by a stated `key` (for example `service`), and only in the recorded verdict. Unpaired rows show only "unexpected", and missing ones only a count. "Show the expected result" is a button after the answer is recorded, as choice reveals the right option after answering.
@@ -125,7 +125,7 @@ sqlDataset = z.strictObject({
   Codes: `sql_row_length` and `sql_value_type`; `duplicate_key` for table or column names.
 - **At `putDataset`**, before the transaction, the engine loads the dataset into a fresh instance (3 s budget). A Postgres refusal is `sql_dataset_load_failed`, with Postgres's message.
 
-**What Yuri submits:** `{ kind: "sql", query }`, at most 4,000 characters, one statement. The query must be a `SELECT`, `WITH … SELECT`, `VALUES` or `TABLE` (enforced by `DECLARE CURSOR`, §3).
+**What the user submits:** `{ kind: "sql", query }`, at most 4,000 characters, one statement. The query must be a `SELECT`, `WITH … SELECT`, `VALUES` or `TABLE` (enforced by `DECLARE CURSOR`, §3).
 
 **What "correct" means** (`compareRows(expected, got, { ordered, key, tolerance })`, pure, in `blocks`):
 
@@ -153,7 +153,7 @@ sqlDataset = z.strictObject({
   marks: ("ok" | "unexpected" | "differs")[];        // per returned row, first 50
   cells: { row: number; column: string; expected: Cell }[];   // only rows paired by `key`, at most 20
   missing: number; orderWrong: boolean;
-  hint: string | null;                                // a pitfall's hint when Yuri's rows equal that pitfall's rows
+  hint: string | null;                                // a pitfall's hint when the user's rows equal that pitfall's rows
   result: { columns: string[]; rows: Cell[][]; truncated: boolean } }
 ```
 
@@ -196,7 +196,7 @@ metricsDataset = z.strictObject({
 - `expandValues(notation, stepSeconds)` in `blocks` (pure) expands the notation to explicit `(t, v | stale | missing)` points. Errors are `metrics_notation`. More than 240 points in a series or 2,400 in total is `metrics_too_many_points`; the same metric and label set twice is `duplicate_key`.
 - **The engine receives explicit samples, never the notation**, so our expander and Prometheus's parser can never disagree.
 
-**What Yuri submits:** `{ kind: "promql", query }`, at most 1,000 characters, evaluated as an instant query at `at`.
+**What the user submits:** `{ kind: "promql", query }`, at most 1,000 characters, evaluated as an instant query at `at`.
 
 **Correct** (`compareVector`):
 - The result type is the expected one. A `matrix` result fails with "a range vector: wrap it in a function such as `rate()`".
@@ -218,7 +218,7 @@ A label set present in both but with a different value is `differs` and shows th
 ```ts
 manifest: {
   kind: z.literal("manifest"),
-  starter: code(8000),      // the broken YAML Yuri edits
+  starter: code(8000),      // the broken YAML the user edits
   solution: code(8000),     // the fixed YAML
   assertions: z.array(assertion).min(2).max(8),
 }
@@ -238,9 +238,9 @@ assertion = z.strictObject({
 
 **Paths:** `seg ( "." seg | "[" int "]" | "[*]" | "[" field "=" value "]" | "[\"" quoted "\"]" )*`, where `seg = [A-Za-z0-9_-]+`, at most 200 characters, for example `spec.template.spec.containers[name=api].readinessProbe.httpGet.port` or `metadata.labels["app.kubernetes.io/name"]`. A path that does not parse is `manifest_path_invalid` at save time. A wildcard gives every match.
 
-**The target:** exactly one document of `target.kind` (and `metadata.name`, when given) in Yuri's YAML. When there is none, or more than one, every assertion on that target fails with "no Deployment named checkout".
+**The target:** exactly one document of `target.kind` (and `metadata.name`, when given) in the user's YAML. When there is none, or more than one, every assertion on that target fails with "no Deployment named checkout".
 
-| `op` | Fields | Passes when | Detail when it fails (from Yuri's data, never the answer) |
+| `op` | Fields | Passes when | Detail when it fails (from the user's data, never the answer) |
 |---|---|---|---|
 | `shape` | — | `apiVersion`, `kind` and `metadata.name` are strings, and the kind's built-in required fields exist with the right type (Deployment, StatefulSet, DaemonSet, Pod, Service, ConfigMap, Ingress, NetworkPolicy, PodDisruptionBudget, HorizontalPodAutoscaler, Job, CronJob) | "spec.selector is missing" |
 | `exists` | `path` | at least one match, none null | "no value at …" |
@@ -271,7 +271,7 @@ shell: {
   solution: z.array(line(300)).min(1).max(8),          // one way to find it
 }
 shellDataset = z.strictObject({
-  host: line(40), user: line(32), cwd: line(120),       // the prompt: "yuri@bastion:~$"
+  host: line(40), user: line(32), cwd: line(120),       // the prompt: "user@bastion:~$"
   commands: z.array(z.strictObject({ match: line(300), output: z.string().max(4000), exit: z.number().int().min(0).max(255).optional() })).min(1).max(60),
   fallbacks: z.array(z.strictObject({ program: line(40), output: z.string().max(500) })).max(10).optional(),
 });
@@ -312,7 +312,7 @@ Shell rules at save time:
 
 | Kind | Structure gate (`checkPage`, pure) | Engine gate (`prepareExercises`, §2) | `study.answer` |
 |---|---|---|---|
-| sql | the columns of `expected` unique; every row as long as the columns (`sql_expected_shape`); `key` columns among the columns and unique in `expected` (`sql_key_not_unique`); a pitfall identical to the solution after whitespace collapse (`pitfall_duplicate`) | the dataset exists and is `sql` (`dataset_unknown`); the solution runs (`reference_error`, with Postgres's message), within 1,000 ms (`reference_slow`), and its result equals `expected` under `compareRows` (`reference_fails`, the message carrying the diff); each pitfall runs (`pitfall_error`) and does not equal `expected` (`pitfall_passes`) | the engine runs the query; `compareRows`; if wrong, the pitfalls run and the first whose result equals Yuri's gives `hint` |
+| sql | the columns of `expected` unique; every row as long as the columns (`sql_expected_shape`); `key` columns among the columns and unique in `expected` (`sql_key_not_unique`); a pitfall identical to the solution after whitespace collapse (`pitfall_duplicate`) | the dataset exists and is `sql` (`dataset_unknown`); the solution runs (`reference_error`, with Postgres's message), within 1,000 ms (`reference_slow`), and its result equals `expected` under `compareRows` (`reference_fails`, the message carrying the diff); each pitfall runs (`pitfall_error`) and does not equal `expected` (`pitfall_passes`) | the engine runs the query; `compareRows`; if wrong, the pitfalls run and the first whose result equals the user's gives `hint` |
 | promql | the same, plus no duplicate label sets in `expected`; `at` ≥ 2 × `stepSeconds` | the same codes over `compareVector`; `at` within the dataset's span (`metrics_at_outside`) | the same |
 | manifest | `starter` and `solution` parse (`manifest_unparsable`, with the line); paths parse; `solution` passes every assertion (`reference_fails`, naming the failing ones); `starter` passes every assertion (`manifest_starter_passes`, so there is nothing to fix) | — | `gradeManifest` (pure); `yaml_invalid` is not recorded |
 | shell | `duplicate_items`, `shell_answer_given` (prompt part), the `accept` text | `gatePage` (data, in the lock): the dataset exists and is `shell`; the solution walk and `shell_answer_given` against the dataset's outputs (pure, from the row) | `gradeShell` (pure) |
@@ -333,7 +333,7 @@ The rules that already hold for every check stay: once per session, and AI calle
 | Kind | Graded by | Page | Server |
 |---|---|---|---|
 | manifest, shell | pure functions in `blocks` | instant: "Run tests" shows the assertion list; the terminal runs locally; Check shows the local verdict at once | `study.answer` grades again with the same function and records (L38) |
-| sql, promql | the engines in `apps/api`, the comparison pure in `blocks` | "Run" shows Yuri's own rows or series, not compared (`study.runExercise`); "Check" shows "Running…" and then the server's verdict | `study.answer` |
+| sql, promql | the engines in `apps/api`, the comparison pure in `blocks` | "Run" shows the user's own rows or series, not compared (`study.runExercise`); "Check" shows "Running…" and then the server's verdict | `study.answer` |
 
 **The engine gate runs before `putPage`'s transaction and lock, never inside them.** This is the reasoning that kept the FOSDEM HEAD out of the lock (ST4 video §1): a page write holds `pg_advisory_xact_lock(hashtext('study_pages'))`. Engine work takes from milliseconds to seconds, may time out, and depends on a worker that can be busy. Holding the page lock and a database transaction through it would serialise every study write behind a sandbox.
 
@@ -361,7 +361,7 @@ The rules that already hold for every check stay: once per session, and AI calle
 - (d) deny service to the API by CPU, memory or queue flooding;
 - (e) break out of one exercise into another's data.
 
-The API is single-user today; after MT1 the same controls hold per request.
+The API is single-user today; a later multi-user version would hold the same controls per request.
 
 ### SQL: PGlite in a worker thread (recommended; built as a child process, see "Built differently (review fixes)" 3)
 
@@ -475,10 +475,10 @@ Tests:
 - The dataset in a `<details>`, open from 640 px up and closed on a phone: SQL tables as small tables ("Table incidents · 6 rows"); metrics as one line per series with `first → last` and the step.
 - The editor.
 - A result area with a reserved `min-height: 10rem`, showing "Run your query to see its rows" until the first run.
-- **Run** shows Yuri's rows or series with no marks.
+- **Run** shows the user's rows or series with no marks.
 - **Check** shows "Running…" (`aria-busy`), then the verdict:
   - a mark per row in text and colour ("✓", "unexpected", "differs");
-  - for `cells`, the expected value struck before Yuri's in bold, as in the mock;
+  - for `cells`, the expected value struck before the user's in bold, as in the mock;
   - the lines "Row count differs…", "1 expected row missing", "Same rows, wrong order";
   - the pitfall `hint` when there is one;
   - then `explain` and a "Show expected result" button that draws `expected` from props.
@@ -611,7 +611,7 @@ Tests:
 
 Every slice ends with `bun run typecheck`, `bun run lint` and `bun run test` passing, and a fresh session's review.
 
-## 10. Open questions for Yuri
+## 10. Open questions for the user
 
 1. **Run before Check.** May you run your SQL or PromQL and see your own rows as often as you like, with only "Check" counting? Recommended: yes. It is what you would do with a database at hand in an interview. Run never says right or wrong.
 2. **After a wrong answer, show the expected result?** Recommended: behind a "Show expected result" button after the answer is recorded. Before that the page shows only which of your rows are off and how many are missing (the expected result is hidden in the UI, readable in the page's data: see "Built differently (review fixes)" 12).
@@ -680,7 +680,7 @@ Each answers `query_failed` with the message given, unless noted:
 1. **A fresh database per query, not per dataset.** The worker builds a template per dataset once (a base data directory with the role and the revokes, the dataset loaded, then dumped) and restores a new instance from it for every query, closing it afterwards (about 50 ms). This replaces "rebuild after 200 evaluations": nothing a query does can reach the next one, and the 512 MB recycle rule only guards against a growing WASM heap.
 2. **No `statement_timeout`** (it does not fire, F3). The 4 s deadline per query terminates the worker; the 1,000 ms reference limit is measured inside the worker around `DECLARE` and `FETCH`.
 3. **More revokes than the design lists:** `pg_ls_dir`, `pg_stat_file`, `pg_sleep_for`, `pg_sleep_until`, `pg_reload_conf`, `pg_terminate_backend`, `pg_cancel_backend`, and `revoke all on schema public from public`. Consequence: `pg_sleep(10)` is refused at once (`query_failed`), not stopped (`query_timeout`); the deadline test uses a CPU-bound cross join instead.
-4. **The queue holds 8 jobs counting the running one**, so 10 calls at once give 8 served and 2 busy, as the design's test says. The per-minute limit counts each query of an answer or a run; an answer runs Yuri's query first and the pitfalls only when it is wrong. (Changed in review: two budgets, see "Built differently (review fixes)" 4.)
+4. **The queue holds 8 jobs counting the running one**, so 10 calls at once give 8 served and 2 busy, as the design's test says. The per-minute limit counts each query of an answer or a run; an answer runs the user's query first and the pitfalls only when it is wrong. (Changed in review: two budgets, see "Built differently (review fixes)" 4.)
 5. **Budgets:** a dataset's load test has 3 s; a run may take 8 s to build its dataset's template before its first query; the page pre-pass has 20 s; the engine stops after 2 idle minutes (10 before the review).
 6. **Migration 0033 also allows `promql` attempts and `metrics` datasets** (constants `RESERVED_ATTEMPT_KINDS` and `RESERVED_DATASET_KINDS` beside the kinds in `packages/study/src/tables.ts`), so the PromQL task needs no migration. The app still refuses both until that task adds them. No table or column is added, so `READONLY_EXCLUDED` and the grant-level test are unchanged; a test applies 0033 to the 0032 state with a page, cards, a series dataset, a check answer and a drill run, and a second `drizzle-kit generate` gives no diff.
 7. **The pre-pass skips a check that is byte-identical to the stored one** (datasets in use cannot change, so their `updated_at` need not be compared then). `dataset_changed` compares the `updated_at` the pre-pass saw with the one in the transaction. `patchPage` reads the page, prepares, then checks in the lock that the page is still that version; it starts over once and then answers `version_conflict`.
@@ -700,7 +700,7 @@ Each answers `query_failed` with the message given, unless noted:
     - The required fields per kind for `shape` are in `SHAPES` in `manifest.ts`.
     - The mock's shell solution ends with `kubectl describe pods -n checkout | grep -B9 OOMKilled`, because the answer is the pod's name and the mock's `grep -A3 "Last State"` output does not show it.
 14. **Memory headroom.** WASM memory is outside the worker's heap limits, and PGlite's build caps it at 2 GB (32,768 pages), which cannot be lowered without rebuilding PGlite. A query can grow its instance to that cap within the deadline: `string_agg` of 800 MB fails safely with Postgres's "out of memory", but the process reached about 2.7 GB on the way. The worker samples its WASM memory after every query and the host replaces a worker that passed 512 MB after the job (tested). So the bound is one instance at a time, at most 2 GB of WASM memory plus about 0.5 GB of the instance's code. The design's 768 Mi for `api.resources` is too low: proposed 3 Gi for the API when SQL exercises are on, and `SQL_EXERCISES=off` where that is not available (the chart now sets it; measured numbers in "Built differently (review fixes)" 2).
-15. **After a fresh review:** a result the engine cut (`truncated`) is never graded correct; a pitfall that did not run gives no hint; a text longer than 200 characters is cut with "…" so it never equals an expected value; `dataset_changed` also fires for a dataset the pre-pass did not see (one created in the meantime), so no check is stored unproven; `putPage` checks in the lock that the page is still the version the pre-pass compared with, and starts over once, as `patchPage` does; an AI caller's page write counts its engine evaluations toward the per-minute limit, so an agent resending pages cannot starve Yuri's answers. Not changed then: rows were still matched greedily (the design's rule); changed in review, see "Built differently (review fixes)" 6.
+15. **After a fresh review:** a result the engine cut (`truncated`) is never graded correct; a pitfall that did not run gives no hint; a text longer than 200 characters is cut with "…" so it never equals an expected value; `dataset_changed` also fires for a dataset the pre-pass did not see (one created in the meantime), so no check is stored unproven; `putPage` checks in the lock that the page is still the version the pre-pass compared with, and starts over once, as `patchPage` does; an AI caller's page write counts its engine evaluations toward the per-minute limit, so an agent resending pages cannot starve the user's answers. Not changed then: rows were still matched greedily (the design's rule); changed in review, see "Built differently (review fixes)" 6.
 
 ### For the later tasks
 
@@ -733,15 +733,15 @@ After a fresh review of slices 1 to 4. Measured on this machine (Bun 1.4.4, Appl
 
    Before the fixes, in a worker thread: 4,595 MB peak on the 100 MB probe (the message came back whole, 100,000,041 characters) and 5,615 MB on the 250 MB probe (which hit the 4 s deadline). The 0.8 to 1.2 GB the review saw "idle" was an engine left alive: it lived 10 minutes after its last query. Now it lives 2 minutes, and its memory goes with its process.
 3. **The engine is a child process, not a worker thread.** Under Bun, `worker.terminate()` does not stop a thread busy inside WASM: after a timed-out cross join the thread kept a full core and about 600 MB, its promise never settled and no `exit` came, so each timed-out query leaked a runaway thread. `sql-engine.ts` now forks `sql-worker.ts` (`child_process.fork`, IPC with JSON, empty environment, no output, `--max-old-space-size=256` on Node only) and stops it with SIGKILL, which ends it at once and gives its memory back. Every stop (the deadline, the recycle, the idle stop) is awaited inside a queue turn, so two engine processes never overlap; the idle stop takes a queue turn of its own. A process is replaced after its job when it failed the job (the catch path skipped this before), its WASM memory passed 512 MB, or its resident size passed 1.25 GB (it reports both in `done` and `loaded`). The JS heap limit holds on Node only and WASM memory is outside it anyway, so these caps and the caps of 1 are the real bounds. The access rule's ban on `node:child_process` covers packages and `apps/worker`, not `apps/api`. The design's §3 table says "worker" and `worker.terminate()`; read "engine process" and SIGKILL.
-4. **Two budgets.** AI callers (`mcp`, `chat`, `agent`) have their own per-minute budget of 30 engine queries (their answers, runs, page gates and dataset loads, a load counting as one) and hold at most half the queue's 8 places; Yuri's answers and runs from the page or the CLI have 60 a minute and the other places, so AI load never refuses him; his page gates and loads are not counted. A budget is checked on arrival and counted when the job starts, so a wait that ends in a refusal costs nothing. `SqlEngine.run` takes `budget: "owner" | "ai" | "none"` instead of `limited`, and `load` takes a budget too.
+4. **Two budgets.** AI callers (`mcp`, `chat`, `agent`) have their own per-minute budget of 30 engine queries (their answers, runs, page gates and dataset loads, a load counting as one) and hold at most half the queue's 8 places; the user's answers and runs from the page or the CLI have 60 a minute and the other places, so AI load never refuses them; their page gates and loads are not counted. A budget is checked on arrival and counted when the job starts, so a wait that ends in a refusal costs nothing. `SqlEngine.run` takes `budget: "owner" | "ai" | "none"` instead of `limited`, and `load` takes a budget too.
 5. **A wrong answer is never lost to its hint:** when the pitfalls cannot run (the engine busy or failing), the answer is graded with no hint and recorded.
 6. **Rows pair by maximum matching under a tolerance:** exact matches first, then a maximum bipartite matching within the tolerance, so expected `[[1.0],[2.0]]` with tolerance 0.6 accepts `[[1.5],[1.0]]`. Under `ordered` a row tries the expected row at its own position first, and a result that matches only as a multiset is `orderWrong` (expected `[[1.0],[1.4]]`, tolerance 0.5, `[[1.4],[1.0]]` is wrong).
-7. **The caret:** the worker keeps the space before Yuri's query (it trims only the end), so Postgres's position counts from his first character, blank lines included; `caretAt` reads that position in characters (code points), so an emoji before the mistake no longer moves the caret.
+7. **The caret:** the worker keeps the space before the user's query (it trims only the end), so Postgres's position counts from their first character, blank lines included; `caretAt` reads that position in characters (code points), so an emoji before the mistake no longer moves the caret.
 8. **An answer sent again in the same session** returns the stored attempt before anything is graded, so a repeated `sql` answer does not run the engine.
 9. **The shell gate** finds the first accepted answer in the solution's output as a whole word (accept `1` against output `10` is `reference_fails`).
 10. **The pre-pass runs only for a page `checkPage` accepts,** and never more than 6 (`ENGINE_CHECKS_MAX`) checks.
 11. **An expected string is read by the returned column's type:** a timestamp or jsonb column reads it as that type, a text column compares it as written, so a text column holding `2024-01-01 10:00` or `{"a": 1}` equals that expected string. With no column of that name, the old reading by look applies.
-12. **Answers are in the page's data before they are earned, declared not stripped.** `getPage` and `nextSession` send a check's `solution`, `expected`, `pitfalls` and a shell check's `accept` to the browser, as they already send a choice check's right option. This app has one user studying for himself: the expected result is hidden in the UI, readable in the page's data.
+12. **Answers are in the page's data before they are earned, declared not stripped.** `getPage` and `nextSession` send a check's `solution`, `expected`, `pitfalls` and a shell check's `accept` to the browser, as they already send a choice check's right option. This app has one user studying for themself: the expected result is hidden in the UI, readable in the page's data.
 13. **With SQL exercises off** (`SQL_EXERCISES=off`, as in the cluster, whose chart sets it because the API pod has 768Mi): the engine costs nothing; sessions and home previews leave `sql` checks out (`nextSession` and `home` take `{ sql: boolean }`, which the router passes from its engines); `study.getPage` carries `sqlExercises`, and the topic page shows a `sql` exercise's prompt with "SQL exercises are switched off on this server." instead of the editor, Run and Check; `putPage` and `patchPage` refuse only new or changed `sql` checks (`engine_unavailable`): one left as stored was proven at its own save, and its dataset cannot have changed since (`dataset_in_use`), so an edit to another block goes through. `putDataset` of a `sql` dataset is still refused. The engine starts on the first SQL job (a test checks no process exists before), as before.
 14. **Tests that could not fail are replaced:** "the app's database is unchanged" is removed (the engine never had a way to reach it); the engine's process environment and the superuser's view of `/` are tested instead (security probes table above).
 

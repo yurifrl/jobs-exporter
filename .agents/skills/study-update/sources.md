@@ -46,7 +46,7 @@ Look here first; use web search to reach the exact page.
 | Go, Python, TypeScript | go.dev/doc, docs.python.org, typescriptlang.org/docs | FOSDEM Go and Python talks |
 | The employer itself | Its engineering blog, its open-source repos, engineering posts | Interviews with its engineers |
 
-For a company in Yuri's tracker (C6 Bank, Supabase, ...), search its engineering blog and talks first: what it runs is the best signal for what its interview covers.
+For a company in the user's tracker (C6 Bank, Supabase, ...), search its engineering blog and talks first: what it runs is the best signal for what its interview covers.
 
 ## Reading with `pages_read`
 

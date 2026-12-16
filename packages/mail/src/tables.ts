@@ -15,7 +15,7 @@ import {
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
 /** Who linked a thread, or last wrote a draft. */
-export const MAIL_ORIGINS = ["yuri", "ai"] as const;
+export const MAIL_ORIGINS = ["user", "ai"] as const;
 export type MailOrigin = (typeof MAIL_ORIGINS)[number];
 
 /**

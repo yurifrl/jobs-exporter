@@ -1256,12 +1256,10 @@ function FieldRow({
 						className={`origin origin-${field.valueOrigin}`}
 						title={
 							field.originNote ??
-							(field.valueOrigin === "ai"
-								? "Written by an AI"
-								: "Typed by Yuri")
+							(field.valueOrigin === "ai" ? "Written by an AI" : "Typed by you")
 						}
 					>
-						{field.valueOrigin === "ai" ? "AI" : "Yuri"}
+						{field.valueOrigin === "ai" ? "AI" : "You"}
 					</span>
 				)}
 				<CopyButton text={copyText} disabled={copyText === ""} />

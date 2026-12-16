@@ -74,7 +74,7 @@ export type StoryInput = {
 };
 
 export type StoryOptions = {
-	/** `yuri` for the page and the CLI, `ai` for chat, MCP and agents. */
+	/** `user` for the page and the CLI, `ai` for chat, MCP and agents. */
 	origin: Origin;
 	now: Date;
 	/** When today started in the app's time zone: the daily cap counts from it. */

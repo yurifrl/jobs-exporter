@@ -194,7 +194,7 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 				title: "Engineer",
 				companyName: "Acme",
 				formUrl: extra.link ?? FORM_URL,
-				setBy: "yuri",
+				setBy: "user",
 			},
 			NOW,
 		);
@@ -211,8 +211,8 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 					? [{ label: "Phone", type: "text" as const, value: { text: "1" } }]
 					: []),
 			],
-			origin: "yuri",
-			protectYuriValues: false,
+			origin: "user",
+			protectUserValues: false,
 			now: NOW,
 		});
 		return id;
@@ -300,7 +300,7 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 		expect(stored?.stages.map((s) => s.stage)).toEqual(["saved", "applied"]);
 		expect(stored?.stages[1]).toMatchObject({
 			note: "submitted by the app",
-			setBy: "yuri",
+			setBy: "user",
 		});
 	});
 
@@ -345,8 +345,8 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 		await setFields(db, {
 			submissionId: id,
 			items: [{ label: "Pet's name", type: "text", value: { text: "Rex" } }],
-			origin: "yuri",
-			protectYuriValues: false,
+			origin: "user",
+			protectUserValues: false,
 			now: NOW,
 		});
 		fake.state.html = FORM.replace(
@@ -367,8 +367,8 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 		await setFields(db, {
 			submissionId: id,
 			items: [{ label: "Pet's name", type: "text", value: { text: "Rex" } }],
-			origin: "yuri",
-			protectYuriValues: false,
+			origin: "user",
+			protectUserValues: false,
 			now: NOW,
 		});
 		const started = await attempt(id, "submit");
@@ -389,8 +389,8 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 					value: { fileName: "ref.pdf", fileLocation: "/no/such/ref.pdf" },
 				},
 			],
-			origin: "yuri",
-			protectYuriValues: false,
+			origin: "user",
+			protectUserValues: false,
 			now: NOW,
 		});
 		fake.state.html = FORM.replace(
@@ -418,8 +418,8 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 					value: { fileName: "reference.txt", fileLocation: file },
 				},
 			],
-			origin: "yuri",
-			protectYuriValues: false,
+			origin: "user",
+			protectUserValues: false,
 			now: NOW,
 		});
 		fake.state.html = FORM.replace(
@@ -441,15 +441,15 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 			db,
 			{ name: "CV for Acme" },
 			NOW,
-			"yuri",
+			"user",
 		);
 		const sent = await snapshotVersion(db, version.id, NOW);
 		await updateSubmission(db, id, { cvRevisionId: sent?.revisionId }, NOW);
 		await setFields(db, {
 			submissionId: id,
 			items: [{ label: "Resume", type: "file", value: { fileName: "cv.pdf" } }],
-			origin: "yuri",
-			protectYuriValues: false,
+			origin: "user",
+			protectUserValues: false,
 			now: NOW,
 		});
 		fake.state.html = FORM.replace(
@@ -479,8 +479,8 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 		await setFields(db, {
 			submissionId: id,
 			items: [{ label: "Cover letter", type: "long_text", value: null }],
-			origin: "yuri",
-			protectYuriValues: false,
+			origin: "user",
+			protectUserValues: false,
 			now: NOW,
 		});
 		fake.state.html = FORM.replace(
@@ -507,8 +507,8 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 		await setFields(db, {
 			submissionId: id,
 			items: [{ label: "Cover letter", type: "file", value: null }],
-			origin: "yuri",
-			protectYuriValues: false,
+			origin: "user",
+			protectUserValues: false,
 			now: NOW,
 		});
 		fake.state.html = FORM.replace(
@@ -533,8 +533,8 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 		await setFields(db, {
 			submissionId: id,
 			items: [{ label: "Cover letter", type: "long_text", value: null }],
-			origin: "yuri",
-			protectYuriValues: false,
+			origin: "user",
+			protectUserValues: false,
 			now: NOW,
 		});
 		fake.state.html = FORM.replace(
@@ -598,8 +598,8 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 		await setFields(db, {
 			submissionId: id,
 			items: [{ label: "Cover letter", type: "file", value: null }],
-			origin: "yuri",
-			protectYuriValues: false,
+			origin: "user",
+			protectUserValues: false,
 			now: NOW,
 		});
 		fake.state.html = FORM.replace(
@@ -676,7 +676,7 @@ describe.skipIf(!DB_URL)("applyRunWorkflow (Postgres)", () => {
 			submissionId: id,
 			items: [{ label: "Full name", value: { text: "Someone Else" } }],
 			origin: "ai",
-			protectYuriValues: false,
+			protectUserValues: false,
 			now: NOW,
 		});
 		const result = await execute(started.id);

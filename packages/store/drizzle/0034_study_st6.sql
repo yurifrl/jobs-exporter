@@ -18,8 +18,8 @@ CREATE TABLE "profile_stories" (
 	CONSTRAINT "profile_stories_action_check" CHECK (char_length("profile_stories"."action") between 1 and 1500),
 	CONSTRAINT "profile_stories_result_check" CHECK (char_length("profile_stories"."result") between 1 and 800),
 	CONSTRAINT "profile_stories_competencies_check" CHECK (cardinality("profile_stories"."competencies") between 1 and 4 and "profile_stories"."competencies" <@ array['ownership', 'leadership', 'conflict', 'failure', 'ambiguity', 'influence', 'delivery', 'mentoring', 'prioritization', 'customer-focus']::text[]),
-	CONSTRAINT "profile_stories_origin_check" CHECK ("profile_stories"."origin" in ('yuri', 'ai')),
-	CONSTRAINT "profile_stories_origin_note_check" CHECK (char_length("profile_stories"."origin_note") between 1 and 300 and ("profile_stories"."origin" = 'yuri' or "profile_stories"."origin_note" is not null))
+	CONSTRAINT "profile_stories_origin_check" CHECK ("profile_stories"."origin" in ('user', 'ai')),
+	CONSTRAINT "profile_stories_origin_note_check" CHECK (char_length("profile_stories"."origin_note") between 1 and 300 and ("profile_stories"."origin" = 'user' or "profile_stories"."origin_note" is not null))
 );
 --> statement-breakpoint
 CREATE TABLE "profile_story_drafts" (

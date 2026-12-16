@@ -71,7 +71,7 @@ export const ATTEMPT_OUTCOMES = ["submitted", "previewed", "failed"] as const;
 export type AttemptOutcome = (typeof ATTEMPT_OUTCOMES)[number];
 
 /** Who wrote a value, or set a stage. */
-export const ORIGINS = ["yuri", "ai"] as const;
+export const ORIGINS = ["user", "ai"] as const;
 export type Origin = (typeof ORIGINS)[number];
 
 export const MONEY_PERIODS = ["hour", "month", "year"] as const;

@@ -6,7 +6,7 @@ Status: design, written 2026-11-22. Builds on SM1 to SM5. Decisions: S13, S14, S
 
 An **agent** is one YAML file: its instructions, the operations it may call, and the other agents it may call. An **agent run** executes that file on the app's own Temporal worker and leaves a record: what it was asked, each step it took, and its answer. ax is not used yet (S44).
 
-An agent has no power of its own. It calls the same operations the chat calls, as an AI caller, so every rule already built holds: what it writes is marked `ai`, it cannot overwrite what Yuri typed (S40), profile entries it adds wait for his review (S18), and it cannot submit or send (S27, S43).
+An agent has no power of its own. It calls the same operations the chat calls, as an AI caller, so every rule already built holds: what it writes is marked `ai`, it cannot overwrite what the user typed (S40), profile entries it adds wait for their review (S18), and it cannot submit or send (S27, S43).
 
 ## Choices made by the design's author
 
@@ -95,7 +95,7 @@ Five files, each small, as the first real uses:
 
 ## MCP and chat instructions
 
-Add: `agents_list` shows what agents exist; with the feature on, start one with `agents_run` and tell Yuri where to watch it; with it off, read the agent with `agents_get` and do the task yourself following its instructions and using only its tools.
+Add: `agents_list` shows what agents exist; with the feature on, start one with `agents_run` and tell the user where to watch it; with it off, read the agent with `agents_get` and do the task yourself following its instructions and using only its tools.
 
 ## Phases
 

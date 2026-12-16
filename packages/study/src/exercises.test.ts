@@ -690,7 +690,7 @@ describe.skipIf(!databaseUrl)("exercises (Postgres, a fake SQL engine)", () => {
 			);
 			await putDataset(
 				state.db,
-				{ ...FIXTURE_SQL_DATASET, name: "incidents-yuri" },
+				{ ...FIXTURE_SQL_DATASET, name: "incidents-user" },
 				as("cli", engines),
 			);
 			expect(engine.budgets).toEqual([

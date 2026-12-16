@@ -416,7 +416,7 @@ function EntryRow({
 			<div className="sm-field-actions">
 				{entry.reviewed ? (
 					<span
-						className="origin origin-yuri"
+						className="origin origin-user"
 						title={`Reviewed ${entry.reviewedAt ?? ""}`}
 					>
 						reviewed

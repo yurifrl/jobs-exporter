@@ -33,7 +33,7 @@ describe.skipIf(!databaseUrl)("importing a YAML file against Postgres", () => {
 		options: Parameters<typeof importYaml>[2],
 		now = NOW,
 	) => importYaml(state.db, text, options, now);
-	const mk = async (items: ItemInput[], author: Author = "yuri") =>
+	const mk = async (items: ItemInput[], author: Author = "user") =>
 		(await setItems(state.db, items, NOW, author)) as LibraryItem[];
 	const titles = (version: StoredVersion | null, kind: string) =>
 		version?.items.filter((i) => i.kind === kind).map((i) => i.title ?? i.text);
@@ -65,7 +65,7 @@ previous:
 			);
 
 		it("are created with the items, normalised, for Yuri and for Claude", async () => {
-			await run(TAGGED, { name: "Tagged", author: "yuri" });
+			await run(TAGGED, { name: "Tagged", author: "user" });
 			expect(await tagsBySlug()).toMatchObject({
 				"skill-go": ["backend", "lang"],
 				"cut-build": ["short-form", "sre"],
@@ -85,14 +85,14 @@ previous:
 					tags: ["old"],
 				},
 			]);
-			const library = await run(TAGGED, { target: "library", author: "yuri" });
+			const library = await run(TAGGED, { target: "library", author: "user" });
 			expect((await tagsBySlug())["skill-go"]).toEqual([
 				"backend",
 				"lang",
 				"old",
 			]);
 			expect(library.itemsCreated).toBe(3);
-			const again = await run(TAGGED, { target: "library", author: "yuri" });
+			const again = await run(TAGGED, { target: "library", author: "user" });
 			expect(again).toMatchObject({ itemsCreated: 0, conflicts: [] });
 			expect((await tagsBySlug())["skill-go"]).toEqual([
 				"backend",
@@ -106,25 +106,25 @@ previous:
 			await expect(
 				run(
 					'name: Sam\nproficiencies:\n  items:\n    - title: Go\n      weight: 3\n      tags: ["bad_tag"]\n',
-					{ name: "X", author: "yuri" },
+					{ name: "X", author: "user" },
 				),
 			).rejects.toThrow(/"bad_tag" is not a valid tag/);
 			expect(await listItems(state.db)).toEqual([]);
 			await run(
 				"proficiencies:\n  items:\n    - id: skill-go\n      title: Go\n      weight: 3\n      tags: [v2]\n",
-				{ target: "library", author: "yuri" },
+				{ target: "library", author: "user" },
 			);
 			expect((await tagsBySlug())["skill-go"]).toEqual(["v2"]);
 		});
 
 		it("round-trip: the export with ids reads back as the same tags", async () => {
-			const { version } = await run(TAGGED, { name: "Tagged", author: "yuri" });
+			const { version } = await run(TAGGED, { name: "Tagged", author: "user" });
 			const text = exportYaml(version as StoredVersion, { withIds: true });
 			expect(text).toContain("tags:");
 			await state.client.unsafe(
 				"truncate cv_item_tags, cv_picks, cv_versions, cv_items restart identity cascade",
 			);
-			await run(text, { name: "Again", author: "yuri" });
+			await run(text, { name: "Again", author: "user" });
 			expect(await tagsBySlug()).toMatchObject({
 				"skill-go": ["backend", "lang"],
 				"cut-build": ["short-form", "sre"],
@@ -134,11 +134,11 @@ previous:
 
 	describe("as a new CV", () => {
 		it("creates the pieces and picks them all in the file's order, with the section settings", async () => {
-			const result = await run(CV_YAML, { name: "Main", author: "yuri" });
+			const result = await run(CV_YAML, { name: "Main", author: "user" });
 			const { version } = result;
 			expect(version).toMatchObject({
 				name: "Main",
-				createdBy: "yuri",
+				createdBy: "user",
 				fromVersionId: null,
 				needsApproval: false,
 				skillsTitle: "Skills",
@@ -154,7 +154,7 @@ previous:
 			expect(result.itemsCreated).toBe(version?.items.length);
 			expect(result.picksAdded).toBe(version?.items.length);
 			expect(version?.items.every((i) => i.pending === null)).toBe(true);
-			expect(version?.items.every((i) => i.contentBy === "yuri")).toBe(true);
+			expect(version?.items.every((i) => i.contentBy === "user")).toBe(true);
 
 			// Every kind, in file order inside its kind.
 			expect(titles(version, "header")).toEqual([
@@ -237,7 +237,7 @@ previous:
       period: 2009 to 2011
 `;
 			const before = (await listItems(state.db)).length;
-			const result = await run(file, { name: "Main", author: "yuri" });
+			const result = await run(file, { name: "Main", author: "user" });
 			expect(result).toMatchObject({ itemsCreated: 1, itemsReused: 4 });
 			expect((await listItems(state.db)).length).toBe(before + 1);
 			expect(result.version?.items.map((i) => i.id)).toEqual([
@@ -258,15 +258,15 @@ previous:
 			]);
 			const result = await run(
 				"proficiencies:\n  items:\n    - title: Go\n      weight: 9\n    - title: Rust\n      weight: 3\n",
-				{ name: "Main", author: "yuri" },
+				{ name: "Main", author: "user" },
 			);
 			expect(titles(result.version, "skill")).toEqual(["Go", "Rust"]);
 		});
 
 		it("adds nothing the second time", async () => {
-			const first = await run(CV_YAML, { name: "Main", author: "yuri" });
+			const first = await run(CV_YAML, { name: "Main", author: "user" });
 			const library = (await listItems(state.db)).length;
-			const second = await run(CV_YAML, { name: "Again", author: "yuri" });
+			const second = await run(CV_YAML, { name: "Again", author: "user" });
 			expect(second).toMatchObject({
 				itemsCreated: 0,
 				itemsReused: first.itemsCreated,
@@ -281,7 +281,7 @@ previous:
 		});
 
 		it("keeps the id, the notes, the highlights and the extra summaries of a file that has them", async () => {
-			const result = await run(EXTRAS_YAML, { name: "Extras", author: "yuri" });
+			const result = await run(EXTRAS_YAML, { name: "Extras", author: "user" });
 			expect(
 				result.version?.items
 					.filter((i) => i.kind === "summary")
@@ -311,7 +311,7 @@ previous:
 			]);
 			const file =
 				"content: The new words.\nids:\n  content: main-summary\nproficiencies:\n  items:\n    - title: Go\n      weight: 5\n";
-			const result = await run(file, { name: "Main", author: "yuri" });
+			const result = await run(file, { name: "Main", author: "user" });
 			expect(result.conflicts).toEqual([
 				{ id: "main-summary", reason: expect.stringContaining("main-summary") },
 			]);
@@ -336,7 +336,7 @@ previous:
 			]);
 			const result = await run(
 				"previous:\n  items:\n    - id: dev-acme\n      title: Dev - Acme\n      context: New context\n      contents:\n        - Did a thing\n",
-				{ name: "Main", author: "yuri" },
+				{ name: "Main", author: "user" },
 			);
 			expect(result.conflicts.map((c) => c.id)).toEqual(["dev-acme"]);
 			expect(result.version?.items).toEqual([]);
@@ -382,27 +382,27 @@ previous:
 			);
 			expect(original).toMatchObject({
 				text: "The old words.",
-				contentBy: "yuri",
+				contentBy: "user",
 			});
 		});
 
 		it("is refused without a name, with a taken name, or for bad YAML, and stores nothing", async () => {
-			await expect(run(CV_YAML, { author: "yuri" })).rejects.toThrow(
+			await expect(run(CV_YAML, { author: "user" })).rejects.toThrow(
 				CvInputError,
 			);
-			await expect(run(CV_YAML, { name: " ", author: "yuri" })).rejects.toThrow(
+			await expect(run(CV_YAML, { name: " ", author: "user" })).rejects.toThrow(
 				/name is required/,
 			);
 			await expect(
-				run("title: [", { name: "Main", author: "yuri" }),
+				run("title: [", { name: "Main", author: "user" }),
 			).rejects.toThrow(YamlError);
-			await createVersion(state.db, { name: "Taken" }, NOW, "yuri");
+			await createVersion(state.db, { name: "Taken" }, NOW, "user");
 			await expect(
-				run(CV_YAML, { name: "Taken", author: "yuri" }),
+				run(CV_YAML, { name: "Taken", author: "user" }),
 			).rejects.toThrow(CvConflictError);
 			expect(await listItems(state.db)).toEqual([]);
 			await expect(
-				run(CV_YAML, { name: "X", versionId: 1, author: "yuri" }),
+				run(CV_YAML, { name: "X", versionId: 1, author: "user" }),
 			).rejects.toThrow(/goes with target version/);
 		});
 	});
@@ -421,11 +421,11 @@ previous:
 				state.db,
 				{ name: "Main", itemIds: [go?.id as number, java?.id as number] },
 				NOW,
-				"yuri",
+				"user",
 			);
 			const result = await run(
 				skillsFile(["Go", "Rust"]),
-				{ target: "version", versionId: cv.id, author: "yuri" },
+				{ target: "version", versionId: cv.id, author: "user" },
 				LATER,
 			);
 			expect(result).toMatchObject({
@@ -446,17 +446,17 @@ previous:
 			const again = await run(skillsFile(["Go", "Rust"]), {
 				target: "version",
 				versionId: cv.id,
-				author: "yuri",
+				author: "user",
 			});
 			expect(again).toMatchObject({ itemsCreated: 0, picksAdded: 0 });
 		});
 
 		it("creates what the library lacks, bullets under their experience, and sets the section titles the file has", async () => {
-			const cv = await createVersion(state.db, { name: "Main" }, NOW, "yuri");
+			const cv = await createVersion(state.db, { name: "Main" }, NOW, "user");
 			const result = await run(CV_YAML, {
 				target: "version",
 				versionId: cv.id,
-				author: "yuri",
+				author: "user",
 			});
 			expect(result.itemsCreated).toBe(result.picksAdded);
 			expect(result.version?.skillsMinWeight).toBe(3);
@@ -476,14 +476,14 @@ previous:
 				state.db,
 				{ name: "Main", itemIds: [summary?.id as number] },
 				NOW,
-				"yuri",
+				"user",
 			);
 			const file =
 				"content: new words.\nids:\n  content: main-summary\nproficiencies:\n  items:\n    - id: skill-go\n      title: Go\n      weight: 5\n";
 			const result = await run(file, {
 				target: "version",
 				versionId: cv.id,
-				author: "yuri",
+				author: "user",
 			});
 			expect(result).toMatchObject({
 				itemsCreated: 1,
@@ -504,7 +504,7 @@ previous:
 			const again = await run(file, {
 				target: "version",
 				versionId: cv.id,
-				author: "yuri",
+				author: "user",
 			});
 			expect(again).toMatchObject({
 				itemsCreated: 0,
@@ -523,7 +523,7 @@ previous:
 				state.db,
 				{ name: "Main", itemIds: [summary?.id as number] },
 				NOW,
-				"yuri",
+				"user",
 			);
 			const file = `content: new words.
 ids:
@@ -549,7 +549,7 @@ proficiencies:
 			]);
 			expect(
 				(await listItems(state.db)).find((i) => i.id === summary?.id),
-			).toMatchObject({ text: "The old words.", contentBy: "yuri" });
+			).toMatchObject({ text: "The old words.", contentBy: "user" });
 			const again = await run(file, {
 				target: "version",
 				versionId: cv.id,
@@ -560,17 +560,17 @@ proficiencies:
 
 		it("is refused without a CV, for a CV that does not exist, or for bad YAML", async () => {
 			await expect(
-				run(CV_YAML, { target: "version", author: "yuri" }),
+				run(CV_YAML, { target: "version", author: "user" }),
 			).rejects.toThrow(/needs versionId/);
 			await expect(
-				run(CV_YAML, { target: "version", versionId: 999, author: "yuri" }),
+				run(CV_YAML, { target: "version", versionId: 999, author: "user" }),
 			).rejects.toThrow(CvNotFoundError);
-			const cv = await createVersion(state.db, { name: "Main" }, NOW, "yuri");
+			const cv = await createVersion(state.db, { name: "Main" }, NOW, "user");
 			await expect(
 				run("hello: world", {
 					target: "version",
 					versionId: cv.id,
-					author: "yuri",
+					author: "user",
 				}),
 			).rejects.toThrow(YamlError);
 			expect(await slugsOf(cv.id)).toEqual([]);
@@ -579,7 +579,7 @@ proficiencies:
 
 	describe("into the library only", () => {
 		it("adds the pieces and no CV, and nothing the second time", async () => {
-			const result = await run(CV_YAML, { target: "library", author: "yuri" });
+			const result = await run(CV_YAML, { target: "library", author: "user" });
 			expect(result.version).toBeNull();
 			expect(result).toMatchObject({
 				itemsReused: 0,
@@ -591,7 +591,7 @@ proficiencies:
 			expect(library.every((i) => i.usedIn.length === 0)).toBe(true);
 			expect(await listVersions(state.db)).toEqual([]);
 
-			const again = await run(CV_YAML, { target: "library", author: "yuri" });
+			const again = await run(CV_YAML, { target: "library", author: "user" });
 			expect(again).toMatchObject({
 				itemsCreated: 0,
 				itemsReused: result.itemsCreated,
@@ -612,14 +612,14 @@ proficiencies:
 			const library = await listItems(state.db);
 			expect(library.find((i) => i.slug === "main-summary")).toMatchObject({
 				text: "Mine.",
-				contentBy: "yuri",
+				contentBy: "user",
 			});
 			expect(library.find((i) => i.title === "Go")?.contentBy).toBe("claude");
-			const byYuri = await run(
+			const byUser = await run(
 				"content: Yuri's take.\nids:\n  content: main-summary\n",
-				{ target: "library", author: "yuri" },
+				{ target: "library", author: "user" },
 			);
-			expect(byYuri.conflicts).toHaveLength(1);
+			expect(byUser.conflicts).toHaveLength(1);
 			expect(
 				(await listItems(state.db)).find((i) => i.slug === "main-summary")
 					?.text,
@@ -628,18 +628,18 @@ proficiencies:
 
 		it("is refused with a versionId", async () => {
 			await expect(
-				run(CV_YAML, { target: "library", versionId: 1, author: "yuri" }),
+				run(CV_YAML, { target: "library", versionId: 1, author: "user" }),
 			).rejects.toThrow(/goes with target version/);
 		});
 	});
 
 	describe("and exporting", () => {
 		it("writes the same file for the same content", async () => {
-			const first = await run(CV_YAML, { name: "A", author: "yuri" });
+			const first = await run(CV_YAML, { name: "A", author: "user" });
 			const text = exportYaml(first.version as StoredVersion);
 			expect(parseCvYaml(text)).toEqual(parseCvYaml(CV_YAML));
 
-			const second = await run(text, { name: "B", author: "yuri" });
+			const second = await run(text, { name: "B", author: "user" });
 			expect(second.itemsCreated).toBe(0);
 			expect(exportYaml(second.version as StoredVersion)).toBe(text);
 
@@ -647,7 +647,7 @@ proficiencies:
 			const withIds = exportYaml(first.version as StoredVersion, {
 				withIds: true,
 			});
-			const third = await run(withIds, { name: "C", author: "yuri" });
+			const third = await run(withIds, { name: "C", author: "user" });
 			expect(third).toMatchObject({ itemsCreated: 0, conflicts: [] });
 			expect(third.version?.items.map((i) => i.id)).toEqual(
 				first.version?.items.map((i) => i.id),
@@ -658,7 +658,7 @@ proficiencies:
 		});
 
 		it("round-trips a CV with a pending removal by leaving it out", async () => {
-			const first = await run(CV_YAML, { name: "A", author: "yuri" });
+			const first = await run(CV_YAML, { name: "A", author: "user" });
 			const go = first.version?.items.find((i) => i.title === "Go");
 			await setPicks(
 				state.db,

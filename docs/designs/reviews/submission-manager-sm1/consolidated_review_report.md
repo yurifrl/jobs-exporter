@@ -10,13 +10,13 @@ Finding IDs: ZO-Z and ZO-I (stage 5, zoom-out and inventive), CP (stage 6), CR-D
 
 ## Decisions for the author
 
-Five findings change something Yuri decided or would notice. They are not applied until he answers.
+Five findings change something the user decided or would notice. They are not applied until they answer.
 
 | # | Decision | Raised by |
 | --- | --- | --- |
 | A | Value shape in the API: by field type (as drafted), or one flat shape checked by the handler, which removes step 0 and the open question. | ZO-Z3, Z8, IR-5, CB-10 |
 | B | Choice options: their own table (as drafted, S37), or text on the field with no validation. | Z8, CR-D3, CP-21 |
-| C | An AI overwriting a value Yuri typed: last write wins, or refused unless the AI says so explicitly. | CR-D1, ZO-I3 |
+| C | An AI overwriting a value the user typed: last write wins, or refused unless the AI says so explicitly. | CR-D1, ZO-I3 |
 | D | Company link on create: automatic and shown with a way to unlink, or offered as a suggestion only. | CR-D4, ZO-Z7, Z8 |
 | E | Delete tools marked destructive for MCP clients, so Claude Code can ask before running them. S39 stays. | CR-D5, Z8 |
 
@@ -51,7 +51,7 @@ Flagged and not asked again: the apply action column holds one constant in SM1 (
 | M14 | Drop `companies.find`; give `companies.list` a name filter. | ZO-Z2, Z8 |
 | M15 | A retried bulk call must not duplicate fields: an item without an ID whose label already exists in the submission updates that field. | CR-D1, Z8 |
 | M16 | Fix the document's own contradictions: the goal that says every operation works from the CLI; "8 steps is enough" stated as proven; the decision range (S1 to S39); the Overview's claim about earlier submissions on the posting page. | CR-Sy2, CR-Sy3, CP-1, ZO-Z5, CR-St1, IR-17 |
-| M17 | Define at first use: effect gate, effect labels, `attendedOnly`, the caller names, a file's "location", ax substrate, career-ops, oRPC. Say who Yuri is. | CP-3, CP-8, CP-9, CP-20, CP-22, CR-Sy5 |
+| M17 | Define at first use: effect gate, effect labels, `attendedOnly`, the caller names, a file's "location", ax substrate, career-ops, oRPC. Say who the user is. | CP-3, CP-8, CP-9, CP-20, CP-22, CR-Sy5 |
 | M18 | Name the database functions' behaviour, and use one name for adding a stage. | SY-2, SY-3, SY-4 |
 | M19 | Take the `packages/classify` Dockerfile fix out of this design; ship it as its own change first. | Z8, CP-19 |
 

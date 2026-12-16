@@ -1713,7 +1713,7 @@ function st6Story(id: number, title: string, reviewed: boolean): StoryView {
 		result: "31 pages a week and no missed incident.",
 		competencies: ["ownership", "delivery"],
 		cvItemId: null,
-		origin: reviewed ? "yuri" : "ai",
+		origin: reviewed ? "user" : "ai",
 		originNote: reviewed ? null : "From your debrief note",
 		reviewed,
 		reviewedAt: reviewed ? ST6_NOW : null,
@@ -1730,7 +1730,7 @@ function stage(id: number, name: StageRow["stage"], day: string): StageRow {
 		outcome: null,
 		note: null,
 		personId: null,
-		setBy: "yuri",
+		setBy: "user",
 	};
 }
 

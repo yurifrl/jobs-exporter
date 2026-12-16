@@ -149,7 +149,7 @@ describe.skipIf(!TEST_DATABASE_URL)("agent operations (Postgres)", () => {
 	async function submission() {
 		return createSubmission(
 			db,
-			{ title: "Platform engineer", companyName: "Acme", setBy: "yuri" },
+			{ title: "Platform engineer", companyName: "Acme", setBy: "user" },
 			clock,
 		);
 	}

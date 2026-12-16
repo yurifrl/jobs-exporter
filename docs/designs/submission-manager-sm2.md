@@ -4,10 +4,10 @@ Status: design, written 2026-11-22. Builds on `submission-manager-sm1.md` and fo
 
 ## What it adds
 
-1. A store of Yuri's personal data in the database: one entry per fact or answer ("Full name", "Notice period", "Why do you want to work in SRE?").
+1. A store of the user's personal data in the database: one entry per fact or answer ("Full name", "Notice period", "Why do you want to work in SRE?").
 2. YAML export and import of that store (S22).
 3. Filling a submission's fields from the store, by copy (S29), never without a click or an explicit call.
-4. The answer bank (S18): the same store. An answer is an entry whose label is the question. Each entry records where it came from and whether Yuri has reviewed it. Only reviewed entries fill fields.
+4. The answer bank (S18): the same store. An answer is an entry whose label is the question. Each entry records where it came from and whether the user has reviewed it. Only reviewed entries fill fields.
 
 ## Choices made by the design's author
 
@@ -16,8 +16,8 @@ These are implementation choices, recorded here, not product decisions.
 - **One store, not two.** Personal data and the answer bank share one table. An entry's key puts it in a section (`identity.full_name`, `answers.why_sre`).
 - **No variants (D14) yet.** Pay per region is separate entries (`pay.expected_eur_b2b`, `pay.expected_usd`).
 - **No options table.** A `choice` entry stores the chosen text; a `multi_choice` entry stores one value row per chosen text.
-- **Review follows the caller.** An entry written from the page or the CLI is reviewed at once. An entry written through MCP or chat is unreviewed until Yuri reviews it on the page. `profile.review` is `attendedOnly`.
-- **An AI does not overwrite a reviewed entry** unless it passes `overwrite: true` for that entry (the S40 rule). Doing so makes the entry unreviewed again, so it stops filling fields until Yuri reviews it.
+- **Review follows the caller.** An entry written from the page or the CLI is reviewed at once. An entry written through MCP or chat is unreviewed until the user reviews it on the page. `profile.review` is `attendedOnly`.
+- **An AI does not overwrite a reviewed entry** unless it passes `overwrite: true` for that entry (the S40 rule). Doing so makes the entry unreviewed again, so it stops filling fields until the user reviews it.
 - **Matching is by key or exact label.** The app suggests an entry for a field when the field already names the entry's key, or when the two labels are equal after normalising (lower case, trimmed, runs of spaces collapsed, trailing `*`, `:` and `?` removed). Anything smarter is the AI's job: it reads `profile.list` and calls `submissions.setFields` with `fromProfile`.
 - **Delete is open to MCP and chat** with `destructiveHint`, as S39.
 
@@ -60,7 +60,7 @@ Both tables go wholly into `READONLY_EXCLUDED` (S25).
 
 1. Key not found: create. `label` and `type` are required, else the item is skipped with reason `missing label or type`.
 2. Key found and `type` given and different: skipped, `type cannot change`.
-3. Key found, the entry is reviewed, `protectReviewed` is true and the item has no `overwrite: true`: skipped, `reviewed by Yuri; pass overwrite to replace`. (Changing only `label` or `position` counts as a change too.)
+3. Key found, the entry is reviewed, `protectReviewed` is true and the item has no `overwrite: true`: skipped, `reviewed by the user; pass overwrite to replace`. (Changing only `label` or `position` counts as a change too.)
 4. Otherwise apply. `value: null` clears the value; `value` omitted leaves it. `origin` is the caller's. `reviewed_at` becomes `now` when the origin is `yuri`, null when it is `ai`.
 5. A value that does not fit the type is refused for the whole call with `BAD_REQUEST`, as `setFields` does.
 
@@ -135,7 +135,7 @@ No automated page tests (S38).
 
 ## MCP and chat instructions
 
-Add to both prompts: read `profile_list` before filling a form; fill with `fromProfile` when an entry fits; a new answer worth keeping is saved with `profile_set` and stays unreviewed until Yuri reviews it on the Profile page, so tell him; never pass `overwrite` unless he asked for that change.
+Add to both prompts: read `profile_list` before filling a form; fill with `fromProfile` when an entry fits; a new answer worth keeping is saved with `profile_set` and stays unreviewed until the user reviews it on the Profile page, so tell them; never pass `overwrite` unless they asked for that change.
 
 ## Migrations
 

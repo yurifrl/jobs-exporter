@@ -1,8 +1,8 @@
 # Study section: the modular home and the Library
 
-Status: design, written 2026-12-04 from Yuri's request ("make a modular home pages with link to generated modules and have a list page that list all entryes like blog posts home should be componentized like have a carosell a higlight part a list of new and a list of hot user can start components") and his answers of the same day, with the mocks `.agents/plans/study-mocks/home-modular.html` and `library.html` (and `mocks.js`, the entry shape and renderers) as the specification for look and behaviour. Anything that is not one of his answers is marked **proposed**. Built in the `study-home` worktree the same day (see "Built differently"); not merged, migration 0036 not applied to the real database.
+Status: design, written 2026-12-04 from the user's request ("make a modular home pages with link to generated modules and have a list page that list all entryes like blog posts home should be componentized like have a carosell a higlight part a list of new and a list of hot user can start components") and their answers of the same day, with the home and library mocks (not kept in the repository; `mocks.js`, the entry shape and renderers) as the specification for look and behaviour. Anything that is not one of their answers is marked **proposed**. Built in the `study-home` worktree the same day (see "Built differently"); not merged, migration 0036 not applied to the real database.
 
-His answers:
+Their answers:
 
 | Question | Answer |
 |---|---|
@@ -11,11 +11,11 @@ His answers:
 | What is an entry | Every piece is its own entry, and so is each topic page. |
 | Today's home | The modular home **replaces** it. |
 
-Standing rules kept from ST2 to ST6 ("Built differently" of each): chips written by the app from data, never invented text; AI callers' answers not recorded; `attendedOnly` for Yuri's own choices; the one typed refusal list; ports injected so `packages/study` imports no other feature package; the read-only SQL role kept out of every study table; one broken stored page never takes down another read; no layout shift; browser first, very responsive.
+Standing rules kept from ST2 to ST6 ("Built differently" of each): chips written by the app from data, never invented text; AI callers' answers not recorded; `attendedOnly` for the user's own choices; the one typed refusal list; ports injected so `packages/study` imports no other feature package; the read-only SQL role kept out of every study table; one broken stored page never takes down another read; no layout shift; browser first, very responsive.
 
 ## 1. Entries
 
-An **entry** is something on the study section Yuri can open. Entries are **computed at read time from the snapshot** (`loadSnapshot`) plus the page revisions (section 2). Nothing is stored for an entry itself; only stars (section 4) and the home layout (section 5) are stored.
+An **entry** is something on the study section the user can open. Entries are **computed at read time from the snapshot** (`loadSnapshot`) plus the page revisions (section 2). Nothing is stored for an entry itself; only stars (section 4) and the home layout (section 5) are stored.
 
 ### 1.1 What is an entry
 
@@ -93,7 +93,7 @@ War room dates: `addedAt` the earliest and `changedAt` the newest of its applica
 |---|---|---|---|---|
 | cards | every live card of the deck is new | some new, some reviewed, none due | any card due by the end of today (`dueCards`), with the count | all reviewed, none due |
 | check, exercise | no latest attempt | the latest is wrong | | the latest is right |
-| drill | no run by Yuri | last run below full marks, not yet due again | `drillDue` and run before | full marks, not due |
+| drill | no run by the user | last run below full marks, not yet due again | `drillDue` and run before | full marks, not due |
 | clip | not watched | | | watched (or skipped) |
 | playlist | no part done | some parts done (`progress`: "2 of 4") | | `playlistState` has no current part |
 | reading | no check answered | some answered | | all answered |
@@ -107,7 +107,7 @@ War room dates: `addedAt` the earliest and `changedAt` the newest of its applica
 ## 4. Stars
 
 - Table `study_stars (entry_id text primary key, created_at timestamptz not null default now())`.
-- `study.star { entryId, starred }` → `{ entryId, starred }`. **Write, `attendedOnly`**: starring is Yuri's own choice, so MCP and chat do not list it and an AI caller is refused `attended_only` (`router/base.ts`).
+- `study.star { entryId, starred }` → `{ entryId, starred }`. **Write, `attendedOnly`**: starring is the user's own choice, so MCP and chat do not list it and an AI caller is refused `attended_only` (`router/base.ts`).
 - Starring an id that is not a current entry is refused NOT_FOUND (`StudyNotFound`). Unstarring always succeeds (idempotent).
 - A star whose entry vanished (a block removed, a page deleted) is ignored by every read, and **cleaned up lazily**: each `study.star` deletes the stars whose ids are no longer entries, in the same call (reads stay free of side effects).
 

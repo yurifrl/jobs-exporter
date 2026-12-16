@@ -1,30 +1,29 @@
 # Exporter v1: job search app
 
-*   **Author:** Yuri
 *   **Status:** Proposed (revised 2026-11-21 after an independent review)
 *   **Date:** 2026-11-21
 *   **Implementation status (2026-11-22):** M1 to M7 built and run live outside Compose (see the status lines under Milestones). Pending: `APIFY_TOKEN` (the Apify plugins), `ANTHROPIC_API_KEY` (the chat against a real model), and `docker compose up` end to end on this machine. `docs/notes/m1-library-notes.md` has library notes from M1.
 
 ## Overview
 
-Exporter v1 is a job search app for one person, run on his own machine. He saves searches (a job title and a remote option; since D72 these are called filters, apply to every source that is on, and a source's custom fields, such as LinkedIn's locations, can differ per filter). The app fetches matching postings from LinkedIn, Wellfound, Greenhouse and five remote job boards, stores them once in a local database, and lets him and AI agents query them.
+Exporter v1 is a job search app for one person, run on their own machine. They save searches (a job title and a remote option; since D72 these are called filters, apply to every source that is on, and a source's custom fields, such as LinkedIn's locations, can differ per filter). The app fetches matching postings from LinkedIn, Wellfound, Greenhouse and five remote job boards, stores them once in a local database, and lets them and AI agents query them.
 
 Each operation is defined once and exposed four ways: an HTTP API, a command-line tool, an MCP server, and the tools of an AI chat. An admin page uses the HTTP API. It shows a filterable list of postings and the chat.
 
-Nothing on his machine contacts LinkedIn. LinkedIn and Wellfound postings come through two **job-data providers**, Bright Data and Apify (paid services that fetch from their own servers; an "actor" is Apify's name for a hosted scraper). Public job-board feeds and Greenhouse are fetched directly from his machine (D57).
+Nothing on their machine contacts LinkedIn. LinkedIn and Wellfound postings come through two **job-data providers**, Bright Data and Apify (paid services that fetch from their own servers; an "actor" is Apify's name for a hosted scraper). Public job-board feeds and Greenhouse are fetched directly from their machine (D57).
 
 This document covers v1 only. Decisions are numbered in `.agents/plans/PLAN.md` (D1 to D57) and cited here by number. Where a decision's content matters, it is stated in the sentence that cites it.
 
 ## The Problem
 
-Yuri wants to know which of the roles his skills fit have the most openings and the highest pay, so he can choose what to aim for. "Site Reliability Engineer" is his current title, but "Platform Engineer" or "Infrastructure Engineer" may be better targets.
+The user wants to know which of the roles their skills fit have the most openings and the highest pay, so they can choose what to aim for. "Site Reliability Engineer" is their current title, but "Platform Engineer" or "Infrastructure Engineer" may be better targets.
 
-Today he cannot answer that:
+Today they cannot answer that:
 
 *   **Postings are spread over many sites.** LinkedIn, company job boards on Greenhouse, and remote job boards each have their own search. Greenhouse has no search across companies.
 *   **Searching by hand does not accumulate.** Each search shows a page of results and is then gone. Nothing can be counted, compared across titles, or asked about later.
 *   **An AI agent has nothing to query.** It can run a live search for one title, but it cannot compare searches without a stored set of postings.
-*   **LinkedIn cannot be automated from his own machine.** LinkedIn bans automated accounts, and the project rule (`AGENTS.md`) forbids any LinkedIn request from his machine or IP address. LinkedIn is fetched through outside providers that bill per record, so cost is a design concern. Public job boards and Greenhouse may be fetched directly (D57).
+*   **LinkedIn cannot be automated from their own machine.** LinkedIn bans automated accounts, and the project rule (`AGENTS.md`) forbids any LinkedIn request from their machine or IP address. LinkedIn is fetched through outside providers that bill per record, so cost is a design concern. Public job boards and Greenhouse may be fetched directly (D57).
 
 ## Goals
 
@@ -32,7 +31,7 @@ Today he cannot answer that:
 *   **Fresh postings (D28).** A search fetches postings no older than a configurable age, 5 days by default.
 *   **Sources, two ways to fetch (D29, D56).** LinkedIn and Wellfound are searched live through a provider. Greenhouse and the remote job boards are synced into the local database and searched locally.
 *   **One stored copy (D34, D51).** A posting seen again in a later run, returned by two searches, or fetched through two providers is stored once. One job listed on two sources is merged when one posting links to the other. Pairs with no link stay separate in v1 and are counted twice; how often that happens is measured before anything more is built.
-*   **A hard spending limit (D31, D53).** Every search has a record cap. A monthly ceiling, counted in billed records and set by Yuri on the Sources page (stored in the database, D72), refuses every paid run once reached.
+*   **A hard spending limit (D31, D53).** Every search has a record cap. A monthly ceiling, counted in billed records and set on the Sources page (stored in the database, D72), refuses every paid run once reached.
 *   **One definition, four interfaces (D24).** HTTP API, command-line tool, MCP server and chat tools.
 *   **An admin page (D23, D33).** Create and run searches, see run status, filter stored postings, and chat with an AI about them.
 *   **AI access (D2, D32).** An AI agent that can reach the local MCP endpoint, or the in-page chat, can read stored postings and start paid searches. It cannot change the monthly ceiling.
@@ -48,20 +47,20 @@ Today he cannot answer that:
 *   **A page for confirming possible repeats.** Deferred until the link rate is measured (D51).
 *   **Indeed and Glassdoor.** Indeed took eight minutes for ten records in the one test made.
 *   **More than one user, and login.** The app listens on the local machine only.
-*   **Any request from Yuri's machine or IP address to LinkedIn,** with or without a browser.
+*   **Any request from the user's machine or IP address to LinkedIn,** with or without a browser.
 
 ## Critical User Journeys (CUJs)
 
 ### CUJ 1: Save a search and run it
 
 *   **Given**: the app is running, the Bright Data token is set, and feed postings have been synced.
-*   **When**: Yuri creates a search named "Platform" with the title "Staff Platform Engineer", location "Brazil" and remote set to "only", and runs it for all sources.
+*   **When**: The user creates a search named "Platform" with the title "Staff Platform Engineer", location "Brazil" and remote set to "only", and runs it for all sources.
 *   **Then**: stored feed postings that match appear immediately. A LinkedIn run starts and shows its status. When it finishes, its postings appear in the list. The run shows records billed and whether it hit the cap.
 
 ### CUJ 2: Compare the app with LinkedIn
 
 *   **Given**: a saved search has been run for LinkedIn only, with a cap of 50.
-*   **When**: within an hour, Yuri opens LinkedIn himself, runs the same query sorted by most recent for the past week, and copies the first 25 job links.
+*   **When**: within an hour, the user opens LinkedIn themself, runs the same query sorted by most recent for the past week, and copies the first 25 job links.
 *   **Then**: `scripts/compare-links.ts` reports at least 18 of the 25 job IDs stored for that search. If fewer, the gap is measured and its cause recorded, and the same test is run through `linkedin.apify`.
 
 ### CUJ 3: The schedule stays inside the ceiling
@@ -73,13 +72,13 @@ Today he cannot answer that:
 ### CUJ 4: Ask the AI to compare searches
 
 *   **Given**: at least two saved searches have stored postings.
-*   **When**: Yuri asks in the chat, or an outside agent asks through MCP, "which of my searches has more postings or pays better?"
+*   **When**: The user asks in the chat, or an outside agent asks through MCP, "which of my searches has more postings or pays better?"
 *   **Then**: the answer gives a count per search, says "at least N" for a search whose run hit the cap, and gives pay per currency with the number of postings that had pay.
 
 ### CUJ 5: One job, listed twice
 
 *   **Given**: a company lists one job on Greenhouse and on LinkedIn, the LinkedIn posting's apply link points at the Greenhouse job, and both have been fetched.
-*   **When**: Yuri opens the job.
+*   **When**: The user opens the job.
 *   **Then**: it appears once, with both postings and their links.
 
 ## Technical Plan (Architecture)
@@ -112,7 +111,7 @@ Today he cannot answer that:
 ### Components
 
 ```text
-                    Yuri's machine (every published port binds to 127.0.0.1)
+                    The user's machine (every published port binds to 127.0.0.1)
  ┌───────────────────────────────────────────────────────────────────────────────┐
  │  browser ── admin page (static files)        `jobs` CLI                       │
  │      │                                           │                            │
@@ -492,7 +491,7 @@ Default numbers for the cap and the ceiling are set after the milestone 1 fetch 
 ### The LinkedIn comparison test
 
 1.  Create a search and run it for LinkedIn only, with a cap of 50 and the default 5-day age.
-2.  Within an hour, Yuri opens LinkedIn in his own browser, logged in, runs the same title and location with "past week" and "most recent", and copies the first 25 job links into a file. Promoted postings are skipped.
+2.  Within an hour, the user opens LinkedIn in their own browser, logged in, runs the same title and location with "past week" and "most recent", and copies the first 25 job links into a file. Promoted postings are skipped.
 3.  `scripts/compare-links.ts` takes the job ID from each link and reports how many are stored for the search.
 4.  At 18 or more, `linkedin.brightdata` stays the primary. Below 18, the missing postings are examined (wrong location, older than the window, not returned at all), the cause is written into the plan, and the same test is run through `linkedin.apify`.
 
@@ -533,7 +532,7 @@ scripts/
 ## Risks
 
 *   **A provider does not behave as assumed.** Bright Data's HTTP API has never been called. Its documentation gives the endpoints, a coarse `time_range` instead of a date filter, and a price; whether the record limit caps billing, and whether the job ID and apply link come back as documented, are unknown. *Mitigation:* one capped fetch in milestone 1, before the data model is built on it. *If it fails:* `linkedin.apify` becomes the primary, or the design changes.
-*   **The 70% test fails.** In one test, Bright Data's location and remote inputs returned on-site roles. *Mitigation:* filtering is redone locally, and the test names a second provider to try. *If both fail:* the pass mark or the source changes, by Yuri's decision.
+*   **The 70% test fails.** In one test, Bright Data's location and remote inputs returned on-site roles. *Mitigation:* filtering is redone locally, and the test names a second provider to try. *If both fail:* the pass mark or the source changes, by the user's decision.
 *   **The AI spends the month's budget.** A posting's text could steer the model into starting searches. *Mitigation:* only a person (page or CLI) can change the ceiling, not chat, MCP or the schedule, and the admit step enforces it in one transaction. *Residual:* a misled AI can use up the month and leave nothing for the schedule.
 *   **A paid run is lost.** A trigger whose outcome is unknown is billed but not downloaded. *Mitigation:* it counts at its cap. *Residual:* up to one cap of records per such failure.
 *   **A local web page calls the API.** *Mitigation:* the Host and Origin check. *Residual:* a local program can still call it.
@@ -549,7 +548,7 @@ scripts/
 
 ## Alternatives Considered
 
-The record of each choice is its decision number in `.agents/plans/PLAN.md`. Where the author gave a reason it is stated; where he chose between options without one, the cost he accepted is stated instead.
+The record of each choice is its decision number in `.agents/plans/PLAN.md`. Where the author gave a reason it is stated; where they chose between options without one, the cost they accepted is stated instead.
 
 ### Alternative A: Keep the stopgap script instead of building an app
 
@@ -561,7 +560,7 @@ The record of each choice is its decision number in `.agents/plans/PLAN.md`. Whe
 
 *   **Pros**: One process and one file.
 *   **Cons**: Retries, timers, schedules and run history written by hand.
-*   **Reason for Rejection**: Rejected by author (D26): searches are always asynchronous (trigger, wait, poll), and he wants durable workflows. Accepted cost: six containers and two runtimes.
+*   **Reason for Rejection**: Rejected by author (D26): searches are always asynchronous (trigger, wait, poll), and they want durable workflows. Accepted cost: six containers and two runtimes.
 
 ### Alternative C: A job queue inside Postgres instead of Temporal
 
@@ -573,7 +572,7 @@ The record of each choice is its decision number in `.agents/plans/PLAN.md`. Whe
 
 *   **Pros**: Free; 90 job systems, one file each.
 *   **Cons**: About a day old; its remote flag was empty for every Greenhouse row inspected, and no other file was inspected.
-*   **Reason for Rejection**: Rejected by author: he prefers fetching his own data. It stays one of the three Greenhouse routes to try (D30).
+*   **Reason for Rejection**: Rejected by author: they prefer fetching their own data. It stays one of the three Greenhouse routes to try (D30).
 
 ### Alternative E: Fork an existing aggregator (ever-jobs)
 
@@ -615,7 +614,7 @@ The record of each choice is its decision number in `.agents/plans/PLAN.md`. Whe
 
 *   **Pros**: One tool surface; using the chat tests what outside agents get.
 *   **Cons**: An extra hop; the chat depends on the MCP server.
-*   **Reason for Rejection**: Rejected by author (D48): native tools for the app's own chat and MCP for outside agents was presented to him as the more common arrangement. Accepted cost: two generated tool sets that could drift; milestone 1 and milestone 7 check both.
+*   **Reason for Rejection**: Rejected by author (D48): native tools for the app's own chat and MCP for outside agents was presented to them as the more common arrangement. Accepted cost: two generated tool sets that could drift; milestone 1 and milestone 7 check both.
 
 ### Alternative L: Other choices made during drafting
 
@@ -635,7 +634,7 @@ The record of each choice is its decision number in `.agents/plans/PLAN.md`. Whe
 *   **What a capped scheduled run does next.** If the next run starts from this run's time, postings cut off by the cap are never fetched. If it does not, and the provider returns newest first, the same records are billed again. Decided after the fetch shows the result order.
 *   **Which Greenhouse route** is used (D30). Chosen in milestone 4. (The job-board feeds need no proxy since D57.)
 *   **Which Apify actors** serve `linkedin.apify` and `wellfound.apify`. No Apify account exists yet.
-*   **How Temporal's own storage is set up.** Decided (D59): Temporal's dev server (`temporalio/temporal:1.5.1`) with its own SQLite file, as in Yuri's other projects. It replaced `temporalio/server:1.32.2` on the shared Postgres with its schema, namespace and UI services.
+*   **How Temporal's own storage is set up.** Decided (D59): Temporal's dev server (`temporalio/temporal:1.5.1`) with its own SQLite file, as in the user's other projects. It replaced `temporalio/server:1.32.2` on the shared Postgres with its schema, namespace and UI services.
 *   **How secrets reach Docker Compose.** The Compose file lists variable names only; `${NAME:?}` stops Compose when a required one is missing. For local runs the values now come from a git-ignored `.env` that `task envs:op` generates with 1Password's `op inject` from the tracked `.env.op`, which holds `op://` references only. Bun reads that `.env` from the current folder, and Compose reads it for interpolation. In M1 `.env.op` lists only `BRIGHTDATA_API_TOKEN`.
 *   **Whether the Compose stack starts end to end.** Not yet run on this machine (see Risks).
 *   **Default numbers** for the record cap and the monthly ceiling.
@@ -667,8 +666,8 @@ Tooling is the author's agent's choice and is *proposed*: Bun workspaces; Biome 
 
 | # | Milestone | Done when |
 | --- | --- | --- |
-| M1 | Skeleton and first fetch | `docker compose up` starts every process. The `ping` operation answers over HTTP, from the `jobs` CLI, as an MCP tool and as a chat tool, each time through a workflow on the worker. One capped Bright Data fetch, approved by Yuri, is recorded as a fixture, and its findings are written into `PLAN.md`. |
-| M2 | LinkedIn end to end | A saved search runs through `linkedin.brightdata`, first replayed from the fixture, then live after Yuri asks for it. The live run bills no more records than its cap, or the plugin is marked as not enforcing the limit. A second run stores nothing twice. A run started while the ceiling is exhausted is refused. Stopping the worker during polling and restarting it finishes the run with one provider run ID. |
+| M1 | Skeleton and first fetch | `docker compose up` starts every process. The `ping` operation answers over HTTP, from the `jobs` CLI, as an MCP tool and as a chat tool, each time through a workflow on the worker. One capped Bright Data fetch, approved, is recorded as a fixture, and its findings are written into `PLAN.md`. |
+| M2 | LinkedIn end to end | A saved search runs through `linkedin.brightdata`, first replayed from the fixture, then live after the user asks for it. The live run bills no more records than its cap, or the plugin is marked as not enforcing the limit. A second run stores nothing twice. A run started while the ceiling is exhausted is refused. Stopping the worker during polling and restarting it finishes the run with one provider run ID. |
 | M3 | Admin page | The page creates and runs a search, shows run status and filters the list. The LinkedIn comparison finds at least 18 of 25, or the gap is measured, its cause recorded, and the test repeated through the second provider when it exists. |
 | M4 | Feed sources | The Greenhouse route is chosen by trial and recorded. Each of the five remote job boards and Greenhouse syncs through `feeds.sync`. A search run for all sources links postings from each. |
 | M5 | Second provider, Wellfound and repeats | `linkedin.apify` runs by name. A saved search run for Wellfound stores postings through `wellfound.apify`. One LinkedIn posting fetched through both providers is stored once. A LinkedIn posting whose apply link points at a stored Greenhouse job shows as one job with two postings. The share of LinkedIn postings with such a link is measured and recorded. |
@@ -682,7 +681,7 @@ Status per milestone (2026-11-22, live on this machine, outside Compose):
 *   **M3:** built; every tab checked in a browser. The LinkedIn comparison of D35 is not measured.
 *   **M4:** built and live: Himalayas, Remotive, RemoteOK, We Work Remotely, Jobicy, Greenhouse (211 boards), Lever (31) and Ashby (124) synced. A sync cut short by a worker restart resumes from its last heartbeat.
 *   **M5:** exact-link merging built; `linkedin.apify` and `wellfound.apify` built but not loaded (no `APIFY_TOKEN`). The link rate is 0% on Bright Data data, which has no apply links (PLAN.md).
-*   **M6:** search and feed schedules are created in Temporal; feed schedules are spread over the interval. No monthly ceiling is set (Yuri's call), so the refusal check is covered by tests only.
+*   **M6:** search and feed schedules are created in Temporal; feed schedules are spread over the interval. No monthly ceiling is set (the user's call), so the refusal check is covered by tests only.
 *   **M7:** the stats operations and the read-only SQL tool answer over the API and the CLI, and MCP offers the same operations; the chat is tested only with the AI SDK's mock model (no `ANTHROPIC_API_KEY`).
 
 ### Environment variables
@@ -694,7 +693,7 @@ Status per milestone (2026-11-22, live on this machine, outside Compose):
 | `TEMPORAL_ADDRESS` | api, worker | M1 | none; required. Compose sets `temporal:7233` |
 | `API_PORT` | api | M1 | 4400 |
 | `API_HOST` | api | M1 | `127.0.0.1`; the API's Dockerfile sets `0.0.0.0` |
-| `ANTHROPIC_API_KEY`, `CHAT_MODEL` | api, only when `/chat` is called | M1 (chat check) | none; model name set by Yuri |
+| `ANTHROPIC_API_KEY`, `CHAT_MODEL` | api, only when `/chat` is called | M1 (chat check) | none; model name set |
 | `BRIGHTDATA_API_TOKEN` | the plugin, through `ctx.env`: `record-fixture` in M1; worker from M2 | M1 | none. Compose does not pass it to the worker in M1 |
 | `DEFAULT_RECORD_CAP`, `DEFAULT_MAX_AGE_DAYS` | api | M2 | set after M1; 5 |
 | `APP_TIMEZONE` | api | M2 | `America/Sao_Paulo` |
@@ -728,7 +727,7 @@ Each process validates only the variables it reads. A missing required variable 
 | `scripts/record-fixture.ts` | Create | M1 | Runs on Bun. Makes one capped provider call through the plugin under test and saves the payload under `fixtures/`. `--cap` 1 to 50, required; `--max-age-days` 1 to 30; both checked again where the request is built. Prints the plugin, the request (`describeTrigger`) and the cap, and waits for a typed confirmation; it refuses to run without a terminal, which is friction, not a barrier. Writes a sidecar before triggering, keeps polling through unknown statuses and transient errors until a 30-minute deadline, and `--snapshot <id>` resumes a run without triggering. The only way to call a provider outside a search run or a feed sync. |
 | `scripts/record-fixture.test.ts`, `scripts/tsconfig.json` | Create | M1 | The script's tests, run with `bun test` against a fake network behind the real plugin; its TypeScript settings. |
 | `scripts/compare-links.ts` | Create | M3 | Reads a file of LinkedIn job links, takes the job ID from each, and reports how many are stored for a given search, and which are missing. |
-| `fixtures/README.md` | Create | M1 | States that fixtures are recorded provider payloads of real postings, are not committed, and are recorded only when Yuri asks. |
+| `fixtures/README.md` | Create | M1 | States that fixtures are recorded provider payloads of real postings, are not committed, and are recorded only when the user asks. |
 
 #### `packages/contract`
 
@@ -902,4 +901,4 @@ Listed so the shape is visible. Their contents are specified in a follow-up plan
 *   **Static Analysis & Linting**: `bun run lint` (`biome check .`).
 *   **Test Coverage Requirement**: every case listed in the file tables above has a test. No overall percentage is set.
 *   **E2E/Integration**: the "done when" column of each milestone, run by hand against the Compose stack. For M1 this has been done only outside containers (see the M1 status under Milestones).
-*   **Live fetches**: only through `scripts/record-fixture.ts`, a search run or a feed sync, and only when Yuri asks.
+*   **Live fetches**: only through `scripts/record-fixture.ts`, a search run or a feed sync, and only when the user asks.

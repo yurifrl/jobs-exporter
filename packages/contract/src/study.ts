@@ -164,7 +164,7 @@ export const StudySetDemandInput = z.object({
 					.max(50),
 				/**
 				 * The CV items that show the topic (ST6): each item Yuri's
-				 * (contentBy yuri), the quote copied from its current text.
+				 * (contentBy user), the quote copied from its current text.
 				 * Replaces what is stored; left out keeps it.
 				 */
 				cv: z

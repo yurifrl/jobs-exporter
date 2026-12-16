@@ -32,14 +32,14 @@ const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /**
  * Whether a topic's CV evidence still holds: the item is Yuri's
- * (`contentBy: yuri`) and the quote is in its current title or text,
+ * (`contentBy: user`) and the quote is in its current title or text,
  * whitespace collapsed. Checked when written and again at read time.
  */
 export function evidenceHolds(
 	entry: CvEvidence,
 	line: CvLine | undefined,
 ): boolean {
-	if (line?.contentBy !== "yuri") return false;
+	if (line?.contentBy !== "user") return false;
 	const quote = collapse(entry.quote);
 	return [line.title, line.text].some(
 		(t) => t !== null && quote.length > 0 && collapse(t).includes(quote),
@@ -118,7 +118,7 @@ export async function setDemand(
 						`no CV item with ID ${entry.cvItemId}`,
 					),
 				);
-			else if (line.contentBy !== "yuri")
+			else if (line.contentBy !== "user")
 				problems.push(
 					problem(
 						"cv_item_not_yours",

@@ -190,7 +190,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 	async function submission(companyName = "Acme", companyId?: number) {
 		return createSubmission(
 			db,
-			{ title: "Platform engineer", companyName, companyId, setBy: "yuri" },
+			{ title: "Platform engineer", companyName, companyId, setBy: "user" },
 			clock,
 		);
 	}
@@ -395,23 +395,23 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 				participants: ["sam@acme.test", "alex@example.com", "kim@acme.test"],
 				lastMessageAt: new Date(1795400000000).toISOString(),
 				snippet: "snippet m2",
-				linkedBy: "yuri",
+				linkedBy: "user",
 				createdAt: clock.toISOString(),
 			});
 			// Linking again returns the first link.
 			expect(
 				await call(r.mail.link, { id, gmailThreadId: "t1" }, page),
 			).toEqual(first);
-			const byYuri = await call(r.mail.link, { id, gmailThreadId: "t2" }, page);
-			expect(byYuri.linkedBy).toBe("yuri");
+			const byUser = await call(r.mail.link, { id, gmailThreadId: "t2" }, page);
+			expect(byUser.linkedBy).toBe("user");
 			expect(
 				(await call(r.mail.listThreads, { id }, cli)).threads.map((t) => [
 					t.gmailThreadId,
 					t.linkedBy,
 				]),
 			).toEqual([
-				["t1", "yuri"],
-				["t2", "yuri"],
+				["t1", "user"],
+				["t2", "user"],
 			]);
 			expect(
 				await call(r.mail.unlink, { id, threadId: first.id }, mcp),
@@ -499,7 +499,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 					id: link.id,
 					snippet: "snippet m9",
 					lastMessageAt: new Date(1795500000000).toISOString(),
-					linkedBy: "yuri",
+					linkedBy: "user",
 				});
 				expect(row?.participants).toContain("lee@acme.test");
 			} finally {
@@ -570,7 +570,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 			);
 			expect(edited).toMatchObject({
 				body: "Thursday at 3 works.",
-				origin: "yuri",
+				origin: "user",
 				updatedAt: clock.toISOString(),
 			});
 			expect((await call(r.mail.listDrafts, { id }, cli)).drafts).toHaveLength(
@@ -611,13 +611,13 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 				{ id, to: ["sam@acme.test"], subject: "Hello", body: "Mine" },
 				page,
 			);
-			expect(draft.origin).toBe("yuri");
+			expect(draft.origin).toBe("user");
 			for (const who of [mcp, chat, agent]) {
 				const error = await failure(
 					call(r.mail.setDraft, { id, draftId: draft.id, body: "Theirs" }, who),
 				);
 				expect(error.code).toBe("CONFLICT");
-				expect(error.data).toMatchObject({ reason: "yuri_draft" });
+				expect(error.data).toMatchObject({ reason: "user_draft" });
 			}
 			// Nothing differs: not a change, so not refused.
 			expect(
@@ -667,13 +667,13 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 			const id = await submission();
 			const r = router();
 			const draft = await call(r.mail.setDraft, { id, body: "Mine" }, page);
-			expect(draft.origin).toBe("yuri");
+			expect(draft.origin).toBe("user");
 			for (const who of [mcp, chat, agent]) {
 				const error = await failure(
 					call(r.mail.deleteDraft, { id, draftId: draft.id }, who),
 				);
 				expect(error.code).toBe("CONFLICT");
-				expect(error.data).toMatchObject({ reason: "yuri_draft" });
+				expect(error.data).toMatchObject({ reason: "user_draft" });
 			}
 			expect((await call(r.mail.listDrafts, { id }, cli)).drafts).toHaveLength(
 				1,
@@ -777,7 +777,7 @@ describe.skipIf(!TEST_DATABASE_URL)("mail operations (Postgres)", () => {
 			expect(link).toMatchObject({
 				gmailThreadId: "t-new",
 				subject: "Thank you",
-				linkedBy: "yuri",
+				linkedBy: "user",
 			});
 			expect(sent.threadId).toBe(link?.id as number);
 			const sendCall = calls.find((c) => c.includes("send")) as string[];

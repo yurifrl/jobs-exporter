@@ -29,9 +29,9 @@ const LATER = new Date("2026-11-22T11:00:00Z");
 describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 	const state = useDatabase();
 
-	const mk = async (items: ItemInput[], author: Author = "yuri") =>
+	const mk = async (items: ItemInput[], author: Author = "user") =>
 		setItems(state.db, items, NOW, author);
-	const one = async (item: ItemInput, author: Author = "yuri") => {
+	const one = async (item: ItemInput, author: Author = "user") => {
 		const [made] = await mk([item], author);
 		return made as LibraryItem;
 	};
@@ -89,11 +89,11 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 	}
 
 	const cvOf = (name: string, itemIds: (number | string)[] = []) =>
-		createVersion(state.db, { name, itemIds }, NOW, "yuri");
+		createVersion(state.db, { name, itemIds }, NOW, "user");
 	const picks = (
 		id: number,
 		input: Parameters<typeof setPicks>[2],
-		author: Author = "yuri",
+		author: Author = "user",
 		now = LATER,
 	) => setPicks(state.db, id, input, now, author);
 	const countOf = async (table: string) =>
@@ -110,7 +110,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 	describe("duplicating an item", () => {
 		const dup = (
 			input: Parameters<typeof duplicateLibraryItem>[1],
-			author: Author = "yuri",
+			author: Author = "user",
 			now = LATER,
 		) => duplicateLibraryItem(state.db, input, now, author);
 		const orderOf = async (kind: string) =>
@@ -122,7 +122,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				state.db,
 				[{ id: w.go.id, note: "keep", tags: ["backend", "lang"] }],
 				NOW,
-				"yuri",
+				"user",
 			);
 			const { item: v2 } = await dup({ id: w.go.id });
 			expect(v2).toMatchObject({
@@ -133,7 +133,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				weight: 9,
 				note: "keep",
 				tags: ["backend", "lang"],
-				contentBy: "yuri",
+				contentBy: "user",
 			});
 			// Whatever the id ends with, it is appended to: no parsing, no root.
 			const { item: v2v2 } = await dup({ id: v2.slug }, "claude");
@@ -149,7 +149,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				state.db,
 				[{ id: v2.id, slug: "golang-two" }],
 				NOW,
-				"yuri",
+				"user",
 			);
 			const { item: again } = await dup({ id: w.go.slug });
 			expect(again.slug).toBe(`${w.go.slug}-v2`);
@@ -618,7 +618,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 			// Yuri's own changes never do.
 			await claudeSets(
 				(id) =>
-					picks(id, { add: [{ item: w.java.id }], remove: [w.go.id] }, "yuri"),
+					picks(id, { add: [{ item: w.java.id }], remove: [w.go.id] }, "user"),
 				false,
 			);
 		});
@@ -820,7 +820,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				state.db,
 				[{ id: w.jobA.id, note: "check the dates" }],
 				NOW,
-				"yuri",
+				"user",
 			);
 			const cv = await cvOf("Main", [
 				w.jobA.id,
@@ -850,7 +850,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				kind: "skill",
 				title: "Go",
 				weight: 9,
-				contentBy: "yuri",
+				contentBy: "user",
 				pending: null,
 				reason: null,
 				note: null,
@@ -913,7 +913,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				items: [],
 				template: "site",
 				needsApproval: false,
-				createdBy: "yuri",
+				createdBy: "user",
 				skillsTitle: "Skills",
 				skillsMinWeight: 1,
 				projectsTitle: "Projects",
@@ -939,7 +939,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				state.db,
 				{ name: "Full", itemIds: [w.jobA.id], withBullets: true },
 				NOW,
-				"yuri",
+				"user",
 			);
 			expect(withBullets.items.map((i) => i.slug)).toEqual([
 				w.jobA.slug,
@@ -948,7 +948,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				w.a3.slug,
 			]);
 			await expect(
-				createVersion(state.db, { name: "Bad", itemIds: [999] }, NOW, "yuri"),
+				createVersion(state.db, { name: "Bad", itemIds: [999] }, NOW, "user"),
 			).rejects.toThrow(CvNotFoundError);
 			expect((await listVersions(state.db)).map((v) => v.name)).not.toContain(
 				"Bad",
@@ -963,7 +963,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				main.id,
 				{ template: "classic", skillsTitle: "Tech", skillsMinWeight: 3 },
 				LATER,
-				"yuri",
+				"user",
 			);
 			await picks(
 				main.id,
@@ -974,7 +974,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				state.db,
 				{ name: "Fork", fromVersionId: main.id, brief: "for a job" },
 				NOW,
-				"yuri",
+				"user",
 			);
 			expect(fork).toMatchObject({
 				fromVersionId: main.id,
@@ -985,7 +985,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				brief: "for a job",
 				// A fork of a CV that needs approval needs it too.
 				needsApproval: true,
-				createdBy: "yuri",
+				createdBy: "user",
 			});
 			expect(fork.items.map((i) => [i.slug, i.pending, i.reason])).toEqual([
 				[w.go.slug, null, null],
@@ -1009,13 +1009,13 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 			);
 			expect(byClaude.needsApproval).toBe(true);
 			expect(byClaude.createdBy).toBe("claude");
-			const byYuri = await createVersion(
+			const byUser = await createVersion(
 				state.db,
 				{ name: "By Yuri", fromVersionId: clean.id },
 				NOW,
-				"yuri",
+				"user",
 			);
-			expect(byYuri.needsApproval).toBe(false);
+			expect(byUser.needsApproval).toBe(false);
 		});
 
 		it("refuses itemIds with fromVersionId, a taken or blank name, and a missing source", async () => {
@@ -1026,13 +1026,13 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 					state.db,
 					{ name: "X", fromVersionId: main.id, itemIds: [w.go.id] },
 					NOW,
-					"yuri",
+					"user",
 				),
 			).rejects.toThrow(CvInputError);
 			await expect(cvOf("Main")).rejects.toThrow(CvConflictError);
 			await expect(cvOf("  ")).rejects.toThrow(CvInputError);
 			await expect(
-				createVersion(state.db, { name: "X", fromVersionId: 999 }, NOW, "yuri"),
+				createVersion(state.db, { name: "X", fromVersionId: 999 }, NOW, "user"),
 			).rejects.toThrow(CvNotFoundError);
 			// A by-Claude empty CV needs approval; its name is trimmed.
 			const made = await createVersion(
@@ -1061,7 +1061,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 					experienceTitle: "History",
 				},
 				LATER,
-				"yuri",
+				"user",
 			);
 			expect(changed).toMatchObject({
 				name: "Renamed",
@@ -1080,11 +1080,11 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				cv.id,
 				{ brief: " ", submissionId: null },
 				LATER,
-				"yuri",
+				"user",
 			);
 			expect(cleared).toMatchObject({ brief: null, submissionId: null });
 			expect(
-				await updateVersion(state.db, 999, { name: "x" }, LATER, "yuri"),
+				await updateVersion(state.db, 999, { name: "x" }, LATER, "user"),
 			).toBeNull();
 		});
 
@@ -1093,7 +1093,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 			const cv = await cvOf("Main", [w.go.id]);
 			await cvOf("Taken");
 			await expect(
-				updateVersion(state.db, cv.id, { name: "Taken" }, LATER, "yuri"),
+				updateVersion(state.db, cv.id, { name: "Taken" }, LATER, "user"),
 			).rejects.toThrow(CvConflictError);
 			const bad = [
 				{ name: " " },
@@ -1106,7 +1106,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 			];
 			for (const changes of bad) {
 				await expect(
-					updateVersion(state.db, cv.id, changes, LATER, "yuri"),
+					updateVersion(state.db, cv.id, changes, LATER, "user"),
 					JSON.stringify(changes),
 				).rejects.toThrow(CvInputError);
 			}
@@ -1146,7 +1146,7 @@ describe.skipIf(!databaseUrl)("CVs against Postgres", () => {
 				cv.id,
 				{ skillsMinWeight: 3 },
 				LATER,
-				"yuri",
+				"user",
 			);
 			await picks(
 				cv.id,

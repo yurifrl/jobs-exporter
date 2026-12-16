@@ -422,7 +422,7 @@ export function trackerOn(
 				submissionId: input.submissionId,
 				stage: input.stage,
 				date: input.date,
-				setBy: "yuri",
+				setBy: "user",
 				now: clock.now(),
 				timeZone: clock.timeZone,
 			});

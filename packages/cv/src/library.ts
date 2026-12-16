@@ -653,13 +653,13 @@ async function setOne(
 	const contentChanged = CONTENT_FIELDS.some(
 		(field) => merged[field] !== current[field],
 	);
-	if (contentChanged && author === "claude" && current.contentBy === "yuri") {
+	if (contentChanged && author === "claude" && current.contentBy === "user") {
 		throw new CvInputError(`${where}: ${REFUSED_CONTENT}`);
 	}
 	const contentBy = contentChanged
 		? author
 		: input.reviewed === true
-			? "yuri"
+			? "user"
 			: current.contentBy;
 	const changed =
 		(Object.keys(merged) as (keyof typeof merged)[]).some(

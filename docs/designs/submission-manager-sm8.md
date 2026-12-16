@@ -1,10 +1,10 @@
 # Submission manager, eighth version (SM8): the CV as a library and forks
 
-Status: design, written 2026-11-23, agreed by Yuri the same day from a mock ("much better, print it, ship it"), built, merged and migrated the same day. It replaces most of SM7 (`docs/designs/submission-manager-sm7.md`). Decisions S57 to S61 in `.agents/plans/SUBMISSION-MANAGER.md`; S67 (2026-12-01) changes S61's approval from attaching to sending.
+Status: design, written 2026-11-23, agreed the same day from a mock ("much better, print it, ship it"), built, merged and migrated the same day. It replaces most of SM7 (`docs/designs/submission-manager-sm7.md`). Decisions S57 to S61 in `.agents/plans/SUBMISSION-MANAGER.md`; S67 (2026-12-01) changes S61's approval from attaching to sending.
 
 ## Why
 
-SM7 gave every CV its own copy of each text, with edits on top of the library's text, review marks, "Update from pool", merging and an archived setting. Yuri found it too much to hold in his head. What he wants: "a library of items me and AI can pull from, and a fork button", items that are the same in every CV, and an editor that looks like the rest of the app, apart from the rendered CV.
+SM7 gave every CV its own copy of each text, with edits on top of the library's text, review marks, "Update from pool", merging and an archived setting. The user found it too much to hold in their head. What they want: "a library of items me and AI can pull from, and a fork button", items that are the same in every CV, and an editor that looks like the rest of the app, apart from the rendered CV.
 
 ## The model
 
@@ -14,7 +14,7 @@ SM7 gave every CV its own copy of each text, with edits on top of the library's 
 - **Fork** makes a new CV with the same picks. (S58)
 - **A template** renders a CV's picked items. There are two: `site` and `classic`. A CV remembers its template. The editor does not use a template's look. (S59)
 - **What was sent.** Attaching a CV to a submission stores a snapshot: a copy of the texts at that moment. Later edits of an item do not change it. (S60)
-- **Claude.** Claude may add items, make a new version of an item, fork a CV and change a CV's picks. It may not change the text of an existing item. A CV Claude changed can be attached, but a submission it is attached to is not sent until Yuri approves the CV; the picks Claude added or removed are marked until then. (S61, changed by S67)
+- **Claude.** Claude may add items, make a new version of an item, fork a CV and change a CV's picks. It may not change the text of an existing item. A CV Claude changed can be attached, but a submission it is attached to is not sent until the user approves the CV; the picks Claude added or removed are marked until then. (S61, changed by S67)
 
 Removed from SM7: a CV's own copy and edits of a text, revisions and history of a CV, comparing, restoring, "Update from pool", merging, the archived setting (per CV and in the library), "bring in the rest of the pool", the review base, entry keys.
 
@@ -53,7 +53,7 @@ A test migrates a database built at 0023 with every case above and checks the pi
 
 **Who wrote it.** The caller decides, as in SM7: the page and the CLI are `yuri`; chat, MCP and agents are `claude`.
 
-**Editing an item** (`cv.setItems`): changes it in every CV. By `claude`: allowed to create items and to change `note`, `position`; refused for the content, slug or parent of an existing item, with the message to make a new version instead. An item Claude created keeps `content_by = claude` until Yuri edits it or marks it read (`reviewed: true`, Yuri only).
+**Editing an item** (`cv.setItems`): changes it in every CV. By `claude`: allowed to create items and to change `note`, `position`; refused for the content, slug or parent of an existing item, with the message to make a new version instead. An item Claude created keeps `content_by = claude` until the user edits it or marks it read (`reviewed: true`, the user only).
 
 **A new version of an item** (`cv.newItemVersion { id, text?, title?, link?, period?, weight?, inVersionId? }`): copies the item (same kind, parent, the fields not given) as `<root>-v<n>`. With `inVersionId` it also swaps the pick in that CV: the new item takes the old one's place and the old one is unpicked (by `claude` both are pending). Only header lines, summaries, skills, bullets and highlights can have versions. An experience's or a project's own fields (title, dates, context, link) are edited in place, for every CV.
 
@@ -63,12 +63,12 @@ A test migrates a database built at 0023 with every case above and checks the pi
 - `add` picks library items, each after a sibling it names or at its natural place (after the last picked sibling that precedes it in the library's order). Adding a bullet whose parent is not picked also picks the parent. Adding an experience or a project picks it without its bullets, unless `withBullets: "yes"` is on that entry.
 - `remove` unpicks; removing an experience or a project unpicks its bullets with it.
 - `order` reorders the picks named among their siblings.
-- By `yuri` it applies at once. A pick Claude had added and Yuri removes, or the reverse, simply ends up as Yuri left it, with the mark cleared.
+- By `yuri` it applies at once. A pick Claude had added and the user removes, or the reverse, simply ends up as the user left it, with the mark cleared.
 - By `claude`: an added pick is stored with `pending = added`; a removed pick stays, with `pending = removed`; both carry `reason`. Adding back a pending-removed pick, or removing a pending-added one, clears it. Any change by `claude` to a CV (picks, order, template, section settings) sets `needs_approval`. So does a change by `claude` to the title, text, link, period or weight of an item it wrote: every CV that picks the item gets `needs_approval` (S67).
 
-**Review** (`cv.review`, `attendedOnly`, Yuri only): `{ id, decisions?: [{ item, decision: "accept" | "reject" }], all?: "accept" }`. Accept keeps an added pick and deletes a removed one; reject does the reverse. `all: "accept"` settles every mark. When no mark is left the call clears `needs_approval`; `all: "accept"` clears it even with none (the approval of an order or template change).
+**Review** (`cv.review`, `attendedOnly`, the user only): `{ id, decisions?: [{ item, decision: "accept" | "reject" }], all?: "accept" }`. Accept keeps an added pick and deletes a removed one; reject does the reverse. `all: "accept"` settles every mark. When no mark is left the call clears `needs_approval`; `all: "accept"` clears it even with none (the approval of an order or template change).
 
-**Rendering.** A CV's content for a template is its picked items in order, as the CV would be if every mark were accepted: picks Claude added are in, picks Claude removed are out. So the preview shows Claude's proposal, and attaching it before Yuri's review snapshots that proposal (S67). Bullets render under their picked parent. Skills lighter than `skills_min_weight` are left out. Highlights are never rendered.
+**Rendering.** A CV's content for a template is its picked items in order, as the CV would be if every mark were accepted: picks Claude added are in, picks Claude removed are out. So the preview shows Claude's proposal, and attaching it before the user's review snapshots that proposal (S67). Bullets render under their picked parent. Skills lighter than `skills_min_weight` are left out. Highlights are never rendered.
 
 **Fork** (`cv.createVersion { name, fromVersionId?, itemIds?, submissionId?, brief? }`): with `fromVersionId`, copies the picks (pending marks included), the template and the section settings, and records `from_version_id`. Without it and without `itemIds`, an empty CV. By `claude` the new CV has `needs_approval`.
 
@@ -118,7 +118,7 @@ In the app's own design (the styles of the other admin pages), never a template'
 
 - **Sub-bar:** the CVs as pill tabs (they wrap; with more than eight, the rest are in a select), "Fork" (an inline name field), for a fork the muted "forked from <name>", a small menu on the active CV (Rename, Link to a submission, Delete), and on the right "Show preview beside" and the segmented control Edit / Preview.
 - **Edit, left, "This CV":** one collapsible block per section with a count: Header, Summary, Skills, Experience, Projects. Each item is a row: drag handle, the text edited in place, the id in small monospace, "v2" (where the kind allows) and "Remove". A role is a sub-block with its title, company, dates and context as labelled fields and its bullets as rows; skills are tags with their weight. Rows drag to reorder among their siblings. While a row has focus: "Used in 3 CVs. The change shows in all of them." (or "Only this CV has it.").
-- **Edit, right, "Library":** the items this CV does not pick, grouped the same way, each with "Add"; versions of an item together, indented under the original; search; a count. "New item" under each group. An item Claude wrote and Yuri has not read is tagged, with "Mark as read". "Import YAML" opens the import dialog (three targets).
+- **Edit, right, "Library":** the items this CV does not pick, grouped the same way, each with "Add"; versions of an item together, indented under the original; search; a count. "New item" under each group. An item Claude wrote and the user has not read is tagged, with "Mark as read". "Import YAML" opens the import dialog (three targets).
 - **Claude's changes:** when the CV needs approval, a notice at the top of Edit: "Claude changed this CV. 3 added, 2 removed." with "Approve all". A pick Claude added has a small "added by Claude" tag, its reason, and Accept / Reject; one it removed stays in place, struck, with the same.
 - **Preview:** a toolbar with Template (Site, Classic) and Download (HTML, YAML), then the rendered CV, read only, in an isolated frame so no app style reaches it. "Show preview beside" swaps the Library for a small live preview.
 - The CV's job (when linked to a submission) and the brief sit in a collapsed block under the sub-bar.

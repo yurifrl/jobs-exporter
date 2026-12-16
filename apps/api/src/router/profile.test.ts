@@ -120,7 +120,7 @@ describe.skipIf(!TEST_DATABASE_URL)("profile operations (Postgres)", () => {
 	}
 
 	describe("set", () => {
-		test("from the page or the CLI creates reviewed entries with origin yuri", async () => {
+		test("from the page or the CLI creates reviewed entries with origin user", async () => {
 			for (const who of [cli, page]) {
 				await test_db.reset();
 				const { entries, skipped } = await set(
@@ -133,7 +133,7 @@ describe.skipIf(!TEST_DATABASE_URL)("profile operations (Postgres)", () => {
 					section: "identity",
 					value: { text: "Alex Example" },
 					valueText: "Alex Example",
-					origin: "yuri",
+					origin: "user",
 					reviewed: true,
 					reviewedAt: clock.toISOString(),
 				});
@@ -172,7 +172,7 @@ describe.skipIf(!TEST_DATABASE_URL)("profile operations (Postgres)", () => {
 			expect(stored.entries[0]).toMatchObject({
 				value: { text: "Yuri's answer" },
 				reviewed: true,
-				origin: "yuri",
+				origin: "user",
 			});
 
 			const replaced = await set(
@@ -237,7 +237,7 @@ describe.skipIf(!TEST_DATABASE_URL)("profile operations (Postgres)", () => {
 		test("records the submission an entry was saved from, and refuses one that does not exist", async () => {
 			const id = await createSubmission(
 				db,
-				{ title: "SRE", companyName: "Acme", setBy: "yuri" },
+				{ title: "SRE", companyName: "Acme", setBy: "user" },
 				clock,
 			);
 			const { entries } = await set([

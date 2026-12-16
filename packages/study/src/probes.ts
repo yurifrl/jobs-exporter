@@ -155,7 +155,7 @@ export async function addProbes(
 						`CV item ${line.slug} is a ${line.kind}; a probe asks about a ${PROBE_KINDS.join(", ")}`,
 					),
 				);
-			if (line.contentBy !== "yuri")
+			if (line.contentBy !== "user")
 				problems.push(
 					problem(
 						"cv_item_not_yours",

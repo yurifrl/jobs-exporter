@@ -76,7 +76,7 @@ function wholeWords(words: string): RegExp {
 
 /** Who wrote: the page and the CLI are Yuri; chat, MCP and a schedule are AI. */
 function originOf(startedBy: StartedBy): MailOrigin {
-	return isAttended(startedBy) ? "yuri" : "ai";
+	return isAttended(startedBy) ? "user" : "ai";
 }
 
 function notFound(what: string, id: number): ORPCError<"NOT_FOUND", unknown> {
@@ -311,13 +311,13 @@ export function mailRouter({ db, now, settings, run }: MailDeps) {
 			if (
 				changes &&
 				current.status === "draft" &&
-				current.origin === "yuri" &&
+				current.origin === "user" &&
 				origin === "ai" &&
 				input.overwrite !== true
 			) {
 				throw new ORPCError("CONFLICT", {
 					message: `Draft ${current.id} was written by Yuri and was left as it is; send overwrite: true only when he asked you to change it`,
-					data: { reason: "yuri_draft" },
+					data: { reason: "user_draft" },
 				});
 			}
 			const updated = await mapped(() =>
@@ -346,13 +346,13 @@ export function mailRouter({ db, now, settings, run }: MailDeps) {
 			// S40: an AI does not delete what Yuri wrote; he deletes it on the page.
 			const current = await getDraft(db, input.id, input.draftId);
 			if (
-				current?.origin === "yuri" &&
+				current?.origin === "user" &&
 				current.status !== "sent" &&
 				originOf(context.startedBy) === "ai"
 			) {
 				throw new ORPCError("CONFLICT", {
 					message: `Draft ${current.id} was written by Yuri and was not deleted; ask him to delete it on the submission's page`,
-					data: { reason: "yuri_draft" },
+					data: { reason: "user_draft" },
 				});
 			}
 			const removed = await mapped(() =>

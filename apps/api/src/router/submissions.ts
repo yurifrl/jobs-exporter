@@ -86,7 +86,7 @@ export type SubmissionsDeps = {
 
 /** Who wrote a value: everyone but the page and the CLI is AI (an agent too). */
 function originOf(startedBy: StartedBy): Origin {
-	return startedBy === "page" || startedBy === "cli" ? "yuri" : "ai";
+	return startedBy === "page" || startedBy === "cli" ? "user" : "ai";
 }
 
 function notFound(what: string, id: number): ORPCError<"NOT_FOUND", unknown> {
@@ -579,7 +579,7 @@ export function submissionsRouter({
 					origin: originOf(startedBy),
 					// Chat, MCP and agents are held to S40; they only narrow what is
 					// allowed, so the API takes the claim "agent" from a request.
-					protectYuriValues: AI_CALLERS.includes(startedBy),
+					protectUserValues: AI_CALLERS.includes(startedBy),
 					now: now(),
 				});
 				if (!result) throw notFound("submission", input.id);

@@ -16,7 +16,7 @@ import {
 
 const dataset: ShellDataset = {
 	host: "bastion",
-	user: "yuri",
+	user: "user",
 	cwd: "~",
 	commands: [
 		{ match: "echo hi", output: "hi" },

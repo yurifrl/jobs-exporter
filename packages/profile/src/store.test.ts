@@ -40,8 +40,8 @@ if (!databaseUrl) {
 const NOW = new Date("2026-11-22T10:00:00Z");
 const LATER = new Date("2026-11-22T11:00:00Z");
 
-const yuri: SetEntriesOptions = {
-	origin: "yuri",
+const asUser: SetEntriesOptions = {
+	origin: "user",
 	protectReviewed: false,
 	now: NOW,
 };
@@ -102,7 +102,7 @@ describe.skipIf(!databaseUrl)(
 			...more,
 		});
 
-		async function put(items: EntryItem[], options = yuri) {
+		async function put(items: EntryItem[], options = asUser) {
 			return setEntries(db, items, options);
 		}
 
@@ -130,7 +130,7 @@ describe.skipIf(!databaseUrl)(
 					label: "Full name",
 					type: "text",
 					value: { text: "Alex Example" },
-					origin: "yuri",
+					origin: "user",
 					reviewedAt: NOW,
 					originNote: null,
 					sourceSubmissionId: null,
@@ -255,7 +255,7 @@ describe.skipIf(!databaseUrl)(
 			it("leaves what is left out, and changes what is given", async () => {
 				await put([text("a.x", "X", "one", { originNote: "from the CV" })]);
 				const { entries } = await put([{ key: "a.x", label: "Renamed" }], {
-					...yuri,
+					...asUser,
 					now: LATER,
 				});
 				expect(entries[0]).toMatchObject({
@@ -299,7 +299,7 @@ describe.skipIf(!databaseUrl)(
 				});
 				expect(skipped).toEqual([]);
 				expect(entries[0]).toMatchObject({
-					origin: "yuri",
+					origin: "user",
 					updatedAt: NOW,
 					reviewedAt: NOW,
 				});
@@ -395,7 +395,7 @@ describe.skipIf(!databaseUrl)(
 				expect(entries).toEqual([]);
 				expect(await getEntryByKey(db, "a.x")).toMatchObject({
 					value: { text: "one" },
-					origin: "yuri",
+					origin: "user",
 					reviewedAt: NOW,
 				});
 			});
@@ -427,11 +427,11 @@ describe.skipIf(!databaseUrl)(
 				expect(again.skipped).toEqual([]);
 				expect(again.entries[0]?.value).toEqual({ text: "two" });
 
-				const byYuri = await put([text("a.x", "X", "three")]);
-				expect(byYuri.skipped).toEqual([]);
-				expect(byYuri.entries[0]).toMatchObject({
+				const byUser = await put([text("a.x", "X", "three")]);
+				expect(byUser.skipped).toEqual([]);
+				expect(byUser.entries[0]).toMatchObject({
 					value: { text: "three" },
-					origin: "yuri",
+					origin: "user",
 					reviewedAt: NOW,
 				});
 			});
@@ -530,7 +530,7 @@ describe.skipIf(!databaseUrl)(
 				expect(
 					result.entries.map((e) => [e.key, e.reviewedAt, e.origin]),
 				).toEqual([
-					["a.old", NOW, "yuri"],
+					["a.old", NOW, "user"],
 					["a.new", LATER, "ai"],
 				]);
 				expect(fresh[0]?.reviewedAt).toBeNull();

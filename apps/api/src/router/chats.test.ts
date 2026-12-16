@@ -659,7 +659,7 @@ instructions: Do it.
 		test("creates a chat from a file: its tools, harness and instructions copied, the inputs as the first message", async () => {
 			const submission = await createSubmission(
 				db,
-				{ title: "Platform engineer", companyName: "Acme", setBy: "yuri" },
+				{ title: "Platform engineer", companyName: "Acme", setBy: "user" },
 				new Date(),
 			);
 			const created = await call(
