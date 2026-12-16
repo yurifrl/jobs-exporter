@@ -482,7 +482,7 @@ Tests:
   - the lines "Row count differs…", "1 expected row missing", "Same rows, wrong order";
   - the pitfall `hint` when there is one;
   - then `explain` and a "Show expected result" button that draws `expected` from props.
-- The table sits in its own `overflow-x: auto` container with `tabindex=0` and an `aria-label`; below 560 px cells stack with `data-label`, as in mocks.css. At most 50 rows, then "and N more".
+- The table sits in its own `overflow-x: auto` container with `tabindex=0` and an `aria-label`; below 560 px cells stack with `data-label`. At most 50 rows, then "and N more".
 - Errors: the Postgres or PromQL message, with a caret under `position` when there is one.
 
 **Manifest:**

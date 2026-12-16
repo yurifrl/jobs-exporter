@@ -298,7 +298,7 @@ The fresh agent of step 7 gets each rubric point, the `explain`, and the cited s
 | `recorder-worklet.ts` | An `AudioWorkletProcessor` that posts Float32 frames; loaded with `?worker&url` |
 | `speech.ts` | Capability detection, model state (`absent`, `downloading n%`, `ready`, `unsupported`), `download(model)`, `remove(model)`, `transcribe(pcm, terms)`, all over `postMessage` |
 | `speech.worker.ts` | transformers.js in the worker. It sets `env.allowRemoteModels = false`, `env.allowLocalModels = true`, `env.localModelPath = "/speech-models/"`, `env.useBrowserCache = true`, `env.useWasmCache = false` and `wasmPaths`. It uses `WhisperForConditionalGeneration` and `generate` per 30 s window with a 5 s overlap (the terms prompt goes in `decoder_input_ids`), and reports progress per window |
-| `StudyBlocks.tsx`, `StudySession.tsx`, `session.ts`, `study.css` | The registry entry, the session item, `ItemResult` `{ kind: "aloud"; score; max }`, `keyAction`, styles from `mocks.css` lines 707 to 723 with the `st-` prefix |
+| `StudyBlocks.tsx`, `StudySession.tsx`, `session.ts`, `study.css` | The registry entry, the session item, `ItemResult` `{ kind: "aloud"; score; max }`, `keyAction`, styles with the `st-` prefix |
 
 ### States
 

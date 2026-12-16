@@ -1,7 +1,7 @@
 // The night-before sheet (`#study/sheet/<submissionId>`, ST6 section 7): one
 // printable A4 page for an interview, from `study.company` alone: the round,
 // the three weakest topics with their pages' Summary lines, three reviewed
-// stories in one line per STAR part, the CV lines with probes he was shaky
+// stories in one line per STAR part, the CV lines with probes they were shaky
 // on, earlier debrief questions, and the brief's "Questions to ask them",
 // labelled as the agent's. Drawn without the app's header, so it prints alone.
 

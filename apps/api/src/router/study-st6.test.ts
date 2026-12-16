@@ -778,7 +778,7 @@ describe.skipIf(!TEST_DATABASE_URL)("study ST6 operations (Postgres)", () => {
 			),
 		);
 		expect(refused.data?.reason).toBe("probes_refused");
-		// Claude's line is neither his nor picked; the copy is a rewording no CV picks.
+		// Claude's line is neither theirs nor picked; the copy is a rewording no CV picks.
 		expect(refused.data?.problems?.map((p) => [p.path, p.code])).toEqual([
 			["/probes/0/cvItemId", "cv_item_unknown"],
 			["/probes/1/cvItemId", "cv_item_kind"],

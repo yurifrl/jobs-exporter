@@ -525,7 +525,7 @@ Expected salary (required)
 
 CV
 Alex Example
-Staff SRE, 12 years
+Platform engineer, 12 years
 ```
 
 The fields are, in order: text, long text, choice (options Brazil, Chile), multiple choice (options AWS, GCP, Azure), yes/no, date, link, file, money.
@@ -552,7 +552,7 @@ Four views in `apps/web`, built like the existing ones (hash routes in `route.ts
 **The paste page.**
 
 *   The header shows the title, the company name, the form link, and the stage. When the submission has a company link, the header names that company, links to it, and offers "change" and "unlink". "Change" shows a list of companies to pick from; with no link the same list appears as "Link a company". When it has a posting, a panel shows the posting's title, company, links and description.
-*   Each field is one row: label, a "required" mark, an input for its type, a copy button, the origin mark ("AI" or "the user", hidden when the field is empty), and "Remove".
+*   Each field is one row: label, a "required" mark, an input for its type, a copy button, the origin mark ("AI" or "You", hidden when the field is empty), and "Remove".
     *   text, link, long text: a text box or text area. Date: a date input. Choice: a select of the options (an empty entry clears), or a text box when the field has no options. Multiple choice: one check box per option, or a text area with one entry per line when the field has no options. Yes/no: a select with an empty entry, Yes and No. Money: an amount box, a currency box and a period select. File: a name box and a location box.
     *   A stored choice value that matches no option shows as an extra entry "(not in the list)".
 *   Saving: text boxes, text areas and the date, amount, currency, file and location boxes save when they lose focus and their content changed. Selects, check boxes and the yes/no select save when changed. Each save calls `submissions.setFields` with that one field's `id` and `value`. Emptying an input sends `value: null`. A money or file value saves only when its required parts are all filled; when they are all empty it sends `null`; otherwise the page shows an inline message and does not save.

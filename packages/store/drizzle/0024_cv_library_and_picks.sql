@@ -3,7 +3,7 @@
 -- CVs that pick from it. The tables are declared in @exporter/cv.
 --
 -- Before this, each CV had revisions holding its own copy of every text, with
--- The user's edits on top. Now an item has one text, and a CV is a list of picks.
+-- the user's edits on top. Now an item has one text, and a CV is a list of picks.
 -- The data moves in four steps:
 --
 -- 1. The new columns and `cv_picks`.
@@ -115,7 +115,7 @@ BEGIN
 	FOR v IN SELECT id FROM cv_versions ORDER BY id LOOP
 		SELECT * INTO r FROM cv_revisions WHERE version_id = v.id ORDER BY number DESC LIMIT 1;
 		IF NOT FOUND THEN CONTINUE; END IF;
-		author := CASE WHEN r.author = 'claude' THEN 'claude' ELSE 'user' END;
+		author := r.author;
 
 		-- Parents first, then bullets, each in revision order.
 		FOR e IN

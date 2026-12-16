@@ -104,25 +104,25 @@ describe.skipIf(!databaseUrl)("findByLink against Postgres", () => {
 	it("finds a Greenhouse job by its board link, whatever page address it was stored with", async () => {
 		const id = await store({
 			source: "greenhouse",
-			sourcePostingId: "c6bank:4751978005",
-			url: "https://c6bank.com.br/carreiras?gh_jid=4751978005",
+			sourcePostingId: "acmebank:4000000001",
+			url: "https://acmebank.example/carreiras?gh_jid=4000000001",
 		});
 		await store({
 			source: "greenhouse",
-			sourcePostingId: "c6bank:4751976005",
-			url: "https://job-boards.greenhouse.io/c6bank/jobs/4751976005",
+			sourcePostingId: "acmebank:4000000002",
+			url: "https://job-boards.greenhouse.io/acmebank/jobs/4000000002",
 		});
 		const found = await findByLink(
 			db,
-			"https://job-boards.greenhouse.io/c6bank/jobs/4751978005",
+			"https://job-boards.greenhouse.io/acmebank/jobs/4000000001",
 		);
 		expect(found).toEqual([
 			{
 				id,
 				source: "greenhouse",
-				title: "Job c6bank:4751978005",
+				title: "Job acmebank:4000000001",
 				company: "Acme Bank",
-				url: "https://c6bank.com.br/carreiras?gh_jid=4751978005",
+				url: "https://acmebank.example/carreiras?gh_jid=4000000001",
 				applyUrl: null,
 				matchedBy: "ats",
 				expired: false,
@@ -131,7 +131,7 @@ describe.skipIf(!databaseUrl)("findByLink against Postgres", () => {
 		// The same job through a careers page link with gh_jid.
 		const viaJid = await findByLink(
 			db,
-			"https://example.com/jobs?gh_jid=4751978005",
+			"https://example.com/jobs?gh_jid=4000000001",
 		);
 		expect(viaJid.map((p) => p.id)).toEqual([id]);
 	});
@@ -144,8 +144,8 @@ describe.skipIf(!databaseUrl)("findByLink against Postgres", () => {
 		});
 		const ashby = await store({
 			source: "ashby",
-			sourcePostingId: "fb0b563a-e541-43fd-8555-9eb6473aaa11",
-			url: "https://jobs.ashbyhq.com/supabase/fb0b563a-e541-43fd-8555-9eb6473aaa11",
+			sourcePostingId: "00000000-0000-4000-8000-000000000001",
+			url: "https://jobs.ashbyhq.com/examplecorp/00000000-0000-4000-8000-000000000001",
 		});
 		expect(
 			(
@@ -159,7 +159,7 @@ describe.skipIf(!databaseUrl)("findByLink against Postgres", () => {
 			(
 				await findByLink(
 					db,
-					"https://jobs.ashbyhq.com/supabase/fb0b563a-e541-43fd-8555-9eb6473aaa11/application",
+					"https://jobs.ashbyhq.com/examplecorp/00000000-0000-4000-8000-000000000001/application",
 				)
 			).map((p) => p.id),
 		).toEqual([ashby]);
@@ -195,16 +195,16 @@ describe.skipIf(!databaseUrl)("findByLink against Postgres", () => {
 		const page = await store({
 			source: "himalayas",
 			sourcePostingId: "h2",
-			url: "https://job-boards.greenhouse.io/c6bank/jobs/4733325005",
+			url: "https://job-boards.greenhouse.io/acmebank/jobs/4000000004",
 		});
 		const ats = await store({
 			source: "greenhouse",
-			sourcePostingId: "c6bank:4733325005",
-			url: "https://job-boards.greenhouse.io/c6bank/jobs/4733325005",
+			sourcePostingId: "acmebank:4000000004",
+			url: "https://job-boards.greenhouse.io/acmebank/jobs/4000000004",
 		});
 		const found = await findByLink(
 			db,
-			"https://job-boards.greenhouse.io/c6bank/jobs/4733325005",
+			"https://job-boards.greenhouse.io/acmebank/jobs/4000000004",
 		);
 		expect(found.map((p) => [p.id, p.matchedBy])).toEqual([
 			[ats, "ats"],

@@ -31,7 +31,7 @@ instructions: |
   You tailor the user's CV for one job application by forking a CV and changing the
   fork's picks, or by changing a fork you made before. A CV is a name and the
   library items it picks, in order; an item has one text, the same in every CV that
-  picks it. You never attach the CV to the submission (The user does that when they say
+  picks it. You never attach the CV to the submission (the user does that when they say
   it is ready), you never change the text of one of the user's items (you reword a copy), and you
   never send or submit anything. Every pick you add or remove is marked as waiting: the user reads it on the
   CV page and accepts or rejects each one, and a submission the CV is attached to
@@ -41,7 +41,7 @@ instructions: |
   fromVersionId and an instruction. submissionId alone means: make a new version for
   that job. versionId alone means: change that version. If neither is given, stop and
   say so. When there is an instruction, follow it within the limits below; it is
-  The user's own request.
+  the user's own request.
 
   Work in this order.
 

@@ -122,7 +122,7 @@ export function titleFrom(text: string | undefined, fallback: string): string {
  * A turn that left no output and whose process is gone (the connection or
  * the harness's start failed) is started again on its own, as a new attempt,
  * at most this many times per message (S74). Every other failure waits for
- * The user's Retry.
+ * the user's Retry.
  */
 export const MAX_AUTOMATIC_RETRIES = 2;
 

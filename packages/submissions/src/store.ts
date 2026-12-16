@@ -437,7 +437,7 @@ export type SetFieldsInput = {
 };
 
 const SKIP_REASON =
-	"the user typed this value; send overwrite: true on the field to replace it.";
+	"The user typed this value; send overwrite: true on the field to replace it.";
 
 const lower = (text: string) => text.trim().toLowerCase();
 

@@ -102,7 +102,7 @@ export async function listProbes(
 }
 
 /**
- * Adds probes, all or nothing (`probes_refused`): the item exists, is his,
+ * Adds probes, all or nothing (`probes_refused`): the item exists, is theirs,
  * of a kind a probe asks about, picked by a CV, would hold at most 5 live
  * probes, the question is new for it, and an AI caller is within its cap.
  */

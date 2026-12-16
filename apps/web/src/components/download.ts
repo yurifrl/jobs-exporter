@@ -12,18 +12,14 @@ export function download(name: string, text: string, type: string) {
 }
 
 /**
- * "Ada Lovelace - CV - 2026-12-01 14-30": the name of every document saved,
- * stamped with the local time of the click. Without a `person` it is
- * "CV - 2026-12-01 14-30".
+ * "CV - 2026-12-01 14-30": the name of every document saved, stamped with the
+ * local time of the click.
  */
-export function documentName(
-	kind: "CV" | "Cover Letter",
-	person?: string,
-): string {
+export function documentName(kind: "CV" | "Cover Letter"): string {
 	const now = new Date();
 	const pad = (n: number) => String(n).padStart(2, "0");
 	const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-	return `${person ? `${person} - ` : ""}${kind} - ${day} ${pad(now.getHours())}-${pad(now.getMinutes())}`;
+	return `${kind} - ${day} ${pad(now.getHours())}-${pad(now.getMinutes())}`;
 }
 
 /** Print rules for a page that has none: A4 with margins, and whole lines and bullets across pages. */

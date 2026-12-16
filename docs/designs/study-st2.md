@@ -627,18 +627,18 @@ Writes record `written_by`, `created_by` or `started_by` from `context.startedBy
 
 ### CSS plan
 
-Bring rules over from `mocks.css` into `study.css`. **Every class gets the `st-` prefix**: the mock's `.stack`, `.btn` and `.bar` collide with `styles.css`, the same reason cv uses `cvx-`. The new tokens (`--faint`, `--hair`, `--accent-soft`, `--accent-ink`, `--good-soft`, `--bad-soft`, `--warn-soft`, `--track`, `--shadow`, `--radius`, `--radius-s`, `--mono`, `--pad-x`, `--gap-l`, `--tap`, `--dock-pad`, `--fast`) are declared on `.st-root` with their dark variants, so `styles.css` is untouched.
+Write the rules of `study.css`. **Every class gets the `st-` prefix**: the mock's `.stack`, `.btn` and `.bar` collide with `styles.css`, the same reason cv uses `cvx-`. The new tokens (`--faint`, `--hair`, `--accent-soft`, `--accent-ink`, `--good-soft`, `--bad-soft`, `--warn-soft`, `--track`, `--shadow`, `--radius`, `--radius-s`, `--mono`, `--pad-x`, `--gap-l`, `--tap`, `--dock-pad`, `--fast`) are declared on `.st-root` with their dark variants, so `styles.css` is untouched.
 
 - **Brought over:**
-  - buttons, keys and chips (mocks.css 176–245);
-  - bars (246–251);
-  - home: hero, segmented control, ready list, ranked map, days (252–346);
-  - the session player and the phone layout (347–406);
-  - the clip frame (407–432);
-  - the flash card and grades (433–481);
-  - choices and explanation (482–517);
+  - buttons, keys and chips;
+  - bars;
+  - home: hero, segmented control, ready list, ranked map, days;
+  - the session player and the phone layout;
+  - the clip frame;
+  - the flash card and grades;
+  - choices and explanation;
   - the `ol.order` list from the exercises section;
-  - the topic page blocks, block labels, summary lines, deck minis and sources (648–683 and 728–731);
+  - the topic page blocks, block labels, summary lines, deck minis and sources;
   - every `@container` and `@media (hover…)` / `(pointer: coarse)` rule within those ranges.
 - **Not brought over:** the top bar, diagram, drill, playlist, the exercises gallery (PromQL, SQL, YAML, terminal), aloud and recorder, company, stories, and the topic-map scatter (question 3).
 - **Container queries:** `.st-item`, `.st-block` and the home sections set `container-type: inline-size`.

@@ -43,7 +43,7 @@ Keep a run log as you go (topics, what was sent, what was dropped and why, what 
 - `submissions_list` (all), then `submissions_get` for each one that is not `rejected` or `withdrawn`: title, company, stage, `postingId`, `formUrl`.
 - `study_progress`, `study_listFlags` (open), `study_listTopics`, `study_listSources`.
 - `calendar_upcoming` and, per active submission, `mail_listThreads` (it takes the submission's `id`): only when they answer. When they say the calendar or mail is off, go on without them and note "calendar off" or "mail off" for the report (L18).
-- `study_listDebriefs` (The user's debriefs, each question with its outcome and topic), the interview rows with `kind` and `covers` (from `study_listTopics` and `study_home`), `profile_listStories`, and `study_listProbes { stale: "yes" }`.
+- `study_listDebriefs` (the user's debriefs, each question with its outcome and topic), the interview rows with `kind` and `covers` (from `study_listTopics` and `study_home`), `profile_listStories`, and `study_listProbes { stale: "yes" }`.
 
 ### 2. Find the demand
 
@@ -52,7 +52,7 @@ For each active submission:
 1. **Linked posting** (`postingId` set): `postings_get` and read the description.
 2. **No posting, a form address that is not LinkedIn:** `postings_findByUrl` with the `formUrl`. One match whose `matchedBy` is `ats` (or one `url` match of the same company and title): link it with `submissions_update` `{ id, postingId }`, then `postings_get`. It may show `matchesFilter: false`; that is expected (the Acme Bank roles are stored but match no filter). Skip a match that is `expired`. Several plausible matches: link none, list them in the report.
 3. **No posting found**, or a LinkedIn-only address: list it in the report as "no posting, not counted". Do not read its form page instead.
-   A submission with a LinkedIn-only form address but a `postingId` already set is not skipped: its stored posting is read with `postings_get`, which contacts nobody, and it counts like any other (The user, 2026-12-03). The LinkedIn address itself is never opened. A LinkedIn-only submission with no `postingId` stays "no posting, not counted".
+   A submission with a LinkedIn-only form address but a `postingId` already set is not skipped: its stored posting is read with `postings_get`, which contacts nobody, and it counts like any other (2026-12-03). The LinkedIn address itself is never opened. A LinkedIn-only submission with no `postingId` stays "no posting, not counted".
 
 Read each description into topics and quotes as `demand.md` says, reusing existing slugs from `study_listTopics` and the list in `demand.md`. Then one `study_setDemand` call with every topic touched: `{ topics: [{ slug, title, demand: [{ submissionId, quote }] }] }`. `setDemand` **replaces** a listed topic's demand, so send the full list of submissions for each topic you list, old ones included (read them from `study_listTopics` first).
 

@@ -1807,7 +1807,7 @@ describe.skipIf(!TEST_DATABASE_URL)("submissions operations (Postgres)", () => {
 				title: "Staff Site Reliability Engineer",
 				companyName: "Acme Inc.",
 				formUrl: "https://boards.example.com/acme/jobs/4821/apply",
-				cvText: "Alex Example\nStaff SRE, 15 years",
+				cvText: "Alex Example\nPlatform engineer, 12 years",
 			},
 			cli,
 		);
@@ -1855,7 +1855,7 @@ Expected salary (required)
 
 CV
 Alex Example
-Staff SRE, 15 years`,
+Platform engineer, 12 years`,
 		});
 		expect(
 			(await failure(call(r.submissions.text, { id: 99 }, cli))).code,

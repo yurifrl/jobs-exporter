@@ -6,7 +6,7 @@ tasks:
     generates:
       - .env
     cmds:
-      - op inject -f --account my.1password.com -i .env.op -o .env
+      - op inject -f {{if .OP_ACCOUNT}}--account {{.OP_ACCOUNT}} {{end}}-i .env.op -o .env
 
   up:
     desc: Start the whole stack (Postgres, Temporal, migrate, API, worker)

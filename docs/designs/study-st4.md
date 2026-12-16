@@ -555,7 +555,7 @@ The `why` of a per-clip or plain part is the item's chip when the item has its o
 | `diagram.tsx` (new) | `DiagramBlock`: both SVGs from `layoutDiagram`, the legend, the numbered step list, and a visually hidden list of edges ("pod A → veth (step 1)") for screen readers |
 | `StudyBlocks.tsx` | `Playlist`, `Drill` and `Diagram` components in the registry; `PageData` adds `datasets`; Sources "uses" gain the new blocks |
 | `StudySession.tsx`, `session.ts` | the `playlist` and `drill` items; `ItemResult` adds `{ kind: "playlist"; answered: number; right: number }` and `{ kind: "drill"; score; max; choices }`; `keyAction` for both; a drill's choices so far are kept in the stored session |
-| `study.css` | brought over from `mocks.css` with the `st-` prefix: diagram (671–692), rubric (719–723), drill (732–821), the `.term` log (638–646), playlist (915–990), and their container and media rules |
+| `study.css` | written with the `st-` prefix: diagram, rubric, drill, the `.term` log, playlist, and their container and media rules |
 | `App.tsx`, `route.ts` | the route `part === "drill"` |
 
 ### The drill
@@ -563,13 +563,13 @@ The `why` of a per-clip or plain part is the item's chip when the item has its o
 - **On the topic page** the `Drill` block is the compact launcher from `catalog.html`: the alert strip ("PAGE · CheckoutLatencySLOBurn"), "3 decisions · rubric of 4", the last score if there is one, and "Start the drill", which opens the drill's own screen. The topic page is 800 px wide, too narrow for the mock's two columns.
 - **The drill screen and the session** draw `drill.html`:
   - the alert strip;
-  - the panels, three in a row when the container is 640 px or wider, and compact rows below that (label and value on the left, the sparkline beside them; mocks.css 758–768);
+  - the panels, three in a row when the container is 640 px or wider, and compact rows below that (label and value on the left, the sparkline beside them);
   - the log excerpt, which scrolls sideways inside itself;
   - the step with its choices and consequences;
   - the timeline: a sticky side column when the container is 860 px or wider, a strip above the decision below that.
 - **Timeline with branching:** it lists the steps visited so far and the current one, with the strip's columns being `repeat(min(n, 4), 1fr)`. The eyebrow says "Decision k". The page header says "3 decisions" when every run has the same length and "3 to 4 decisions" otherwise.
-- **Consequences** share one grid cell (mocks.css 795–806), so a step is as tall before the answer as after it.
-- **Pinned actions:** "Next decision" or "See the debrief" sits in a sticky dock at the bottom on a phone (`@media (max-width: 640px)`, mocks.css 811–821). In the session the player's `.st-dock` holds it.
+- **Consequences** share one grid cell, so a step is as tall before the answer as after it.
+- **Pinned actions:** "Next decision" or "See the debrief" sits in a sticky dock at the bottom on a phone (`@media (max-width: 640px)`). In the session the player's `.st-dock` holds it.
 - **Debrief:**
   - the score "N of M";
   - each rubric rule ticked or not, with its `yes` or `no` line;
@@ -591,7 +591,7 @@ The `why` of a per-clip or plain part is the item's chip when the item has its o
   - the list (`.st-pl-item` in its states done, now, next and locked). The current item opens its plain iframe (no player API needed) and its checks below.
   - `.st-pl-state` has `min-width: 9.5em` on containers 560 px or wider, so a badge changing from "Up next" to "Ready to play" moves nothing.
 - **`plain`:**
-  - The list with a tick per item: 28 px, with a 44 px hit area and 32 px on a phone, as mocks.css 974–990.
+  - The list with a tick per item: 28 px, with a 44 px hit area and 32 px on a phone.
   - "Play all, 28 minutes" plays the first unwatched item in a frame above the list. With the API, when a clip reaches its end the next one loads and the finished one is ticked. Without the API, the button reads "Next clip" after the first one.
 
 ### Driving the video for `stops`

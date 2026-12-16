@@ -343,7 +343,7 @@ previous:
 			expect(await listItems(state.db, { kind: "bullet" })).toEqual([]);
 		});
 
-		it("is Claude's: the picks are marked with a reason, the CV needs approval, the items are his", async () => {
+		it("is Claude's: the picks are marked with a reason, the CV needs approval, the items are theirs", async () => {
 			const result = await run(CV_YAML, {
 				name: "Proposal",
 				author: "claude",

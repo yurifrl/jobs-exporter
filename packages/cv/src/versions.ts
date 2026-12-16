@@ -344,7 +344,7 @@ async function applyPicks(
 		const existing = state.get(itemId);
 		if (existing) {
 			// Adding back what Claude proposed to remove, or settling a mark as
-			// The user leaves it.
+			// the user leaves it.
 			if (existing.pending === "removed" || (!claude && existing.pending)) {
 				existing.pending = null;
 				existing.reason = null;

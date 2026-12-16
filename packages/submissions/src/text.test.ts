@@ -91,7 +91,7 @@ const EXAMPLE: TextSubmission = {
 	title: "Staff Site Reliability Engineer",
 	companyName: "Acme Inc.",
 	formUrl: "https://boards.example.com/acme/jobs/4821/apply",
-	cvText: "Alex Example\nStaff SRE, 15 years",
+	cvText: "Alex Example\nPlatform engineer, 12 years",
 	coverLetter: null,
 	fields: EXAMPLE_FIELDS,
 };
@@ -130,7 +130,7 @@ Expected salary (required)
 
 CV
 Alex Example
-Staff SRE, 15 years`;
+Platform engineer, 12 years`;
 
 describe("renderText", () => {
 	it("renders the example exactly", () => {
@@ -158,7 +158,7 @@ describe("renderText", () => {
 
 	it("prints the heading and the CV section when there are no fields", () => {
 		expect(renderText({ ...EXAMPLE, formUrl: null, fields: [] })).toBe(
-			"Staff Site Reliability Engineer at Acme Inc.\n\nCV\nAlex Example\nStaff SRE, 15 years",
+			"Staff Site Reliability Engineer at Acme Inc.\n\nCV\nAlex Example\nPlatform engineer, 12 years",
 		);
 	});
 
@@ -237,7 +237,7 @@ describe("renderText", () => {
 		});
 		expect(
 			text.endsWith(
-				"CV\nAlex Example\nStaff SRE, 15 years\n\nCOVER LETTER\nDear Acme,\nI applied.",
+				"CV\nAlex Example\nPlatform engineer, 12 years\n\nCOVER LETTER\nDear Acme,\nI applied.",
 			),
 		).toBe(true);
 	});

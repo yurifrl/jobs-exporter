@@ -157,8 +157,8 @@ export const cvVersions = pgTable(
 		template: text("template").$type<TemplateName>().notNull().default("site"),
 		/**
 		 * Claude changed this CV and the user has not approved it: it can be
-		 * attached to a submission, but the submission is not sent until he
-		 * does (S67).
+		 * attached to a submission, but the submission is not sent until they
+		 * do (S67).
 		 */
 		needsApproval: boolean("needs_approval").notNull().default(false),
 		skillsTitle: text("skills_title").notNull().default("Skills"),

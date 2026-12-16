@@ -672,7 +672,7 @@ async function setOne(
 		.where(eq(cvItems.id, id))
 		.returning();
 	// Claude's new text changes every CV that picks the item: each needs
-	// The user's approval again before a submission it is attached to is sent (S67).
+	// the user's approval again before a submission it is attached to is sent (S67).
 	if (contentChanged && author === "claude") {
 		const pickedBy = tx
 			.select({ versionId: cvPicks.versionId })

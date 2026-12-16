@@ -1151,7 +1151,7 @@ export type FieldType = (typeof FIELD_TYPES)[number];
 
 /**
  * Where applying through the app stands: `awaiting_approval` is an AI asking
- * The user to review, `in_progress` an attempt running (SM4, submitting half).
+ * the user to review, `in_progress` an attempt running (SM4, submitting half).
  */
 export const APPLY_ACTIONS = [
 	"not_started",

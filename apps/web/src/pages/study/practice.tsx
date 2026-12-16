@@ -1,7 +1,7 @@
 // Stories and CV probes (ST6), shared by the session player, the war room,
 // the story bank and the probes page: the story card, and the two practice
 // items. Practice is self-graded: a timer that counts down and never stops
-// The user, then the points as a checklist (its space held from the start, so
+// the user, then the points as a checklist (its space held from the start, so
 // revealing it moves nothing), then nailed, shaky or blanked, suggested
 // from the ticks and changeable. Saving calls `study.practice` once.
 

@@ -154,7 +154,7 @@ export function askedDemand(
 }
 
 /**
- * Whether the user studied a topic since a debrief: a review or answer after he
+ * Whether the user studied a topic since a debrief: a review or answer after they
  * recorded it, or on a day after the round.
  */
 export function studiedSince(

@@ -670,7 +670,7 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 	});
 
 	describe("linking a stored posting to a submission (L17)", () => {
-		/** A Greenhouse row of the c6bank board, stored but linked to no filter. */
+		/** A Greenhouse row of the acmebank board, stored but linked to no filter. */
 		async function boardPosting(n: number, jobId: string, lastSeen = day(1)) {
 			const id = await addPosting("greenhouse", n, lastSeen, {
 				title: "Pessoa Especialista de Plataforma",
@@ -678,8 +678,8 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 			await db
 				.update(rawPostings)
 				.set({
-					sourcePostingId: `c6bank:${jobId}`,
-					url: `https://job-boards.greenhouse.io/c6bank/jobs/${jobId}`,
+					sourcePostingId: `acmebank:${jobId}`,
+					url: `https://job-boards.greenhouse.io/acmebank/jobs/${jobId}`,
 					description: "Kubernetes, Terraform, observability",
 				})
 				.where(eq(rawPostings.id, id));
@@ -693,11 +693,12 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 			);
 
 		test("finds a posting no filter matches by the form link, links it, and postings.get reads its description", async () => {
-			const posting = await boardPosting(1, "4751978005");
-			const other = await boardPosting(2, "4751976005");
+			const posting = await boardPosting(1, "4000000001");
+			const other = await boardPosting(2, "4000000002");
 			const filter = await addFilter();
 			await link(filter.id, other);
-			const formUrl = "https://job-boards.greenhouse.io/c6bank/jobs/4751978005";
+			const formUrl =
+				"https://job-boards.greenhouse.io/acmebank/jobs/4000000001";
 			const submission = await handEntered(formUrl);
 			const r = router();
 			const mcp = as("mcp");
@@ -727,7 +728,7 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 			const [matched] = (
 				await call(
 					r.postings.findByUrl,
-					{ url: "https://job-boards.greenhouse.io/c6bank/jobs/4751976005" },
+					{ url: "https://job-boards.greenhouse.io/acmebank/jobs/4000000002" },
 					mcp,
 				)
 			).postings;
@@ -776,13 +777,13 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 		});
 
 		test("refuses an unknown or expired posting and leaves the submission as it was", async () => {
-			const expired = await boardPosting(1, "4724713005");
+			const expired = await boardPosting(1, "4000000003");
 			await db
 				.update(rawPostings)
 				.set({ expiredAt: day(10), description: "" })
 				.where(eq(rawPostings.id, expired));
 			const submission = await handEntered(
-				"https://job-boards.greenhouse.io/c6bank/jobs/4724713005",
+				"https://job-boards.greenhouse.io/acmebank/jobs/4000000003",
 			);
 			const r = router();
 			const unknown = await failure(
@@ -796,7 +797,7 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 			expect(gone.message).toContain("expired");
 			const found = await call(
 				r.postings.findByUrl,
-				{ url: "https://job-boards.greenhouse.io/c6bank/jobs/4724713005" },
+				{ url: "https://job-boards.greenhouse.io/acmebank/jobs/4000000003" },
 				cli,
 			);
 			expect(found.postings[0]?.expired).toBe(true);
@@ -809,9 +810,9 @@ describe.skipIf(!TEST_DATABASE_URL)("retention (Postgres)", () => {
 
 		test("a posting linked by update never expires; unlinked, it does", async () => {
 			await addRun("greenhouse.api", "feed_sync", "ok", day(19));
-			const posting = await boardPosting(1, "4733325005");
+			const posting = await boardPosting(1, "4000000004");
 			const submission = await handEntered(
-				"https://job-boards.greenhouse.io/c6bank/jobs/4733325005",
+				"https://job-boards.greenhouse.io/acmebank/jobs/4000000004",
 			);
 			await call(
 				router().submissions.update,

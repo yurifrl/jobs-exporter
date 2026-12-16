@@ -498,7 +498,7 @@ export function storyBankOn(db: PostgresJsDatabase): StoryBank {
 /**
  * The CV library as the study package sees it, on `packages/cv`. An item is
  * picked when a CV picks it with a settled pick (not one Claude proposed and
- * The user has not settled).
+ * the user has not settled).
  */
 export function cvLibraryOn(db: PostgresJsDatabase): CvLibrary {
 	return {
